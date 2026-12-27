@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { layersOf, addLayer, lockShapes, lockedShapes, hideShapes, hiddenShapes, shownContours, pickable, moveLayer, duplicateLayer, followLayersIn } from '../src/fontlab/engine/layers';
+import { chosenToSketch, layersOf, addLayer, lockShapes, lockedShapes, hideShapes, hiddenShapes, shownContours, pickable, moveLayer, duplicateLayer, followLayersIn } from '../src/fontlab/engine/layers';
 import { outOfReach } from '../src/studio/layerEdit';
 import { AUTO_ALL, MAX_AUTO, MAX_VERSIONS, keepAuto, keepVersion, renameVersion, restoreVersion, versionsOf } from '../src/fontlab/engine/versions';
 import { relatedGlyphs, relatedTo } from '../src/fontlab/engine/relatedLetters';
+import { giveTension, settled, tensionAt } from '../src/studio/pointEdits';
 import { chosenOpacity, pictureShown } from '../src/studio/imageLayer';
 
 const box = (x, w = 50) => [[x, 0], [x + w, 0], [x + w, w], [x, w]].map(([a, b]) => ({ x: a, y: b, on: true }));
@@ -41,3 +42,20 @@ describe('related letters', () => {
 });
 
 it('a picture is strong over an empty letter and pale under ink, unless a strength was chosen', () => { expect([pictureShown({ opacity: 0.5 }, true), pictureShown({}, false), pictureShown({ opacity: 0.8 }, false), pictureShown({ opacity: chosenOpacity(0.5) }, true)]).toEqual([1, 0.35, 0.8, 0.51]); });
+
+describe('edits by hand', () => {
+  const on = (x, y, smooth) => ({ x, y, on: true, ...(smooth ? { smooth: true } : {}) }); const h = (x, y) => ({ x, y, on: false, cubic: true });
+  const oval = (k = 0.55) => [on(0, 200, true), h(200 * k, 200), h(200, 200 * k), on(200, 0, true), h(200, -200 * k), h(200 * k, -200), on(0, -200, true), h(-200 * k, -200), h(-200, -200 * k), on(-200, 0, true), h(-200, 200 * k), h(-200 * k, 200)].map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }));
+  it('one curve’s tension is read and given to another, or to all that are chosen', () => {
+    const cs = [oval(0.7), oval(0.5)]; const t = tensionAt(cs, { ci: 0, i: 0 }); expect(t).toBeCloseTo(0.7, 2); const one = giveTension(cs, { ci: 1, i: 3 }, t); expect(tensionAt(one, { ci: 1, i: 3 })).toBeCloseTo(0.7, 2); expect(tensionAt(one, { ci: 1, i: 0 })).toBeCloseTo(0.5, 2); expect(one[0]).toBe(cs[0]);
+    const all = giveTension(cs, { ci: 1, i: 3 }, t, new Set(cs[1].map((_, i) => `1:${i}`))); [0, 3, 6, 9].forEach(i => expect(tensionAt(all, { ci: 1, i })).toBeCloseTo(0.7, 2)); expect(giveTension(cs, { ci: 0, i: 0 }, t)).toBeNull(); expect(tensionAt([[on(0, 0), on(10, 0), on(10, 10)]], { ci: 0, i: 0 })).toBeNull();
+  });
+  it('nothing follows unless it is asked for; then only what was changed is touched', () => {
+    const was = [oval(), oval()]; const next = [was[0], was[1].map((p, i) => (i === 1 ? { ...p, x: p.x + 60 } : p))]; expect(settled(was, next, {})).toBe(next); const even = settled(was, next, { even: true }); expect(even[0]).toBe(was[0]); expect(even[1]).not.toEqual(next[1]);
+    const extra = [on(0, 0), on(100, 0), on(100.4, 0.2), on(100, 100), on(0, 100)].map(p => ({ ...p })); const moved = extra.map((p, i) => (i === 4 ? { ...p, x: -20 } : p)); const neat = settled([extra], [moved], { neat: true }); expect(neat[0].length).toBeLessThan(moved.length);
+  });
+  it('chosen shapes go to a sketch, or a copy of them', () => {
+    const g = three(); const a = chosenToSketch(g, 'i1', [1], { move: true }); expect(a.contours.map(c => c[0].x)).toEqual([0, 200]); expect(layersOf(a).find(l => l.kind === 'sketch').contours.map(c => c[0].x)).toEqual([100]);
+    const b = chosenToSketch(a, layersOf(a).find(l => l.kind === 'ink').id, [0]); expect(b.contours).toHaveLength(2); expect(layersOf(b).filter(l => l.kind === 'sketch')).toHaveLength(1); expect(layersOf(b).find(l => l.kind === 'sketch').contours).toHaveLength(2); expect(chosenToSketch(g, 'i1', [])).toBe(g);
+  });
+});

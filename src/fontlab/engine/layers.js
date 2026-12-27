@@ -313,6 +313,17 @@ export const lockShapes = (g, id, which, lock = true) => {
   const set = new Set(l.fix); (which || range(0, l.n)).forEach((k) => { if (lock) set.add(k); else set.delete(k); });
   return put(g, layersOf(g).map(x => (x.id === id ? { ...x, fix: numbersIn([...set], l.n) } : x)));
 };
+/**
+ * Some shapes of an ink layer (`which`: their numbers in it) put into the top sketch, or into a new one when there is none
+ * that can be drawn on; with `move` they leave the ink. In the outline of the master in view where one is given.
+ */
+export const chosenToSketch = (g, id, which, { move = false, master = null } = {}) => {
+  const l = layerOf(g, id); if (l?.kind !== 'ink' || !which.length) return g;
+  const own = inkOf(g, id, { master }); const set = new Set(which); const those = own.filter((_, k) => set.has(k)).map(copyOf); if (!those.length) return g;
+  const sketch = layersOf(g).findLast(x => x.kind === 'sketch' && !x.hide && !x.lock);
+  const next = sketch ? setContoursOfLayer(g, sketch.id, [...sketch.contours, ...those], { open: sketch.open }) : addLayer(g, { kind: 'sketch', contours: those });
+  return move ? setContoursOfLayer(next, id, own.filter((_, k) => !set.has(k)), { master }) : next;
+};
 export const renameLayer = (g, id, name) => setLayer(g, id, { name });
 
 /** Put a layer at place `to` of the list (0 is the bottom). Ink layers take their contours along, in every master alike. */

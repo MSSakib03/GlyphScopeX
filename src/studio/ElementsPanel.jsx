@@ -9,11 +9,12 @@ import { boundsOfContours, contoursToPath } from '../fontlab/engine/outline';
 import { glyphMasterStatus } from '../fontlab/engine/masters';
 import { Panel, IconBtn } from './ui';
 
-export const Shape = ({ contours, className, style }) => {
-  const b = boundsOfContours(contours);
+/** Contours as a small picture. `within`: the whole they are a part of, pale around them and in the same frame, so that one sees which part it is. */
+export const Shape = ({ contours, within = null, className, style }) => {
+  const b = boundsOfContours(within || contours);
   if (!b) return <span className={className} />;
   const w = Math.max(1, b.xMax - b.xMin); const h = Math.max(1, b.yMax - b.yMin); const m = Math.max(w, h) * 0.08;
-  return <svg viewBox={`${b.xMin - m} ${-b.yMax - m} ${w + 2 * m} ${h + 2 * m}`} className={className} style={style} aria-hidden="true"><path d={contoursToPath(contours, 0)} transform="scale(1,-1)" fill="currentColor" /></svg>;
+  return <svg viewBox={`${b.xMin - m} ${-b.yMax - m} ${w + 2 * m} ${h + 2 * m}`} className={className} style={style} aria-hidden="true">{within && <path d={contoursToPath(within, 0)} transform="scale(1,-1)" fill="currentColor" opacity={0.22} />}<path d={contoursToPath(contours, 0)} transform="scale(1,-1)" fill="currentColor" /></svg>;
 };
 
 export const MastersPanel = ({ project, current, info, master, onMaster, onManage }) => {

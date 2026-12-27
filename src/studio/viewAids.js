@@ -1,7 +1,7 @@
 // What the canvas can show beside the letter itself: each aid with a name, one line that says what it is for, and
 // whether it is on when nothing was chosen. One list for the "View" button of the toolbar, the sheet of a phone and the strip of icons at the canvas's right edge.
 
-import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
+import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, ListOrdered, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
 
 /** { key (of the window's `display`), name, about, on: the default, group: where it stands in the strip } */
 export const VIEW_AIDS = [
@@ -12,6 +12,7 @@ export const VIEW_AIDS = [
   { key: 'metrics', name: 'Metric lines', icon: AlignVerticalSpaceAround, about: 'The baseline, the heights and the two sides of the letter.', on: true },
   { key: 'rulers', name: 'Rulers', icon: Ruler, about: 'The rulers with numbers along the edges of the window.', on: true },
   { key: 'stems', name: 'Stem under the pointer', icon: MoveHorizontal, about: 'The thickness of the stroke under the pointer, in units.', on: true },
+  { key: 'parts', name: 'Shapes apart', icon: ListOrdered, about: 'Every shape of the letter in a colour and with a number of its own, as the list in Layers counts them.', on: false, group: 'check' },
   { key: 'grid', name: 'Grid', icon: Grid3x3, about: 'A grid of units to place points by.', on: false, group: 'check' },
   { key: 'comb', name: 'Curvature comb', icon: AudioWaveform, about: 'Hairs along the outline: the longer, the tighter the curve. A smooth curve has an even comb.', on: false, group: 'check' },
   { key: 'thick', name: 'Thickness map', icon: Rainbow, about: 'Colours the letter by how thick its strokes are. One colour means even strokes.', on: false, group: 'check' },
@@ -32,7 +33,7 @@ export const aidOn = (aid, display = {}, tool = null) => (display[aid.key] === u
 export const stripAids = () => [VIEW_AIDS.filter(a => a.key !== 'kerning' && a.group !== 'check'), VIEW_AIDS.filter(a => a.group === 'check')];
 export const stripFit = (height, n, coarse = false) => {
   const room = height - 24; const need = (size) => n * size + 11; // (the line between the two groups, and the card's edge)
-  const size = coarse ? 40 : need(28) <= room ? 28 : 24;
+  const size = coarse ? 40 : need(28) <= room ? 28 : need(24) <= room ? 24 : 22;
   return { size, columns: need(size) <= room ? 1 : 2 };
 };
 /** How many aids differ from the usual. */

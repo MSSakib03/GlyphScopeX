@@ -29,7 +29,7 @@ import { lifts } from './lifts';
 import { brushById, brushOf, handOf, rememberBrush } from '../fontlab/engine/brushes';
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, knotsOf, penModeOf, stillEasy } from './easyPenTool';
-import { addPointAt, bendStretch, cubicOnly, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, simplifyOutline, slidePoint, tensionLines, togglePointAt, weakSpots } from './pointEdits';
+import { addPointAt, bendStretch, cubicOnly, giveTension, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, settled, simplifyOutline, slidePoint, tensionAt, tensionLines, togglePointAt, weakSpots } from './pointEdits';
 import { PlaceTag, TensionLines, WeakSpots } from './PointAids';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
 import { pictureShown } from './imageLayer';
@@ -53,7 +53,7 @@ import { setMeta } from '../fontlab/engine/source';
 import { AIDS, lineFor, lineNote, strokeAgain, swapDrawn, withHandOf } from '../fontlab/engine/aids';
 import { anglesOf, catchFigure, dragFigure, figureContours, figureLine, restsAt, tidyLine } from '../fontlab/engine/assist';
 import { hasMirror, middleOfInk, mirrorLine, withMirror } from '../fontlab/engine/mirror';
-import { addCurvePoint, dragHandle, dropCurvePoint, moveRuler, nearestEdge, onRuler as heldOnRuler, packRuler, pinchRuler, readRulers, rulerFromContour, rulerFromLine, rulerHandles, turnRuler } from '../fontlab/engine/rulers';
+import { addCurvePoint, dragHandle, dropCurvePoint, moveRuler, nearestEdge, onRuler as heldOnRuler, packRuler, parallelTo, pinchRuler, readRulers, rulerFromContour, rulerFromLine, rulerHandles, setField, turnRuler } from '../fontlab/engine/rulers';
 import { gripHold, gripOf, laidRuler, layChoices, signOf } from './rulerGrip';
 import { GUARD, guardCancel, guardDown, guardMove, guardPinch, guardUp, newGuard, secondTouch, tapDown, tapMove, tapUp } from '../fontlab/engine/touchGuard';
 // with a finger a dot is made by holding a moment: two quick taps fit the view, as they do in every map, and leave no dot
@@ -311,6 +311,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [pointer] = useState(() => liveStore(null)); const setCursorAt = pointer.set; // pointer on screen: { sx, sy, touch, shift, ctrl, turn }
   const [gauge] = useState(() => liveStore(null)); const setStem = gauge.set; // ink thickness under the pointer: { x, y, h, v } in glyph units
   const setLasso = useCallback((next) => ink.set({ lasso: next }), [ink]); // [{ x, y }] on screen
+  const [ladderDraft, setLadderDraft, ladderNow] = useNow(null); // the nib ladder while it is dragged: { x, y }
   const [placeAsk, setPlaceAsk] = useState(null); // a guide whose place is typed: { list, i, axis, x, y }
   const [kinAt, setKinAt] = useState(0); // which of the related letters stands behind this one
   const [menu, setMenu] = useState(null); // right-click menu { x, y, rows }
@@ -545,6 +546,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return -1;
   };
   // `own`: the guide being dragged, which must not catch itself
+  const stemsKept = useRef(null); const snapOff = useRef(false); // Ctrl held in a drag: nothing catches it
   const snapLists = (exclude = null, own = null) => {
     const pts = [];
     contours.forEach((c, ci) => c.forEach((p, pi) => { if (p.on && !exclude?.has(keyOf(ci, pi))) pts.push(p); }));
@@ -553,16 +555,27 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const gx = [...mine, ...fontGuides.filter(other('font'))].filter(gd => Number.isFinite(gd?.x)).map(gd => gd.x);
     const gy = mine.filter(gd => Number.isFinite(gd?.y)).map(gd => gd.y);
     const level = lines.filter(l => !(l.guide && own?.list === 'font' && own.i === l.i)).map(l => l.y);
-    return { xs: [0, g?.advance || 0, ...gx], ys: [...level, ...gy], points: pts };
+    // what else belongs to this letter: its middle, the pale letter's edges, the related letter's points, and an upright edge one usual stem from another
+    const { xs, names } = own ? { xs: [], names: new Map() } : moreCatch(exclude);
+    return { xs: [0, g?.advance || 0, ...gx, ...xs], ys: [...level, ...gy], points: kin && !own ? [...pts, ...kinPts] : pts, names };
+  };
+  /** The font's most usual stems, worked out once for the font as it stands, when a drag first asks. */
+  const stemsNow = () => { if (stemsKept.current?.p !== project) stemsKept.current = { p: project, w: [...commonStems(project).x].sort((a, b) => b.n - a.n).slice(0, 2).map(q => q.w) }; return stemsKept.current.w; };
+  const moreCatch = (exclude) => {
+    const names = new Map(); const put = (v, name) => { const k = r(v); if (Number.isFinite(v) && !names.has(k)) names.set(k, name); };
+    if (g?.advance) put(g.advance / 2, 'Middle of the letter');
+    if (exclude?.size) { const ci = new Set([...exclude].map(k => parseKey(k)[0])); const edges = new Set(); ci.forEach(i => (contours[i] || []).forEach((p, pi) => { if (p.on && !exclude.has(keyOf(i, pi))) edges.add(p.x); })); if (edges.size <= 24) stemsNow().forEach(w => edges.forEach((x) => { put(x + w, `${tr('A stem of {n}', { n: w })}`); put(x - w, `${tr('A stem of {n}', { n: w })}`); })); }
+    if (showPale) [pale.xMin, pale.xMax].forEach(v => put(paleX + v, 'The pale letter'));
+    return { xs: [...names.keys()], names };
   };
   const snapPoint = (x, y, exclude, own = null) => {
     // a point set beside a ruler goes to its edge, unless something else is nearer
     const edge = aids.rulers && !own && ['pen', 'rapid', 'points'].includes(tool) ? nearestEdge(rulers, { x, y }, 8 / s) : null;
-    if (!snap) return edge ? { x: edge.x, y: edge.y } : { x, y };
-    const res = snapTo(x, y, snapLists(exclude, own), 6 / s);
+    if (!snap || snapOff.current) return edge && !snapOff.current ? { x: edge.x, y: edge.y } : { x, y };
+    const near = snapLists(exclude, own); const res = snapTo(x, y, near, 6 / s);
     if (edge && !(res.sx && res.sy && Math.hypot(res.x - x, res.y - y) < edge.d)) { setSnapGuide(null); return { x: edge.x, y: edge.y }; }
     const line = res.sy === 'line' ? lines.find(l => l.y === res.y)?.label || glyphGuides.find(q => q.y === res.y)?.name || 'Guide' : res.sy ? 'Level with a point' : null;
-    const side = res.sx === 'guide' ? (res.x === 0 ? 'Left side' : res.x === g?.advance ? 'Right side' : [...glyphGuides, ...fontGuides].find(q => q?.x === res.x)?.name || 'Guide') : res.sx ? 'In line with a point' : null;
+    const side = res.sx === 'guide' ? (res.x === 0 ? 'Left side' : res.x === g?.advance ? 'Right side' : [...glyphGuides, ...fontGuides].find(q => q?.x === res.x)?.name || near.names.get(res.x) || 'Guide') : res.sx ? 'In line with a point' : null;
     setSnapGuide(res.sx || res.sy ? { x: res.sx ? res.x : null, y: res.sy ? res.y : null, nx: side && tr(side), ny: line && tr(line), at: { x: res.x, y: res.y } } : null);
     return { x: res.x, y: res.y };
   };
@@ -745,6 +758,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const takeUp = useRef(null); // what was sized stays chosen: its strokes have new outlines by then
   useEffect(() => { const t = takeUp.current; if (!t || !g) return; takeUp.current = null; const cis = t.all ? g.contours.map((_, i) => i) : livePieces(g).filter(x => t.ids.has(x.item.id)).flatMap(x => x.idx); setPointSel(new Set(cis.flatMap(ci => g.contours[ci].map((_, pi) => keyOf(ci, pi))))); }, [g]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** An outline changed by hand on the canvas, with what is asked to follow every such change (Keep curves even, Keep the outline tidy). */
+  const commitByHand = (was, next, label) => { const out = pen ? next : settled(was, next, { even: aids.even, neat: aids.neat, upm: project.upm }); if (out !== next) setPointSel(sel => pickAgain(next, out, sel)); commitOutline(out, label); };
   const commitSized = (next, live, m, turn, label) => {
     if (!live.ids.size || !m || (m[0] * m[3] - m[1] * m[2]) <= 0) { commitOutline(next, label); return; }
     loadPathOps().then(() => {
@@ -998,6 +1013,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const middleOf = (st, dLo = 0, dHi = 0) => { const m = (st.lo + dLo + st.hi + dHi) / 2; return st.axis === 'x' ? { x: m, y: st.at } : { x: st.at, y: m }; };
   const widenStem = (w) => { if (pickedStem) commitStem(setStemWidth(stemLines, pickedStem, w), `Stem ${r(w)}`, middleOf(pickedStem)); };
 
+  /** Where the nib ladder stands: at the margin, or where it was dragged to. */
+  const ladderHome = (v) => (Number.isFinite(v.ladderX) ? { x: v.ladderX, y: v.ladderY || 0 } : { x: -v.nib * 2.5, y: 0 });
+  const onLadder = (L) => { if (mode !== 'draw' || !act || !display.writing?.on || !['points', 'select', 'hand', 'measure'].includes(tool)) return null; const v = guidesOf(display.writing, project.upm); if (!v.ladder) return null; const at = ladderHome(v); const pad = (L.touch ? 10 : 2) / s; return L.gx >= at.x - pad && L.gx <= at.x + 2 * v.nib + pad && L.gy >= at.y - v.down * v.nib - pad && L.gy <= at.y + v.up * v.nib + pad ? { v, at } : null; };
   const onDown = (e) => {
     // the button on the side of a pen, with the job it was given (the menu comes by itself, from the browser)
     if (e.pointerType === 'pen' && (e.button === 2 || (e.buttons & 2)) && hands.barrel !== 'menu') {
@@ -1044,6 +1062,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (current === null || !g) return;
     if (!act) { toast(tr('“{n}” is not in this text, so it can’t be drawn on here. Pick a letter of the text, or put /? in it.', { n: g.name }), { id: 'not-here' }); return; }
+    // the nib ladder: taken along over the drawing, to count with
+    { const lad = tool === 'hand' ? null : onLadder(L); if (lad && !pointAt(L)) { drag.current = { kind: 'ladder', start: L, at: lad.at, v: lad.v }; return; } }
     // guides: drag one to move it; drop it on a ruler to remove it
     if (['select', 'points', 'image', 'anchor'].includes(tool) && act) {
       const gh = guideAt(L);
@@ -1108,6 +1128,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const near = contours.length ? nearestSegment(masked(contours, toolSet), L.gx, L.gy) : null;
       // Contour: a curve is bent by a drag on the curve itself; Alt pulls a curve out of a straight stretch (a click with Alt: as it was, the stretch gets handles)
       const bend = tool === 'points' && near && near.dist * s <= HIT && !e.shiftKey && (near.seg.kind !== 'line' || e.altKey) ? nearestOnOutline(g.contours, { x: L.gx, y: L.gy }, HIT / s + 1, new Set([near.ci])) : null;
+      if (bend && (e.ctrlKey || e.metaKey) && near.seg.kind !== 'line') {
+        const of = tensionLines(g.contours, new Set([keyOf(bend.ci, bend.i), keyOf(bend.ci, (bend.i + 1) % g.contours[bend.ci].length)]), { most: 9 }).find(q => q.ci === bend.ci && q.i === bend.i); setPointSel(new Set(near.seg.pts.filter((_, k) => k === 0 || k === near.seg.pts.length - 1).map(pi => keyOf(near.ci, pi))));
+        if (of) { drag.current = { kind: 'tension', start: L, line: of, base: g.contours }; return; }
+      }
       if (bend) {
         const ends = new Set([near.seg.pts[0], near.seg.pts[near.seg.pts.length - 1]].map(pi => keyOf(near.ci, pi))); setPointSel(ends);
         drag.current = { kind: 'curve', start: L, ...bend, base: g.contours, near: near.seg.kind === 'line' ? near : null }; return;
@@ -1252,7 +1276,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     strokeOn.set(false);
     const d = drag.current; drag.current = null; stopHold();
     shapeEdit.set(null);
-    [setRulerDraft, setSnapGuide, setDraft, setSpaceDraft, setKernDraft, setMarquee, setShape, setWarpNodes, setImgDraft, setGuideDraft, setAnchorDraft, setLasso].forEach(clear => clear(null));
+    [setRulerDraft, setSnapGuide, setDraft, setSpaceDraft, setKernDraft, setMarquee, setShape, setWarpNodes, setImgDraft, setGuideDraft, setAnchorDraft, setLadderDraft, setLasso].forEach(clear => clear(null));
     ink.set({ stroke: null, mark: null }); says.set(null); closing.set(null); going.set(null);
     if (d?.kind === 'knife' || d?.kind === 'measure') setLine(null);
     if (d?.kind === 'bend' || d?.kind === 'again' || d?.kind === 'width' || d?.kind === 'rub') setBent(null);
@@ -1419,7 +1443,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const pointerCancel = (e) => { stillGoes(); taps.current = null; guard.current = guardCancel(guard.current, e.pointerId); if (!letGo(e) && drag.current) cancelDrag(); };
 
   const onMove = (e) => {
-    const L = local(e);
+    const L = local(e); const free = !!drag.current && (e.ctrlKey || e.metaKey) && !(tool === 'pen'); if (free !== snapOff.current) { snapOff.current = free; if (free) setSnapGuide(null); }
     onStatus?.({ x: r(L.gx), y: r(L.gy) });
     if (!drag.current) nearRuler(L, e);
     setCursorAt({ sx: L.sx, sy: L.sy, touch: L.touch, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, turn: tool === 'brush' ? handOf(e).turn : undefined }); showRing();
@@ -1428,6 +1452,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy });
     if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
     if (d.kind === 'lasso') { setLasso([...d.pts]); return; } // (its places: `sample`)
+    if (d.kind === 'ladder') { const x = d.at.x + L.gx - d.start.gx; const y = d.at.y + L.gy - d.start.gy; const line = snap && !snapOff.current ? lines.find(l => Math.abs(l.y - y) < 6 / s) : null; setLadderDraft({ x: r(x), y: line ? line.y : r(y) }); return; } // (its foot meets the font's lines)
     if (d.kind === 'guide') {
       const gone = d.axis === 'y' ? L.sy < 18 : L.sx < 18;
       const to = snapPoint(L.gx, L.gy, null, d);
@@ -1600,9 +1625,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       // the last point of a shape being drawn takes its open handle along
       const n = pen && d.base[pen.ci]?.length; const was = n && d.base[pen.ci][n - 1]; const now = n && draft?.[pen.ci]?.[n - 1];
       if (was && now && pen.handle && (was.x !== now.x || was.y !== now.y)) { const h = { x: pen.handle.x + now.x - was.x, y: pen.handle.y + now.y - was.y }; setPen({ ...pen, handle: h, handles: { ...pen.handles, [n]: h } }); }
-      if (draft) commitOutline(draft, pointSel.size === 1 ? 'Moved a point' : 'Moved points');
+      if (draft) commitByHand(d.base, draft, pointSel.size === 1 ? 'Moved a point' : 'Moved points');
       return;
     }
+    if (d.kind === 'ladder') { const to = ladderNow.current; setLadderDraft(null); if (to) onDisplay?.('writing', { ...display.writing, ladderX: to.x, ladderY: to.y }); return; }
     if (d.kind === 'guide') {
       const gd = guideDraftNow.current; setGuideDraft(null);
       if (!gd || (gd.v === undefined && !gd.gone)) return;
@@ -1637,10 +1663,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'ruler') { rulerDone(); return; }
     if (d.kind === 'shapeedit') { shapeEdit.set(null); if (d.next) putShape(d.item, d.next, d.id === 'turn' ? 'Turned a shape' : d.id === 'size' ? 'Sized a shape' : 'Changed a shape'); else setDraft(null); return; }
-    if (d.kind === 'tension') { const made = draftNow.current; if (made) commitOutline(made, 'Changed the tension of a curve'); return; }
+    if (d.kind === 'tension') { const made = draftNow.current; if (made) commitByHand(d.base, made, 'Changed the tension of a curve'); return; }
     if (d.kind === 'curve') {
       const made = draftNow.current;
-      if (made) { setPointSel(sel => pickAgain(d.base, made, sel)); commitOutline(made, d.near ? 'Pulled a curve out of a line' : 'Bent a curve'); } else if (d.near) bendSegment(d.near);
+      if (made) { setPointSel(sel => pickAgain(d.base, made, sel)); commitByHand(d.base, made, d.near ? 'Pulled a curve out of a line' : 'Bent a curve'); } else if (d.near) bendSegment(d.near);
       return;
     }
     if (d.kind === 'slide') { const made = draftNow.current; if (made) { setPointSel(new Set([d.to || d.key])); commitOutline(made, 'Slid a point along its curve'); } return; }
@@ -1804,6 +1830,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const waysOpen = ways?.gid === current ? ways.open : empty && !img && ['points', 'select'].includes(tool);
   const closeWays = useCallback(() => setWays({ gid: current, open: false }), [current]);
   const begin = (go) => { closeWays(); go?.(); };
+  const tensionKept = useRef(null); // a curve's tension, copied to give to others
   const openMenu = (e) => {
     e.preventDefault(); if (e.nativeEvent.pointerType === 'pen' && hands.barrel !== 'menu') return;
     if (mode !== 'draw' || !g || !act) return;
@@ -1822,7 +1849,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const lives = plainHand && !key && !stroke && (shapeTool || !onSeg) ? shapeUnder(g, { x: L.gx, y: L.gy }) : null; const live = lives && (!pick || pick.has(lives.ci)) ? lives : null;
     const body = !key && !onSeg && !stroke && !live && !g.components?.length ? shapeAt(masked(contours, pick), L.gx, L.gy) : [];
     let rows = []; const cmd = (label, id, off = false) => [label, () => onCommand?.(id), off];
-    const line = !key && !onSeg ? guideAt(L, true) : null;
+    const bendAt = onSeg && near.seg.kind !== 'line' ? nearestOnOutline(g.contours, { x: L.gx, y: L.gy }, HIT / s + 1, new Set([near.ci])) : null; const tensionHere = bendAt ? tensionAt(g.contours, bendAt) : null;
+    const line = !key && !onSeg ? guideAt(L, true) : null; const laidHere = !key && !line && aids.rulers ? nearestEdge(rulers, { x: L.gx, y: L.gy }, reachOf(L, 8, 18) / s)?.ruler || null : null;
     if (line) {
       const list = line.list === 'glyph' ? glyphGuides : fontGuides; const gd = list[line.i];
       const put = (next, label) => (line.list === 'glyph' ? apply((p) => setMeta(p, [current], { guides: next }), label) : apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), label));
@@ -1872,6 +1900,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       rows = [
         ['Add a point here', () => { if (!addOnOutline(L)) { const res = insertPoint(g.contours, near.ci, near.seg, near.t); setPointSel(new Set([res.key])); commitOutline(res.contours, 'Added a point'); } }],
         [near.seg.kind === 'line' ? 'Make it a curve' : 'Make it straight', () => bendSegment(near)],
+        ...(tensionHere !== null ? [[tr('Copy the tension of this curve ({n}%)', { n: r(tensionHere * 100) }), () => { tensionKept.current = tensionHere; onSay?.(tr('Copied')); }]] : []), ...(tensionHere !== null && tensionKept.current !== null ? [[tr('Give it the copied tension ({n}%)', { n: r(tensionKept.current * 100) }), () => { const next = giveTension(g.contours, bendAt, tensionKept.current, pointSel); if (next) commitOutline(next, 'Matched the tension of a curve'); else toast(tr('This curve has that tension already.'), { id: 'tension' }); }]] : []),
         ['Select the contour', () => setPointSel(new Set(g.contours[near.ci].map((_, pi) => keyOf(near.ci, pi))))],
         ['Reverse the contour', () => { const next = g.contours.map((c, i) => (i === near.ci ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, 'Reversed'); }],
         '-', cmd('Simplify…', 'simplify'), cmd('Tidy the curves', 'tidy'), cmd('Add points at extremes', 'extremes'), cmd('Harmonise curves', 'harmonize'), '-',
@@ -1883,6 +1912,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (part.length) rows.push([tr('Copy this part of “{n}”', { n: kin.ch }), () => { if (g.components?.length || refuse()) return; const cs = resolveContours(project, kin.gid); setPointSel(new Set()); commitOutline(own => [...own, ...part.map(i => cs[i].map(p => ({ ...p })))], tr('Copied a part of {n}', { n: kin.ch })); }]);
       if (kins.length > 1) rows.push([tr('Show “{n}” behind it instead', { n: kins[(kinAt + 1) % kins.length].ch }), () => setKinAt(n => n + 1)]);
       if (part.length || kins.length > 1) rows.push('-');
+    }
+    if (laidHere) {
+      const it = laidHere; const put = (next, label) => saveRulers(laid.map(q => (q.id === it.id ? next : q)), label);
+      rows = [['Move or change the ruler', () => { onTool?.('ruler'); setRulerPick(it.id); }], [it.lock ? 'Unlock the ruler' : 'Lock the ruler', () => put({ ...it, lock: !it.lock }, it.lock ? 'Unlocked a ruler' : 'Locked a ruler')],
+        ...(it.shape === 'straight' && !it.lock ? [['Lay it level', () => put(setField(it, 'turn', 0), 'Turned a ruler')], ['Stand it upright', () => put(setField(it, 'turn', 90), 'Turned a ruler')], ['Two parallel lines', () => { const two = parallelTo(it, { gap: r(project.upm * 0.08), count: 2 }); if (two) put(two, 'Made parallel lines'); }]] : []),
+        ['Hide the ruler', () => put({ ...it, hide: true }, 'Hid a ruler')], ['Remove the ruler', () => { saveRulers(laid.filter(q => q.id !== it.id), 'Removed a ruler'); setRulerPick(null); }], '-', ...rows];
     }
     rows.push(['Select all', () => setPointSel(keysIn(g.contours, pick)), !g.contours.length],
       ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], '-',
@@ -2318,6 +2353,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const kins = useMemo(() => (display.kin && mode === 'draw' && g && current !== null ? relatedGlyphs(project, current) : []), [display.kin, mode, g, project, current]); const kin = kins.length ? kins[kinAt % kins.length] : null;
   useEffect(() => { setKinAt(0); }, [current]);
+  const kinPts = useMemo(() => (kin ? resolveContours(project, kin.gid).flatMap(c => c.filter(p => p.on)) : []), [kin, project]);
   const kinTold = useRef(false); useEffect(() => { if (display.kin && !kins.length && g && mode === 'draw' && !kinTold.current) { kinTold.current = true; toast(tr('No letter that shares a shape with this one is drawn yet.'), { id: 'kin' }); } }, [display.kin]); // eslint-disable-line react-hooks/exhaustive-deps
   const layerOrder = useMemo(() => (g ? layersOf(g) : []), [g]);
   const layerSay = useMemo(() => (g && hand && layerOrder.filter(l => l.kind === 'ink' || l.kind === 'sketch').length > 1 && (DRAWS.includes(tool) || STROKES.includes(tool)) ? { name: hand.name, kind: hand.kind, why: whyNot(hand), onOpen: () => onCommand?.('show-layers') } : null), [g, hand, layerOrder, tool]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2561,13 +2597,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {act && g && (
             <g>
               {mode === 'draw' && !solid && display.writing?.on && (() => {
-                const v = guidesOf(display.writing, project.upm); const lo = -v.down * v.nib; const hi = v.up * v.nib; const wide = Math.max(g.advance, project.upm * 0.4);
+                const v = guidesOf(display.writing, project.upm); const lo = -v.down * v.nib; const hi = v.up * v.nib; const wide = Math.max(g.advance, project.upm * 0.4); const ladderAt = ladderDraft || ladderHome(v);
                 return (
                   <g transform={tf(act)} className="pointer-events-none">
                     {v.angles && penAngleLines({ x0: 0, y0: lo, x1: wide, y1: hi }, v.angle, v.nib).map((q, k) => <line key={k} x1={q[0]} y1={q[1]} x2={q[2]} y2={q[3]} className="stroke-amber-500/40" strokeWidth={1} vectorEffect="non-scaling-stroke" clipPath="url(#nib-room)" />)}
                     <clipPath id="nib-room"><rect x={0} y={lo} width={wide} height={Math.max(1, hi - lo)} /></clipPath>
-                    {v.ladder && nibLadder(-v.nib * 2.5, v.nib, v.up, v.down).map(q => <rect key={q.n} x={q.x} y={q.y} width={v.nib} height={v.nib} className="fill-amber-500/50" />)}
-                    {v.ladder && [hi, lo].map(y => <line key={y} x1={-v.nib * 2.5} x2={wide} y1={y} y2={y} className="stroke-amber-500" strokeWidth={1} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />)}
+                    {v.ladder && nibLadder(ladderAt.x, v.nib, v.up, v.down).map(q => <rect key={q.n} data-ladder x={q.x} y={q.y + ladderAt.y} width={v.nib} height={v.nib} className="fill-amber-500/50" />)}
+                    {v.ladder && [hi, lo].map(y => <line key={y} x1={Math.min(ladderAt.x, 0)} x2={wide} y1={y + ladderAt.y} y2={y + ladderAt.y} className="stroke-amber-500" strokeWidth={1} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />)}
                     {v.dots && nuqtas(wide + v.nib, 0, v.nib, v.up, v.angle).map((q, k) => <polygon key={k} points={q.map(c => c.join(',')).join(' ')} className="fill-amber-500/50" />)}
                   </g>
                 );
@@ -2579,6 +2615,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {mode === 'draw' && !solid && apartPaths?.map(a => <path key={a.id} d={a.d} transform={tf(act)} className={INK_LOOKS[a.look]} strokeWidth={1.3} strokeDasharray={a.look === 'off' ? '5 3' : undefined} vectorEffect="non-scaling-stroke" />)}
               {mode === 'draw' && !solid && cloud.map((m, k) => <path key={`cl${k}`} d={glyphPath(project, m.gid)} transform={`matrix(${s},0,0,${-s},${SX(act.ox + m.dx)},${SY(act.by + m.dy)})`} className="fill-violet-500/25" />)}
               {mode === 'draw' && !solid && <path d={curPath} transform={tf(act)} fill="none" className="stroke-gray-900 dark:stroke-gray-100" strokeWidth={1.3} vectorEffect="non-scaling-stroke" />}
+              {display.parts && mode === 'draw' && !solid && !g.components?.length && contours.map((c, ci) => (inSet(seen, ci) && c.length > 1 ? <path key={`pt${ci}`} data-part={ci + 1} d={contoursToPath([c], 1)} transform={tf(act)} fill={`hsl(${(ci * 137) % 360} 75% 60%)`} fillOpacity={0.35} className="pointer-events-none" /> : null))}
+              {display.parts && mode === 'draw' && !solid && !g.components?.length && contours.map((c, ci) => { const p = inSet(seen, ci) ? c.find(q => q.on) : null; if (!p) return null; const x = SX(act.ox + p.x) - 13; const y = SY(act.by + p.y) + 13; return <g key={`pn${ci}`} className="pointer-events-none"><circle cx={x} cy={y} r={8} fill={`hsl(${(ci * 137) % 360} 70% 38%)`} /><text x={x} y={y + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} className="fill-white">{ci + 1}</text></g>; })}
               {sketches.over.map(layerArt)}
               {/* its edge on top of the ink, so the parts painted over still show where to go */}
               {showPale && !empty && <text x={SX(act.ox + paleX)} y={SY(act.by)} fontSize={ghostSize(project, ghost) * s} fontFamily={GHOST_FONT} fill="none" className="stroke-brand-500/60 dark:stroke-brand-400/70 pointer-events-none" strokeWidth={1} aria-hidden="true">{ghost}</text>}

@@ -419,7 +419,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   } else if (tool === 'hand') left = <Hint>{t('Drag to move the view.')}</Hint>;
   else if (tool === 'zoom') left = <Hint>{t('Click to zoom in, Alt-click to zoom out.')}</Hint>;
   else if (!sel) {
-    left = <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
+    left = tool === 'points' && contours.length && aids ? <>
+      <label data-aid-even className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('After each change by hand the curve bends alike on both sides of a smooth point')}><input type="checkbox" checked={!!aids.even} onChange={(e) => onAids({ even: e.target.checked })} className="accent-brand-600" />{t('Keep curves even')}</label>
+      <label data-aid-neat className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('After each change by hand needless points and tiny stretches go, and extremes get points; one Undo takes back both')}><input type="checkbox" checked={!!aids.neat} onChange={(e) => onAids({ neat: e.target.checked })} className="accent-brand-600" />{t('Keep the outline tidy')}</label>
+      <Hint>{t('Drag a point or a curve. Ctrl on a curve: rounder or squarer; Ctrl while dragging: no snapping.')}</Hint></> : <Hint>{t('Click a contour or drag around points to select them. Drop a picture here to trace it.')}</Hint>;
   }
 
   // the aids stand beside the canvas (AidStrip). A phone has one button there, which opens the list by name: the same one as under View in the toolbar

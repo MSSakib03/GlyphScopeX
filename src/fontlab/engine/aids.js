@@ -8,12 +8,12 @@ import { stepAngle, tidyLine } from './assist';
 import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
-export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true }; // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
+export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false }; // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
 export const TIDY = ['off', 'gentle', 'exact'];
 /** The choices kept on this device, read back; what is not known is as it begins. */
 export const readAids = (v) => {
   const o = v && typeof v === 'object' ? v : {}; const flag = (k) => (typeof o[k] === 'boolean' ? o[k] : AIDS[k]);
-  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow') };
+  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow'), even: flag('even'), neat: flag('neat') };
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 

@@ -16,7 +16,7 @@ import { keysOfContours, pickedContours } from '../fontlab/engine/canvasOps';
 import { hasOverlaps, loadPathOps } from '../fontlab/engine/pathops';
 import { layerOps } from '../fontlab/engine/layerOps';
 import {
-  layersOf, addLayer, removeLayer, setLayer, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
+  layersOf, addLayer, removeLayer, setLayer, chosenToSketch, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
   copyLayerTo, copyLayerFromMaster, inkOf, newLayers, onGlyph,
 } from '../fontlab/engine/layers';
 import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } from './layerEdit';
@@ -71,6 +71,11 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const set = (l, patch, label, opts) => change(x => setLayer(x, l.id, patch), label, opts);
   const below = (l) => { const i = layers.indexOf(l); return layers.slice(0, i).findLast(x => x.kind === 'ink' || x.kind === 'sketch') || null; };
   const canMerge = (l) => { const b = below(l); return !!b && (b.kind === 'sketch' || b.mode === 'add') && !(l.kind === 'ink' && b.kind === 'sketch'); };
+  const shapesToSketch = (l, move) => {
+    if (move && locked(l)) return; const those = [...new Set([...pointSel].map(k => Number(k.split(':')[0])))].filter(i => i >= l.start && i < l.end && !l.fix.includes(i - l.start)).map(i => i - l.start);
+    if (!those.length) { toast(t('Choose shapes of this layer first.'), { id: 'layer-merge' }); return; }
+    if (change(x => chosenToSketch(x, l.id, those, { move, master }), move ? t('Sent shapes to a sketch') : t('Copied shapes to a sketch'))) setPointSel(new Set());
+  };
   const mergeDown = (l) => {
     const b = below(l); if (!b || locked(l, b)) return;
     withShapes(() => {
@@ -151,7 +156,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
               <button type="button" onClick={pickIt} aria-pressed={at >= 0 ? on : undefined} title={own.length > 1 ? t('Drag to change the order; Alt+Up and Alt+Down with the keyboard') : undefined}
                 onKeyDown={(e) => { const d = e.altKey ? { ArrowUp: -1, ArrowDown: 1 }[e.key] : 0; if (!d) return; e.preventDefault(); e.stopPropagation(); place(k, k + d); e.currentTarget.closest('ul')?.children[k + d]?.querySelector('button')?.focus(); }}
                 className={cn('flex-1 min-w-0 flex items-center gap-2 pl-2 text-left text-xs', off || l.hide ? 'text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-200', ROW)}>
-                <Shape contours={[c]} className={cn('w-6 h-6 shrink-0', hole && 'text-gray-300 dark:text-gray-600', off && 'opacity-40')} />
+                <Shape contours={[c]} within={own} className={cn('w-6 h-6 shrink-0', hole && 'text-gray-400 dark:text-gray-500', off && 'opacity-40')} />
                 <span className="flex-1 truncate">{what}</span><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums pr-1">{c.filter(p => p.on).length}</span>
               </button>
               <span className={extra}>
@@ -175,6 +180,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         <Item onClick={run(() => { change(x => duplicateLayer(x, l.id), t('Duplicated a layer'), { pick: true }); })}>{t('Duplicate')}</Item>
         {l.kind !== 'picture' && <Item disabled={!canMerge(l)} title={canMerge(l) ? undefined : t('There is no layer below that it can become one with.')} onClick={run(() => mergeDown(l))}>{t('Merge down')}</Item>}
         {l.kind === 'ink' && <Item disabled={ink.filter(x => x.out).length < 2} onClick={run(flatten)}>{t('Flatten all')}</Item>}
+        {l.kind === 'ink' && !!pointSel.size && <><Item title={t('The chosen shapes leave the font and stay as a sketch to look at')} onClick={run(() => shapesToSketch(l, true))}>{t('Send the chosen shapes to a sketch')}</Item><Item title={t('The chosen shapes stay, and a copy of them lies in a sketch')} onClick={run(() => shapesToSketch(l, false))}>{t('Copy the chosen shapes to a sketch')}</Item></>}
         {l.kind === 'ink' && <Item title={t('Keep it to look at and draw over; it leaves the font')} onClick={run(() => { if (!locked(l) && change(x => sendToSketch(x, l.id, { master }), t('Sent a layer to the sketches'), { pick: true })) setPointSel(new Set()); })}>{t('Send to sketch')}</Item>}
         {l.kind === 'sketch' && <Item disabled={l.contours.length <= l.open.length} title={t('Its closed shapes become a drawing layer')} onClick={run(() => { if (!locked(l)) change(x => sketchToInk(x, l.id), t('Made a sketch ink'), { pick: true }); })}>{t('Use as ink')}</Item>}
         {l.kind === 'picture' && <Item onClick={run(() => { onPick(current, { pic: l.id }); onTrace(); })}>{t('Trace the picture')}</Item>}

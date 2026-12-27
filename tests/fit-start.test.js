@@ -8,8 +8,11 @@ const make = (picks, scripts, more = {}) => startFont({ family: 'Start', picks, 
 const guides = (p) => p.design?.settings?.guides || [];
 
 describe('a new font starts from its script', () => {
-  it('Bangla and Latin fonts begin with the lines they always had and no guides', async () => {
-    for (const [picks, scripts] of [[['lang:bn'], ['Beng']], [['lang:en'], ['Latn']], [['lang:bn', 'lang:en'], ['Beng', 'Latn']]]) {
+  it('a Bangla font gets the locked lines of its script that its own lines do not show', async () => {
+    const { project } = await make(['lang:bn'], ['Beng']); const l = guides(project); expect(l.length).toBeGreaterThan(0); expect(l.every(g => g.locked && String(g.id).startsWith('script-Beng-') && Number.isFinite(g.y))).toBe(true); expect(new Set(l.map(g => g.y)).size).toBe(l.length);
+  }, 60000);
+  it('Latin fonts begin with the lines they always had and no guides', async () => {
+    for (const [picks, scripts] of [[['lang:en'], ['Latn']]]) {
       const { project, notes } = await make(picks, scripts); expect(guides(project), picks.join()).toEqual([]); expect(notes.join(' ')).not.toMatch(/guide/);
       expect(withStartGuides(project)).toBe(project);
     }
