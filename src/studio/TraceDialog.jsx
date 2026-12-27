@@ -26,6 +26,7 @@ import { keyText } from './commands';
 import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Choice, PictureStage, CropHandles, CornerHandles } from './traceUi';
 import { greyToPng } from './traceCanvas';
+import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 
 const SIDE = 1600; // the most pixels a letter's picture is read at
 const isPicture = (f) => !!f && (/^image\//.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(f.name || ''));
@@ -120,7 +121,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
     }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else setMade(out); });
   }, [prep, crop, auto, level, weight, clean, sharp, smooth, mode]);
 
-  const take = (list) => { const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
+  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { pdfPicture(pdf).then(setFile, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
   const takeRef = useRef(take); useEffect(() => { takeRef.current = take; });
   useEffect(() => {
     if (picture) return undefined;
@@ -249,11 +250,11 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                 <span className="absolute bottom-1.5 left-2 px-1.5 rounded bg-white/90 dark:bg-gray-900/90 text-[11px] text-gray-700 dark:text-gray-200">{t('After')}</span>
               </div>
             )}
-            {prep && !pull && <button type="button" aria-pressed={two} onClick={() => setTwo(v => !v)} className="absolute top-2 right-2 h-8 [@media(pointer:coarse)]:h-10 max-md:h-10 px-2.5 rounded-full border border-gray-300 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 text-xs font-medium text-gray-700 dark:text-gray-200 shadow-sm">{two ? t('One picture') : t('Before and after')}</button>}
             {(preparing || tracing) && prep && <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/90 dark:bg-gray-900/90 text-[11px] text-brand-700 dark:text-brand-300 shadow-sm">{t('Working…')}</span>}
           </div>
 
           <div className="md:w-[21.5rem] shrink-0 flex-1 md:flex-none min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-4">
+            {prep && !pull && <button type="button" aria-pressed={two} onClick={() => setTwo(v => !v)} className="w-full h-8 [@media(pointer:coarse)]:h-10 max-md:h-10 px-2.5 rounded-lg border border-gray-300 dark:border-gray-700 text-xs font-medium text-gray-700 dark:text-gray-200">{two ? t('One picture') : t('Before and after, below each other')}</button>}
             {quality?.reason && <Note>{t('This picture may trace badly.')} {t(quality.reason)}{quality.problems.length > 1 ? ` ${quality.problems.slice(1).map(q => t(q.text)).join(' ')}` : ''}</Note>}
             <Step n={1} title={t('Straighten')} hint={found ? t('The writing was found turned by {d}° and was set level.', { d: Math.abs(found).toFixed(1) }) : t('Turn the picture until the writing lies level, and pull the dotted frame in to the letter.')}>
               {pull ? (
@@ -311,7 +312,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
           </div>
         </div>
       )}
-      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; take(f); }} />
+      <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; take(f); }} />
     </TraceShell>
   );
 };

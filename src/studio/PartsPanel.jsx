@@ -13,6 +13,8 @@ import { resolveContours } from '../fontlab/engine/project';
 import { pickedContours, appendContours, partOrigin, fitSvgToFont, fitSvgToSpan, spansFor } from './toolHelpers';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import GlyphThumb from './GlyphThumb';
+import { readPdf } from '../fontlab/engine/pdfRead';
+import { PDF_ACCEPT, isPdf, pdfTrouble } from './pdfFile';
 import { fieldCls, labelCls } from './styles';
 import { IconBtn } from './ui';
 import { readyParts, turnPart } from './readyParts';
@@ -86,7 +88,14 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
   const spans = useMemo(() => (asking ? [...spansFor(project, g.unicodes[0]), { id: 'as', name: 'As it came' }] : []), [asking, project, g]); const chosen = spans[span] || spans[0];
   const fitted = useMemo(() => (!asking ? [] : chosen.id === 'as' ? fitSvgToFont(project, asking.found) : fitSvgToSpan(project, asking.found, chosen)), [asking, chosen, project]);
   const bring = () => { apply((p) => appendContours(p, current, fitted), 'Imported SVG'); toast.success(`${plural(fitted.length, 'contour')} added.${asking.background ? ' The background was left out.' : ''}`); setAsk(null); setSpan(0); };
-  const readFile = async (file) => { if (file) addSvg(await file.text()); };
+  const readFile = async (file) => {
+    if (!file) return; if (!isPdf(file)) { addSvg(await file.text()); return; } if (!g) { toast(t('Open a glyph to place a part in it.')); return; }
+    try {
+      const pages = await readPdf(new Uint8Array(await file.arrayBuffer())); const drawn = pages.map((p, i) => ({ ...p, no: i + 1 })).filter(p => p.contours.length);
+      if (!drawn.length) { toast.error(pages.some(p => p.pictures.length) ? t('This PDF holds a scan, not shapes. Open it with “Place a picture to trace” or “Trace a sheet of letters”.') : t(pdfTrouble(pages)), { duration: 7000 }); return; }
+      setSpan(0); setAsk({ found: drawn[0].contours, background: false, gid: current, pages: drawn.length > 1 ? drawn : null, page: 0 });
+    } catch (err) { toast.error(err?.message || t('That PDF could not be read.')); }
+  };
 
   return (
     <div className="space-y-3">
@@ -132,11 +141,11 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
       </div>
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
-        <span className={labelCls}>{t('SVG drawing')}</span>
+        <span className={labelCls}>{t('A drawing from another program')}</span>
         <div className="flex gap-1.5">
-          <Button size="xs" variant="secondary" onClick={() => fileRef.current?.click()} disabled={!g}><FileUp size={12} /> {t('Import SVG')}</Button>
+          <Button size="xs" variant="secondary" onClick={() => fileRef.current?.click()} disabled={!g}><FileUp size={12} /> {t('Import SVG or PDF')}</Button>
           <Button size="xs" variant={pasting ? 'secondary' : 'ghost'} onClick={() => setPasting(v => !v)} disabled={!g} aria-pressed={pasting}><ClipboardPaste size={12} /> {t('Paste SVG')}</Button>
-          <input ref={fileRef} type="file" accept=".svg,image/svg+xml" className="hidden" onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={fileRef} type="file" accept={`.svg,image/svg+xml,${PDF_ACCEPT}`} className="hidden" onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
         {pasting && (
           <div className="space-y-1.5">
@@ -149,6 +158,7 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
         )}
         {asking && (
           <div role="group" aria-label={t('Which lines the drawing spans')} data-svg-span className="rounded-lg border border-brand-300 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-2 space-y-2">
+            {asking.pages && <label className="flex items-center gap-2 text-xs text-gray-800 dark:text-gray-100">{t('Page')}<select value={asking.page} onChange={e => { const page = Number(e.target.value); setAsk({ ...asking, page, found: asking.pages[page].contours }); }} className={cn(fieldCls, '!w-20 max-md:h-10 [@media(pointer:coarse)]:h-10')}>{asking.pages.map((p, i) => <option key={p.no} value={i}>{p.no}</option>)}</select></label>}
             <p className="text-xs font-medium text-gray-800 dark:text-gray-100">{t('From which line to which does it reach?')}</p>
             <svg viewBox={`0 ${-project.hhea.ascender * 1.05} ${Math.max(project.upm * 0.9, (exactBounds(fitted)?.xMax || 0) + project.upm * 0.06)} ${(project.hhea.ascender - project.hhea.descender) * 1.1}`} className="w-full h-28 bg-white dark:bg-gray-950 rounded" role="img" aria-label={t('How it will stand')}>{[0, ...(chosen.top ? [chosen.top, chosen.bottom] : [])].map((y, i) => <line key={i} x1={-9999} x2={9999} y1={-y} y2={-y} strokeWidth={project.upm / 160} className={y ? 'stroke-brand-400' : 'stroke-gray-400'} />)}<path d={contoursToPath(fitted, 1)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" /></svg>
             <div className="flex flex-col gap-1" role="radiogroup" aria-label={t('Lines')}>{spans.map((s, i) => <label key={s.id} className="flex items-center gap-2 text-xs text-gray-800 dark:text-gray-100 [@media(pointer:coarse)]:min-h-10"><input type="radio" name="svg-span" checked={s === chosen} onChange={() => setSpan(i)} className="accent-brand-600" />{t(s.name)}{i === 0 && <span className="text-[10px] text-gray-500 dark:text-gray-400">{t('likely')}</span>}</label>)}</div>
