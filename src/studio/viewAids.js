@@ -1,13 +1,14 @@
 // What the canvas can show beside the letter itself: each aid with a name, one line that says what it is for, and
 // whether it is on when nothing was chosen. One list for the "View" button of the toolbar, the sheet of a phone and the strip of icons at the canvas's right edge.
 
-import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
+import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
 
 /** { key (of the window's `display`), name, about, on: the default, group: where it stands in the strip } */
 export const VIEW_AIDS = [
   { key: 'points', name: 'Points', icon: Spline, about: 'The points and handles of the outline.', on: true },
   { key: 'fill', name: 'Filled letter', icon: PaintBucket, about: 'The letter filled in, as it prints. Off: only its outline.', on: true },
   { key: 'ghost', name: 'Pale letter', icon: Type, about: 'A pale letter of another font behind yours, to draw over.', on: true },
+  { key: 'kin', name: 'Related letter', icon: Users, about: 'A letter of your own font with a shape in common, pale behind this one: n behind h, ব behind র. Right-click it to copy a part or to see another.', on: false },
   { key: 'metrics', name: 'Metric lines', icon: AlignVerticalSpaceAround, about: 'The baseline, the heights and the two sides of the letter.', on: true },
   { key: 'rulers', name: 'Rulers', icon: Ruler, about: 'The rulers with numbers along the edges of the window.', on: true },
   { key: 'stems', name: 'Stem under the pointer', icon: MoveHorizontal, about: 'The thickness of the stroke under the pointer, in units.', on: true },

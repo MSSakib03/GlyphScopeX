@@ -4,13 +4,14 @@
 // list. An INK layer is a named run of that list, so a layer adds only where its run ends. `glyph.meta.layers`
 // holds the records, bottom first:
 //
-//   { id, kind: 'ink', name, n, hide?, hid?: [number in the run], lock?, out?: false, mode?: 'cut' | 'keep', tint?, strokes? }
+//   { id, kind: 'ink', name, n, hide?, hid?: [number in the run], fix?: [number in the run], lock?, out?: false, mode?: 'cut' | 'keep', tint?, strokes? }
 //   { id, kind: 'sketch', name, contours?: packed, open?: [index], live?: recipes, opacity?, tint?, hide?, lock? }
 //   { id, kind: 'picture', name, src | pic, x, y, w, h, opacity?, hide?, lock? }
 //   { id, kind: 'guides', hide?, lock? }
 //
 // `hid` are the shapes of the layer that are hidden one by one. Like a hidden layer they are only out of sight: they
-// stay in the font. They are followed wherever the contours go (commit, followLayersIn).
+// stay in the font. `fix` are the shapes that are locked one by one: seen, and taken hold of by nothing. Both are followed
+// wherever the contours go (commit, followLayersIn).
 //
 // A sketch keeps contours of its own (packed as in the saved outline, open lines allowed, see `open`) and is
 // never part of the font. A glyph without `meta.layers` is one ink layer, as it always was.
@@ -71,8 +72,8 @@ const pictureView = (l, data, hide, lock) => ({
   ...less(data, ['id', 'kind', 'name', 'hide', 'lock', 'hidden', 'locked']),
   id: l.id, kind: 'picture', name: l.name || LAYER_NAMES.picture, opacity: Number.isFinite(data.opacity) ? clamp(data.opacity, 0, 1) : PICTURE_OPACITY, hide: !!hide, lock: !!lock,
 });
-const hidIn = (l, n) => (Array.isArray(l.hid) ? [...new Set(l.hid)].filter(k => Number.isInteger(k) && k >= 0 && k < n).sort((a, b) => a - b) : []);
-const inkView = (l, n) => ({ hid: hidIn(l, n), id: l.id, kind: 'ink', name: l.name || LAYER_NAMES.ink, n, hide: !!l.hide, lock: !!l.lock, out: l.out !== false, mode: MODES.includes(l.mode) ? l.mode : 'add', tint: l.tint || null, strokes: !!l.strokes });
+const numbersIn = (list, n) => (Array.isArray(list) ? [...new Set(list)].filter(k => Number.isInteger(k) && k >= 0 && k < n).sort((a, b) => a - b) : []);
+const inkView = (l, n) => ({ hid: numbersIn(l.hid, n), fix: numbersIn(l.fix, n), id: l.id, kind: 'ink', name: l.name || LAYER_NAMES.ink, n, hide: !!l.hide, lock: !!l.lock, out: l.out !== false, mode: MODES.includes(l.mode) ? l.mode : 'add', tint: l.tint || null, strokes: !!l.strokes });
 
 /**
  * The layers of a glyph, bottom first: always a full list, made up for a glyph that has none of its own
@@ -127,10 +128,11 @@ export const layerAt = (g, ci) => layersOf(g).find(l => l.kind === 'ink' && ci >
 /** Whether a layer can be drawn in and changed: shown, not locked, ink or sketch. */
 export const canDrawOn = (l) => !!l && !l.hide && !l.lock && (l.kind === 'ink' || l.kind === 'sketch');
 const inSight = (l) => (l.hid.length ? range(l.start, l.end).filter(i => !l.hid.includes(i - l.start)) : range(l.start, l.end));
+const inReach = (l) => (l.fix.length ? inSight(l).filter(i => !l.fix.includes(i - l.start)) : inSight(l));
 /** The contours (numbers in `glyph.contours`) of ink layers that are shown, without the shapes hidden one by one. */
 export const shownContours = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' && !l.hide ? inSight(l) : []));
-/** The contours the pointer may take hold of: those of ink layers that are shown and not locked. */
-export const pickable = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' && !l.hide && !l.lock ? inSight(l) : []));
+/** The contours the pointer may take hold of: those of ink layers that are shown and not locked, without the shapes hidden or locked one by one. */
+export const pickable = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' && !l.hide && !l.lock ? inReach(l) : []));
 /** The layers of `after` that `before` did not have: what an edit just made. */
 export const newLayers = (before, after) => { const had = new Set(layersOf(before).map(l => l.id)); return layersOf(after).filter(l => !had.has(l.id)).map(l => l.id); };
 
@@ -143,7 +145,7 @@ const recordsOf = (layers, m) => {
   let background; let image; let sketches = 0; let pictures = 0;
   const recs = layers.map((l) => {
     const flags = { ...(l.hide && { hide: true }), ...(l.lock && { lock: true }) };
-    if (l.kind === 'ink') return { id: l.id, kind: 'ink', name: l.name, n: l.n, ...flags, ...(l.hid?.length && { hid: l.hid }), ...(l.out === false && { out: false }), ...(l.mode === 'cut' || l.mode === 'keep' ? { mode: l.mode } : {}), ...(l.tint && { tint: l.tint }), ...(l.strokes && { strokes: true }) };
+    if (l.kind === 'ink') return { id: l.id, kind: 'ink', name: l.name, n: l.n, ...flags, ...(l.hid?.length && { hid: l.hid }), ...(l.fix?.length && { fix: l.fix }), ...(l.out === false && { out: false }), ...(l.mode === 'cut' || l.mode === 'keep' ? { mode: l.mode } : {}), ...(l.tint && { tint: l.tint }), ...(l.strokes && { strokes: true }) };
     if (l.kind === 'guides') return { id: l.id, kind: 'guides', ...flags };
     if (l.kind === 'sketch') {
       const first = !sketches++; if (first && l.contours.length) background = l.contours;
@@ -207,13 +209,15 @@ const put = (g, layers, { made = null, meta: patch = null, inPlace = false } = {
 
 /** The contours (numbers in `glyph.contours`) that are hidden one by one, whatever their layer. */
 export const hiddenShapes = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' ? l.hid.map(k => l.start + k) : []));
+/** …and those that are locked one by one. */
+export const lockedShapes = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' ? l.fix.map(k => l.start + k) : []));
 
 // A glyph's layers being changed: copies of what `layersOf` gives, an ink layer with its `run` as entries of a plan
 const workOf = (g) => layersOf(g).map(l => (l.kind === 'ink' ? { ...l, run: range(l.start, l.end) } : { ...l }));
 const find = (work, id) => work.findIndex(l => l.id === id);
 const commit = (g, work, { master = '', meta = null } = {}) => {
-  const out = new Set(hiddenShapes(g)); // a hidden shape stays hidden wherever it goes, and so does its copy
-  work.forEach((l) => { if (l.kind === 'ink') l.hid = out.size ? l.run.flatMap((e, k) => (out.has(typeof e === 'number' ? e : e.dup ?? e.from) ? [k] : [])) : []; });
+  // a hidden (or locked) shape stays so wherever it goes, and so does its copy
+  [['hid', hiddenShapes(g)], ['fix', lockedShapes(g)]].forEach(([key, those]) => { const out = new Set(those); work.forEach((l) => { if (l.kind === 'ink') l[key] = out.size ? l.run.flatMap((e, k) => (out.has(typeof e === 'number' ? e : e.dup ?? e.from) ? [k] : [])) : []; }); });
   const plan = work.flatMap(l => (l.kind === 'ink' ? l.run : []));
   const still = plan.length === g.contours.length && plan.every((e, i) => e === i);
   const inPlace = plan.length === g.contours.length && plan.every((e, i) => e === i || e.from === i);
@@ -301,7 +305,13 @@ export const setLayer = (g, id, patch) => {
 export const hideShapes = (g, id, which, hide = true) => {
   const l = layerOf(g, id); if (l?.kind !== 'ink') return g;
   const set = new Set(l.hid); (which || range(0, l.n)).forEach((k) => { if (hide) set.add(k); else set.delete(k); });
-  return put(g, layersOf(g).map(x => (x.id === id ? { ...x, hid: hidIn({ hid: [...set] }, l.n) } : x)));
+  return put(g, layersOf(g).map(x => (x.id === id ? { ...x, hid: numbersIn([...set], l.n) } : x)));
+};
+/** Lock shapes of an ink layer one by one, or unlock them: they are drawn as before, and nothing takes hold of them. */
+export const lockShapes = (g, id, which, lock = true) => {
+  const l = layerOf(g, id); if (l?.kind !== 'ink') return g;
+  const set = new Set(l.fix); (which || range(0, l.n)).forEach((k) => { if (lock) set.add(k); else set.delete(k); });
+  return put(g, layersOf(g).map(x => (x.id === id ? { ...x, fix: numbersIn([...set], l.n) } : x)));
 };
 export const renameLayer = (g, id, name) => setLayer(g, id, { name });
 
@@ -590,19 +600,19 @@ export const inOneLayer = (g) => (Array.isArray(g?.meta?.layers) && g.meta.layer
  */
 export const followLayersIn = (was, now) => {
   const res = followRuns(was, now);
-  return !was || res.reset || was.meta?.layers !== now?.meta?.layers || was.contours === now.contours ? res : { ...res, glyph: stayHidden(was, now, res.glyph) };
+  return !was || res.reset || was.meta?.layers !== now?.meta?.layers || was.contours === now.contours ? res : { ...res, glyph: stayMarked(was, now, stayMarked(was, now, res.glyph, 'hid', hiddenShapes), 'fix', lockedShapes) };
 };
-/** After an edit that does not know layers: the shapes that were hidden are still hidden, found by being the same ones, or by their place when each was changed where it stood. */
-const stayHidden = (was, now, g) => {
-  const out = new Set(hiddenShapes(was)); if (!out.size) return g;
+/** After an edit that does not know layers: the shapes that were hidden (or locked) still are, found by being the same ones, or by their place when each was changed where it stood. */
+const stayMarked = (was, now, g, key, listed) => {
+  const out = new Set(listed(was)); if (!out.size) return g;
   const at = new Map(was.contours.map((c, i) => [c, i])); const same = now.contours.length === was.contours.length; const there = new Set(now.contours);
   const hidden = new Set(now.contours.filter((c, i) => (at.has(c) ? out.has(at.get(c)) : same && !there.has(was.contours[i]) ? out.has(i) : was.contours.some((o, j) => out.has(j) && samePoints(o, c)))));
   let start = 0; let changed = false;
   const layers = g.meta.layers.map((l) => {
     if (l?.kind !== 'ink') return l;
     const hid = range(0, l.n).filter(k => hidden.has(g.contours[start + k])); start += l.n;
-    if (hid.join() === (l.hid || []).join()) return l;
-    changed = true; return { ...less(l, ['hid']), ...(hid.length && { hid }) };
+    if (hid.join() === (l[key] || []).join()) return l;
+    changed = true; return { ...less(l, [key]), ...(hid.length && { [key]: hid }) };
   });
   return changed ? { ...g, meta: { ...g.meta, layers } } : g;
 };
@@ -684,7 +694,7 @@ const sameRun = (a, la, b, lb) => la.n === lb.n && range(0, la.n).every(k => sam
 const differs = (a, la, b, lb) => {
   if (la.kind !== lb.kind) return true;
   if (la.kind === 'ink') {
-    if (['name', 'hide', 'lock', 'out', 'mode', 'tint', 'strokes'].some(k => la[k] !== lb[k]) || la.hid.join() !== lb.hid.join() || !sameRun(a.contours, la, b.contours, lb)) return true;
+    if (['name', 'hide', 'lock', 'out', 'mode', 'tint', 'strokes'].some(k => la[k] !== lb[k]) || la.hid.join() !== lb.hid.join() || la.fix.join() !== lb.fix.join() || !sameRun(a.contours, la, b.contours, lb)) return true;
     const [ma, mb] = [listsOf(a), listsOf(b)];
     return Object.keys(ma).some(name => name && mb[name] && !sameRun(ma[name], la, mb[name], lb));
   }

@@ -74,7 +74,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *            `lines` ([{ pts, raw }]): the lines to paint when they are not the hand's own (`grow` false: straight, on a ruler, tidy, mirrored)
  *   ring     { kind: 'brush'|'eraser', sx, sy, size, brush?, turn?, held? }
  *   marquee  { x0, y0, x1, y1 } on screen;  lasso  [{ x, y }] on screen
- *   guide    { x, y } in units, either may be null
+ *   guide    { x, y } in units, either may be null; nx, ny: the names of the lines, said beside the pointer (`at`, in units)
  *   mark     { x, y, on } in units: the end of a stroke that can be gone on with (`on`: the pointer is near enough)
  *   dots     [{ x, y }] in units: corners the hand planted by resting
  *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
@@ -145,6 +145,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       if (S.guide.x !== null && S.guide.x !== undefined) { const x = X(S.guide.x); g.moveTo(x, 0); g.lineTo(x, h); overBox = grow(grow(overBox, x, 0, 1), x, h, 1); }
       if (S.guide.y !== null && S.guide.y !== undefined) { const y = Y(S.guide.y); g.moveTo(0, y); g.lineTo(w, y); overBox = grow(grow(overBox, 0, y, 1), w, y, 1); }
       g.stroke();
+      if (S.guide.at) { g.font = '600 11px "IBM Plex Sans", sans-serif'; g.fillStyle = c.guide; [[S.guide.ny, S.guide.y != null ? X(S.guide.at.x) + 16 : 0, Y(S.guide.y ?? 0) - 5], [S.guide.nx, X(S.guide.x ?? 0) + 5, Y(S.guide.at.y) + 30]].forEach(([say, x, y]) => { if (!say) return; const wide = g.measureText(say).width; const at = Math.min(x, w - wide - 6); g.fillText(say, at, y); overBox = grow(grow(overBox, at, y - 12, 2), at + wide, y + 4, 2); }); }
     }
     if (S.lasso?.length) {
       g.beginPath(); S.lasso.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); overBox = grow(overBox, q.x, q.y, 1); }); g.closePath();

@@ -12,7 +12,7 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { resolveContours } from '../fontlab/engine/project';
-import { keepVersion, versionsOf, restoreVersion, renameVersion, dropVersion, nextVersionName, versionShown, versionDiff, MAX_VERSIONS } from '../fontlab/engine/versions';
+import { keepVersion, versionsOf, restoreVersion, renameVersion, dropVersion, nextVersionName, versionShown, versionDiff, MAX_AUTO, MAX_VERSIONS } from '../fontlab/engine/versions';
 import { previewBox, useEscape } from './toolHelpers';
 import GlyphThumb from './GlyphThumb';
 import { Panel } from './ui';
@@ -141,7 +141,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
     <>
       <Panel id="versions" title="Versions" summary={list.length ? t('{n} kept', { n: list.length }) : t('none kept')}>
         <div ref={box} className="space-y-2" data-versions>
-          <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Keep the letter as it is before you try something, and go back to it if the try was no better.')}</p>
+          <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Keep the letter as it is before you try something, and go back to it if the try was no better. The Studio keeps the last {n} states you went on from by itself; name one to keep it for good.', { n: MAX_AUTO })}</p>
           <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); if (!empty) keep(); }}>
             <input value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label={t('Name of the version')} placeholder={t('Before the new bowl')} className={cn(fieldCls, BTN, 'flex-1 min-w-0')} />
             <Button size="xs" type="submit" className={cn(BTN, 'shrink-0')} disabled={empty} title={empty ? t('Nothing is drawn yet') : t('Keep the letter as it is now')}><Check size={13} /> {t('Keep')}</Button>
@@ -157,7 +157,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
                     {naming === v.id
                       ? <input autoFocus defaultValue={v.name} maxLength={60} aria-label={t('Name of the version')} onBlur={e => rename(v, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} className={cn(fieldCls, 'h-7')} />
                       : <div className="text-xs text-gray-900 dark:text-gray-100 truncate" title={v.name}>{v.name}</div>}
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{shownId === v.id ? t('as the letter is now') : when(v.at)}</div>
+                    <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{shownId === v.id ? t('as the letter is now') : when(v.at)}{v.auto && <span data-auto-version> · {t('kept by itself')}</span>}</div>
                   </div>
                   <button type="button" onClick={() => setNaming(v.id)} aria-label={t('Rename {name}', { name: v.name })} title={t('Rename')} className={cn(BTN, 'w-8 [@media(pointer:coarse)]:w-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800')}><Pencil size={13} /></button>
                   <button type="button" onClick={() => restore(v)} disabled={shownId === v.id} aria-label={t('Go back to {name}', { name: v.name })} title={shownId === v.id ? t('The letter is as this version has it') : t('Go back to this version')} className={cn(BTN, 'w-8 [@media(pointer:coarse)]:w-10 shrink-0 inline-flex items-center justify-center rounded-md text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40')}><RotateCcw size={14} /></button>

@@ -159,7 +159,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
         if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text, seen.get(to.text)); p = res.project; gid = res.gid; if (gid < 0) return; }
         if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
-        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im, opacity: 0.4 })); // (a picture layer more: the ones there stay)
+        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im })); // (a picture layer more: the ones there stay)
         if (trace) p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
         last = gid; n++;
       });

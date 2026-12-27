@@ -4,6 +4,7 @@
 // "Drawing".
 
 import React, { useMemo, useRef, useState } from 'react';
+import { chosenOpacity, pictureShown } from './imageLayer';
 import { ChevronDown, ChevronRight, Copy, Eye, EyeOff, ImagePlus, Link2, Lock, MoreHorizontal, PenLine, Pencil, Plus, Ruler, ScanLine, Trash2, Unlock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
@@ -15,7 +16,7 @@ import { keysOfContours, pickedContours } from '../fontlab/engine/canvasOps';
 import { hasOverlaps, loadPathOps } from '../fontlab/engine/pathops';
 import { layerOps } from '../fontlab/engine/layerOps';
 import {
-  layersOf, addLayer, removeLayer, setLayer, hideShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
+  layersOf, addLayer, removeLayer, setLayer, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
   copyLayerTo, copyLayerFromMaster, inkOf, newLayers, onGlyph,
 } from '../fontlab/engine/layers';
 import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } from './layerEdit';
@@ -133,11 +134,13 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
     return (
       <ul className="max-h-64 overflow-y-auto custom-scrollbar">
         {own.map((c, k) => {
-          const i = at + k; const on = at >= 0 && picked.has(i); const hole = at >= 0 && signedArea(c) > 0 && !free.has(i); const off = l.hid?.includes(k); const can = at >= 0 && !l.hide && !l.lock && !off;
+          const i = at + k; const on = at >= 0 && picked.has(i); const hole = at >= 0 && signedArea(c) > 0 && !free.has(i); const off = l.hid?.includes(k); const fast = l.fix?.includes(k); const can = at >= 0 && !l.hide && !l.lock && !off && !fast;
+          const free1 = () => { if (fast) toast(t('This shape is locked.'), { id: 'layer-closed' }); return !fast; };
           const pickIt = (e) => { if (!can) return; const keys = keysOfContours(g.contours, [i]); setPointSel(e.shiftKey || e.ctrlKey || e.metaKey ? (on ? new Set([...pointSel].filter(q => !keys.has(q))) : new Set([...pointSel, ...keys])) : keys); };
           const what = `${hole ? t('Hole') : t('Shape')} ${k + 1}`; const over = shape?.id === l.id && shape.at === k && shape.k !== k;
           const place = (from, to) => { if (to < 0 || to >= own.length || to === from) return; if (editShapes(l, (cs) => { const n = cs.slice(); n.splice(to, 0, ...n.splice(from, 1)); return n; }, t('Changed the order of shapes'))) setPointSel(new Set()); };
           const eye = () => { const was = pointSel; if (change(x => hideShapes(x, l.id, [k], !off), off ? t('Showed a shape') : t('Hid a shape')) && !off && at >= 0) { const keys = keysOfContours(g.contours, [i]); setPointSel(new Set([...was].filter(q => !keys.has(q)))); } };
+          const bolt = () => { const was = pointSel; if (change(x => lockShapes(x, l.id, [k], !fast), fast ? t('Unlocked a shape') : t('Locked a shape')) && !fast && at >= 0) { const keys = keysOfContours(g.contours, [i]); setPointSel(new Set([...was].filter(q => !keys.has(q)))); } };
           const extra = cn('hidden group-hover:flex group-focus-within:flex', on ? '[@media(pointer:coarse)]:flex' : '[@media(pointer:coarse)]:hidden'); const small = 'w-6 h-6 [@media(pointer:coarse)]:w-9 [@media(pointer:coarse)]:h-9';
           return (
             <li key={k} data-shape={k} data-off={off ? '' : undefined} draggable={own.length > 1 && !l.lock && !l.hide} onDragStart={(e) => { e.stopPropagation(); setShape({ id: l.id, k, at: k, above: true }); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', what); } catch { /* some browsers */ } }} onDragEnd={() => setShape(null)}
@@ -153,8 +156,9 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
               </button>
               <span className={extra}>
                 <IconBtn icon={Copy} label="Duplicate" onClick={() => editShapes(l, cs => [...cs, c.map(p => ({ ...p, x: p.x + 20, y: p.y + 20 }))], t('Copied a shape'))} className={small} size={12} />
-                <IconBtn icon={Trash2} label="Delete" onClick={() => { if (editShapes(l, cs => cs.filter((_, q) => q !== k), t('Deleted a shape'))) setPointSel(new Set()); }} className={small} size={12} />
+                <IconBtn icon={Trash2} label="Delete" onClick={() => { if (free1() && editShapes(l, cs => cs.filter((_, q) => q !== k), t('Deleted a shape'))) setPointSel(new Set()); }} className={small} size={12} />
               </span>
+              {at >= 0 && <IconBtn icon={fast ? Lock : Unlock} label={t(fast ? 'Unlock {name}' : 'Lock {name}', { name: what })} data-shape-lock active={fast} onClick={bolt} className={cn(BTN, !fast && 'text-gray-400 dark:text-gray-500')} size={13} />}
               {at >= 0 && <IconBtn icon={off ? EyeOff : Eye} label={t(off ? 'Show {name}' : 'Hide {name}', { name: what })} data-eye onClick={eye} className={cn(BTN, !off && 'text-gray-400 dark:text-gray-500')} size={14} />}
             </li>
           );
@@ -176,6 +180,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         {l.kind === 'picture' && <Item onClick={run(() => { onPick(current, { pic: l.id }); onTrace(); })}>{t('Trace the picture')}</Item>}
         <Item onClick={run(() => setSending({ id: l.id, text: '', move: false }))}>{t('Copy to other letters…')}</Item>
         {l.kind === 'ink' && l.n > 1 && <Item disabled={!l.hid.length} onClick={run(() => change(x => hideShapes(x, l.id, null, false), t('Showed every shape of a layer')))}>{t('Show every shape')}</Item>}
+        {l.kind === 'ink' && l.fix.length > 0 && <Item onClick={run(() => change(x => lockShapes(x, l.id, null, false), t('Unlocked every shape of a layer')))}>{t('Unlock every shape')}</Item>}
         {l.kind === 'ink' && (
           <>
             <Rule />
@@ -201,7 +206,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
 
   const opacityOf = (l, low, label) => (
     <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('Opacity')}
-      <input type="range" min={low} max={100} value={Math.round(l.opacity * 100)} onChange={(e) => set(l, { opacity: Number(e.target.value) / 100 }, label, { merge: true })} className="flex-1 min-w-0 accent-brand-600" />
+      <input type="range" min={low} max={100} value={Math.round((l.kind === 'picture' ? pictureShown(l, !g.contours.length && !g.components?.length) : l.opacity) * 100)} onChange={(e) => set(l, { opacity: l.kind === 'picture' ? chosenOpacity(Number(e.target.value) / 100) : Number(e.target.value) / 100 }, label, { merge: true })} className="flex-1 min-w-0 accent-brand-600" />
     </label>
   );
 

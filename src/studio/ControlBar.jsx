@@ -7,7 +7,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import {
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal, Layers,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -15,6 +15,7 @@ import NumberField from './NumberField';
 import { ERASER_MODES, TOOLS, radioKeys } from './tools';
 import { PEN_MODES } from './easyPenTool';
 import { SHAPE_BOOLS } from './shapeLive';
+import { chosenOpacity, pictureShown } from './imageLayer';
 import { widthSpan } from './strokeWidth';
 import { penScript } from './brushList';
 import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
@@ -117,7 +118,7 @@ AidStrip.displayName = 'AidStrip';
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, leftHand = false, room = 800, readings = {} }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, layer = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, leftHand = false, room = 800, readings = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null); const toDisplay = useRef(onDisplay); useEffect(() => { toDisplay.current = onDisplay; });
@@ -143,6 +144,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const [brushOpen, openBrush] = useState(null); const [aidsOpen, setAidsOpen] = useState(false);
   const keepPen = strokes?.keepPen && <label data-keep-pen className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('Sized strokes are painted again with the pen they had: the letter grows, its weight stays. Without it the strokes grow with the letter.')}><input type="checkbox" checked={tab.keepPen !== false} onChange={(e) => setTab({ keepPen: e.target.checked })} className="accent-brand-600" />{t(phone ? 'Keep the pen’s width' : 'Keep pen')}</label>;
   const keepDrawn = lastLine && <TextBtn icon={Undo2} data-keep-drawn onClick={lastLine.onKeep} title={t('The last line as your hand made it: nothing smoothed, straightened or tidied')}>{t('Keep as drawn')}</TextBtn>;
+  // the layer in hand, where a letter has more than the one: what is drawn goes there
+  const layerChip = layer && <button type="button" data-layer-chip onClick={layer.onOpen} title={t(layer.kind === 'sketch' ? 'What you draw goes into this sketch, not into the font. Click for the layers.' : 'What you draw goes into this layer. Click for the layers.')} className={cn('flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium shrink-0 max-w-[8rem]', layer.why ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100' : layer.kind === 'sketch' ? 'bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200')}>{layer.why ? <Lock size={12} className="shrink-0" /> : <Layers size={12} className="shrink-0" />}<span className="truncate">{layer.name}</span></button>;
   const setBrushOpen = (v) => { openBrush(v); setAidsOpen(false); setSheetFor(null); };
   const aidsHere = ['brush', 'pencil', 'eraser'].includes(tool);
   const aidsButton = aidsHere && aids && <AidsButton aids={aids} onAids={onAids} axis={axis} rulers={rulers.list.length} open={aidsOpen} phone={oneRow} onOpen={() => { openBrush(null); setSheetFor(null); setAidsOpen(o => !o); }} />;
@@ -392,7 +395,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       <>
         <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 shrink-0">{t('Picture')}</span>
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0">{t('Opacity')}
-          <input type="range" min={10} max={100} value={Math.round((img.opacity ?? 0.5) * 100)} onChange={(e) => onPicture({ opacity: Number(e.target.value) / 100 }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
+          <input type="range" min={10} max={100} value={Math.round(pictureShown(img, !contours.length) * 100)} onChange={(e) => onPicture({ opacity: chosenOpacity(Number(e.target.value) / 100) }, t('Picture opacity'), true)} className="w-20 accent-brand-600" />
         </label>
         <IconBtn icon={img.lock ? Lock : Unlock} label={img.lock ? 'Unlock the picture' : 'Lock the picture'} active={!!img.lock} onClick={() => onPicture({ lock: !img.lock }, img.lock ? t('Unlocked the picture') : t('Locked the picture'))} className="w-7 h-7" size={14} />
         <IconBtn icon={img.hide ? EyeOff : Eye} label={img.hide ? 'Show the picture' : 'Hide the picture'} onClick={() => onPicture({ hide: !img.hide }, img.hide ? t('Showed the picture') : t('Hid the picture'))} className="w-7 h-7" size={14} />
@@ -430,7 +433,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           <div ref={barRef} data-all={all || undefined} className={cn(all && 'mt-auto self-stretch flex-col !items-stretch max-h-[62%] !rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)] md:max-w-[34rem]', oneRow ? 'touch-40' : 'touch-32' /* (in one row a finger gets 40 px; where the options wrap they are lower, or four rows cover the letter) */, 'pointer-events-auto shrink-0 flex items-center min-h-9 min-w-0 max-w-full', card, oneRow && '!bg-white dark:!bg-gray-900')}>
             {all && <div className="shrink-0 px-3 h-11 flex items-center gap-2.5 border-b border-gray-100 dark:border-gray-800"><span aria-hidden className="w-9 h-1 rounded-full bg-gray-300 dark:bg-gray-600" /><span className="flex-1 text-xs font-semibold text-gray-800 dark:text-gray-100">{t(TOOLS.find(x => x.id === tool)?.name || 'Options')}</span><button type="button" onClick={() => setAll(false)} aria-label={t('Close the options')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>}
             {/* one row on a phone, where five would cover the letter */}
-            <div ref={rowRef} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', all ? 'flex-wrap overflow-y-auto overscroll-contain !gap-y-2 !px-3 !py-3' : oneRow ? 'overflow-hidden h-12 [&_[data-hint]]:whitespace-nowrap [&_[data-hint]]:shrink-0' : 'flex-wrap', oneRow && '[&_label]:min-h-10')} role="toolbar" aria-label={t('Tool options')}>{!oneRow && <Siblings tool={tool} onTool={onTool} />}{left}{oneRow && !pen?.drawing && !rapid?.points && !['brush', 'stroke', 'pencil', 'eraser'].includes(tool) && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
+            <div ref={rowRef} className={cn('flex-1 min-w-0 flex items-center gap-x-1.5 gap-y-1 px-2 py-1', all ? 'flex-wrap overflow-y-auto overscroll-contain !gap-y-2 !px-3 !py-3' : oneRow ? 'overflow-hidden h-12 [&_[data-hint]]:whitespace-nowrap [&_[data-hint]]:shrink-0' : 'flex-wrap', oneRow && '[&_label]:min-h-10')} role="toolbar" aria-label={t('Tool options')}>{!oneRow && <Siblings tool={tool} onTool={onTool} />}{layerChip}{left}{oneRow && !pen?.drawing && !rapid?.points && !['brush', 'stroke', 'pencil', 'eraser'].includes(tool) && <Siblings tool={tool} onTool={onTool} />}{onWays && !rapid?.points && <TextBtn icon={Shapes} onClick={onWays} title={t('Choose another way to draw this glyph')}>{t('Ways to draw')}</TextBtn>}</div>
             {more && <button type="button" data-more-options aria-haspopup="true" aria-expanded={false} onClick={() => { openBrush(null); setAidsOpen(false); setAll(true); }} aria-label={t('More options')} className="shrink-0 h-10 px-2 flex flex-col items-center justify-center border-l border-gray-200 dark:border-gray-700 text-brand-700 dark:text-brand-300"><SlidersHorizontal size={15} /><span className="text-[9.5px] leading-tight font-medium">{t('More')}</span></button>}
           </div>
           {aidsHere && aids && aidsOpen && <AidsPanel narrowBar={oneRow} tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay ? (id) => { setAidsOpen(false); rulers.onLay(id); } : null} onRulerTool={() => { setAidsOpen(false); onTool('ruler'); }} onUsual={onUsual} onAgain={() => { setAidsOpen(false); onAgain(); }} canAgain={canAgain} onClose={() => setAidsOpen(false)} />}
