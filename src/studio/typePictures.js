@@ -18,7 +18,7 @@ export const FIRST_SCRIPTS = [
   [['lang:bn'], 'Bangla', 'অ ক খ'], [['lang:en'], 'English', 'A B a'], [['lang:bn', 'lang:en'], 'Bangla and English', 'ক A'], [['lang:hi'], 'Hindi', 'अ क ख'], [['lang:ar'], 'Arabic', 'ا ب ج', 1], [['lang:ur'], 'Urdu', 'اردو', 1],
 ];
 export const MORE_SCRIPTS = [
-  [['lang:as'], 'Assamese', 'অ ৰ ৱ'], [['lang:fa'], 'Persian', 'فارسی', 1], [['lang:ru'], 'Russian (Cyrillic)', 'А Б я'], [['lang:el'], 'Greek', 'Α Β γ'], [['lang:he'], 'Hebrew', 'א ב ג', 1], [['lang:hy'], 'Armenian', 'Ա Բ ա'], [['lang:ka'], 'Georgian', 'ა ბ გ'],
+  [['lang:as'], 'Assamese (Bengali script)', 'অ ৰ ৱ'], [['lang:fa'], 'Persian', 'فارسی', 1], [['lang:ru'], 'Russian (Cyrillic)', 'А Б я'], [['lang:el'], 'Greek', 'Α Β γ'], [['lang:he'], 'Hebrew', 'א ב ג', 1], [['lang:hy'], 'Armenian', 'Ա Բ ա'], [['lang:ka'], 'Georgian', 'ა ბ გ'],
   [['lang:pa'], 'Punjabi (Gurmukhi)', 'ਅ ਕ ਖ'], [['lang:gu'], 'Gujarati', 'અ ક ખ'], [['lang:or'], 'Odia', 'ଅ କ ଖ'], [['lang:ta'], 'Tamil', 'அ க ச'], [['lang:te'], 'Telugu', 'అ క ఖ'], [['lang:kn'], 'Kannada', 'ಅ ಕ ಖ'], [['lang:ml'], 'Malayalam', 'അ ക ഖ'], [['lang:si'], 'Sinhala', 'අ ක ග'],
   [['lang:th'], 'Thai', 'ก ข ค'], [['lang:lo'], 'Lao', 'ກ ຂ ຄ'], [['lang:km'], 'Khmer', 'ក ខ គ'], [['lang:my'], 'Burmese', 'က ခ ဂ'], [['lang:bo'], 'Tibetan', 'ཀ ཁ ག'], [['lang:am'], 'Amharic (Ethiopic)', 'ሀ ለ ሐ'],
   [['step:zh:first'], 'Chinese, simplified', '永国书'], [['step:zh-Hant:first'], 'Chinese, traditional', '永國書'], [['step:ja:school1'], 'Japanese', 'あア永'], [['step:ko:jamo'], 'Korean (Hangul)', '가 나 한'], [['lang:zgh'], 'Amazigh (Tifinagh)', 'ⴰ ⴱ ⴳ'], [['mong-trad'], 'Mongolian (traditional)', 'ᠠ ᠪ ᠭ'],
