@@ -97,5 +97,8 @@ export const startPwa = ({ onReady, onUpdate } = {}) => {
     });
   };
   const register = () => navigator.serviceWorker.register('./sw.js').then(watch).catch((err) => console.warn('Offline use is not available:', err));
-  if (document.readyState === 'complete') register(); else window.addEventListener('load', register, { once: true });
+  // the first visit fetches the whole app for offline use: that waits until the page stands and has nothing to do. Later visits
+  // only ask for a new version
+  const calm = () => { if (navigator.serviceWorker.controller) { register(); return; } setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(register, { timeout: 15000 }) : register()), 5000); };
+  if (document.readyState === 'complete') calm(); else window.addEventListener('load', calm, { once: true });
 };

@@ -7,7 +7,8 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { holdSolid } from './holdSolid';
 import { IconBtn, Popover } from './ui';
-import { GHOST_FONT } from './ghost';
+import { paleLine } from './ghost';
+import { useModels } from '../fontlab/models';
 import { glyphOf, lacksIn, lettersOf, lineFor, showsGlyph, wordsHolding } from './wordBank';
 
 /** Ways to look at the same line with fresh eyes. */
@@ -58,6 +59,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   const [views, setViews] = useState([]); const has = (id) => views.includes(id);
   const flip = (id) => setViews(v => (v.includes(id) ? v.filter(x => x !== id) : [...v.filter(x => !['sizes', 'page'].includes(id) || !['sizes', 'page'].includes(x)), id]));
   const held = project && gid !== null ? project.glyphs[gid] : null; const ch = held?.unicodes?.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(held.unicodes[0])) ? String.fromCodePoint(held.unicodes[0]) : '';
+  useModels(); const said = blank && pale && project ? paleLine(project, pale) : null; // (in the font of the type that was chosen)
   const words = useMemo(() => (ch ? wordsHolding(project, ch) : null), [project, ch]); const found = !!words && (words.start.length + words.middle.length + words.end.length) > 0;
   const [typing, setTyping] = useState(false); const field = useRef(null); const letters = !!held && !!onOpen && !typing;
   const fallback = (found && lineFor(project, ch)) || usual;
@@ -68,7 +70,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   if (blank) {
     return (
       <section className={cn('shrink-0 flex items-center gap-2', pale ? ROOM : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
-        <span className="flex-1 min-w-0 truncate">{pale && <span className="block truncate pb-1 text-4xl leading-normal text-gray-300 dark:text-gray-700" style={{ fontFamily: GHOST_FONT }} aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
+        <span className="flex-1 min-w-0 truncate">{pale && <span className="block truncate pb-1 text-4xl leading-normal text-gray-300 dark:text-gray-700" style={{ fontFamily: said?.family || undefined, visibility: said?.state === 'coming' ? 'hidden' : undefined }} lang={said?.lang || undefined} dir="auto" aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
         {next && <button type="button" onClick={() => onDraw(next.gid)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-brand-700 dark:text-brand-300 font-medium hover:bg-brand-50 dark:hover:bg-gray-800"><PenTool size={13} /> {t('Draw {n}', { n: next.ch })}</button>}
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
       </section>

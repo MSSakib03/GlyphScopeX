@@ -14,15 +14,18 @@ import { hasInk } from '../fontlab/engine/project';
 import { withProposedSides } from '../fontlab/engine/sidesAfterStroke';
 import { Card } from './pageBits';
 import { drawGroups } from './drawingOrder';
-import { GHOST_FONT, ghostBox, ghostSize } from './ghost';
+import { paleText } from './ghost';
+import PaleLetter from './PaleLetter';
+import { useModels } from '../fontlab/models';
 import { ruleLines } from './practice';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const PER = 12;
 const Cell = ({ project, gid, ch, frame, lines, size, ready, inHand, onStroke, onClean, onOpen }) => {
   const g = project.glyphs[gid]; const upm = project.upm; const svg = useRef(null); const pts = useRef(null); const [now, setNow] = useState(null); const drawn = hasInk(project, g);
-  const [pale] = useState(() => { const k = ghostSize(project, ch); const b = ghostBox(project, ch); return { k, wide: b ? (b.advance ?? upm * 0.6) : upm * 0.6 }; });
-  const [w0] = useState(() => Math.max(upm * 1.05, pale.wide + upm * 0.15)); const x0 = (pale.wide - w0) / 2; const h = frame.top - frame.bottom; // (the cell keeps its place while the letter gets its width)
+  // the cell takes its measure from the pale letter once its font is here, and keeps it while the letter gets its width
+  useModels(); const pale = paleText(project, ch);
+  const wide = pale?.box?.advance || upm * 0.6; const w0 = Math.max(upm * 1.05, wide + upm * 0.15); const x0 = (wide - w0) / 2; const h = frame.top - frame.bottom; // (the cell keeps its place while the letter gets its width)
   const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e) }; };
   const down = (e) => { if (e.button || !ready || g.components?.length) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const q = place(e); pts.current = { id: e.pointerId, list: [q] }; setNow([q]); };
   const move = (e) => { if (pts.current?.id !== e.pointerId) return; const all = e.nativeEvent.getCoalescedEvents?.() || []; pts.current.list.push(...(all.length ? all : [e]).map(place)); setNow([...pts.current.list]); };
@@ -31,7 +34,7 @@ const Cell = ({ project, gid, ch, frame, lines, size, ready, inHand, onStroke, o
     <div className="rounded-lg border border-gray-200 dark:border-gray-800 overflow-hidden bg-white dark:bg-gray-950">
       <svg ref={svg} data-cell={gid} viewBox={`${x0} ${-frame.top} ${w0} ${h}`} role="img" aria-label={drawn ? `${ch}: drawn` : `Draw ${ch} here`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { pts.current = null; setNow(null); }} style={{ aspectRatio: `${upm * 1.05} / ${h}` }} className="block w-full touch-none select-none cursor-crosshair">
         {lines.map(([y, strong]) => <line key={y} x1={x0} x2={x0 + w0} y1={-y} y2={-y} strokeWidth={upm / 200} className={strong ? 'stroke-sky-500' : 'stroke-sky-200 dark:stroke-sky-900'} />)}
-        {(!drawn || inHand) && <text x={0} y={0} fontSize={pale.k} style={{ fontFamily: GHOST_FONT }} className="fill-gray-200 dark:fill-gray-800">{ch}</text>}
+        {(!drawn || inHand) && <PaleLetter pale={pale} x={0} y={0} s={1} />}
         {drawn && <path d={glyphPath(project, gid)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />}
         {now && <polyline points={now.map(q => `${q.x},${-q.y}`).join(' ')} fill="none" strokeWidth={size * 0.8} strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-600 dark:stroke-gray-300" />}
       </svg>

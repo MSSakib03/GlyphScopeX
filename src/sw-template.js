@@ -5,7 +5,9 @@ const GUIDES = [/* __GUIDES__ */]; // the guide pages and their pictures
 const PATIENCE = 2500; // ms a page may take over the network before the kept one is shown
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)
+  // a few at a time, so that the page the person is working in keeps its line and its processor
+  const all = async (cache) => { for (let i = 0; i < FILES.length; i += 4) await cache.addAll(FILES.slice(i, i + 4)); };
+  event.waitUntil(caches.open(CACHE).then((cache) => all(cache)
     // the app works without the guides, so one that can't be had, or never comes, doesn't stop the rest
     .then(() => Promise.all(GUIDES.map(async (f) => {
       try { await cache.add(new Request(f, { signal: AbortSignal.timeout(15000) })); } catch { /* read online */ }

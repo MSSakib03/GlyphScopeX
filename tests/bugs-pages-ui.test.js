@@ -84,7 +84,7 @@ describe('pages', () => {
     expect(text(h(MastersPage, { project: await make(), apply: none }))).toContain('Add a master');
     expect(text(h(NewFontWizard, {}))).toContain('New font');
     const quick = (more) => renderToString(h(QuickStart, { family: '', picks: ['lang:fr'], begin: 'svg', fontList: [], svgCount: 1, count: 5, ...more }));
-    expect(quick()).toContain('1 language or set chosen'); expect(quick()).toContain('1 SVG file chosen');
-    expect(quick({ lacks: 'Choose the SVG files first.' })).toMatch(/disabled=""[^>]*>Create the font/);
+    expect(quick()).toContain('What does it write?'); expect(quick({ page: 'type' })).toContain('1 SVG file chosen'); expect(quick({ page: 'type' })).toContain('5 characters');
+    expect(quick({ page: 'type', lacks: 'Choose the SVG files first.' })).toMatch(/disabled=""[^>]*>Create the font/);
   });
 });

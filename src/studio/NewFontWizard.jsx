@@ -14,6 +14,7 @@ import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } f
 import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
 import { startFor } from '../fontlab/engine/scriptProfiles';
+import { typeBeside, typeById, typeScript, typeScriptOf, typesFor, typesOf } from '../fontlab/engine/fontTypes';
 import { penScript, usualPenText } from './brushList';
 import QuickStart from './QuickStart';
 import NumberField from './NumberField';
@@ -77,6 +78,13 @@ const Chip = ({ label, hint, more = null, onRemove }) => (
   </span>
 );
 
+/** The type of each script: what was chosen, else the usual first one for its language, and beside a script that has one the type that goes with it. */
+const typesNow = (ids, own, sets) => {
+  const keys = [...new Set([...sets.map(id => typeScriptOf(targetSet(id))), ...ids.map(typeScript)])].filter(s => s && !(s === 'Hani' && sets.some(id => /^lang\+?:(ja|ko)$/.test(id)) && !sets.some(id => /^lang\+?:zh/.test(id)))).filter(s => typesOf(s).length); const lang = (s) => sets.map(id => targetSet(id)).find(x => x?.lang && typeScriptOf(x) === s)?.lang;
+  const main = keys.find(s => own[s]) || keys.find(s => s !== 'Latn') || keys[0]; const first = own[main] || (main && typesFor(main, lang(main))[0].id); return Object.fromEntries(keys.map(s => [s, own[s] || (s === main ? first : typeBeside(main, first, s))]));
+};
+const heightsOf = (all) => Object.fromEntries(Object.entries(all).flatMap(([s, id]) => { const m = typeById(s, id)?.metrics; return m ? [[s, m]] : []; }));
+
 /** The languages of the last font made here, so a second font starts where the first did. */
 const LAST_PICKS = 'gsx.studio.languages';
 const lastPicks = () => { const list = getPref(LAST_PICKS, null); const ok = Array.isArray(list) ? list.filter(id => targetSet(id)) : []; return ok.length ? ok : ['lang:en']; };
@@ -100,7 +108,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const [style, setStyle] = useState('Regular');
   const [designer, setDesigner] = useState('');
   const [upm, setUpm] = useState(1000);
-  const [metrics, setMetrics] = useState(() => metricsForScripts(scriptsOf(picks)));
+  const [metrics, setMetrics] = useState(() => metricsForScripts(scriptsOf(picks), heightsOf(typesNow(scriptsOf(picks), {}, picks))));
   const [touched, setTouched] = useState(false);
   const [extra, setExtra] = useState('');
   const [clusters, setClusters] = useState(() => seedsFor(scriptsOf(picks)));
@@ -116,11 +124,15 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const [busy, setBusy] = useState(false);
 
   const scripts = useMemo(() => scriptsOf(picks), [picks]);
+  // the type of design of each script (fontTypes.js): what was chosen, else the usual first one; beside a script that has one, the type that goes with it
+  const [chosenTypes, setChosenTypes] = useState({});
+  const types = typesNow(scripts, chosenTypes, picks);
+  const chooseType = (s, id) => { const own = { ...chosenTypes, [s]: id }; setChosenTypes(own); const all = typesNow(scripts, own, picks); if (!touched) setMetrics(m => ({ ...metricsForScripts(scripts, heightsOf(all)), lineGap: m.lineGap })); setKind(typeById(s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s, all[s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s])?.kind || 'text'); };
 
   const setPickList = (next) => {
     setPicks(next);
     const ids = scriptsOf(next);
-    if (!touched) setMetrics(m => ({ ...metricsForScripts(ids), lineGap: m.lineGap }));
+    if (!touched) setMetrics(m => ({ ...metricsForScripts(ids, heightsOf(typesNow(ids, chosenTypes, next))), lineGap: m.lineGap }));
     // a list changed by hand stays, with the conjuncts of a script that is new and without those of one that went
     const gone = scripts.filter(id => !ids.includes(id));
     const kept = gone.length ? clusters.split(/\s+/).filter(c => !scriptsOfText(c).some(id => gone.includes(id))).join(' ') : clusters;
@@ -173,7 +185,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const samples = scripts.map(id => ({ id, text: SCRIPT_BY_ID[id]?.sample.split(' ').slice(0, 2).join(' ') || '' }));
-  const begins = startFor(scripts);
+  const begins = startFor(scripts, types);
   if (!samples.length) samples.push({ id: 'Latn', text: kind === 'icons' ? '★ ♥' : 'Hamburg' });
 
   // what must still be chosen before the font can be made
@@ -187,9 +199,9 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       const sty = style.trim() || 'Regular';
       const src = begin === 'copy' ? await openSource(baseId) : null;
       if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
-      const { project: p, notes } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched });
+      const { project: p, notes } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types });
       if (picks.length) setPref(LAST_PICKS, picks);
-      await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start });
+      await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start: start || (quick && begin === 'empty' ? 'draw' : null) });
       toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
@@ -207,7 +219,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
 
   if (quick) {
     return (
-      <QuickStart family={family} setFamily={setFamily} picks={picks} onPicks={setPickList} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
+      <QuickStart types={types} setTypes={chooseType} metrics={metrics} onIcons={() => { setKind('icons'); setPickList([]); setQuick(false); setStep(1); }} family={family} setFamily={setFamily} picks={picks} onPicks={setPickList} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
         fontList={fontList} onOpenFonts={onOpenFonts} baseId={baseId} setBaseId={setBaseId} svgCount={svgs.length} onSvgs={chooseSvgs} busy={busy} count={cps.length} lacks={lacks}
         onCreate={create} onMore={() => setQuick(false)} onBack={onBack} />
     );

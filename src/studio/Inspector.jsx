@@ -25,6 +25,7 @@ import { setOwnWidth, shownAdvance } from './ghost';
 import { parseCodePoints } from './glyphSets';
 import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
+import ModelPanel from './ModelPanel';
 import { stepWord } from './glyphWords';
 import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
@@ -431,6 +432,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       {tab === 'edit' && !onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {tab === 'edit' && panels.edit}
       {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
+      {tab === 'glyph' && !onFontTab && g && <Panel id="model" title="Pale letter behind" defaultOpen><ModelPanel project={project} apply={apply} gid={current} /></Panel>}
       {tab === 'glyph' && !onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {tab === 'glyph' && panels.glyph}
       {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} />}
