@@ -4,7 +4,8 @@
 
 import { kernFor } from '../fontlab/engine/kerning';
 import { sourceOf } from '../fontlab/engine/source';
-import { hasInk } from '../fontlab/engine/project';
+import { hasInk, resolveContours } from '../fontlab/engine/project';
+import { sideProfile } from '../fontlab/engine/kernGroups';
 import { SCRIPT_BY_ID, scriptOf } from '../fontlab/engine/scripts';
 
 export const show = (name) => (name.startsWith('@kern1.') || name.startsWith('@kern2.') ? `@${name.slice(7)}` : name);
@@ -190,3 +191,15 @@ export const keptProposal = (p) => {
 
 /** How many pairs the kerning holds, and how many of them are between classes. */
 export const kerningCounts = (p) => { const keys = Object.keys(sourceOf(p).kerning || {}); return { pairs: keys.length, classes: keys.filter(k => k.split('|').some(isGroup)).length }; };
+
+/**
+ * Which letters of a group have another side than the rest.
+ * @param {number[]} gids  @param {'left'|'right'} edge  the edge of the letters the group is about
+ * @returns {{ gid: number, by: number }[]}  by: how far off its edge runs on average, in units
+ */
+export const misfitsOf = (p, gids, edge, { bottom, top }) => {
+  if (gids.length < 3) return []; // of two, nobody can say which is the odd one
+  const far = p.upm * 0.25; const lines = gids.map((gid) => sideProfile(resolveContours(p, gid), p.glyphs[gid].advance, { bottom, top })[edge].map(v => Math.min(far, v ?? far)));
+  const mid = lines[0].map((_, i) => { const s = lines.map(l => l[i]).sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; });
+  return gids.flatMap((gid, k) => { const by = Math.round(lines[k].reduce((s, v, i) => s + Math.abs(v - mid[i]), 0) / mid.length); return by > p.upm * 0.03 ? [{ gid, by }] : []; }).sort((a, b) => b.by - a.by);
+};

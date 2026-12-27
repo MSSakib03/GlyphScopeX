@@ -25,6 +25,7 @@ import { setOwnWidth, shownAdvance } from './ghost';
 import { parseCodePoints } from './glyphSets';
 import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
+import { stepWord } from './glyphWords';
 import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
 import { chosenSide, keepSide, onShowSide, sideTab, sideTabs } from './sidePanel';
@@ -257,7 +258,7 @@ const HistorySteps = ({ doc, jump, current, apply }) => {
     <ol className="max-h-64 overflow-y-auto custom-scrollbar text-xs -mx-1">
       {steps.map((st, i) => (
         <li key={`p${i}`} className="flex items-center">
-          <button type="button" onClick={() => jump(i)} title="Go back to just before this" className="flex-1 min-w-0 flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 shrink-0 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span><span className="truncate">{st.label}</span>{layer[i] && <span className="shrink-0 max-w-[40%] truncate text-[10px] text-gray-500 dark:text-gray-400" title={t('The layer this changed')}>{layer[i].name}</span>}</button>
+          <button type="button" onClick={() => jump(i)} title="Go back to just before this" className="flex-1 min-w-0 flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 shrink-0 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span>{(() => { const w = stepWord(st.project, steps[i + 1]?.project || doc.project, st.sel?.current); return w && !st.label.includes(w) ? <bdi className="shrink-0 max-w-[5rem] truncate font-medium text-gray-900 dark:text-gray-100">{w}</bdi> : null; })()}<span className="truncate">{st.label}</span>{layer[i] && <span className="shrink-0 max-w-[40%] truncate text-[10px] text-gray-500 dark:text-gray-400" title={t('The layer this changed')}>{layer[i].name}</span>}</button>
           {layer[i]?.back && <IconBtn icon={History} label={t('Put only the layer {name} back as it was before this', { name: layer[i].name })} onClick={() => apply((p) => restoreLayer(p, st.project, current, layer[i].id), t('Put the layer {name} back', { name: layer[i].name }))} className="w-5 h-5" size={11} />}
         </li>
       ))}
@@ -432,7 +433,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
       {tab === 'glyph' && !onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {tab === 'glyph' && panels.glyph}
-      {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} />}
+      {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} />}
       {tab === 'glyph' && g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
       {tab === 'history' && panels.history}
       {tab === 'history' && <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} current={onFontTab ? null : current} apply={apply} />}

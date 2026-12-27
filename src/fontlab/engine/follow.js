@@ -12,12 +12,14 @@ import { masterProjects, mastersOf, onlyRenamed, setMasterGlyph } from './master
 import { followMetrics } from './metricsExpr';
 import { followColours } from './color';
 import { followLayers } from './layers';
+import { followBars } from './matraBar';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
 export const followAll = (prev, next) => {
   if (!prev || !next || next === prev || onlyRenamed(prev, next)) return next;
   // each step looks at what changed since it last ran, and one can give another more to do: a letter
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
+  next = followBars(prev, next); // (a headline laid by the Studio reaches from edge to edge of its letter, whatever its width is now)
   const steps = [followMetrics, followConjuncts, followBuilt, followJoined]; const seen = steps.map(() => prev);
   // what is made from letters is made from their drawings; a headline style goes on afterwards
   const shown = followStyle(prev, followHeadline(prev, linkAgain(prev, followLive(prev, next)))); const plain = drawnOf(prev); seen.fill(plain); let q = drawnOf(shown); const drawn = q;

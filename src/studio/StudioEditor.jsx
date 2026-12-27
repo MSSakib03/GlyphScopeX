@@ -58,6 +58,7 @@ import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSet
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
 import TraceSheetDialog from './TraceSheetDialog';
+import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { VIEW_AIDS, aidOn } from './viewAids';
@@ -66,6 +67,7 @@ import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
+import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
 import { MastersPanel } from './ElementsPanel';
 import LayersPanel from './LayersPanel';
 import { layersOf, addLayer, removeLayer, setContoursOfLayer, onGlyph } from '../fontlab/engine/layers';
@@ -273,6 +275,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     // (the step belongs to the letter that was left: Undo says so, and goes there)
     const sel = selectionRef.current; selectionRef.current = { current: was, points: [] };
     try { apply((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; return got.project; }, `${SIDES_LABEL}${glyphWord(project, project.glyphs[was]) || 'the new letter'}`); } finally { selectionRef.current = sel; }
+    // a letter that joins has other forms in a word: they can begin from it now
+    const bare = lettersWithoutForms(project, [was])[0];
+    if (bare) toast((tt) => <span className="flex items-center gap-3"><span>{`${bare.ch} joins in a word: its ${formsText(bare.forms)} can begin from it.`}</span><button type="button" className="shrink-0 min-h-10 font-semibold text-brand-600 hover:underline" onClick={() => { toast.dismiss(tt.id); loadPathOps().then(() => apply(p => beginForms(p, [bare]).project, `Began the forms of ${bare.ch}`)).catch(() => toast.error('The shape tools could not load.')); }}>{tr('Begin them')}</button></span>, { id: 'forms-offer', duration: 10000 });
     // (what was done, against which letter it was measured, and the way back: the letter may have moved in its width)
     if (said) { const word = `${shownName(project.glyphs[was])}: ${tr(sidesSaid(project, was, said))}`; toast((tt) => <span className="flex items-center gap-3">{word}<button type="button" className="font-semibold text-brand-600 hover:underline" onClick={() => { toast.dismiss(tt.id); undo(); }}>{tr('Undo')}</button></span>, { id: 'sides-set', duration: 6000 }); }
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -583,8 +588,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           return;
         }
         if (current === null) return;
-        let n0 = 0; let done;
-        if (plainNow) { if (refuseLayer()) return; done = applySeen((p) => { const res = pasteContours(p, current, c); n0 = res.from; return res.project; }, 'Pasted contours'); } else { n0 = addShapes(copiedFor(project, c), 'Pasted contours'); done = n0 !== -1; } // (into the layer in hand)
+        let n0 = 0; let done; const put = fitPasted(project, current, c); // (what would land beside the letter, or in another size, is brought in)
+        if (put.moved || put.scaled) toast(put.scaled ? 'The shape was far from the size of a letter: it is fitted to this one.' : 'The shape stood outside this letter: it is brought in.', { id: 'paste-fit' });
+        if (plainNow) { if (refuseLayer()) return; done = applySeen((p) => { const res = pasteContours(p, current, put); n0 = res.from; return res.project; }, 'Pasted contours'); } else { n0 = addShapes(copiedFor(project, put), 'Pasted contours'); done = n0 !== -1; } // (into the layer in hand)
         if (done && drawing && n0 >= 0) setPointSel(new Set(c.contours.flatMap((cc, i) => cc.map((_, pi) => `${n0 + i}:${pi}`))));
       }, noRepeat: true },
       { id: 'delete', label: onFontTab ? 'Delete glyphs' : 'Delete points', keys: ['Delete', 'Backspace'], when: () => (onFontTab ? (gridSel.size ? true : 'Select glyphs') : drawing && pointSel.size ? true : 'Select points'), run: () => {
@@ -1065,7 +1071,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1134,7 +1140,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {dialog === 'generate' && <GenerateDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
         </Suspense>
       )}
-      {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
+      {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onClose={() => setDialog(null)} onLineUp={() => openTab('design', { page: 'wall' })} />}
       {pictures && (
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />

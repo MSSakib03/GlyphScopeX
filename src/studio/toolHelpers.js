@@ -2,7 +2,7 @@
 // .jsx files so they can be tested and so the components files export only components).
 
 import { useEffect, useRef } from 'react';
-import { boundsOfContours, correctDirections } from '../fontlab/engine/outline';
+import { boundsOfContours, correctDirections, exactBounds } from '../fontlab/engine/outline';
 import { resolveContours } from '../fontlab/engine/project';
 import { undrawnOutputs } from '../fontlab/engine/rules';
 import { contoursOfSelection } from '../fontlab/editorOps';
@@ -185,3 +185,19 @@ export const mergeScriptResult = (orig, next) => ({
 
 /** Insert two spaces at the caret of a textarea's value (Tab in the code box). Returns { value, caret }. */
 export const insertIndent = (value, start, end) => ({ value: `${value.slice(0, start)}  ${value.slice(end)}`, caret: start + 2 });
+
+/**
+ * Copied contours as they go into a letter (J12): in the units of this font, and where they can be seen. What would lie beside the
+ * letter's width, above its lines or below them is brought in; what is far larger or smaller than a letter of this font is
+ * scaled to it. Anything that lands in the letter keeps its place exactly.
+ * @param {{ contours: object[][], upm?: number }} copied
+ * @returns {{ contours: object[][], upm: number, moved: boolean, scaled: boolean }}  to be given on as if it had been copied like this
+ */
+export const fitPasted = (p, gid, copied) => {
+  const k = p.upm / (copied.upm || p.upm); let cs = copied.contours.map(c => c.map(q => ({ ...q, x: q.x * k, y: q.y * k }))); const as = (moved, scaled) => ({ ...copied, upm: p.upm, contours: moved || scaled || k !== 1 ? cs.map(c => c.map(q => ({ ...q, x: Math.round(q.x), y: Math.round(q.y) }))) : copied.contours, moved, scaled });
+  let b = exactBounds(cs); if (!b) return as(false, false); const g = p.glyphs[gid]; const top = Math.max(p.hhea.ascender, p.os2.sTypoAscender || 0); const low = Math.min(p.hhea.descender, p.os2.sTypoDescender || 0); const wide = Math.max(g?.advance || 0, p.upm * 0.4);
+  const tall = b.yMax - b.yMin; const size = Math.max(tall, b.xMax - b.xMin); let scaled = false; const goal = p.os2.sCapHeight || p.upm * 0.7;
+  if (size > p.upm * 2.5 || size < p.upm * 0.012) { const s = goal / size; cs = cs.map(c => c.map(q => ({ ...q, x: q.x * s, y: q.y * s }))); b = exactBounds(cs); scaled = true; }
+  const into = (lo, hi, a, z) => (hi < a + (hi - lo) * 0.1 || lo > z - (hi - lo) * 0.1 ? (a + z) / 2 - (lo + hi) / 2 : 0); // (only what lies outside, or nearly)
+  const dx = scaled ? p.upm * 0.06 - b.xMin : into(b.xMin, b.xMax, 0, wide); const dy = scaled ? -b.yMin : into(b.yMin, b.yMax, low, top); if (dx || dy) cs = cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))); return as(!!(dx || dy), scaled);
+};

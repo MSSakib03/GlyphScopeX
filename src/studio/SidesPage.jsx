@@ -13,7 +13,7 @@ import { typingIn } from './commands';
 import { fieldCls } from './styles';
 import { glyphWord } from './glyphWords';
 import { useWindow } from './windowed';
-import { SIDE_NAME, brokenLinks, followersOf, linkChoices, refOf, setSideLink, setSideValue, sideRows, sidesOf } from './sideLinks';
+import { SIDE_NAME, brokenLinks, followersOf, linkChoices, linkedTo, refOf, setSideLink, setSideOfAll, setSideValue, sideRows, sidesOf } from './sideLinks';
 
 const ROW = 44;
 const chipCls = (on, bad) => cn('inline-flex items-center gap-1.5 min-h-8 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 px-2.5 rounded-full border text-xs font-medium whitespace-nowrap transition-colors',
@@ -36,11 +36,14 @@ const SideDrawing = ({ project, gid, frame, className }) => {
 /** One side of the picked glyph: its value and the chips. */
 const SideChoices = ({ project, gid, field, value, disabled, problem, onLink, onValue }) => {
   const choices = useMemo(() => linkChoices(project, gid, field), [project, gid, field]);
+  const step = (d) => <button key={d} type="button" disabled={disabled} aria-label={`${field === 'l' ? 'Left' : 'Right'} side: ${d > 0 ? `${d} more` : `${-d} less`}`} onClick={() => onValue(value + d)} className="h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 min-w-9 max-md:min-w-10 [@media(pointer:coarse)]:min-w-10 px-1.5 rounded-md border border-gray-200 dark:border-gray-700 text-xs font-medium tabular-nums text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40">{d > 0 ? `+${d}` : `−${-d}`}</button>;
   return (
     <div role="group" aria-label={field === 'l' ? 'Left side' : 'Right side'} className="min-w-0">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="w-10 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
+        {[-10, -1].map(step)}
         <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
+        {[1, 10].map(step)}
         {problem && <span role="alert" className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0" /> Broken link: {problem}</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -72,7 +75,11 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   });
   const link = (field, text) => apply(p => setSideLink(p, gid, field, text), text === '|' ? `Mirrored the ${SIDE_NAME[field]} of ${glyphWord(project, g)}` : text ? `Linked the ${SIDE_NAME[field]} of ${glyphWord(project, g)} to ${text}` : `Freed the ${SIDE_NAME[field]} of ${glyphWord(project, g)}`);
-  const value = (field, v) => apply(p => setSideValue(p, gid, field, v), `${field === 'l' ? 'Left' : 'Right'} side of ${glyphWord(project, g)}`);
+  const sideWords = (field, id) => `${field === 'l' ? 'Left' : 'Right'} side of ${glyphWord(project, project.glyphs[id])}`;
+  // a linked side: all that follow the same letter, or this one alone? Asked once a value is given; the value waits for the answer
+  const [asked, setAsked] = useState(null); const ask = asked && asked.gid === gid && asked.of === project.glyphs[gid] ? { ...asked, to: linkedTo(project, gid, asked.field) } : null;
+  const value = (field, v) => { if (v === (field === 'l' ? now.lsb : now.rsb)) return; if (linkedTo(project, gid, field)) setAsked({ gid, field, v, of: project.glyphs[gid] }); else apply(p => setSideValue(p, gid, field, v), sideWords(field, gid)); };
+  const answer = (all) => { const { field, v, to } = ask; setAsked(null); apply(p => (all ? setSideOfAll(p, gid, field, v) : setSideValue(p, gid, field, v)), sideWords(field, all ? to.gid : gid)); };
   const side = (id, f) => { const s = sidesOf(project, id); const bad = broken.get(id)?.[f]; const l = s.links[f]; return <span className={cn('inline-flex items-baseline gap-1.5', bad && 'text-amber-700 dark:text-amber-300')}><span className="tabular-nums w-9 text-right">{f === 'l' ? s.lsb : s.rsb}</span>{l && <span className={cn('px-1.5 rounded-full text-[10px] font-medium', bad ? 'bg-amber-100 dark:bg-amber-950/60' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300')}>{bad ? 'broken' : l === '|' ? 'mirror' : `= ${l}`}</span>}</span>; };
   return (
     <div className="h-full min-h-0 flex flex-col max-lg:overflow-y-auto">
@@ -91,8 +98,14 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
             <div className="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{glyphWord(project, g)}</span>{glyphWord(project, g) !== g.name && <span className="text-gray-500 dark:text-gray-400">{g.name}</span>}<span className="tabular-nums">width {Math.round(g.advance)}</span>{onOpenGlyph && <button type="button" onClick={() => onOpenGlyph(gid)} className="text-brand-700 dark:text-brand-300 hover:underline">Draw</button>}</div>
           </div>
           <div className="flex-1 min-w-0 space-y-3">
-            {['l', 'r'].map(f => <SideChoices key={f} project={project} gid={gid} field={f} value={f === 'l' ? now.lsb : now.rsb} disabled={!now.ink} problem={broken.get(gid)?.[f]} onLink={t => link(f, t)} onValue={v => value(f, v)} />)}
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">{follow.get(gid) ? <><Link2 size={11} className="inline mr-1" />{plural(follow.get(gid), 'glyph')} follow {refOf(g)}: change its sides and theirs change with them. </> : null}A linked side keeps the value of its letter. Type a number to free it.{now.links.w && ` The width is linked too (${now.links.w}).`}</p>
+            {['l', 'r'].map(f => <SideChoices key={f} project={project} gid={gid} field={f} value={ask?.field === f ? ask.v : f === 'l' ? now.lsb : now.rsb} disabled={!now.ink} problem={broken.get(gid)?.[f]} onLink={t => link(f, t)} onValue={v => value(f, v)} />)}
+            {ask?.to && (() => { const from = glyphWord(project, project.glyphs[ask.to.gid]); const me = glyphWord(project, g); const btn = 'min-h-8 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 px-3 rounded-md text-xs font-medium'; return (
+              <div role="alert" className="rounded-lg border border-brand-300 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/50 p-2.5 space-y-2">
+                <p className="text-xs text-gray-800 dark:text-gray-100">The {SIDE_NAME[ask.field]} of {me} follows {from}{ask.to.also > 0 && `, as ${plural(ask.to.also, 'other glyph', 'other glyphs')} do${ask.to.also === 1 ? 'es' : ''}`}. Which should be {ask.v}?</p>
+                <div className="flex flex-wrap gap-1.5"><button type="button" onClick={() => answer(true)} className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700')}>{from} and all like it</button><button type="button" onClick={() => answer(false)} className={cn(btn, 'border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:bg-white dark:hover:bg-gray-800')}>Only {me}, no longer linked</button><button type="button" onClick={() => setAsked(null)} className={cn(btn, 'text-gray-600 dark:text-gray-300 hover:underline')}>Leave it</button></div>
+              </div>
+            ); })()}
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">{follow.get(gid) ? <><Link2 size={11} className="inline mr-1" />{plural(follow.get(gid), 'glyph')} follow {refOf(g)}: change its sides and theirs change with them. </> : null}A linked side keeps the value of its letter. Give it another value and you are asked whether all of them change or only this one.{now.links.w && ` The width is linked too (${now.links.w}).`}</p>
           </div>
         </div>
       )}

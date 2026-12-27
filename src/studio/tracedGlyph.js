@@ -9,6 +9,7 @@ import { inkBounds } from '../fontlab/engine/project';
 import { boundsOfContours } from '../fontlab/engine/outline';
 import { letterSides } from '../fontlab/engine/pictureFit';
 import { headlineSides } from '../fontlab/engine/sidesAfterStroke';
+import { keepVersion } from '../fontlab/engine/versions';
 import { SCRIPT_BY_ID, isConsonant, scriptOf } from '../fontlab/engine/scripts';
 
 const isMark = (cp) => cp !== undefined && cp !== null && /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
@@ -89,4 +90,23 @@ export const addTraced = (p, gid, contours, { pieces = [], into = 'hand', hand =
   const empty = !(was.contours?.length || was.components?.length);
   if (!empty || (was.advance === 0 && isMark(code))) return q;
   return inView(q, v => setSpacing(v, gid, sidesOfTraced(v, gid, code, sides)));
+};
+
+/** What to do with a letter that is drawn already when another drawing of it comes from paper. */
+export const TAKES = [
+  { id: 'new', name: 'Use the new one', about: 'The drawing there now is kept as a version' },
+  { id: 'old', name: 'Keep what is there', about: 'The new one is kept as a version' },
+  { id: 'replace', name: 'Replace it', about: 'Undo brings it back' },
+];
+/**
+ * Another drawing of a letter (T36). `put(p, gid)` sets it in the glyph as it would without a choice.
+ * @param {'new'|'old'|'replace'} how  see TAKES; a letter with nothing drawn takes the drawing in any case
+ * @returns {{ project, kept: boolean }}  kept: one of the two went into the versions
+ */
+export const putTake = (p, gid, put, how, { name = 'From paper', now = Date.now() } = {}) => {
+  const g = p.glyphs[gid]; if (how === 'replace' || !(g.contours?.length || g.components?.length)) return { project: put(p, gid), kept: false };
+  if (how === 'new') { const res = keepVersion(p, gid, 'Before the sheet', { now }); return { project: put(res.project, gid), kept: !!res.id }; }
+  // the new drawing is made, kept as a version, and the letter goes back to what it was, with that version in its list
+  const res = keepVersion(put(p, gid), gid, name, { now }); if (!res.id) return { project: p, kept: false };
+  const glyphs = p.glyphs.slice(); glyphs[gid] = { ...g, meta: { ...(g.meta || {}), versions: res.project.glyphs[gid].meta.versions } }; return { project: { ...p, glyphs }, kept: true };
 };

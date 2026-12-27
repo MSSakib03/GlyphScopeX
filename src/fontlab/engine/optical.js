@@ -71,6 +71,26 @@ export const opticalCheck = (p, { only = null, parts = ['shape', 'strokes'] } = 
   });
   return { rows, looked: letters.length };
 };
+/**
+ * The grey of the text: how much of its room (its width, as tall as the letters of its kind usually are) each letter fills
+ * with ink, in groups of a kind (small letters, capitals, the letters of a script without case), and against the grey of
+ * the largest group.
+ * @returns {{ kind: string, script: string, usual: number, by: number, items: { gid, d: number, by: number }[] }[]}
+ *   usual: the middle letter's share of ink (0 to 1); by: percent darker (+) or lighter (−), of a group against the largest, of a letter against its group
+ */
+export const greyOf = (p) => {
+  const groups = new Map();
+  p.glyphs.forEach((g, gid) => {
+    if (g.removed || !(g.advance > 0)) return; const cp = g.unicodes.find(c => kindOfLetter(c)); if (cp === undefined) return;
+    const cs = resolveContours(p, gid); const b = exactBounds(cs); if (!b) return; const kind = kindOfLetter(cp);
+    (groups.get(kind) || groups.set(kind, []).get(kind)).push({ gid, cp, area: areaOf(cs, b), tall: b.yMax - b.yMin, wide: g.advance });
+  });
+  const out = [...groups].filter(([, l]) => l.length >= 2).map(([kind, l]) => {
+    const tall = median(l.map(x => x.tall)); const items = l.map(x => ({ gid: x.gid, d: x.area / (x.wide * Math.max(tall, x.tall * 0.8)) })); const usual = median(items.map(x => x.d));
+    return { kind, script: kind === 'figure' ? '' : scriptOf(l[0].cp), usual, by: 0, items: items.map(x => ({ ...x, by: r((x.d / usual - 1) * 100) })) };
+  }).sort((a, b) => b.items.length - a.items.length);
+  return out.map(g => ({ ...g, by: r((g.usual / out[0].usual - 1) * 100) }));
+};
 /** Let round letters pass the line: only the outer part of the curve moves. */
 export const fixOvershoot = (p, rows) => {
   let q = p; let fixed = 0;

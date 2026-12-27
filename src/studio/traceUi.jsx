@@ -65,7 +65,7 @@ export const Tick = ({ checked, onChange, children, disabled = false }) => (
 export const Step = ({ n, title, hint, children }) => (
   <section className="space-y-1">
     <h3 className="flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-white">
-      <span className="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] flex items-center justify-center shrink-0">{n}</span>{title}
+      {n !== undefined && <span className="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] flex items-center justify-center shrink-0">{n}</span>}{title}
     </h3>
     {hint && <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{hint}</p>}
     {children}

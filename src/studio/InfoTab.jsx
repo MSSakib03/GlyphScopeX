@@ -22,6 +22,8 @@ const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
 const VariableMode = lazy(() => import('../fontlab/VariableMode'));
 const MastersPage = lazy(() => import('./MastersPage'));
+const MeasurePage = lazy(() => import('./MeasurePage'));
+const LineRoom = lazy(() => import('./LineRoom'));
 
 // PANOSE for Latin text (family kind 2): the names of each digit's values, from 2 up (0 any, 1 no fit)
 const PANOSE_LATIN = [
@@ -235,6 +237,7 @@ const PAGES = [
   { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
   { id: 'scripts', label: 'Scripts and guides', hint: 'Main script, headline, lines' },
   { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
+  { id: 'measures', label: 'Measures', hint: 'Heights, strokes, another font’s' },
   { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
   { id: 'colors', label: 'Colours', hint: 'Palettes, colour glyphs' },
   { id: 'masters', label: 'Masters', hint: 'Weights and widths' },
@@ -269,14 +272,15 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <PageWhat page="info" className="sm:hidden mb-1 -ml-2" />
-        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3')}>
+        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
         <div className="max-w-4xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
-            {page === 'metrics' && <MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} />}
+            {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.buffer} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}
             {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}
+            {page === 'measures' && <MeasurePage project={project} apply={apply} />}
             {page === 'class' && <ClassificationPage project={project} apply={apply} />}
             {page === 'colors' && <ColorsPage project={project} apply={apply} family={compiled.family} />}
             {page === 'masters' && <MastersPage project={project} apply={apply} onOpenProject={onOpenProject} onShowGlyphs={onShowGlyphs} />}
