@@ -55,7 +55,7 @@ const StudioTour = () => {
   const [on, setOn] = useState(false);
   // asked for on the start page: a moment after the font is open, when no dialog is in the way
   useEffect(() => {
-    if (!tourWaits()) return undefined; let tries = 0; let timer = 0;
+    if (!tourWaits(store())) return undefined; let tries = 0; let timer = 0;
     const look = () => { if (busy() && tries++ < 40) { timer = window.setTimeout(look, 1000); return; } if (!busy()) setOn(true); };
     timer = window.setTimeout(look, 900); return () => { window.clearTimeout(timer); };
   }, []);

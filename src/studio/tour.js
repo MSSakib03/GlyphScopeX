@@ -42,10 +42,9 @@ export const tourOffered = (store) => { const s = read(store); return !s.done &&
 export const noteOffer = (store) => { const s = read(store); write(store, { ...s, offers: (s.offers || 0) + 1 }); };
 /** The tour was taken to its end, or declined: it is not offered again (Help starts it whenever it is wanted). */
 export const noteDone = (store, how = 'taken') => write(store, { ...read(store), done: how });
-let waits = false;
-/** Asked for on the start page: it begins when a font is open. */
-export const tourLater = () => { waits = true; };
-export const tourWaits = () => { const now = waits; waits = false; return now; };
+/** Asked for on the start page: it begins when a font is open, and is still wanted after the page was loaded anew, until it was seen. */
+export const tourLater = (store) => write(store, { ...read(store), wanted: true });
+export const tourWaits = (store) => { const s = read(store); return !!s.wanted && !s.done; };
 export const START_TOUR = 'gsx:tour';
 /** Starts the tour from anywhere. */
 export const startTour = () => window.dispatchEvent(new CustomEvent(START_TOUR));

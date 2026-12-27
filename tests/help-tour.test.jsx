@@ -68,7 +68,7 @@ describe('the tour', () => {
   });
   it('is offered once, on the start page, and begins there only when asked for', () => {
     const mem = new Map(); const store = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) };
-    expect(tourOffered(store)).toBe(true); noteOffer(store); expect(tourOffered(store)).toBe(false); expect(tourWaits()).toBe(false); tourLater(); expect(tourWaits()).toBe(true); expect(tourWaits()).toBe(false);
+    expect(tourOffered(store)).toBe(true); noteOffer(store); expect(tourOffered(store)).toBe(false); expect(tourWaits(store)).toBe(false); tourLater(store); expect(tourWaits(store)).toBe(true); expect(tourWaits(store)).toBe(true); /* until it was seen */ noteDone(store); expect(tourWaits(store)).toBe(false);
     mem.clear(); noteOffer(store); noteDone(store, 'declined'); expect(tourOffered(store)).toBe(false); mem.clear(); noteDone(store); expect(tourOffered(store)).toBe(false);
     const broken = { getItem: () => '{not json', setItem: () => { throw new Error('full'); } }; expect(tourOffered(broken)).toBe(true); expect(() => noteDone(broken)).not.toThrow();
   });
