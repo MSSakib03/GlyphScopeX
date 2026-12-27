@@ -283,7 +283,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useEffect(() => {
     began.current = current !== null && docRef.current ? { gid: current, g: docRef.current.project.glyphs[current] } : null;
     const look = () => { const b = began.current; const now = b && docRef.current && docRef.current.seat === seat ? docRef.current.project.glyphs[b.gid] : null; if (!now || now.removed || now.name !== b.g?.name || (now.contours === b.g.contours && now.components === b.g.components)) return; began.current = { gid: b.gid, g: now }; apply((p) => keepAuto(p, b.gid, b.g), 'Kept a version', { record: false }); };
-    const t = setInterval(look, 600000); return () => { clearInterval(t); look(); };
+    // …and when the page is left: before the project is written, which happens at the same moment (useProjectDoc.js)
+    const away = () => { if (document.visibilityState === 'hidden') look(); };
+    const t = setInterval(look, 600000); document.addEventListener('visibilitychange', away); window.addEventListener('pagehide', look); return () => { clearInterval(t); document.removeEventListener('visibilitychange', away); window.removeEventListener('pagehide', look); look(); };
   }, [current, seat]); // eslint-disable-line react-hooks/exhaustive-deps
   const leftFrom = useRef(current);
   useEffect(() => {
