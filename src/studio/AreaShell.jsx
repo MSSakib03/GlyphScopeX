@@ -17,7 +17,7 @@ export const AreaSwitch = ({ area, onArea }) => {
   return (
     <nav aria-label={t('Work areas')} data-areas className="hidden md:flex shrink-0 items-center gap-0.5 p-0.5 rounded-lg bg-gray-100 dark:bg-gray-800">
       {AREAS.map(a => <button key={a.id} type="button" data-area={a.id} aria-current={a.id === area ? 'true' : undefined} onClick={() => onArea(a.id)} title={t(a.about)}
-        className={cn('flex items-center gap-1.5 h-7 px-2.5 max-[1100px]:px-2 rounded-md text-xs font-medium whitespace-nowrap', a.id === area ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-200' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>
+        className={cn('flex items-center gap-1.5 h-7 px-2.5 max-[1100px]:px-2 max-[860px]:px-1.5 rounded-md text-xs font-medium whitespace-nowrap', a.id === area ? 'bg-white dark:bg-gray-950 shadow-sm text-brand-700 dark:text-brand-200' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>
         <a.icon size={14} aria-hidden="true" className="hidden min-[1560px]:block" />{t(a.name)}</button>)}
     </nav>
   );

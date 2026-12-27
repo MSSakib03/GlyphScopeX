@@ -354,11 +354,15 @@ button, a, label, select, summary, [role="button"], input {
 [tabindex="-1"]:focus:not(:focus-visible),
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 
+/* One height for the rows of the right panel: buttons with words, lists and fields are 32 px (icons keep their square), 40 px for a finger */
+#side-body :is(button, select, input).h-7:not(.w-7) { height: 2rem; }
+
 /* A finger needs 40 px: the bars of the drawing window where the main pointer is a finger
    (not on a phone on its side: there every pixel of height is the letter's) */
 @media (pointer: coarse) and (min-height: 481px) {
   .touch-40 button, .touch-40 [role="tab"], .touch-40 select { min-width: 40px; min-height: 40px; }
   .touch-40 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 40px; }
+  #side-body :is(button, select, input):is(.h-6, .h-7, .h-8) { min-height: 40px; }
   /* a tablet's wrapping bar: 32 px, so that its rows do not cover the letter */
   .touch-32 :is(button, select):is(.h-6, .h-7), .touch-32 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 32px; }
 }

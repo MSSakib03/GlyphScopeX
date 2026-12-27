@@ -18,4 +18,9 @@ describe('the Tool tab', () => {
     expect(panels(parts({ panels: true, tool: 'brush' }))).toEqual(['tool-tidy', 'tool-rulers', 'tool-mirror', 'tool-font']); expect(panels(parts({ panels: true, tool: 'eraser' }))).toEqual(['tool-rulers', 'tool-mirror']); expect(panels(parts({ narrowBar: true, tool: 'brush' }))).toEqual([]);
   });
   it('a brush has its kinds, its tip and a name of one’s own', () => { const html = renderToString(<BrushGroups brush={BRUSHES[0]} onChange={none} shapeOf={null} glyphNames={[]} size={80} onSize={none} upm={1000} />); const at = panels(html); expect(at[0]).toBe('tool-brush'); expect(at).toContain('tool-nib'); expect(at.at(-1)).toBe('tool-keep'); });
+  it('a brush of the first kind has each heading once, with its ends and its pressure folded', () => {
+    const old = { id: 'round', name: 'Round pen', thin: 100, angle: 0, turn: 'stay', edge: 100, rough: 0, start: 0, end: 0, cap: 'round', pressure: 0, least: 15, feel: 0, speed: 0, swell: 0 };
+    const html = renderToString(<BrushGroups brush={old} onChange={none} shapeOf={null} glyphNames={[]} size={80} onSize={none} upm={1000} />); expect(panels(html).slice(0, 4)).toEqual(['tool-brush', 'tool-nib', 'tool-ends', 'tool-moves']);
+    expect(html.match(/>Tip</g)).toHaveLength(1); expect(html).toContain('Thinnest side'); expect(html).not.toContain('Thin start');
+  });
 });

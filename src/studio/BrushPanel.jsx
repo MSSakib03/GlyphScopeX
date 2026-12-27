@@ -153,31 +153,30 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
 };
 
 /** The settings of a brush of the first engine. */
-const OldSettings = ({ brush, set, sheet, end }) => {
+const OldSettings = ({ brush, set, sheet, end, panels = false }) => {
   const t = useT();
   if (brush.motif) return <><Slider label={t('Room between')} title={t('Room between the repeats of the pattern; below 0 they overlap')} value={brush.gap || 0} min={-50} max={200} onChange={v => set({ gap: v })} />{end}</>;
-  return (
-    <Columns sheet={sheet} end={end} left={<><Group title={t('Tip')}>
+  const tip = <>
       <Slider label={t('Thinnest side')} title={t('How thin the tip is, as a share of its width: 100% is as wide as long')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
       <Slider label={t('Angle')} title={t('Which way the tip’s long side points')} value={brush.angle} min={-90} max={90} unit="°" onChange={v => set({ angle: v })} />
       <Choice label={t('Turning')} title={t('Held at one angle, turning with the line, or following how a stylus leans')} value={brush.turn} options={[['stay', t('Held')], ['line', t('With line')], ['pen', t('Stylus')]]} onChange={v => set({ turn: v })} />
       <Slider label={t('Corners')} title={t('0% is a sharp-edged tip, 100% an oval one')} value={brush.edge} onChange={v => set({ edge: v })} />
       <Slider label={t('Rough edge')} title={t('How uneven the edge of the ink is')} value={brush.rough} onChange={v => set({ rough: v })} />
-    </Group>
-    <Group title={t('Ends')}>
+  </>;
+  const ends = <>
       <Slider label={t('Thin start')} value={brush.start} onChange={v => set({ start: v })} />
       <Slider label={t('Thin finish')} value={brush.end} onChange={v => set({ end: v })} />
       <Choice label={t('Shape')} title={t('For a tip that never changes; other tips leave their own shape')} value={brush.cap} options={[['round', t('Round')], ['butt', t('Flat')], ['square', t('Square')]]} onChange={v => set({ cap: v })} />
-    </Group></>} right={<>
-    <Group title={t('Pressure and speed')}>
+  </>;
+  const force = <>
       <Slider label={t('Pressure')} title={t('How much pressing a stylus changes the width. A mouse has no pressure and paints at full width.')} value={brush.pressure} onChange={v => set({ pressure: v })} />
       <Slider label={t('Thinnest')} title={t('The width at the lightest touch')} value={brush.least} min={2} off={!brush.pressure} onChange={v => set({ least: v })} />
       <Slider label={t('Soft to firm')} title={t('Below 0 a light touch already paints wide; above 0 you have to press')} value={brush.feel} min={-100} unit="" off={!brush.pressure} onChange={v => set({ feel: v })} />
       <Slider label={t('Thin when quick')} title={t('Quick parts of a stroke grow thinner; works with a mouse too')} value={brush.speed} onChange={v => set({ speed: v })} />
       <Slider label={t('Swell downwards')} title={t('Strokes going down are thicker than those going up or across; works with a mouse too')} value={brush.swell} max={95} onChange={v => set({ swell: v })} />
-    </Group>
-    <PenTrial /></>} />
-  );
+  </>;
+  if (panels) return <><Panel id="tool-nib" title="Tip" summary={brush.name}><div className="space-y-2.5">{tip}</div></Panel><Panel id="tool-ends" title="Ends" defaultOpen={false}><div className="space-y-2.5">{ends}</div></Panel><Panel id="tool-moves" title="Pressure and speed" defaultOpen={false}><div className="space-y-2.5">{force}<PenTrial /></div></Panel></>;
+  return <Columns sheet={sheet} end={end} left={<><Group title={t('Tip')}>{tip}</Group><Group title={t('Ends')}>{ends}</Group></>} right={<><Group title={t('Pressure and speed')}>{force}</Group><PenTrial /></>} />;
 };
 
 /** The brush as it is now kept under a name of one's own. */
@@ -210,7 +209,7 @@ export const BrushGroups = ({ brush, onChange, shapeOf, glyphNames, script, size
   const t = useT(); const base = brushAsMade(brush); const changed = base && JSON.stringify(cleanBrush(base)) !== JSON.stringify(cleanBrush(brush));
   return <>
     <Panel id="tool-brush" title="Brush" summary={brush.name}><BrushPicker panel script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} onClose={() => {}} onPick={onChange} /></Panel>
-    {isNewBrush(brush) ? <NibSettings panels brush={brush} onChange={onChange} size={size} onSize={onSize} upm={upm} {...more} /> : <Panel id="tool-nib" title="Tip" summary={brush.name}><OldSettings sheet brush={brush} set={(patch) => onChange({ ...brush, ...patch })} /></Panel>}
+    {isNewBrush(brush) ? <NibSettings panels brush={brush} onChange={onChange} size={size} onSize={onSize} upm={upm} {...more} /> : brush.motif ? <Panel id="tool-nib" title="Pattern"><OldSettings brush={brush} set={(patch) => onChange({ ...brush, ...patch })} /></Panel> : <OldSettings panels brush={brush} set={(patch) => onChange({ ...brush, ...patch })} />}
     <Panel id="tool-keep" title="Your own brush" defaultOpen={false}><div className="space-y-2">{changed && <button type="button" onClick={() => onChange(base)} className="text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">{t('Put “{n}” back as it was made', { n: brush.name })}</button>}<KeepBrush brush={brush} onChange={onChange} /></div></Panel>
   </>;
 };
