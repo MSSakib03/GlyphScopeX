@@ -47,8 +47,12 @@ export const roomFor = (before, after) => {
 /** How much of a round pen's width a flat pen's usual stroke has: a letter written again keeps about its weight. */
 const PEN_KINDS = { round: { thin: 100, pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay', cap: 'round' }, flat: { pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay' } };
 
-/** The font's letters of the Cyrillic alphabet that Bulgarian and Serbian write in forms of their own. */
-const CYRL_FORMS = { bulgarian: { feature: 'ss01', suffix: 'bgr', letters: 'вгджзийклпттцчшщъьюДЛФ' }, serbian: { feature: 'ss02', suffix: 'srb', letters: 'бгдпт' } };
+/** Letters that a language writes in forms of its own beside its script's usual ones: a stylistic set for whoever wants it, and by itself (locl) where the text says its language. */
+const LOCAL_FORMS = {
+  bulgarian: { script: 'Cyrl', feature: 'ss01', suffix: 'bgr', langs: ['BGR'], letters: 'вгджзийклпттцчшщъьюДЛФ' }, serbian: { script: 'Cyrl', feature: 'ss02', suffix: 'srb', langs: ['SRB', 'MKD'], letters: 'бгдпт', only: 'б' },
+  marathi: { script: 'Deva', feature: 'ss01', suffix: 'mar', langs: ['MAR'], letters: 'लश' }, nepali: { script: 'Deva', feature: 'ss02', suffix: 'nep', langs: ['NEP'], letters: 'अझ५८९' },
+  urdu: { script: 'Arab', feature: 'ss01', suffix: 'urd', langs: ['URD'], letters: '۴۶۷' },
+};
 
 /** Sin, shin and the letters with their body (ص has another), alone and in their joining forms. */
 const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
@@ -155,8 +159,12 @@ export const DESIGNS = [
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
     controls: [range('up', 'Ascenders', 70, 140, 115, { unit: '%' }), range('down', 'Descenders', 70, 140, 115, { unit: '%' })],
     run: (cs, s, c) => { const x = c.m.xHeight; const a = Math.max(c.m.ascender, x + 1); return ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.down) / 100], [0, 0], [x, x], [a, x + ((a - x) * s.up) / 100]], { rigid: 0 }); } },
-  { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way, as a stylistic set. They start as copies: redraw them, and the set switches them on.',
+  { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
     controls: [choice('which', 'Forms', [['bulgarian', 'Bulgarian (stylistic set 1)'], ['serbian', 'Serbian (stylistic set 2)']], 'bulgarian')] },
+  { id: 'deva-forms', group: 'headline', how: 'make', for: { scripts: ['Deva'] }, name: 'Marathi and Nepali forms', about: 'Makes a second glyph of each letter that Marathi (ल श) or Nepali (अ झ ५ ८ ९) usually draws its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
+    controls: [choice('which', 'Forms', [['marathi', 'Marathi (stylistic set 1)'], ['nepali', 'Nepali (stylistic set 2)']], 'marathi')] },
+  { id: 'arab-forms', group: 'joined', how: 'make', for: { scripts: ['Arab'] }, name: 'Urdu figures', about: 'Persian and Urdu share the codes of their figures, but Urdu draws ۴ ۶ ۷ its own way. This makes a second glyph of each, to be redrawn. Urdu text shows them by itself, any other through stylistic set 1.',
+    controls: [choice('which', 'Forms', [['urdu', 'Urdu (stylistic set 1)']], 'urdu')] },
   { id: 'tonos', group: 'alphabetic', how: 'outline', for: { scripts: ['Grek'] }, only: g => g.unicodes.some(cp => TONOS.has(cp)), name: 'Greek tonos: upright or leaning', about: 'The accent of ά έ ή ί ό ύ ώ stands upright or leans to the right. Only the accent turns.',
     controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s) => turnMark(cs, s.angle) },
 
@@ -402,22 +410,22 @@ const withGuided = (p, on) => {
 
 // --- glyphs that a design makes -----------------------------------------------------------------------
 
-const formSets = () => Object.values(CYRL_FORMS);
-const isForm = (x) => x.kind === 'sub' && formSets().some(set => x.feature === set.feature && x.input.length === 1 && x.output === `${x.input[0]}.${set.suffix}`);
-const makeForms = (p, s) => {
-  const set = CYRL_FORMS[s.which] || CYRL_FORMS.bulgarian; let q = p; let made = 0; const rules = [];
+const formSets = (script = null) => Object.values(LOCAL_FORMS).filter(x => !script || x.script === script);
+const isForm = (x, script = null) => x.kind === 'sub' && formSets(script).some(set => [set.feature, 'locl'].includes(x.feature) && x.input.length === 1 && x.output === `${x.input[0]}.${set.suffix}`);
+const makeForms = (p, s, script) => {
+  const set = LOCAL_FORMS[s.which]?.script === script ? LOCAL_FORMS[s.which] : formSets(script)[0]; let q = p; let made = 0; const rules = [];
   [...new Set(set.letters)].forEach((ch) => {
     const cp = ch.codePointAt(0); const gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return; const g = q.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
     if (!q.glyphs.some(x => !x.removed && x.name === name)) { q = addGlyph(q, { name, advance: g.advance, contours: g.contours.map(c => c.map(pt => ({ ...pt }))) }); made++; }
-    rules.push({ kind: 'sub', feature: set.feature, input: [g.name], output: name });
+    rules.push({ kind: 'sub', feature: set.feature, input: [g.name], output: name }); if (!set.only || set.only.includes(ch)) set.langs.forEach(lang => rules.push({ kind: 'sub', feature: 'locl', lang, input: [g.name], output: name })); // (Serbian г д п т differ in italics only: an upright font leaves them to the set)
   });
   if (!rules.length) return { project: p, made: 0 };
-  return { project: { ...q, rules: [...(q.rules || []).filter(x => !isForm(x)), ...rules] }, made };
+  return { project: { ...q, rules: [...(q.rules || []).filter(x => !isForm(x, script)), ...rules] }, made };
 };
 /** Take away what the making design made: its rules, and the copies nobody redrew (a form somebody redrew stays, as a glyph the font no longer switches to). */
-const unmake = (p) => {
-  const rules = (p.rules || []).filter(x => !isForm(x)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
-  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets().find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(from.contours, g.contours)) return g; gone++; return { ...g, removed: true }; });
+const unmake = (p, script = null) => {
+  const rules = (p.rules || []).filter(x => !isForm(x, script)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
+  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets(script).find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(from.contours, g.contours)) return g; gone++; return { ...g, removed: true }; });
   return { ...p, glyphs: gone ? glyphs : p.glyphs, rules: rules.length === (p.rules || []).length ? p.rules : rules };
 };
 
@@ -443,7 +451,7 @@ export const useDesign = (p, id, settings = {}, ready = null) => {
   const d = DESIGN_BY_ID[id]; if (!d || d.how === 'link') return { project: p, changed: 0 };
   const on = { ...(sourceOf(p).settings?.designs || {}), [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) }; const q = noted(p, on);
   if (d.how === 'guided') return { project: withGuided(q, on), changed: 0, guided: true };
-  if (d.how === 'make') { const res = makeForms(unmake(q), on[id]); return { project: res.project, changed: 0, made: res.made }; }
+  if (d.how === 'make') { const res = makeForms(unmake(q, d.for.scripts[0]), on[id], d.for.scripts[0]); return { project: res.project, changed: 0, made: res.made }; }
   const res = withDesigns(q, null, ready); return { project: res.project, changed: res.changed };
 };
 /** Take one design back: the others stay on, made again from the drawings. @returns {{ project, changed }} */
@@ -451,11 +459,11 @@ export const dropDesign = (p, id, ready = null) => {
   const now = sourceOf(p).settings?.designs || {}; if (!now[id]) return { project: p, changed: 0 };
   const { [id]: _, ...on } = now; const d = DESIGN_BY_ID[id]; const q = noted(p, on);
   if (d?.how === 'guided') return { project: withGuided(q, on), changed: 0 };
-  if (d?.how === 'make') return { project: unmake(q), changed: 0 };
+  if (d?.how === 'make') return { project: unmake(q, d.for.scripts[0]), changed: 0 };
   return withDesigns(q, null, ready);
 };
 /** Every design taken back: the font as it was drawn. */
-export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); if (now['cyrl-forms']) q = unmake(q); return withDesigns(q, null, ready); };
+export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); Object.keys(now).forEach((id) => { const d = DESIGN_BY_ID[id]; if (d?.how === 'make') q = unmake(q, d.for.scripts[0]); }); return withDesigns(q, null, ready); };
 
 /** The guides a guided setting would lay with these settings: [{ key, y, name }]. */
 export const guidesOfDesign = (p, id, settings, script = null) => { const d = DESIGN_BY_ID[id]; if (d?.how !== 'guided') return []; const font = fontContext(p, drawnBefore(p)); return (d.guide?.(cleanSettings(d, settings), { ...font, script: script || scriptsOf(p).find(x => fits(d, x)) || font.main }) || []).map(g => ({ ...g, y: r(g.y) })); };

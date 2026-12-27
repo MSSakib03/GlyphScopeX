@@ -74,6 +74,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
       </>}
       {view === 'words' && <>
         <p className="text-xs text-gray-600 dark:text-gray-400">Words of this script that test a font: tap one to set it in every size. Words with a dashed border need letters that are not drawn yet.</p>
+        {sample.unsure && <p className="mb-1.5 text-[11px] text-gray-600 dark:text-gray-400" data-unsure>These words have not been read by a native reader yet.</p>}
         <div className="flex flex-wrap gap-1.5" aria-label="Words to try">{sample.words.map(wordButton)}</div>
         {letters.length > 0 && <div className="space-y-2">
           <div className={labelCls}>A letter in its places: at the start, inside and at the end of a word</div>
