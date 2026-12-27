@@ -98,10 +98,11 @@ const measureEnds = (p, gid) => {
   if (!bar.length) return { left: { in: 0, joins: touch.left, unsure: false }, right: { in: 0, joins: touch.right, unsure: false } };
   // the outermost shreds of the bar, at its very top and foot, are left out: a corner of the pen, not the bar
   const cut = Math.floor(bar.length * 0.08); const body = bar.slice(cut, bar.length - cut); const whole = Math.max(...body.map(s => s[1] - s[0])); const real = body.filter(s => s[1] - s[0] >= whole * 0.6);
+  const sign = /\p{Mc}/u.test(String.fromCodePoint(g.unicodes?.[0] ?? 0x20)); // (a vowel sign's arch or hook reaches over the letter beside it on purpose)
   const say = (edge, at) => {
     const past = edge === 'left' ? Math.min(...real.map(s => s[0])) - b.xMin : b.xMax - Math.max(...real.map(s => s[1])); const inner = edge === 'left' ? Math.max(...real.map(s => s[0])) - b.xMin : b.xMax - Math.min(...real.map(s => s[1]));
-    const pen = Math.max(thick * 1.3, p.upm * 0.045); const joins = at || past <= Math.min(wide * 0.2, p.upm * 0.13); // (a hook or a foot reaches past the bar's end: the bar still goes on to the next letter)
-    return { in: joins ? Math.ceil(past + Math.min(inner - past, pen)) : 0, joins, unsure: !joins && past < wide * 0.33 };
+    const pen = Math.max(thick * 1.3, p.upm * 0.045); const joins = at || (!sign && past <= Math.min(wide * 0.2, p.upm * 0.13)); // (a hook or a foot reaches past the bar's end: the bar still goes on to the next letter)
+    return { in: joins ? Math.ceil(past + Math.min(inner - past, pen)) : 0, joins, unsure: !joins && !sign && past < wide * 0.33 };
   };
   return { left: say('left', touch.left), right: say('right', touch.right) };
 };
