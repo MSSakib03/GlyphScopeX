@@ -7,6 +7,7 @@ import { widthGrid } from './newFont';
 import { autoSpace, sideEdges, spacingZone } from './spacing';
 import { autoKernValues } from './autoKern';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
+import { headlineEnds } from './sidesAfterStroke';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName, mainScriptOf } from './scripts';
 
 const drawn = (g) => !g.removed && (g.contours?.length || g.components?.length);
@@ -56,6 +57,8 @@ export const autoSides = (p, gids) => {
   });
   let project = p; const changed = [];
   groups.forEach((list, ref) => { const res = autoSpace(project, list, { ref, over }); project = res.project; changed.push(...res.changed); });
+  // under a headline a side joins the next letter: it is not measured, the bars meet there
+  changed.forEach((gid) => { const e = headlineEnds(project, gid); if (!e || (!e.left.joins && !e.right.joins)) return; const b = inkBounds(project, gid); const now = { lsb: Math.round(b.xMin), rsb: Math.round(project.glyphs[gid].advance - b.xMax) }; project = setSpacing(project, gid, { lsb: e.left.joins ? -e.left.in : now.lsb, rsb: e.right.joins ? -e.right.in : now.rsb }); });
   // a font for code keeps its grid: the letters stand in the middle of their cells
   const grid = widthGrid(p);
   if (grid) partsFirst(project, changed).forEach((gid) => { const cell = grid.fit(p.glyphs[gid].advance); const b = inkBounds(project, gid); if (!b) return; const { left, right } = over(gid) ? sideEdges(project, gid, spacingZone(p)) : { left: b.xMin, right: b.xMax }; project = setSpacing(project, gid, { lsb: Math.round((cell - (right - left)) / 2 - (left - b.xMin)), advance: cell }); });

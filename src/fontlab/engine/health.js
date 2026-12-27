@@ -20,6 +20,7 @@ import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
 import { keepLinks } from './conjunctBuilder';
+import { closeHeadlines, headlineEnds, openHeadlines } from './sidesAfterStroke';
 
 
 // kept for each outline, so that after an edit only what changed is measured again
@@ -133,6 +134,17 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
           return setVerticalMetrics(q, { ascender: asc, descender: desc });
         },
       }],
+    });
+  }
+
+  // 2b. A headline that is broken between two letters
+  const slits = openHeadlines(p);
+  if (slits.length) {
+    const can = slits.filter(x => x.open.some(k => headlineEnds(p, x.gid)[k].joins)).map(x => x.gid);
+    issues.push({
+      id: 'headline-open', severity: 'warning', title: `The headline is broken beside ${n(slits.length)} letter${slits.length === 1 ? '' : 's'}`,
+      detail: `A slit of white stands in the headline between ${slits.length === 1 ? 'this letter and its neighbours' : 'these letters and their neighbours'}: the bars have to touch, or lie over each other a little.${can.length < slits.length ? ' Where the headline itself stops short, draw it out to the side.' : ''}`,
+      glyphs: listOf(slits.map(x => x.gid)), fixes: can.length ? [{ label: 'Let the headlines meet', apply: (q) => closeHeadlines(q, can) }] : [],
     });
   }
 

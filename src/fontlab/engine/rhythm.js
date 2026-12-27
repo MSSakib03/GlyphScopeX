@@ -14,7 +14,7 @@ import { setSpacing } from './edits';
 import { fixedWidth } from './newFont';
 import { hangersOf, scriptOfGlyph } from './autoSides';
 import { sideDepth, sideEdges, sideProfile, spacingZone } from './spacing';
-import { headlineSides, keepsSquare, sidesSetByHand } from './sidesAfterStroke';
+import { headlineEnds, keepsSquare, sidesSetByHand } from './sidesAfterStroke';
 
 const r = Math.round;
 export const SPACES = [0x20, 0xA0]; // the space and the one that keeps two words together
@@ -31,7 +31,7 @@ export const whitesOf = (p) => {
     if (!gid || g.removed || !hasInk(p, g) || g.advance <= 0 || keepsSquare(g) || g.unicodes.includes(0x25CC) || mark(gid)) return;
     const prof = sideProfile(p, gid, zone.bottom, zone.top); if (!prof) return;
     const edges = over(gid) ? sideEdges(p, gid, zone, prof) : { left: prof.xMin, right: prof.xMax };
-    const lsb = r(prof.xMin); const rsb = r(g.advance - prof.xMax); const head = headlineSides(p, gid); const joins = scriptOfGlyph(p, g).model === 'arabic' || scriptOfGlyph(p, g).model === 'mongolian';
+    const lsb = r(prof.xMin); const rsb = r(g.advance - prof.xMax); const ends = headlineEnds(p, gid); const head = ends && { left: ends.left.joins, right: ends.right.joins }; const joins = scriptOfGlyph(p, g).model === 'arabic' || scriptOfGlyph(p, g).model === 'mongolian';
     const links = g.meta?.metrics || {}; const wide = isLink(links.w);
     out.set(gid, {
       lsb, rsb, l: edges.left + sideDepth(prof, 'l', cap, edges), r: g.advance - edges.right + sideDepth(prof, 'r', cap, edges),

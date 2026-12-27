@@ -248,7 +248,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const narrowNow = useNarrow(640);
   const lines = useMemo(() => metricLines(project), [project]);
   // sides that were never set, or one below 0: said beside the three numbers (sidesAfterStroke.js)
-  const sidesNote = useMemo(() => { const st = current !== null && current !== undefined && project.glyphs[current] ? sidesState(project, current) : null; return st?.note ? { text: st.state === 'model' ? 'Sides not set' : 'Side below 0', about: st.note } : null; }, [project, current]);
+  const sidesNote = useMemo(() => { const st = current !== null && current !== undefined && project.glyphs[current] ? sidesState(project, current) : null; return st?.note ? { text: st.state === 'model' ? 'Sides not set' : st.open ? 'Headline open' : 'Side below 0', about: st.note } : null; }, [project, current]);
   // on a narrow screen the glyph's bar stands at the foot of the canvas: the toasts go over it (App.jsx reads --toast-lift)
   const [onScreen] = useState(noKeys); const blank = !g || (!g.contours.length && !g.components?.length);
   useLayoutEffect(() => { if (!active || !narrowNow) return undefined; document.documentElement.style.setProperty('--toast-lift', onScreen && !blank ? '112px' : '52px'); return () => document.documentElement.style.removeProperty('--toast-lift'); }, [active, narrowNow, onScreen, blank]); // (over the buttons at its corners as well)
