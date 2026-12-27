@@ -207,7 +207,7 @@ export const renameInSource = (p, oldName, newName) => {
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
     const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
-    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(it => ({ ...it, ...(it.part ? { part: swap(it.part) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) })) : m.live;
+    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(function again(it) { return { ...it, ...(it.items ? { items: it.items.map(again) } : {}), ...(it.part ? { part: swap(it.part) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) }; }) : m.live;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) } : m.conjunct;
     const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
     const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like;

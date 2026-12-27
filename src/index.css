@@ -362,3 +362,7 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
   /* a tablet's wrapping bar: 32 px, so that its rows do not cover the letter */
   .touch-32 :is(button, select):is(.h-6, .h-7), .touch-32 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 32px; }
 }
+
+/* the hand's own line, shown for a moment under the one that was made of it */
+@keyframes flash-away { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.flash-away { animation: flash-away 1.8s linear forwards; }

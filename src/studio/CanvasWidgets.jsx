@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X } from 'lucide-react';
+import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
@@ -45,6 +45,22 @@ export const GlyphWidget = ({ note = null, g, advance, inkBox = null, onSpacing,
       {!(!left && upNext?.step && !low) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
       {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
     </div>
+  );
+};
+/**
+ * On a touch screen: what the thumb needs most, at the corners of the canvas. Undo and Redo on the side of the hand that holds the
+ * screen, Fit and (when something is chosen) Delete on the other. Out of the way while a stroke is drawn, as the bar beside them.
+ * `raise`: how far above the foot they stand (over the glyph's bar where that takes the width).
+ */
+export const CornerButtons = ({ busy = null, raise = 8, left = false, undo, redo, onUndo, onRedo, onFit, onDelete = null }) => {
+  const t = useT(); const away = useLive(busy || NEVER);
+  const btn = 'w-11 h-11 flex items-center justify-center rounded-full border border-gray-200 dark:border-gray-700 bg-white/90 dark:bg-gray-900/90 shadow-sm text-gray-700 dark:text-gray-200 disabled:opacity-35';
+  const group = (side, children) => <div style={{ bottom: raise }} className={cn('absolute z-10 flex gap-1.5 transition-opacity duration-150', side === 'left' ? 'left-6' : 'right-1.5', away && 'opacity-0 pointer-events-none')}>{children}</div>;
+  return (
+    <>
+      {group(left ? 'right' : 'left', <><button type="button" data-corner="undo" disabled={!undo} onClick={onUndo} aria-label={undo ? `${t('Undo')} ${undo}` : t('Undo')} className={btn}><Undo2 size={18} /></button><button type="button" data-corner="redo" disabled={!redo} onClick={onRedo} aria-label={redo ? `${t('Redo')} ${redo}` : t('Redo')} className={btn}><Redo2 size={18} /></button></>)}
+      {group(left ? 'left' : 'right', <>{onDelete && <button type="button" data-corner="delete" onClick={onDelete} aria-label={t('Delete what is selected')} className={cn(btn, '!text-red-600 dark:!text-red-400')}><Trash2 size={18} /></button>}<button type="button" data-corner="fit" onClick={onFit} aria-label={t('Fit in the window')} className={btn}><Maximize size={17} /></button></>)}
+    </>
   );
 };
 const NEVER = { get: () => false, subscribe: () => () => {} };

@@ -1,6 +1,8 @@
 // Point editing on contours: moving, inserting, deleting, closing pen paths.
 // A point key is "contour:index".
 
+import { exactBounds } from './engine/outline';
+
 export const keyOf = (ci, pi) => `${ci}:${pi}`;
 export const parseKey = (k) => k.split(':').map(Number);
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
@@ -191,7 +193,17 @@ export const contoursOfSelection = (contours, sel) => {
 
 /** Bounds of the given points, as { xMin, yMin, xMax, yMax }. */
 export const boundsOfKeys = (contours, keys) => {
-  let b = null;
+  // what is measured is the ink: of points on the curve, their place; of a stretch whose handles are chosen with it (a whole
+  // shape, say), the curve itself. The handles stand out over the ink and count only when nothing else is chosen
+  let b = null; const by = new Map(); keys.forEach((k) => { const [ci, pi] = parseKey(k); if (contours[ci]?.[pi]) { if (!by.has(ci)) by.set(ci, new Set()); by.get(ci).add(pi); } });
+  const more = (q) => { if (!q) return; if (!b) b = { xMin: q.xMin, xMax: q.xMax, yMin: q.yMin, yMax: q.yMax }; else { b.xMin = Math.min(b.xMin, q.xMin); b.xMax = Math.max(b.xMax, q.xMax); b.yMin = Math.min(b.yMin, q.yMin); b.yMax = Math.max(b.yMax, q.yMax); } };
+  by.forEach((set, ci) => {
+    const c = contours[ci]; if (set.size === c.length) { more(exactBounds([c])); return; }
+    set.forEach((pi) => { const p = c[pi]; if (p.on) more({ xMin: p.x, xMax: p.x, yMin: p.y, yMax: p.y }); });
+    // a curve of the choice with both its ends and its handles in it: as far as it bulges
+    set.forEach((pi) => { const n = c.length; const run = [c[pi], c[(pi + 1) % n], c[(pi + 2) % n], c[(pi + 3) % n]]; if (n > 3 && run[0].on && !run[1].on && run[1].cubic && !run[2].on && run[3].on && [1, 2, 3].every(d => set.has((pi + d) % n))) more(exactBounds([run])); });
+  });
+  if (b) return b;
   keys.forEach(k => {
     const [ci, pi] = parseKey(k); const p = contours[ci]?.[pi];
     if (!p) return;

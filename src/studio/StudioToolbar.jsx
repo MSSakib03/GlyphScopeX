@@ -5,7 +5,7 @@
 // Masters sit on the left, the flag, zoom and search on the right.
 
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes } from 'lucide-react';
+import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes, Hand } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
@@ -77,15 +77,15 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
  * On a phone: the tools used most, one tap away at the foot of the drawing, where the thumb is. The app's own
  * navigation is hidden while a letter is drawn; the first button is the way out.
  */
-export const PhoneStrip = memo(({ tool, mode, onTool, onOut, onMore }) => {
-  const t = useT(); const active = mode === 'draw' ? tool : mode; const inStrip = PHONE_STRIP.includes(active);
+export const PhoneStrip = memo(({ tool, mode, onTool, onOut, onMore, strip = PHONE_STRIP, left = false }) => {
+  const t = useT(); const active = mode === 'draw' ? tool : mode; const inStrip = strip.includes(active);
   const other = !inStrip ? ITEMS[active] : null; const MoreIcon = other?.icon || Ellipsis;
   const cell = 'flex-1 min-w-10 h-12 flex flex-col items-center justify-center gap-0.5 rounded-lg';
   return (
-    <div data-phone-strip role="toolbar" aria-label={t('Drawing tools')} className="shrink-0 flex items-center gap-0 px-1 pt-0.5 pb-[max(0.125rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+    <div data-phone-strip role="toolbar" aria-label={t('Drawing tools')} className={cn(left && 'flex-row-reverse', 'shrink-0 flex items-center gap-0 px-1 pt-0.5 pb-[max(0.125rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')}>
       <button type="button" onClick={onOut} aria-label={t('All glyphs: leave the drawing')} className={cn(cell, 'text-gray-600 dark:text-gray-300')}><LayoutGrid size={18} /><span className="text-[9.5px] leading-none font-medium">{t('Glyphs')}</span></button>
       <span aria-hidden className="w-px h-7 mx-0.5 bg-gray-200 dark:bg-gray-700" />
-      {PHONE_STRIP.map((id) => { const x = ITEMS[id]; const on = id === active; return (
+      {strip.filter(id => ITEMS[id]).map((id) => { const x = ITEMS[id]; const on = id === active; return (
         <button key={id} type="button" data-tool={id} onClick={() => onTool(id)} aria-pressed={on} aria-label={t(x.label)} className={cn(cell, pill(on))}><x.icon size={18} /><span className="text-[9.5px] leading-none font-medium">{t(x.name)}</span></button>
       ); })}
       <button type="button" onClick={onMore} aria-haspopup="dialog" aria-label={other ? `${t('More tools')}: ${t(other.name)}` : t('More tools')} className={cn(cell, pill(!!other))}><MoreIcon size={18} /><span className="text-[9.5px] leading-none font-medium">{t(other ? other.name : 'More')}</span></button>
@@ -95,7 +95,7 @@ export const PhoneStrip = memo(({ tool, mode, onTool, onOut, onMore }) => {
 PhoneStrip.displayName = 'PhoneStrip';
 
 /** The sheet of a phone: every tool with its name, what the canvas shows, and every page of the Studio. */
-export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, display, onDisplay, onClose }) => {
+export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, onText, onConjuncts, pages = [], onPage, onHands = null, display, onDisplay, onClose }) => {
   const t = useT(); const active = inText ? (mode === 'draw' ? tool : mode) : null; const ref = useRef(null);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }; window.addEventListener('keydown', esc, true); ref.current?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); return () => window.removeEventListener('keydown', esc, true); }, [onClose]);
   const items = spread(groupsOf(!!onConjuncts).flatMap(g => g.items)).filter(x => x.id !== 'show');
@@ -114,6 +114,7 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
         {part === 'pages' && pagesPart}
         <p className={head}>{t('Tools')}</p>
         <ToolGrid items={items} active={active} onItem={pick} />
+        {onHands && <button type="button" data-open-hands onClick={() => { onClose(); onHands(); }} className="mt-2 w-full min-h-11 px-3 flex items-center gap-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[13px] font-medium text-gray-700 dark:text-gray-200"><Hand size={17} />{t('Pen, fingers and hands')}</button>}
         {part !== 'pages' && pagesPart}
         {inText && onDisplay && <><p className={head}>{t('What the canvas shows')}</p><div className="-mx-2"><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div></>}
       </div>

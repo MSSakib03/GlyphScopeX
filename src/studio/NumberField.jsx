@@ -14,8 +14,10 @@ import { fieldCls, labelCls } from '../fontlab/labUtils';
  *
  * `relative` is for a field that does something each time (turn by …): it goes back to its value
  * once the number is used, so leaving it does nothing more.
+ *
+ * `refuse`: (number) → true for one that makes no sense here (a size of 0): the old value stays, as it does for letters.
  */
-const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, refuse = null, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
   const tr = useT();
   const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
   const [text, setText] = useState(shown);
@@ -33,7 +35,7 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
     if (allowLink && onLink && t !== '' && !Number.isFinite(readNumber(t, value || 0))) { onLink(t); return; }
     if (allowLink && onLink && link && t === '') { onLink(''); return; }
     const v = readNumber(t, value || 0);
-    if (Number.isFinite(v)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); }
+    if (Number.isFinite(v) && !refuse?.(v)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); }
   };
 
   // drag the label to change the value

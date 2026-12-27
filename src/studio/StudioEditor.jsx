@@ -62,6 +62,7 @@ import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { VIEW_AIDS, aidOn } from './viewAids';
+import { HANDS, readHands } from './hands';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
@@ -81,6 +82,7 @@ import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
 import { startTour } from './tour';
+const HandsDialog = lazy(() => import('./HandsDialog'));
 const ActionsDialog = lazy(() => import('./ActionsDialog'));
 const ScriptDialog = lazy(() => import('./ScriptDialog'));
 const GenerateDialog = lazy(() => import('./GenerateDialog'));
@@ -119,7 +121,7 @@ const keptView = () => { const v = getPref(VIEW_PREF, null); return v && typeof 
 const startView = () => {
   const v = keptView(); const [w, h] = typeof window === 'undefined' ? [1400, 900] : [window.innerWidth, window.innerHeight];
   return {
-    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), map: v.map ?? true, preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? true), // on phones it slides over the page, so it starts closed
+    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), hands: readHands(v.hands), map: v.map ?? true, preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? true), // on phones it slides over the page, so it starts closed
     display: { fill: true, points: true, metrics: true, kerning: true, ...(v.display && typeof v.display === 'object' ? v.display : null) },
   };
 };
@@ -202,13 +204,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
+  const setHands = useCallback((patch) => patchUi(u => ({ hands: { ...(u.hands || HANDS), ...patch } })), [patchUi]); const hands = ui.hands || HANDS;
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
   const narrow = useNarrow(1100); const low = useLow(480); // low: no room for a preview or a status line, whatever was chosen for higher windows
   const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
   const [sideTall, setSideTall] = useState(false); // on a phone: the panels over the whole view
   const phone = useNarrow(768); const tiny = useNarrow(640); // tiny: the status line has nothing to say on pages without a glyph
-  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
+  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
   useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
   // the open tabs are written down for this project, on this device, a moment after they change and when the page is left (glyphTabs.js)
@@ -524,7 +527,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     asked.current = null; if (gate === 'go' && name) toast(tr('{did} in {g}: {what}', { did, g: name, what: step.label }), { id: 'undo-there', duration: 5000 });
     go();
   };
+  const openHands = useCallback(() => setDialog('hands'), []);
   const undoHere = () => stepHere(doc.past[doc.past.length - 1], undo, 'Undo', 'Undone'); const redoHere = () => stepHere(doc.future[0], redo, 'Redo', 'Redone');
+  const history = { undo: doc.past[doc.past.length - 1]?.label || '', redo: doc.future[0]?.label || '', onUndo: undoHere, onRedo: redoHere }; // (for the fingers on the canvas)
   const noGlyph = 'Open a glyph first';
   const capsScript = ['Latn', 'Grek', 'Cyrl'].includes(mainScriptOf(project)) || project.glyphs.some(x => !x.removed && x.unicodes?.[0] === 0x41 && x.contours?.length); // (accents from parts and small caps belong to these)
   const drawOnly = () => (tab.type !== 'text' ? 'Works in a text tab' : !g ? noGlyph : g.components?.length ? 'This glyph is built from parts: decompose it first' : true);
@@ -802,6 +807,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'full', label: 'Full canvas: hide everything but the tools', keys: 'F', checked: full, when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => patchUi(u => ({ full: !u.full })), noRepeat: true },
       '-',
       { id: 'tool-names', label: 'Names under the tools', checked: ui.toolNames !== false, run: () => patchUi(u => ({ toolNames: u.toolNames === false })), noRepeat: true },
+      { id: 'hands', label: 'Pen, fingers and hands…', names: ['Pen, fingers and hands'], hint: 'Taps of two and three fingers, whether a finger draws beside a pen, the button of the pen, left-handed, a pad to try your pen', run: () => setDialog('hands'), noRepeat: true },
       // (the aids of viewAids.js, by the same names as under View in the toolbar and beside the canvas)
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
@@ -930,7 +936,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={drawn(applyShown)} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
         tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
-        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
+        pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} hands={hands} onHands={openHands} history={history} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} canvasDo={canvasDo} onCommand={(id, ask = false) => { const c = commands.find(x => x.id === id); if (!c) return false; const ok = c.when ? c.when() : true; if (ask) return ok === true; if (ok === true) run(c); else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' }); return ok === true; }} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
         layerPick={layerPick} picPick={picPick} applyMain={drawn(apply)} master={master} statusSlot={deskBar ? statusSlot || false : null} />
@@ -1103,8 +1109,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
-      {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} />}
-      {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet}
+      {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
+      {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : openTab(id))} />}
       {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'h-7' : 'h-6')}>
@@ -1125,6 +1131,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
       {tabMenu && ui.tabs.some(t => t.id === tabMenu.id) && <TabMenu at={tabMenu} kept={!!ui.tabs.find(t => t.id === tabMenu.id).pinned} others={ui.tabs.filter(isGlyphTab).length > 1} onKeep={() => patchUi(u => pin(u, tabMenu.id))} onClose={() => closeTab(tabMenu.id)} onOthers={() => patchUi(u => closeOthers(u, tabMenu.id))} onDone={() => setTabMenu(null)} />}
       {palette && <CommandPalette commands={runnable} ctx={ctx} onRun={run} project={project} onGlyph={(gid) => (onFontTab ? (setGridSelState(new Set([gid])), setCurrent(gid)) : openGlyph(gid))} onClose={() => setPalette(false)} />}
+      {dialog === 'hands' && <Suspense fallback={null}><HandsDialog hands={hands} onHands={setHands} phone={tiny} onClose={() => setDialog(null)} /></Suspense>}
       {dialog === 'add' && <AddGlyphsDialog project={project} onClose={() => setDialog(null)} onAdd={addListed} />}
       {['actions', 'script', 'generate'].includes(dialog) && (
         <Suspense fallback={null}>

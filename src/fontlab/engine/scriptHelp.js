@@ -150,7 +150,7 @@ export const strokesOf = (p, gid, depth = 0) => {
   return null;
 };
 /** How many strokes were drawn with the brush or pencil in a glyph (0 when it was not drawn stroke by stroke). */
-export const strokesDrawn = (g) => (g?.meta?.live || []).filter(x => (x.kind || x.item?.kind) === 'stroke').length;
+export const strokesDrawn = (g) => (g?.meta?.live || []).flatMap(x => x.items || [x]).filter(x => (x.kind || x.item?.kind) === 'stroke').length;
 /**
  * The characters of the square scripts in a font, each with the strokes it is written with (when known), the strokes
  * drawn, and how it sits in the square: [{ gid, char, want, by, drawn, fit }], those that want a look first.

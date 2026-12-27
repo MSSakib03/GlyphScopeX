@@ -62,6 +62,10 @@ export const AidsPanel = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
         <About>{t(aids.tidy === 'exact' ? 'What you draw becomes a line, an arc, a circle, a box or an S. Undo gives your own line back.' : aids.tidy === 'gentle' ? 'Only what is clearly a line, an arc or a circle is made true. Undo gives your own line back.' : 'What you draw stays as your hand made it.')}</About>
         <Check on={aids.hold} onChange={(hold) => onAids({ hold })}>{t('Hold still at the end of a stroke for a tidy shape; then move to size and turn it')}</Check>
       </Part>}
+      {tool === 'brush' && <Part title={t('Your hand')}>
+        <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
+        <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
+      </Part>}
       {tool === 'brush' && <Part title={t('Only straight strokes')}><Check on={aids.steps} onChange={(steps) => onAids({ steps })}>{t('Every stroke is a straight line, in steps of 15° or an angle the letter has')}</Check></Part>}
       <Part title={t('Mirror')}>
         <Choice wide label="Mirror" value={way} options={[['off', 'Off'], ['x', 'Upright'], ['y', 'Level'], ['both', 'Both']]} onChange={lay} />
