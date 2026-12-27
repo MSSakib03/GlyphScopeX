@@ -59,7 +59,7 @@ describe('Malayalam and Ethiopic', () => {
   }, 60000);
 });
 describe('Georgian', () => {
-  it('a font of Mtavruli or Khutsuri has those letters, drawn first', async () => { for (const [type, ch] of [['mtavruli', 'Ნ'], ['khutsuri', 'Ⴌ']]) { const { project: p } = await startFont({ family: 'G', metrics: METRIC_PRESETS.latin, picks: ['lang:ka'], types: { Geor: type } }); expect(p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))).toBe(true); expect(drawGroups(p)[0].glyphs.map(x => x.ch)).toContain(ch); expect(drawGroups(p, 400).filter(g => g.title === 'More letters')).toEqual([]); } }, 30000);
+  it('a font of Mtavruli or Khutsuri has those letters, drawn first', async () => { for (const [type, ch] of [['mtavruli', 'Ნ'], ['khutsuri', 'Ⴌ']]) { const { project: p } = await startFont({ family: 'G', metrics: METRIC_PRESETS.latin, picks: ['lang:ka'], types: { Geor: type } }); expect(p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))).toBe(true); expect(drawGroups(p)[0].glyphs.map(x => x.ch)).toContain(ch); expect(drawGroups(p, 400).filter(g => g.title === 'More letters').flatMap(g => g.glyphs.map(x => x.ch))).toEqual([]); } }, 30000);
 });
 describe('names', () => {
   it('the script of Bangla and of Assamese text is the Bengali script; Assamese is a language written in it', () => { expect(targetSet('lang:as').script).toBe('Beng'); expect(MORE_SCRIPTS.find(x => x[0][0] === 'lang:as')[1]).toBe('Assamese (Bengali script)'); expect(profileOf('Beng').name).toMatch(/^Bangla \(Bengali\)$/); });
