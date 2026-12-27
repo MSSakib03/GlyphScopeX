@@ -428,7 +428,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // ---------------------------------------------------------------------------
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
-  const [size, setSize] = useState({ w: 800, h: 500 });
+  const [size, setSize] = useState({ w: 800, h: 500 }); const sized = useRef(false); useEffect(() => { sized.current = size.w !== 800 || size.h !== 500; }); // whether that is the size of the window yet
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return undefined;
@@ -479,7 +479,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // never moves the page under the hand. Kept by the Studio (`fits`), so coming back to the tab does not fit again either
   const fitKey = [current, tab.fitAt, mode, tab.text, !!tab.vertical, size.w, size.h, roomAbove, roomBelow, low, project.upm, frame.top].join('|');
   const held = fits?.get(tab.id); const fitted = held?.key === fitKey ? held.view : fitView();
-  useEffect(() => { fits?.set(tab.id, { key: fitKey, view: fitted }); });
+  useEffect(() => { if (sized.current) fits?.set(tab.id, { key: fitKey, view: fitted }); }); // (not before the window was measured: the fit that is held would be lost to a size nobody sees)
   const view = tab.view || fitted;
   const formSeen = useRef(false); useEffect(() => { if (formSeen.current || size.w < 50) return; formSeen.current = true; const v = tab.view; if (v?.vw && Math.abs(v.vw / v.vh - size.w / size.h) > 0.35 * (v.vw / v.vh)) setTab({ view: null }); }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
   const paleX = !pale ? 0 : g.meta?.guide && !empty ? g.meta.guide.x : takesWidth ? 0 : (g.advance - pale.advance) / 2;

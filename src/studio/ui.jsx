@@ -123,14 +123,14 @@ const MenuBarPlain = ({ menuItems, ctx, onRun }) => {
     if (open || down) setOpen(to.id); else ref.current.querySelector(`[data-menu="${to.id}"]`)?.focus();
   };
   return (
-    <nav ref={ref} onKeyDown={onKeyDown} className="hidden xl:flex items-center" aria-label="Menus">
+    <nav ref={ref} onKeyDown={onKeyDown} className="hidden min-[1360px]:flex items-center" aria-label="Menus">
       {menus.map(m => (
         <div key={m.id} className="relative">
           <button
             type="button" data-menu={m.id} aria-haspopup="menu" aria-expanded={open === m.id}
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
-            className={cn('px-2 h-7 rounded-md text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
+            className={cn('px-2 max-[1560px]:px-1.5 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
           >{t(m.label)}</button>
           {open === m.id && (
             <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">

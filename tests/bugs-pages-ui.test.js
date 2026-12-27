@@ -9,6 +9,7 @@ import { drawGroups } from '../src/studio/drawingOrder.js';
 import { parseCodePoints, parseGlyphList } from '../src/studio/glyphSets.js';
 import Inspector from '../src/studio/Inspector.jsx';
 import ProgressTab from '../src/studio/ProgressTab.jsx';
+import AreaShell from '../src/studio/AreaShell.jsx';
 import InfoTab from '../src/studio/InfoTab.jsx';
 import MastersPage from '../src/studio/MastersPage.jsx';
 import StylesTab from '../src/studio/StylesTab.jsx';
@@ -72,7 +73,7 @@ describe('pages', () => {
   it('Font info falls back to the names when the axes page is gone, and shows upright guides', async () => {
     const p = setSource(await make(), { settings: { guides: [{ x: 120, label: 'Stem' }, { y: 500, label: 'Top' }] } });
     const page = (name, q = p) => text(h(InfoTab, { project: q, apply: none, compiled: { family: 'T' }, tab: { page: name }, setTab: none }));
-    expect(renderToString(h(InfoTab, { project: p, apply: none, compiled: { family: 'T' }, tab: { page: 'axes' }, setTab: none }))).toMatch(/aria-current="page"[^>]*><span[^>]*>Names and licence/);
+    expect(renderToString(h(InfoTab, { project: p, apply: none, compiled: { family: 'T' }, tab: { page: 'axes' }, setTab: none }))).toContain('PostScript name'); expect(renderToString(h(AreaShell, { area: 'info', project: p, tab: { type: 'info', page: 'axes' }, onPart: none }))).toMatch(/data-part-link="info:names" aria-current="page"/);
     expect(page('scripts')).toContain('x 120'); expect(page('scripts')).toContain('y 500');
     for (const name of ['class', 'colors', 'notes']) expect(page(name).length).toBeGreaterThan(100);
   });

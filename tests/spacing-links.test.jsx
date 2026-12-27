@@ -8,6 +8,7 @@ import { setOutline, setSpacing } from '../src/fontlab/engine/edits.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { linkKind, linkChoices, modelLetters, setSideLink, setSideValue, sidesOf, brokenLinks, followersOf, sideRows } from '../src/studio/sideLinks.js';
 import SidesPage from '../src/studio/SidesPage.jsx';
+import AreaShell from '../src/studio/AreaShell.jsx';
 import KerningTab from '../src/studio/KerningTab.jsx';
 
 const box = (x0, x1, y1 = 500) => [[{ x: x0, y: 0, on: true }, { x: x1, y: 0, on: true }, { x: x1, y: y1, on: true }, { x: x0, y: y1, on: true }]];
@@ -97,8 +98,8 @@ describe('the Sides view', () => {
     expect(html).toContain('4 glyphs'); expect(html).toMatch(/aria-pressed="true"[^>]*>(<span>)?Free/); expect(html).toContain('= o'); expect(html).toContain('Mirror');
     expect(html).toContain('>= n<'); // h's link in the list
   });
-  it('the Kerning tab has the two views', async () => {
-    const html = plain(<KerningTab project={await font()} apply={() => {}} />);
-    expect(html).toMatch(/role="tab" aria-selected="true"[^>]*>Pairs/); expect(html).toMatch(/role="tab" aria-selected="false"[^>]*>Sides/);
+  it('Space lists its views, Pairs first', async () => {
+    const project = await font(); const tab = { type: 'kerning' }; const html = plain(<AreaShell area="space" tab={tab} project={project} onPart={() => {}}><KerningTab project={project} apply={() => {}} tab={tab} setTab={() => {}} /></AreaShell>);
+    expect(html).toMatch(/data-part-link="kerning:pairs" aria-current="page"/); expect(html).toMatch(/data-part-link="kerning:sides" title/);
   });
 });

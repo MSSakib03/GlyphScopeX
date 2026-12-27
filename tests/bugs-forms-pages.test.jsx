@@ -6,6 +6,7 @@ import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
 import { clearGlyphs } from '../src/fontlab/engine/edits.js';
 import { addAnchorClass, newAnchorClass, setAnchors } from '../src/fontlab/engine/anchors.js';
 import { pagesFor, runTool } from '../src/studio/scriptTools.js';
+import AreaShell from '../src/studio/AreaShell.jsx';
 import FormsTab from '../src/studio/FormsTab.jsx';
 import DesignTab from '../src/studio/DesignTab.jsx';
 import ConjunctTab from '../src/studio/ConjunctTab.jsx';
@@ -20,8 +21,8 @@ const texts = { Beng: 'কতমরি\u09CD', Deva: 'कतमरि\u094D', Gu
 describe('the pages for scripts and design', () => {
   it.each(Object.entries(texts))('draw for %s', async (script, chars) => {
     const project = await drawn(chars);
-    pagesFor(project, script).forEach(({ id }) => { expect(renderToString(<FormsTab project={project} apply={none} compiled={compiled} tab={{ script, page: id }} setTab={none} onOpenGlyph={none} onConjuncts={none} onAnchors={none} />)).toContain('<nav'); });
-    ['headline', 'signs', 'forms', 'words', 'joins', 'kashida', 'optical', 'axes', 'ornaments', 'poster'].forEach((page) => { expect(renderToString(<DesignTab project={project} apply={none} compiled={compiled} tab={{ page }} setTab={none} onOpenGlyph={none} onShowGlyphs={none} onOpenMasters={none} name="F" />)).toContain('<nav'); });
+    pagesFor(project, script).forEach(({ id }) => { const tab = { type: 'forms', script, page: id }; const html = renderToString(<AreaShell area="forms" tab={tab} project={project} onPart={none}><FormsTab project={project} apply={none} compiled={compiled} tab={tab} setTab={none} onOpenGlyph={none} onConjuncts={none} onAnchors={none} /></AreaShell>); expect(html).toContain(`data-part-link="forms:${id}" aria-current="page"`); });
+    ['headline', 'signs', 'forms', 'words', 'joins', 'kashida', 'optical', 'axes', 'ornaments', 'poster'].forEach((page) => { expect(renderToString(<DesignTab project={project} apply={none} compiled={compiled} tab={{ page }} setTab={none} onOpenGlyph={none} onShowGlyphs={none} onOpenMasters={none} name="F" />).length).toBeGreaterThan(200); });
     expect(renderToString(<ConjunctTab project={project} apply={none} buffer={null} text="" setText={none} onOpenGlyph={none} onFiles={none} />)).toBeTruthy();
     expect(renderToString(<PartsPanel project={project} apply={none} current={1} />)).toBeTruthy(); expect(renderToString(<ConjunctCheck project={project} apply={none} buffer={null} />)).toBeTruthy();
   });

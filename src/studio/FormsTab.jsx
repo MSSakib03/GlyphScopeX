@@ -38,7 +38,6 @@ import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
 import { fieldCls, labelCls } from './styles';
-import PageWhat from './PageWhat';
 
 const ch = (cp) => String.fromCodePoint(cp);
 const say = (text) => toast.success(text, { id: 'forms' });
@@ -395,16 +394,13 @@ const Vertical = ({ project, apply, onOpen }) => {
 };
 
 const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
-const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
+const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
   const scripts = useMemo(() => scriptsInFont(project), [project]); const script = scripts.includes(tab.script) ? tab.script : scripts[0]; const pages = useMemo(() => pagesFor(project, script), [project, script]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0]?.id; const View = VIEWS[page];
   if (!script) return <div className="p-6"><Card title={t('Add letters first')} text={t('The tools here depend on the script. Add a letter of it to the font.')} /></div>;
-  const picker = <select value={script} onChange={e => setTab({ script: e.target.value })} aria-label={t('Script')} className={fieldCls}>{scripts.map(id => <option key={id} value={id}>{scriptName(id)}</option>)}</select>;
   return (
     <div className="touch-40 h-full flex min-h-0">
-      <nav aria-label={t('Forms of the script')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><PageWhat page="forms" className="mb-1" /><div className="pb-2">{picker}</div>
-        {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
-      <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="forms" className="sm:hidden mb-1 -ml-2" /><div className="sm:hidden mb-3 space-y-2">{picker}<select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Forms of the script')} className={fieldCls}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></div>
+      <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
     </div>
   );

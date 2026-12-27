@@ -31,34 +31,14 @@ import { ORNAMENTS, addOrnaments, drawOrnament, ornamentGid } from '../fontlab/e
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
-import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { COLOURS, LAYOUTS, SIZES, drawPoster, posterLetters } from './poster';
 import { fieldCls, labelCls } from './styles';
 import { Card, Range, Row, Sample } from './pageBits';
 import { mayReplace, runTool } from './scriptTools';
 import KeptScroll from './KeptScroll';
 import DesignsPage from './DesignsPage';
-import ProofPage from './ProofPage';
-import PageWhat from './PageWhat';
+import { designPages } from './areas';
 
-const PAGES = [
-  { id: 'designs', label: 'Designs', hint: 'Looks for the whole font, by script' },
-  { id: 'headline', label: 'Headline', hint: 'Matra: none, broken, wavy…', when: 'band' },
-  { id: 'signs', label: 'Sign widths', hint: 'ি and ী as wide as the letter', when: 'signs' },
-  { id: 'forms', label: 'Natural writing', hint: 'Several forms of a letter, in turn' },
-  { id: 'sets', label: 'Other shapes', hint: 'A second a or g, in sets with a name' },
-  { id: 'words', label: 'Word starts and ends', hint: 'Forms for the first and last letter' },
-  { id: 'joins', label: 'Joins', hint: 'Do the letters meet as they should?' },
-  { id: 'kashida', label: 'Kashida', hint: 'Joins that stretch', when: 'joining' },
-  { id: 'wall', label: 'Line up', hint: 'Every letter on its line, one size' },
-  { id: 'optical', label: 'Look over', hint: 'What the eye sees and numbers hide' },
-  { id: 'axes', label: 'Expressive axes', hint: 'Flourish, ink and shake sliders' },
-  { id: 'ornaments', label: 'Ornaments', hint: 'Flowers, dividers, frames, swashes' },
-  { id: 'poster', label: 'Poster', hint: 'A picture that shows the font' },
-  { id: 'proof', label: 'Proof', hint: 'Sizes, a paragraph, beside another font' },
-  { id: 'cells', label: 'A page of cells', hint: 'A template to fill, on the screen or on paper' },
-  { id: 'practice', label: 'Practice', hint: 'Warm-up strokes, sheets to print' },
-];
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
@@ -254,20 +234,19 @@ const Poster = ({ project, family, name, sample }) => {
 
 const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onShowGlyphs, onOpenMasters, name }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
-  const has = useMemo(() => ({ band: !!headlineBand(project) || LINED.has(mainScriptOf(project)), signs: signScripts(project).length > 0, joining: hasJoiningLetters(project) }), [project]); const pages = PAGES.filter(p => !p.when || has[p.when]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
+  const pages = useMemo(() => designPages(project), [project]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0].id;
   const script = mainScriptOf(project); const sample = SAMPLE[script] || drawnBy(project, project.glyphs.filter(g => g.unicodes[0]).map(g => String.fromCodePoint(g.unicodes[0])).join('')).slice(1, 12).map(g => String.fromCodePoint(g.unicodes[0])).join('') || 'Aa';
   const onOpen = (n) => { const gid = project.glyphs.findIndex(g => g.name === n && !g.removed); if (gid >= 0) onOpenGlyph(gid); }; const shared = { project, apply, ready, sample, family: compiled.family, buffer: compiled.buffer, gridNames, onOpen };
   const empty = !project.glyphs.some((g, i) => i && !g.removed && g.contours?.length);
   return (
     <div className="touch-40 h-full flex min-h-0">
-      <nav aria-label={t('Design tools')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><PageWhat page="design" className="mb-1" />{pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
-      <KeptScroll key={page} id={`design ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="design" className="sm:hidden mb-1 -ml-2" /><select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Design tools')} className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select>
+      <KeptScroll key={page} id={`design ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
         <div className={cn('space-y-4', ['designs', 'cells', 'practice', 'wall'].includes(page) ? 'max-w-[110rem]' : 'max-w-4xl 2xl:max-w-6xl')}>
           {page === 'designs' ? <DesignsPage buffer={compiled.buffer} project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : page === 'cells' ? <><CellsPage project={project} apply={apply} ready={ready} onOpen={i => onOpen(project.glyphs[i].name)} /><PaperForm project={project} apply={apply} onOpen={onOpenGlyph} /></> : page === 'practice' ? <PracticePage project={project} buffer={compiled.buffer} ready={ready} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
             {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <DrawTwice project={project} apply={apply} family={compiled.family} ready={ready} onOpen={onOpenGlyph} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
             {page === 'sets' && <AlternatesPage project={project} apply={apply} family={compiled.family} onOpenGlyph={onOpenGlyph} />}
             {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}{page === 'wall' && <TidyWord project={project} apply={apply} />}
-            {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
+            {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}
           </>}
         </div></KeptScroll>
     </div>

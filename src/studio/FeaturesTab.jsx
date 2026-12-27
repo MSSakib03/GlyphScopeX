@@ -27,11 +27,9 @@ const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
     <GlyphThumb project={project} gid={gid} frame={verticalFrame(project)} className="w-full h-full p-0.5" />
   </span>
 ));
-import { useT } from '../fontlab/i18n';
 import { fieldCls, labelCls } from './styles';
 import { useSlices } from './windowed';
 import { oneCode } from '../editor/glyphSearch';
-import PageWhat from './PageWhat';
 
 const RulesMode = lazy(() => import('../fontlab/RulesMode'));
 const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
@@ -355,36 +353,11 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
   );
 };
 
-const PAGES = [
-  { id: 'rules', label: 'Rules', hint: 'Conjuncts, ligatures, alternates' },
-  { id: 'code', label: 'Feature code', hint: '.fea' },
-  { id: 'classes', label: 'Classes', hint: 'Named glyph lists' },
-  { id: 'marks', label: 'Marks', hint: 'Where marks sit' },
-  { id: 'gdef', label: 'Glyph classes', hint: 'Ligature carets' },
-  { id: 'trace', label: 'Shaping trace', hint: 'Why a rule works or not' },
-  { id: 'conjuncts', label: 'Shaping test', hint: 'Conjuncts, joining forms' },
-];
-
 const FeaturesTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onEditGlyph, onConjunct = null, fileBase }) => {
-  const t = useT();
   const page = tab.page || 'rules';
   return (
     <div className="touch-40 h-full flex min-h-0">
-      <nav aria-label="Features pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
-        <PageWhat page="features" className="mb-1" />
-        {PAGES.map(p => (
-          <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
-            className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
-            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
-          </button>
-        ))}
-      </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
-        <PageWhat page="features" className="sm:hidden mb-1 -ml-2" />
-        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Features page" className={cn(fieldCls, 'sm:hidden mb-3')}>
-          {PAGES.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
-        </select>
         <div className="max-w-5xl">
           <Suspense fallback={<Loading />}>
             {page === 'rules' && <RulesMode project={project} apply={apply} family={compiled.family} buffer={compiled.buffer} onEditGlyph={(name) => { const gid = project.glyphs.findIndex(x => !x.removed && x.name === name); if (gid >= 0) onEditGlyph(gid); }} />}
