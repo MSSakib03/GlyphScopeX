@@ -1,7 +1,7 @@
 // The letters of a sheet as a wall of tiles, after they were put into the font: to see at once which one went wrong, to change
 // one for another drawing of it from the same sheet, and to open one that wants work.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, PenTool, Repeat2 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -11,6 +11,7 @@ import { glyphWord } from './glyphWords';
 import { BigButton, TraceShell } from './traceUi';
 
 const SheetWall = ({ project, apply, gids, onOpen = null, onLineUp = null, onClose }) => {
+  useEffect(() => { const esc = (e) => { if (e.key !== 'Escape' || e.defaultPrevented) return; e.preventDefault(); e.stopPropagation(); onClose(); }; window.addEventListener('keydown', esc, true); return () => window.removeEventListener('keydown', esc, true); }, [onClose]);
   const t = useT(); const [good, setGood] = useState(() => new Set()); const frame = useMemo(() => verticalFrame(project), [project]); const list = gids.filter(i => project.glyphs[i] && !project.glyphs[i].removed); const many = list.filter(i => otherTakes(project.glyphs[i]).length).length; const h = frame.top - frame.bottom;
   const flip = (i) => setGood((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   return (

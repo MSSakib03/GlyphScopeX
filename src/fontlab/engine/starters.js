@@ -14,6 +14,8 @@ import { DRAFT_TAG } from './drafts';
 import { scriptOf } from './scripts';
 
 export const DRAFT_SCRIPTS = ['Beng', 'Latn'];
+/** Whether the drafts are offered: they are the pen lines of a finished font, and its owner has yet to say that others may begin from them. */
+export const DRAFTS_OFFERED = false;
 const LINE = { width: 74, head: 590, foot: 36 }; // what the lines were written with
 const one = (o) => Object.entries(o).filter(([k]) => [...k].length === 1);
 const BANGLA = new Map([...one(LETTERS), ...one(SIGNS), ...one(DIGITS), ...one(MARKS_AND_POINTS)]); const LATIN = new Map([...one(CAPS), ...one(SMALL), ...one(NUMBERS), ...one(POINTS)]);
