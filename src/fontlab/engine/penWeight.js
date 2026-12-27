@@ -68,3 +68,6 @@ export const followPen = (prev, next) => {
   next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || key !== shapeKey(own.contours))) return; const made = written(q, g, m); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
   return q;
 };
+
+/** A made weight whose letters all keep the points of the main ones, so that it can be a master: where the shapes grew into one (strokes that lie on each other) the letter is grown point by point instead. `pen`: see penFor. */
+export const fitMade = (p, made, pen) => { const plan = { ...penPlan({ stems: { x: pen.x, y: pen.y }, top: pen.top, dx: pen.dx, ratio: pen.ratio }), grow: pen.dx }; return { ...made, glyphs: made.glyphs.map((g, i) => { const was = p.glyphs[i]; return !was || inkless(was) || !g.contours?.length || sameShape(g.contours, was.contours) ? g : { ...g, contours: thickerOutline(was.contours, plan, was) }; }) }; };

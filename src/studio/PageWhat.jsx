@@ -25,7 +25,7 @@ const PageWhat = ({ page, side = 'left', className }) => {
     <span ref={box} data-page-what={page} className={cn('relative inline-flex', className)}>
       <button type="button" aria-expanded={!!open} aria-controls={open ? id : undefined} onClick={toggle}
         className="inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 whitespace-nowrap">
-        <CircleHelp size={14} aria-hidden="true" />{t('What is this page for?')}
+        <CircleHelp size={14} aria-hidden="true" /><span className={side === 'right' ? 'max-sm:sr-only' : undefined}>{t('What is this page for?')}</span>
       </button>
       {open && (
         <span id={id} role="note" style={open} className="fixed z-[75] block overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 text-left whitespace-normal">

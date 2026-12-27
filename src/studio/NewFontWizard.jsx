@@ -214,7 +214,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   }
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-in" data-wizard>
       <div className="flex items-center gap-2 mb-5">
         <button type="button" onClick={() => setQuick(true)} aria-label="Back to the short form" className="p-1.5 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{t('New font')}</h1>

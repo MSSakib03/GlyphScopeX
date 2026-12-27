@@ -275,7 +275,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
         <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>
           {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
         </select>
-        <div className="max-w-4xl">
+        <div className="max-w-4xl 2xl:max-w-6xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.buffer} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}

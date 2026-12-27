@@ -151,10 +151,12 @@ export const moveFontAnchors = (gpos, move) => {
  * What a style needs, worked out once: how much each stroke grows, and where points go.
  * `strength` (1 = the usual) makes the change of weight smaller or larger.
  */
-export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle = 10, pen = false } = {}) => {
+/** How thick the strokes of a weight are beside Regular's, also between two of the usual weights. */
+const ratioAt = (w) => { const l = WEIGHTS.slice().sort((a, b) => a.value - b.value); const i = l.findIndex(x => x.value >= w); if (i <= 0) return (i < 0 ? l[l.length - 1] : l[0]).ratio; const [a, b] = [l[i - 1], l[i]]; return a.ratio + ((b.ratio - a.ratio) * (w - a.value)) / (b.value - a.value); };
+export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle = 10, pen = false, from = null } = {}) => {
   if (isVariable(p)) throw new Error('A variable font already holds its styles. Make static fonts from it instead.');
-  const now = styleOf(p);
-  const ratioOf = (w) => WEIGHTS.find(x => x.value === w)?.ratio || 1;
+  const now = from === null ? styleOf(p) : { ...styleOf(p), weight: from }; // (`from`: the weight these letters stand for, where the font says another)
+  const ratioOf = ratioAt;
   const ratio = 1 + (ratioOf(weight) / ratioOf(now.weight) - 1) * strength;
   const stems = fontStems(p);
   const hold = (d, stem) => Math.max(d, -0.36 * stem);
@@ -324,7 +326,7 @@ export const makeStyle = async (p, style, { gids = null, onProgress = null, stop
 };
 
 /** The pen of a master at a weight, for penWeight.js penMaster: how much thicker than the main one, by the usual weights of a family. */
-export const penFor = (p, weight) => {
-  const at = (w) => { const l = WEIGHTS.slice().sort((a, b) => a.value - b.value); const i = l.findIndex(x => x.value >= w); if (i <= 0) return (i < 0 ? l[l.length - 1] : l[0]).ratio; const [a, b] = [l[i - 1], l[i]]; return a.ratio + ((b.ratio - a.ratio) * (w - a.value)) / (b.value - a.value); };
-  const stems = fontStems(p); const ratio = Math.max(0.3, at(weight) / at(styleOf(p).weight)); return { ratio: Math.round(ratio * 1000) / 1000, dx: r((stems.x * (ratio - 1)) / 2), x: stems.x, y: stems.y, top: topOf(p) };
+export const penFor = (p, weight, from = styleOf(p).weight) => {
+  const at = ratioAt;
+  const stems = fontStems(p); const ratio = Math.max(0.3, at(weight) / at(from)); return { ratio: Math.round(ratio * 1000) / 1000, dx: r((stems.x * (ratio - 1)) / 2), x: stems.x, y: stems.y, top: topOf(p) };
 };

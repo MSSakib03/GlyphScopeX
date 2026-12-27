@@ -214,7 +214,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
   // 7. Mapped but empty
   const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && needsDrawing(g, p) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
-    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'They stay blank in text until you draw them. The Progress page shows what to draw next.', glyphs: empty });
+    if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'Here they stay blank in text until you draw them. A download can leave them out, and then apps show them in another font (Export asks). The Progress page shows what to draw next.', glyphs: empty });
     else issues.push({ id: 'empty', severity: 'warning', title: `${n(empty.length)} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
   }
 

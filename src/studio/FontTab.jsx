@@ -13,6 +13,7 @@ import { isNameQuery } from '../editor/charNames';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
 import { FLAGS } from '../editor/editorUtils';
+import { examplesOf } from './glyphWords';
 import { drawnState } from '../fontlab/engine/counts';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
@@ -90,7 +91,7 @@ const useToTidy = (glyphs) => {
 const scrolled = new Map();
 
 const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
-  const tr = useT();
+  const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const q = tab.query || '';
   const group = tab.group || 'all';
@@ -333,7 +334,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder="Search: a, ক, acute, alef, U+0995, *.ss01, is:empty…" aria-label="Search glyphs" list="studio-search-words"
+            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
@@ -383,7 +384,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                   {meta.flag && <span className="h-1 w-full shrink-0" style={{ background: meta.flag }} />}
                   <span className="relative flex-1 min-h-0 flex items-center justify-center p-1">
                     {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
-                      : info[it.gid]?.empty ? <span className="leading-none text-gray-300 dark:text-gray-700" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
+                      : info[it.gid]?.empty ? <span className="leading-none text-gray-400 dark:text-gray-500" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
                         : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
                     {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid), madeHere)}
                   </span>
@@ -399,7 +400,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                 <button key={it.key} type="button" {...optionOf(it, selected)} onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}
                   style={{ position: 'absolute', left: 8, right: 8, top: 8 + idx * rowH, height: rowH - 2 }}
                   className={cn('flex items-center gap-3 px-2 rounded-md text-left text-xs', selected ? 'bg-brand-100 dark:bg-brand-900 text-gray-900 dark:text-white' : 'hover:bg-gray-50 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-300', it.ghost && 'text-gray-500 dark:text-gray-400 italic')}>
-                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-300 dark:text-gray-700">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
+                  <span className="w-6 h-6 shrink-0">{it.ghost ? String.fromCodePoint(it.cp) : info[it.gid]?.empty ? <span className="text-lg leading-6 text-gray-400 dark:text-gray-500">{charOf(g) || g.meta?.conjunct?.text || ''}</span> : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-6 h-6" />}</span>
                   <span className="w-40 truncate">{it.ghost ? `${nameForChar(it.cp)} (missing)` : g.name}</span>
                   <span className="w-20 tabular-nums text-gray-500 dark:text-gray-400">{it.ghost ? hex(it.cp) : g.unicodes[0] !== undefined ? hex(g.unicodes[0]) : '—'}</span>
                   {g && <><span className="w-14 tabular-nums">{g.advance}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(b.xMin) : '—'}</span><span className="w-14 tabular-nums text-gray-500 dark:text-gray-400">{b ? Math.round(g.advance - b.xMax) : '—'}</span></>}

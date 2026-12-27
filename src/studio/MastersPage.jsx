@@ -10,12 +10,12 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
 import { designsOn, withDesigns } from '../fontlab/engine/designs';
-import { pathOpsReady } from '../fontlab/engine/pathops';
+import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
 import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
 import AxisLine from './AxisLine';
-import { penFor } from '../fontlab/engine/family';
-import { penMaster, penShare } from '../fontlab/engine/penWeight';
+import { makeStyle, penFor } from '../fontlab/engine/family';
+import { fitMade, penMaster, penShare } from '../fontlab/engine/penWeight';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
 import { openProject, familyName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
@@ -75,15 +75,24 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     return out;
   }, [project, info.masters]);
 
-  const add = () => {
+  // another weight need not start as a copy: Styles can make one from these letters (H4-013)
+  const [made, setMade] = useState(true); const canMake = tag === 'wght' && !source && !adjust && !byPen && typed !== main && status !== null && project.glyphs.some(g => !g.removed && g.contours?.length); const byMade = canMake && made;
+  const add = async () => {
+    let start = null;
+    if (byMade) {
+      setBusy(true); const id = 'made-master'; toast.loading(`Making ${name.trim()} from your letters…`, { id }); await new Promise((ok) => { setTimeout(ok, 30); });
+      try { await loadPathOps(); const plain = info.masters.reduce((p, m) => removeMaster(p, m.name), project); start = (await makeStyle(plain, { weight: typed, from: main }, { stop: () => !live.current }))?.project || null; if (start) start = fitMade(plain, start, penFor(plain, typed, main)); }
+      catch (err) { toast.error(err.message, { id }); return; } finally { setBusy(false); toast.dismiss(id); }
+      if (!start) return;
+    }
     try {
       let res = null;
       const axis = fresh ? { tag, name: AXIS_NAMES[tag], default: main } : null;
       // a master that comes from another font is drawings: the designs that are on are put on them, as on the main one
-      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: adjust ? null : source?.project || null, axis, adjust }); if (byPen && !adjust) return penMaster(res.project, name.trim(), penFor(p, typed)); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
+      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: adjust ? null : start || source?.project || null, axis, adjust }); if (byPen && !adjust) return penMaster(res.project, name.trim(), penFor(p, typed, main)); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
       setTimeout(() => {
         if (!res) return;
-        toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : byPen ? `${name} is written with a ${typed > main ? 'thicker' : 'thinner'} pen on your own strokes. Change a stroke in ${info.mainName} and it is written again there.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
+        toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : byPen ? `${name} is written with a ${typed > main ? 'thicker' : 'thinner'} pen on your own strokes. Change a stroke in ${info.mainName} and it is written again there.` : start ? `${name.trim()} is made from your letters, ${typed > main ? 'heavier' : 'lighter'}: ${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}. Open a letter and correct what you do not like.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
       }, 0);
       if (res) setSource(null); // after an error (a name in use, say) the chosen file is still there to try again
     } catch (err) { toast.error(err.message); }
@@ -129,7 +138,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Masters</h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Other weights or widths of this design. Switch master at the bottom of a text tab to draw it. Glyphs whose points match in every master vary smoothly in the variable font.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Other weights or widths of this design. To draw one, open a letter and pick the master in the panel Layers under Masters, or in the list at the foot of the window. Glyphs whose points match in every master vary smoothly in the variable font.</p>
           </div>
           {info.masters.length > 0 && <Button size="sm" onClick={() => build()} disabled={busy}><Sparkles size={14} /> {building ? 'Building…' : 'Make the variable font'}</Button>}
         </div>
@@ -188,6 +197,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
             {tag === 'opsz' && <span className="text-gray-500 dark:text-gray-400">points: the text size it is drawn for. Browsers and Office pick the drawing by the size of the text.</span>}
           </div>
         )}
+        {canMake && <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-200 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" data-made-master><input type="checkbox" checked={made} onChange={e => setMade(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>{`Begin from a made ${name.trim() || 'one'}`}<span className="block text-[11px] text-gray-500 dark:text-gray-400">As Styles makes it: your letters {typed > main ? 'heavier' : 'lighter'}, point for point, to be corrected by hand. Without it the master begins as a copy of {info.mainName}.</span></span></label>}
         {canPen && !adjust && <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-200 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><input type="checkbox" checked={byPen} onChange={e => setThick(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>Write it with another pen on the same strokes<span className="block text-[11px] text-gray-500 dark:text-gray-400">{Math.round(share * 100)}% of the letters were written with the brush: they get a thicker or thinner pen, and follow when a stroke is changed. The others are grown.</span></span></label>}
         {info.masters.length > 0 && <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-200 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><input type="checkbox" checked={fixes} onChange={e => setFixes(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>Only for small corrections<span className="block text-[11px] text-gray-500 dark:text-gray-400">Every letter there is worked out from the masters around it; what you change in one stays, and only that is kept. For a letter that goes wrong half way.</span></span></label>}
         <div className="flex flex-wrap items-center gap-3">

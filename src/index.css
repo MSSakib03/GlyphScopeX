@@ -375,3 +375,5 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .dwell-ring { position: fixed; z-index: 200; width: 30px; height: 30px; border-radius: 9999px; border: 4px solid #2563eb; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; animation: dwell-fill linear forwards; }
 /* the size of the words under the drawing: upright beside a mouse's small icons, level under a finger */
 @media (pointer: fine) { .size-upright { writing-mode: vertical-lr; direction: rtl; } }
+/* a message without a button lets the finger through to what lies under it */
+.app-toasts > div > div:not(:has(button, a)) { pointer-events: none !important; }

@@ -35,12 +35,13 @@ const Pad = () => {
   const told = (e) => setFacts(f => padFacts(f, e));
   return (
     <div className="space-y-2">
+      <div className="relative">{!lines.length && <p aria-hidden="true" className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-gray-500 dark:text-gray-400 pointer-events-none">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</p>}
       <svg ref={box} data-pen-pad role="img" aria-label={t('Write here')} className="w-full h-32 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-950 touch-none text-gray-900 dark:text-gray-100"
         onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); told(e); const p = at(e); setLines(l => [...l.slice(-20), [p]]); }}
         onPointerMove={(e) => { told(e); if (e.buttons) { const p = at(e); setLines(l => (l.length ? [...l.slice(0, -1), [...l[l.length - 1], p]] : l)); } }}>
-        {!lines.length && <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="fill-gray-500 dark:fill-gray-400 text-sm">{t('Write here: lightly, hard, leaning, with the other end, with the button held')}</text>}
+
         {lines.map((l, i) => l.slice(1).map((q, k) => <line key={`${i}:${k}`} x1={l[k].x} y1={l[k].y} x2={q.x} y2={q.y} stroke="currentColor" strokeWidth={0.8 + (q.p || 0.5) * 7} strokeLinecap="round" />))}
-      </svg>
+      </svg></div>
       <div className="flex items-start gap-2"><ul className="flex-1 grid gap-x-4 gap-y-1 sm:grid-cols-2 text-xs" aria-live="polite" data-pen-says>
         {padSays(facts).map(q => <li key={q.id} data-fact={q.id} data-seen={q.seen || undefined} className="flex items-start gap-1.5"><span aria-hidden className={cn('mt-px w-4 h-4 shrink-0 rounded-full flex items-center justify-center', q.seen ? 'bg-green-600 text-white' : 'border border-gray-300 dark:border-gray-600')}>{q.seen && <Check size={11} />}</span><span className="text-gray-700 dark:text-gray-200">{t(q.name)}: <span className="text-gray-500 dark:text-gray-400">{t(q.says, q.of)}</span></span></li>)}
       </ul>{lines.length > 0 && <button type="button" onClick={() => { setLines([]); setFacts(null); }} className="min-h-10 px-2 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline">{t('Clear')}</button>}</div>

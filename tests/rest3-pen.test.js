@@ -17,7 +17,7 @@ import { draftable, hasDraft, withDrafts } from '../src/fontlab/engine/starters.
 import { draftsLeft, dropDrafts } from '../src/fontlab/engine/drafts.js';
 
 const parseCff = (b) => opentype.parse(b); const make = (chars, metrics = METRIC_PRESETS.latin) => createFont({ family: 'Pen', upm: 1000, metrics, cps: [...chars].map(c => c.codePointAt(0)), opentype, parseCff }); const at = (p, ch) => p.glyphs.findIndex(g => g.unicodes.includes(ch.codePointAt(0)));
-const bangla = async (chars) => { const p = await make(chars, METRIC_PRESETS.bengali); return setSource(p, { settings: { ...(p.design?.settings || {}), headline: 650 } }); };
+const bangla = async (chars) => { const p = await make(chars, METRIC_PRESETS.bangla); return setSource(p, { settings: { ...(p.design?.settings || {}), headline: 650 } }); };
 beforeAll(() => loadPathOps());
 const B = 'কখগঘচজতনপবমলশসহ';
 

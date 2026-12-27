@@ -16,8 +16,8 @@ import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engine/scripts';
 import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
-import { checkJoins } from '../fontlab/engine/joins';
-import { strokeWeight, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { joinFor } from '../fontlab/engine/joins';
+import { makeConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
@@ -180,8 +180,8 @@ const FORMS = [['isol', 'Alone'], ['init', 'First'], ['medi', 'Middle'], ['fina'
 const Joining = ({ project, apply, script, family, buffer, onOpen, ready, gridNames }) => {
   const t = useT(); const at = useIndex(project); const inScript = useMemo(() => [...at.cp.keys()].filter(cp => joiningType(cp) !== 'U' && SCRIPT_BY_ID[script] && new RegExp(`\\p{Script=${script}}`, 'u').test(ch(cp))).sort((a, b) => a - b), [at, script]);
   const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp)) : inScript;
-  const usual = useMemo(() => checkJoins(project, 'joined').usual, [project]); const pen = useMemo(() => { const w = inScript.map(cp => project.glyphs[at.cp.get(cp)]).filter(g => g.contours?.length).slice(0, 8).map(g => strokeWeight(g.contours)).sort((a, b) => a - b); return Math.round(w[w.length >> 1] || project.upm * 0.08); }, [inScript, at, project]);
-  const [set, setSet] = useState({}); const thick = set.thick ?? Math.round(usual?.thick || pen); const height = set.height ?? Math.round(usual?.mid ?? thick / 2); const [keep, setKeep] = useState(50);
+  const usual = useMemo(() => joinFor(project, inScript.map(cp => at.cp.get(cp))), [inScript, at, project]);
+  const [set, setSet] = useState({}); const thick = set.thick ?? usual.thick; const height = set.height ?? usual.height; const [keep, setKeep] = useState(50);
   const missing = inScript.reduce((n, cp) => n + formsOf(cp).filter(f => !at.name.has(`${project.glyphs[at.cp.get(cp)].name}.${f}`)).length, 0); const chosen = new Set(gridNames); const some = list.filter(cp => chosen.has(project.glyphs[at.cp.get(cp)].name));
   const begin = (cps) => runTool(apply, p => startForms(p, cps, { height, thick, keep: keep / 100 }), 'Began joining forms', r => (r.made ? toast.success(`${plural(r.made, 'form')} begun. Open each and bend it into shape.`, { id: 'forms' }) : toast('Nothing to begin: draw the letters first; forms already drawn stay.', { id: 'forms' })));
   const addMissing = () => runTool(apply, (p) => { const a = makeJoiningForms(p, inScript); const b = script === 'Arab' ? makeLamAlef(a.project) : { project: a.project, added: 0 }; return { project: b.project, added: a.added + b.added }; }, 'Made joining forms', r => say(`${plural(r.added, 'form')} added with their rules`));
@@ -405,7 +405,7 @@ const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpe
       <nav aria-label={t('Forms of the script')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><PageWhat page="forms" className="mb-1" /><div className="pb-2">{picker}</div>
         {pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm border border-gray-200 dark:border-gray-800' : 'border border-transparent hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(p.label)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="forms" className="sm:hidden mb-1 -ml-2" /><div className="sm:hidden mb-3 space-y-2">{picker}<select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Forms of the script')} className={fieldCls}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></div>
-        <div className="max-w-4xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
+        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
     </div>
   );
 };
