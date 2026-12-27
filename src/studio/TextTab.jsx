@@ -47,7 +47,9 @@ import { HANDLE_OFF, evenWidth, handlesOf, restyled, takesWidths, widenAt, width
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
+import { SOLID_EVENT } from './holdSolid';
 import { setAnchors, addAnchorClass, newAnchorClass, readFontAnchors } from '../fontlab/engine/anchors';
+import { anchorPlan } from '../fontlab/engine/anchorPlan';
 import { setMeta } from '../fontlab/engine/source';
 import { AIDS, lineFor, lineNote, strokeAgain, swapDrawn, withHandOf } from '../fontlab/engine/aids';
 import { anglesOf, catchFigure, dragFigure, figureContours, figureLine, restsAt, tidyLine } from '../fontlab/engine/assist';
@@ -313,7 +315,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [hoverBox, setHoverBox] = useState(null); // 'rotate' or a handle id over the selection box
   const [stemPick, setStemPick] = useState(null); // Stem tool: a point { x, y } inside the picked stroke
   const [stemHover, setStemHover] = useState(null); // …and in the one under the pointer
-  const cursorAt = useLive(pointer, (tool === 'pen' && mode === 'draw' && !pen?.easy) || !!rapid); // the canvas itself follows the pointer only for what the Pen (with handles, or before a shape is begun) and the Rapid pen show at it; the Easy curve's next stretch is drawn by a small part of its own
+  const cursorAt = useLive(pointer, (tool === 'pen' && mode === 'draw' && !pen?.easy) || !!rapid || (tool === 'anchor' && mode === 'draw')); // the canvas itself follows the pointer only for what the Pen (with handles, or before a shape is begun) and the Rapid pen show at it; the Easy curve's next stretch is drawn by a small part of its own
   // the pen ends with the drawing it was in: another glyph, another master (`apply` is its own), another tab or page.
   // (a layout effect: it is done before the Studio, when that is left, saves the project)
   // (the way a change is applied is made anew while the tab is still a preview: that alone must not end the pen, or the first click in a new letter leaves a stray point and the pen with nothing in hand)
@@ -579,15 +581,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const farFrom = (L) => (q) => Math.hypot(SX(act.ox + q.x) - L.sx, SY(act.by + q.y) - L.sy);
   const anchorAt = (L) => (act ? nearestOf(glyphAnchors, farFrom(L), reachOf(L, 7)) : null);
   const addAnchorAt = (pt) => {
-    const ch = g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : '';
-    const role = tab.anchorRole || (/\p{M}/u.test(ch) || /comb|mark|sign/i.test(g.name) ? 'marks' : 'bases');
-    const classes = project.anchors || [];
-    const at = [r(pt.x), r(pt.y)];
-    // the group of the side clicked, by where its letters have their places; one this glyph has no place in yet comes first
-    const half = (project.os2?.sxHeight || project.upm * 0.5) / 2; const where = pt.y > half ? 'top' : 'bottom';
-    const sideOf = (c) => { const ys = Object.values(Object.keys(c.bases || {}).length ? c.bases : c.marks || {}).map(a => a[1]).sort((a, b) => a - b); return ys.length ? (ys[ys.length >> 1] > half ? 'top' : 'bottom') : where; };
-    const free = (c) => !c[role]?.[g.name]; const here = classes.filter(c => sideOf(c) === where);
-    const cls = here.find(free) || here[0] || classes.find(free);
+    const { role, cls, where } = anchorPlan(project, g, pt, tab.anchorRole); const at = [r(pt.x), r(pt.y)];
     const fresh = cls ? null : newAnchorClass(where, 'base');
     if (cls) apply((p) => setAnchors(p, cls.id, role, [[g.name, at]]), `Placed the ${cls.name} anchor on ${g.name}`);
     else apply((p) => setAnchors(addAnchorClass(p, fresh), fresh.id, role, [[g.name, at]]), `Placed the ${where} anchor on ${g.name}`);
@@ -1045,7 +1039,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const pt = L.touch && tool !== 'anchor' && an && pointHit(L); if (pt && pt.d < farFrom(L)(an)) an = null;
       if (an && tool === 'anchor' && e.altKey) { apply((p) => setAnchors(p, an.id, an.role, [[g.name, null]]), `Removed the ${an.name} anchor`); return; }
       if (an) { drag.current = { kind: 'anchor', an }; setAnchorDraft(an); return; }
-      if (tool === 'anchor') { addAnchorAt(snapPoint(L.gx, L.gy)); return; }
+      if (tool === 'anchor') {
+        const m = cloud.findLast(x => shapeAt(resolveContours(project, x.gid), L.gx - x.dx, L.gy - x.dy).length); // a pale mark: taken hold of, its anchor goes along
+        if (m) { drag.current = { kind: 'anchor', an: m.a, off: [m.a.x - L.gx, m.a.y - L.gy] }; setAnchorDraft(m.a); return; }
+        addAnchorAt(snapPoint(L.gx, L.gy)); return;
+      }
     }
     // the selection's box: its handles resize, just outside a corner turns
     if (tool === 'select' && selBox) {
@@ -1396,7 +1394,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
     const kind = drag.current?.kind; if (kind === 'pan' && tappedTwice) { cancelDrag(); guard.current = { ...guard.current, tap: null }; fitNow(); return; }
-    if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); toast(tr('Tap with two fingers to undo, with three to redo.'), { id: 'finger-taps', duration: 6000 }); }
+    if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); tip('finger-taps', tr('Tap with two fingers to undo, with three to redo.')); }
     if (known && !mark && STROKES.includes(kind)) {
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
@@ -1424,7 +1422,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setGuideDraft({ ...d, v: r(to[d.axis]), gone });
       return;
     }
-    if (d.kind === 'anchor') { const sp = snapPoint(L.gx, L.gy); setAnchorDraft({ ...d.an, x: r(sp.x), y: r(sp.y) }); return; }
+    if (d.kind === 'anchor') { const sp = snapPoint(L.gx + (d.off?.[0] || 0), L.gy + (d.off?.[1] || 0)); setAnchorDraft({ ...d.an, x: r(sp.x), y: r(sp.y) }); return; }
     if (d.kind === 'image') {
       const b = d.base;
       setImgDraft(d.corner ? resizeImage(b, d.corner, L.gx, L.gy) : { ...b, x: r(b.x + L.gx - d.start.gx), y: r(b.y + L.gy - d.start.gy) });
@@ -2172,7 +2170,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // ---------------------------------------------------------------------------
   // Keys on the canvas: nudge, Tab through the line, Space to pan, modes
   // ---------------------------------------------------------------------------
-  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false); const [eyeHeld, setEyeHeld] = useState(false);
+  useEffect(() => { const on = (e) => setEyeHeld(!!e.detail); window.addEventListener(SOLID_EVENT, on); return () => window.removeEventListener(SOLID_EVENT, on); }, []);
   const tabOut = useRef(false); // after Esc, Tab goes on to the toolbars
   // the drawing takes the keyboard when it opens and nothing else has it
   useEffect(() => { if (!focusText && !dialogOpen() && (!document.activeElement || document.activeElement === document.body)) svgRef.current?.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2271,7 +2270,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // Drawing
   // ---------------------------------------------------------------------------
   const fill = display.fill !== false;
-  const solid = spaceHeld && drag.current?.kind !== 'pen'; // Space shows the glyph as it prints
+  const solid = eyeHeld || (spaceHeld && drag.current?.kind !== 'pen'); // Space shows the glyph as it prints
   // Ink that is cut out, kept or not in the font is drawn in its own colour, each layer by itself: contour number → look
   const apart = useMemo(() => {
     const ink = plain || !g ? [] : layersOf(g).filter(l => l.kind === 'ink' && !l.hide && (l.mode !== 'add' || !l.out));
@@ -2340,10 +2339,15 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const inkBox = useMemo(() => (g ? exactBounds(g.components?.length ? resolveContours(project, current) : contours) : null), [g, contours, project, current]);
   const showPale = !!act && !!pale && !solid && display.ghost !== false && (empty || (mode === 'draw' && (!!g.meta?.guide || display.ghost === true || tool === 'brush' || tool === 'pencil')));
   const painting = mode === 'draw' && !solid && PAINT.includes(tool);
-  const cloud = !(display.cloud ?? tool === 'anchor') || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').flatMap((a) => {
+  const cloud = !(display.cloud ?? tool === 'anchor') || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').map(a => (anchorDraft?.id === a.id && anchorDraft.role === a.role ? anchorDraft : a)).flatMap((a) => {
     const cls = (project.anchors || []).find(c => c.id === a.id);
-    return Object.entries(cls?.marks || {}).slice(0, 8).map(([name, m]) => ({ gid: names.get(name), dx: a.x - m[0], dy: a.y - m[1] })).filter(x => x.gid !== undefined);
+    return Object.entries(cls?.marks || {}).slice(0, 8).map(([name, m]) => ({ a, gid: names.get(name), dx: a.x - m[0], dy: a.y - m[1] })).filter(x => x.gid !== undefined);
   });
+  // what a click with the Anchor tool will do, said beside the pointer
+  const anchorSays = (() => {
+    if (tool !== 'anchor' || mode !== 'draw' || !act || !g || !cursorAt || cursorAt.touch || drag.current) return null; const L = { sx: cursorAt.sx, sy: cursorAt.sy, gx: (cursorAt.sx - SX(act.ox)) / s, gy: (SY(act.by) - cursorAt.sy) / s }; const an = anchorAt(L);
+    if (an) return `Drag “${shortAnchor(an.name)}”`; if (cloud.some(x => shapeAt(resolveContours(project, x.gid), L.gx - x.dx, L.gy - x.dy).length)) return 'Drag the marks to their place'; return anchorPlan(project, g, { x: L.gx, y: L.gy }, tab.anchorRole).says;
+  })();
   // what the pen's next click will do, shown before it is made
   const penSees = (() => {
     if (tool !== 'pen' || mode !== 'draw' || !act || !g || g.components?.length || pen?.easy) return null;
@@ -2659,6 +2663,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             );
           })()}
           {pen?.easy && act && !solid && <EasyPreview at={pointer} knots={knotsOf(contours[pen.ci], pen)} lines={penMode === 'lines'} busy={() => !!drag.current} transform={tf(act)} toScreen={(k) => [SX(act.ox + k.x), SY(act.by + k.y)]} toUnits={(c, last) => { const p = { x: (c.sx - SX(act.ox)) / s, y: (SY(act.by) - c.sy) / s }; return c.shift && last ? at45(last, p) : p; }} />}
+          {anchorSays && act && !solid && <g data-anchor-says className="pointer-events-none" transform={`translate(${Math.max(8, Math.min(cursorAt.sx + 16, size.w - anchorSays.length * 6.2 - 8))},${Math.min(cursorAt.sy + 24, size.h - 8)})`}><rect x={-5} y={-12} width={anchorSays.length * 6.2 + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{anchorSays}</text></g>}
           {penSees && act && !solid && (
             <g className="pointer-events-none">
               {penSees.next && <path d={penSees.next} transform={tf(act)} fill="none" className="stroke-brand-600 dark:stroke-brand-400" strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />}
