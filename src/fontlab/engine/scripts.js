@@ -242,8 +242,8 @@ export const JOINS_BELOW = new Set(['Telu', 'Knda', 'Khmr', 'Mymr']);
  * of them, Latin's x-height and capitals where Latin is one of them, and the headline of the
  * first script that has one.
  */
-export const metricsForScripts = (ids) => {
-  const list = ids.map(id => SCRIPT_BY_ID[id]).filter(Boolean);
+export const metricsForScripts = (ids, heights = {}) => {
+  const list = ids.map(id => SCRIPT_BY_ID[id]).filter(Boolean).map(s => (heights[s.id] ? { ...s, metrics: { ...s.metrics, ...heights[s.id] } } : s)); // (`heights`: what the type of a script changes: Nastaliq wants far more room)
   if (!list.length) return { ...SCRIPT_BY_ID.Latn.metrics, headline: 0 };
   const latin = list.find(s => ['Latn', 'Grek', 'Cyrl'].includes(s.id)) || list[0];
   const head = list.find(s => s.metrics.headline);

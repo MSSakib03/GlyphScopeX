@@ -1,0 +1,13 @@
+// The pale letter as it lies on a canvas (ghost.js `paleOf`): text in the model's font. It
+// comes in softly, never moves what is there, and takes no pointer. `y` is the baseline, `s` how many px a font unit is.
+
+import React from 'react';
+
+/** `outline`: only its edge, for lying over a drawing. */
+const PaleLetter = ({ pale, x, y, s, outline = false }) => {
+  if (pale?.state !== 'ready') return null; const strong = Math.max(0, Math.min(100, pale.strength ?? 15)) / 100;
+  const own = { className: `pale-in pointer-events-none ${outline ? 'stroke-brand-500 dark:stroke-brand-400' : 'fill-brand-500 dark:fill-brand-400'}`, 'aria-hidden': true, 'data-pale': pale.model || 'device', ...(outline ? { fill: 'none', strokeOpacity: Math.min(1, strong * 4), strokeWidth: 1, vectorEffect: 'non-scaling-stroke' } : { fillOpacity: strong }) };
+  return <text x={x} y={y} fontSize={pale.size * s} style={{ fontFamily: pale.family }} direction={pale.rtl ? 'rtl' : undefined} textAnchor={pale.rtl ? 'end' : undefined} lang={pale.lang || undefined} xmlLang={pale.lang || undefined} {...own}>{pale.text}</text>;
+};
+
+export default PaleLetter;

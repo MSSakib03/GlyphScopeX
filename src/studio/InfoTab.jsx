@@ -17,6 +17,7 @@ import { fieldCls, labelCls } from './styles';
 import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
 import toast from 'react-hot-toast';
 
+const TypePage = lazy(() => import('./TypePage'));
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
 const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
 const VariableMode = lazy(() => import('../fontlab/VariableMode'));
@@ -251,6 +252,7 @@ const InfoTab = ({ project, apply, compiled, tab, onOpenProject, onShowGlyphs, o
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
             {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.buffer} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}
+            {page === 'type' && <TypePage project={project} apply={apply} />}
             {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}
             {page === 'measures' && <MeasurePage project={project} apply={apply} />}
             {page === 'class' && <ClassificationPage project={project} apply={apply} />}

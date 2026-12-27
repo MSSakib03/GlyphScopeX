@@ -193,14 +193,15 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     finally { setBusy(false); }
   };
 
+  /** Open a new font on its first letter, with the brush in hand. */
+  const openDrawing = async (made, name, id, letter = null) => { const { drawGroups, nextToDraw } = await import('./drawingOrder'); const first = letter ? made.glyphs.findIndex(g => g.unicodes.includes(letter.codePointAt(0))) : nextToDraw(drawGroups(made))?.gid; if (first > 0) setOpenAt({ doc: id, gid: first, at: Date.now() }); await api.openProjectObject(made, { name, id }); setScreen(null); if (first > 0) brushInHand(); };
   /** A new font with the first letter to draw open and the brush in hand: one press from the first page (H1). `more`: settings of the font. */
   const justDraw = async (picks, { family = 'Untitled', more = null, letter = null } = {}) => {
     setBusy('draw');
     try {
-      const [{ startFont, scriptsOf }, { drawGroups, nextToDraw }] = await Promise.all([import('./startFont'), import('./drawingOrder')]);
+      const { startFont, scriptsOf } = await import('./startFont');
       const { project } = await startFont({ family, metrics: metricsForScripts(scriptsOf(picks)), picks }); const made = more ? setSource(project, { settings: { ...(sourceOf(project).settings || {}), ...more } }) : project;
-      const first = letter ? made.glyphs.findIndex(g => g.unicodes.includes(letter.codePointAt(0))) : nextToDraw(drawGroups(made))?.gid; const id = made.id || newProjectId();
-      if (first > 0) setOpenAt({ doc: id, gid: first, at: Date.now() }); await api.openProjectObject(made, { name: family, id }); setScreen(null); if (first > 0) brushInHand();
+      await openDrawing(made, family, made.id || newProjectId(), letter);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); } finally { setBusy(false); }
   };
   const openBasics = async () => { const had = (await api.refreshList()).find(p => p.name === BASICS); if (had) { await openSaved(had.id); return; } await justDraw(BASICS_PICKS, { family: BASICS, more: { basics: true }, letter: 'l' }); };
@@ -222,7 +223,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       <div className="h-full overflow-y-auto custom-scrollbar">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
           <Suspense fallback={fallback}>
-            {screen === 'new' && <NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
+            {screen === 'new' && <NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); if (start === 'draw') { setStartWith(null); await openDrawing(project, name, id); return; } setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
             {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
             {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}

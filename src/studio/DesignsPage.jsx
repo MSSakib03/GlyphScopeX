@@ -11,7 +11,7 @@ import { Button } from '../components/UIComponents';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters, hasScriptGuides, kindOf, linesOf, metricsIn, profileOf, withScriptGuides, withoutScriptGuides } from '../fontlab/engine/scriptProfiles';
-import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroups, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
+import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
 import { fieldCls } from './styles';
 import { usualPenText } from './brushList';
 import { Row } from './pageBits';
@@ -113,7 +113,7 @@ const ScriptLine = ({ project, id, apply }) => {
 
 const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) => {
   const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroups(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
+  const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroupsByType(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
   const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsCount(project);
   const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
   // the words at the top show the design that was touched last, over those that are on; "Surprise me" lays two or three at once

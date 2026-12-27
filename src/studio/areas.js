@@ -60,6 +60,7 @@ export const FEATURE_PAGES = [
 ];
 export const INFO_PAGES = [
   { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
+  { id: 'type', label: 'Type of design', hint: 'Serif, Naskh, Mincho…; the pale letter' },
   { id: 'scripts', label: 'Scripts and guides', hint: 'Main script, headline, lines' },
   { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
   { id: 'measures', label: 'Measures', hint: 'Heights, strokes, another font’s' },

@@ -77,7 +77,9 @@ import { pairInOrder, parseEditText, layoutEditText, plainText, presetsFor } fro
 import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
 import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
 import { autoPair } from '../fontlab/engine/autoSides';
-import { ghostSize, ghostBox, hasStartWidth, setOwnWidth, GHOST_FONT } from './ghost';
+import { ghostText, hasStartWidth, paleOf, setOwnWidth } from './ghost';
+import PaleLetter from './PaleLetter';
+import { useModels } from '../fontlab/models';
 import { LINE_TOOLS, dialogOpen, eraserMode, onlyClicked } from './tools';
 import { drawnShape, drawnIn, drawnInto, editMaster, fieldTakes, keyText, penLeft, pickAgain, sameOutline } from './commands';
 import { inkOf, layersOf, onGlyph, removeLayer, setLayer } from '../fontlab/engine/layers';
@@ -377,9 +379,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   }, [tool, g, pointSel, pick]);
   // The pale letter to write over. A new glyph takes its width, so the letter fits between the lines
   const conjunct = g?.meta?.conjunct || null;
-  const ghost = g ? charOf(g) || conjunct?.text || '' : '';
+  const ghost = g ? ghostText(project, g) : ''; const modelsNow = useModels();
   const empty = !!g && !contours.length && !g.components?.length;
-  const pale = useMemo(() => ghostBox(project, ghost), [project, ghost]);
+  const behind = useMemo(() => paleOf(project, g), [project, g, modelsNow]); /* eslint-disable-line react-hooks/exhaustive-deps -- (modelsNow: a font has come) */ const pale = behind?.box || null;
   const isMark = /^\p{M}/u.test(ghost);
   const takesWidth = !!g && !!pale && !isMark && !g.contours.length && !g.components?.length && hasStartWidth(project, g);
   const shownWidth = takesWidth && mode === 'draw' ? pale.advance : null;
@@ -2681,7 +2683,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           })}
           {kernBadges}
           {/* the letter to draw, pale, to write over */}
-          {showPale && <text x={SX(act.ox + paleX)} y={SY(act.by)} fontSize={ghostSize(project, ghost) * s} fontFamily={GHOST_FONT} className="fill-brand-500/15 dark:fill-brand-400/20 pointer-events-none" aria-hidden="true">{ghost}</text>}
+          {showPale && <PaleLetter key={`${behind.model}${ghost}`} pale={behind} x={SX(act.ox + paleX)} y={SY(act.by)} s={s} />}
           {/* the current glyph */}
           {act && g && (
             <g>
@@ -2708,7 +2710,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {display.parts && mode === 'draw' && !solid && !g.components?.length && contours.map((c, ci) => { const p = inSet(seen, ci) ? c.find(q => q.on) : null; if (!p) return null; const x = SX(act.ox + p.x) - 13; const y = SY(act.by + p.y) + 13; return <g key={`pn${ci}`} className="pointer-events-none"><circle cx={x} cy={y} r={8} fill={`hsl(${(ci * 137) % 360} 70% 38%)`} /><text x={x} y={y + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} className="fill-white">{ci + 1}</text></g>; })}
               {sketches.over.map(layerArt)}
               {/* its edge on top of the ink, so the parts painted over still show where to go */}
-              {showPale && !empty && <text x={SX(act.ox + paleX)} y={SY(act.by)} fontSize={ghostSize(project, ghost) * s} fontFamily={GHOST_FONT} fill="none" className="stroke-brand-500/60 dark:stroke-brand-400/70 pointer-events-none" strokeWidth={1} aria-hidden="true">{ghost}</text>}
+              {showPale && !empty && <PaleLetter pale={behind} x={SX(act.ox + paleX)} y={SY(act.by)} s={s} outline />}
               {mode === 'draw' && display.comb && !g.components?.length && (() => {
                 const comb = curvatureComb(contours, { scale: (tab.combScale || 1) * project.upm * 4 });
                 return (

@@ -14,6 +14,7 @@
 
 import { sourceOf } from './source';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
+import { designsFor, typeOf } from './fontTypes';
 import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
 import { headlineBand, headlineIn } from './headline';
 import { toolOnDrawings } from './headStyle';
@@ -228,6 +229,11 @@ export const designGroups = (p, scripts = scriptsOf(p)) => [
   { id: 'all', name: GROUP_NAMES.all, script: null, designs: DESIGNS.filter(d => d.group === 'all' && !(scripts.length && scripts.every(id => notFor(d, id)))) },
   ...scripts.map(id => ({ id, name: SCRIPT_BY_ID[id].name, script: id, designs: [...DESIGNS.filter(d => d.group !== 'all' && fits(d, id)), ...DESIGNS.filter(d => d.group === 'all' && d.also?.includes(id) && !notFor(d, id))] })).filter(g => g.designs.length),
 ];
+/** The same groups with what suits the type of the main script first, taken out of the groups it would stand in otherwise. */
+export const designGroupsByType = (p) => {
+  const groups = designGroups(p); const main = mainScriptOf(p); const type = typeOf(p, main); if (!type) return groups; const own = groups.flatMap(g => g.designs); const first = designsFor(main, type).map(id => own.find(d => d.id === id)).filter(Boolean); if (!first.length) return groups;
+  return [{ id: 'type', name: `For ${type.en}`, script: main, designs: first }, ...groups.map(g => ({ ...g, designs: g.designs.filter(d => !first.includes(d)) })).filter(g => g.designs.length)];
+};
 /** The scripts a design is for, as names ("Every script", or a list). */
 export const scriptsOfDesign = (d) => (!d.for ? (d.not ? `Every script but ${Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && !profileOf(id).plain && notFor(d, id)).map(id => SCRIPT_BY_ID[id].name).join(', ')}` : 'Every script') : [...(d.for.scripts || []), ...(d.for.families || []).flatMap(f => Object.keys(SCRIPT_BY_ID).filter(id => !SCRIPT_BY_ID[id].rare && profileOf(id).family === f && !profileOf(id).plain))].filter((id, i, l) => l.indexOf(id) === i).map(id => SCRIPT_BY_ID[id].name).join(', '));
 
