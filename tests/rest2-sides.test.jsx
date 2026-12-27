@@ -7,7 +7,7 @@ import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
 import { setOutline, setSpacing } from '../src/fontlab/engine/edits.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { followHeld, heldSides, holdSide } from '../src/fontlab/engine/holdSides.js';
-import { isStraightSide, proposeSides, ROUND_SHARE } from '../src/fontlab/engine/sidesAfterStroke.js';
+import { isStraightSide, proposeSides, ROUND_SHARE, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
 import { heightKernOf, measureHeightKern, setHeightKern, stepOf } from '../src/fontlab/engine/heightKern.js';
 import { setCurs } from '../src/fontlab/engine/joins.js';
 import { addNamed } from '../src/fontlab/engine/joining.js';
@@ -46,6 +46,7 @@ describe('a side that is held', () => {
     const o = await latin(); const n = at(o, 'n'); const p = holdSide(o, [n], 'l', true); expect(sides(followAll(p, setSpacing(p, n, { lsb: 90, rsb: 60 })), 'n')).toEqual([90, 60]);
     const moved = setOutline(p, n, { contours: p.glyphs[n].contours.map(c => c.map(q => ({ ...q, x: q.x + 25 }))) }); expect(sides(followAll(p, moved), 'n')).toEqual([85, 35]);
   });
+  it('and nothing proposes other sides for it', async () => { const p = await latin(); const o = at(p, 'o'); const free = withProposedSides(p, [o]).project; expect(sides(free, 'o')).not.toEqual([40, 40]); expect(sides(withProposedSides(holdSide(p, [o], 'r', true), [o]).project, 'o')).toEqual([40, 40]); });
   it('the page has a padlock for each side', async () => { const html = plain(<SidesPage project={await latin()} apply={() => {}} />); expect(html).toContain('Hold the left side'); expect(html).toContain('Hold the right side'); });
 });
 

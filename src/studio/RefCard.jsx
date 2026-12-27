@@ -29,18 +29,18 @@ const RefCard = ({ project, apply, current }) => {
     try { const blob = await (await fetch(pic.src)).blob(); const got = await placeForLetter(new File([blob], 'reference', { type: blob.type }), project, g.unicodes?.[0]); const im = { src: got.src, ...(got.at || placeImage(got.width, got.height, project.hhea)) }; apply(p => onGlyph(p, current, x => addLayer(x, { kind: 'picture', ...im, opacity: 0.25 })), 'Laid the reference under the letter'); toast.success(t('It lies pale under {n}. Its layer moves, hides and removes it.', { n: glyphWord(project, g) }), { id: 'ref' }); }
     catch (e) { toast.error(e?.message || t('That picture could not be read.')); }
   }, [pic, project, g, current, apply, t]);
-  if (!open) return null;
+  if (!open) return null; const acts = pic && <><button type="button" onClick={under} disabled={!g} aria-label={t('Lay it under the letter')} title={t('Lay it pale under the letter')} className={btn}><Layers size={15} /></button><button type="button" onClick={() => apply(p => setRefPicture(p, null), 'Reference picture', { record: false })} aria-label={t('Take the picture away')} title={t('Take the picture away')} className={btn}><Trash2 size={15} /></button></>;
   return (
     <section aria-label={t('Reference picture')} data-ref-card className="fixed z-30 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg overflow-hidden" style={{ left: box.x, top: box.y, width: box.w }}>
       <div className="flex items-center border-b border-gray-200 dark:border-gray-800">
         <button type="button" onPointerDown={start('move')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onKeyDown={nudge} aria-label={t('Move the card: drag it, or use the arrow keys')} title={t('Drag to move')} className="flex-1 min-w-0 h-8 [@media(pointer:coarse)]:h-10 max-md:h-10 flex items-center justify-center text-gray-400 cursor-move touch-none"><GripHorizontal size={16} /></button>
-        {pic && box.w >= 200 && <button type="button" onClick={under} disabled={!g} aria-label={t('Lay it under the letter')} title={t('Lay it pale under the letter')} className={btn}><Layers size={15} /></button>}
-        {pic && box.w >= 200 && <button type="button" onClick={() => apply(p => setRefPicture(p, null), 'Reference picture', { record: false })} aria-label={t('Take the picture away')} title={t('Take the picture away')} className={btn}><Trash2 size={15} /></button>}
+        {box.w >= 200 && acts}
         <button type="button" onClick={() => { setOpen(false); keepPlace({ open: false }); }} aria-label={t('Close the card')} title={t('Close the card. The picture is kept')} className={btn}><X size={15} /></button>
       </div>
       {pic ? <img src={pic.src} alt={t('Reference')} draggable={false} className="block w-full h-auto max-h-[70vh] object-contain bg-white select-none" /> : (
         <button type="button" onClick={() => file.current?.click()} onDragOver={e => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); take(e.dataTransfer.files?.[0]); }} className={cn('w-full px-3 py-8 flex flex-col items-center gap-2 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800')}><ImagePlus size={22} className="text-brand-600" />{t('Choose a picture to look at while you draw')}</button>
       )}
+      {pic && box.w < 200 && <div className="flex border-t border-gray-200 dark:border-gray-800">{acts}</div>}
       {pic && <span role="presentation" onPointerDown={start('size')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} title={t('Drag to resize')} className="absolute right-0 bottom-0 h-7 w-7 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 cursor-nwse-resize touch-none"><span className="absolute right-1 bottom-1 h-3 w-3 border-r-2 border-b-2 border-gray-500" /></span>}
       <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; take(f); }} />
     </section>

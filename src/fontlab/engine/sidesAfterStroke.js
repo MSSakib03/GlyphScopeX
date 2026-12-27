@@ -34,8 +34,8 @@ const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCo
 /** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
 export const LEAST_SIDE = 0.01;
 const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb', 'advance'].some(k => typeof m[k] === 'string' && m[k].trim()); };
-/** Whether a glyph's sides are someone's own doing: typed, dragged or linked. */
-export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || linked(g);
+/** Whether a glyph's sides are someone's own doing: typed, dragged, linked, or held with a padlock. */
+export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || !!metaOf(g).hold || linked(g);
 /** Mark glyphs as spaced by hand (after the sides were typed or dragged), or take the mark off again. */
 export const sidesByHand = (p, gids, by = true) => setMeta(p, gids, { sidesBy: by ? 'hand' : undefined });
 
