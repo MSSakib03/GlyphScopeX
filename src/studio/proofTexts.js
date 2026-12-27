@@ -56,7 +56,7 @@ export const sampleFor = (project) => {
   const mine = textLine(script, lang); const own = PROOF[script] && !(mine && lang && mine !== textLine(script)) ? PROOF[script] : null; const list = textWords(script === 'Kana' ? 'Hira' : script, lang);
   const fallback = mine || (sc && profileOf(script).line) || sc?.sample || 'Hamburgefonstiv'; const gap = ['Thai', 'Laoo', 'Khmr', 'Hani', 'Hira', 'Kana', 'Tibt'].includes(script) ? '' : ' ';
   const words = [...new Set([...wordsOf(own?.words), ...list.words, ...extremeWords(script), ...wordsOf(sc?.sample)])];
-  return { script, rtl: sc?.dir === 'rtl', line: own?.line || fallback, paragraph: own?.paragraph || (list.words.length ? [fallback, ...Array.from({ length: Math.ceil(list.words.length / 7) }, (_, i) => list.words.slice(i * 7, i * 7 + 7).join(gap))].join(gap ? '. ' : ' ') : Array.from({ length: 12 }, () => fallback).join(' ')), words, unsure: !own && list.unsure };
+  return { script, rtl: sc?.dir === 'rtl', line: own?.line || fallback, paragraph: own?.paragraph || (list.words.length ? [fallback, ...Array.from({ length: Math.ceil(list.words.length / 7) }, (_, i) => list.words.slice(i * 7, i * 7 + 7).join(gap))].join(gap ? '. ' : ' ') : Array.from({ length: 12 }, () => fallback).join(' ')), words };
 };
 
 /** For each word, whether the font can write it: every character has a glyph. */

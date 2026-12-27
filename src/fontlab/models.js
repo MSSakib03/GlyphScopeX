@@ -45,6 +45,8 @@ const passes = (c) => { const n = c.codePointAt(0); return n <= 32 || n === 0xA0
 const lettersOf = (text) => [...new Set(text)].filter(c => !passes(c)).map(c => c.codePointAt(0));
 
 const faces = new Map(); // key or "key/slice" → { state: 'coming' | 'ready' | 'failed', at }
+/** The files of accents a text needs besides the font's main file (latin-ext, vietnamese): [[id, file, ranges], …]; null when one of its letters is in none. */
+const morePartsFor = (key, text) => { const f = FILES[key]; const main = unpack(f.has); const need = new Set(); for (const cp of lettersOf(text)) { if (inRanges(main, cp)) continue; const part = f.more?.find(m => inRanges(unpack(m.has), cp)); if (!part) return null; need.add(part); } return [...need].map(m => [`${key}/${m.file}`, m.file, m.has]); };
 const slices = new Map(); // key → [[slice, ranges], …] once its table is here
 /** The name a model has as a font of the page. */
 export const familyOf = (key) => `gsx-model-${key.replace(/[^a-z0-9]+/g, '-')}`;
@@ -70,7 +72,9 @@ const slicesFor = (list, text) => { const need = new Set(); lettersOf(text).forE
 export const bringModel = async (key, text = '') => {
   bringing++;
   try {
-    await modelList(); const f = FILES[key]; if (!f) return false; if (f.file) { await makeFace(key, key, f.file); return faces.get(key).state === 'ready'; }
+    await modelList(); const f = FILES[key]; if (!f) return false; if (f.file) {
+      const more = morePartsFor(key, text) || []; await Promise.all([makeFace(key, key, f.file, f.more && f.has), ...more.map(([id, path, has]) => makeFace(id, key, path, has))]); return [key, ...more.map(m => m[0])].every(id => faces.get(id)?.state === 'ready');
+    }
     const need = slicesFor(await tableOf(key), text); await Promise.all(need.map(([n, r]) => makeFace(`${key}/${n}`, key, `${f.dir}/${n}.woff2`, r))); return need.every(([n]) => faces.get(`${key}/${n}`)?.state === 'ready');
   } catch { if (!faces.has(key)) faces.set(key, { state: 'failed', at: Date.now() }); tell(); return false; } finally { bringing--; }
 };
@@ -80,11 +84,14 @@ export const bringModel = async (key, text = '') => {
  */
 export const modelState = (key, text) => {
   const f = FILES?.[key]; if (!f) return filesComing ? 'coming' : 'asleep'; const cps = lettersOf(text);
-  if (f.file) { if (cps.some(cp => !inRanges(unpack(f.has), cp))) return 'lacks'; return faces.get(key)?.state || 'asleep'; }
+  if (f.file) { const more = morePartsFor(key, text); if (!more) return 'lacks'; const all = [key, ...more.map(m => m[0])].map(id => faces.get(id)?.state || 'asleep'); return ['failed', 'asleep', 'coming'].find(s => all.includes(s)) || 'ready'; }
   const list = slices.get(key); if (!list) return faces.get(key)?.state === 'failed' ? 'failed' : 'asleep';
   if (cps.some(cp => !list.some(x => inRanges(x[2], cp)))) return 'lacks'; const states = slicesFor(list, text).map(([n]) => faces.get(`${key}/${n}`)?.state || 'asleep');
   return ['failed', 'asleep', 'coming'].find(s => states.includes(s)) || 'ready';
 };
+
+/** The letters of a text that a model has not. */
+export const lackedBy = (key, text) => { const f = FILES?.[key]; if (!f) return ''; const has = f.file ? [f.has, ...(f.more || []).map(m => m.has)].map(unpack) : (slices.get(key) || []).map(x => x[2]); return lettersOf(text).filter(cp => !has.some(r => inRanges(r, cp))).map(cp => String.fromCodePoint(cp)).join(' '); };
 
 // --- ahead of need -------------------------------------------------------------------------------------
 /** A line that is paid by the byte, or a slow one: only what is asked for is fetched. */
@@ -96,7 +103,7 @@ export const fetchAhead = (keys, text = '') => {
   line = line.then(async () => {
     try { await modelList(); } catch { return; }
     for (const key of keys) {
-      const f = FILES[key]; if (!f) continue; let paths = f.file ? [f.file] : []; if (f.dir) { if (!text) continue; try { paths = slicesFor(await tableOf(key), text).map(([n]) => `${f.dir}/${n}.woff2`); } catch { return; } }
+      const f = FILES[key]; if (!f) continue; let paths = f.file ? [f.file, ...(text && morePartsFor(key, text) || []).map(m => m[1])] : []; if (f.dir) { if (!text) continue; try { paths = slicesFor(await tableOf(key), text).map(([n]) => `${f.dir}/${n}.woff2`); } catch { return; } }
       for (const p of paths) { if (asked.has(p)) continue; asked.add(p); await idle(); try { if (!(await isKept(p))) await (await fileOf(p, 'low')).arrayBuffer(); } catch { asked.delete(p); return; /* offline: it comes when it is asked for */ } }
     }
   }); return line;
@@ -125,7 +132,7 @@ export const setModelFiles = (files) => { FILES = files; filesComing = Promise.r
 /** The faces a text needs of a model as CSS with the fonts inside, for a page that is printed or saved by itself. */
 export const faceCss = async (key, text) => {
   try {
-    await modelList(); const f = FILES[key]; const list = f.file ? [[f.file, null]] : slicesFor(await tableOf(key), text).map(([n, r]) => [`${f.dir}/${n}.woff2`, unpack(r).map(([a, b]) => `U+${a.toString(16)}-${b.toString(16)}`).join(',')]);
+    await modelList(); const f = FILES[key]; const css = (has) => unpack(has).map(([a, b]) => `U+${a.toString(16)}-${b.toString(16)}`).join(','); const list = f.file ? [[f.file, null], ...(morePartsFor(key, text) || []).map(([, path, has]) => [path, css(has)])] : slicesFor(await tableOf(key), text).map(([n, r]) => [`${f.dir}/${n}.woff2`, css(r)]);
     return (await Promise.all(list.map(async ([path, range]) => { const bytes = new Uint8Array(await (await fileOf(path)).arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return `@font-face{font-family:"${familyOf(key)}";src:url(data:font/woff2;base64,${btoa(s)}) format("woff2")${range ? `;unicode-range:${range}` : ''}}`; }))).join('');
   } catch { return ''; }
 };

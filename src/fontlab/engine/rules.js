@@ -2,6 +2,7 @@
 // kerning pairs (GPOS). They are kept with the project as data and joined to the font's own
 // layout each time the font is built, so they can be changed or removed later.
 
+import { inOrthographies } from './malayalam';
 import { cursLookup, hasCurs } from './joins';
 import { heightKernLookups, heightKernOf } from './heightKern';
 import { formSubtables } from './variants';
@@ -88,6 +89,7 @@ export const RULE_LANGUAGES = [
   ['ROM', 'Romanian', 'ro'], ['MOL', 'Moldavian', 'ro-MD'], ['CAT', 'Catalan', 'ca'], ['NLD', 'Dutch', 'nl'], ['PLK', 'Polish', 'pl'], ['DEU', 'German', 'de'], ['LTH', 'Lithuanian', 'lt'], ['VIT', 'Vietnamese', 'vi'],
   ['SRB', 'Serbian', 'sr'], ['MKD', 'Macedonian', 'mk'], ['BGR', 'Bulgarian', 'bg'],
   ['BEN', 'Bengali', 'bn'], ['ASM', 'Assamese', 'as'], ['HIN', 'Hindi', 'hi'], ['MAR', 'Marathi', 'mr'], ['NEP', 'Nepali', 'ne'],
+  ['MAL', 'Malayalam, traditional', 'ml'], ['MLR', 'Malayalam, reformed', 'ml-x-hbotmlr'],
   ['ARA', 'Arabic', 'ar'], ['FAR', 'Persian', 'fa'], ['URD', 'Urdu', 'ur'], ['SND', 'Sindhi', 'sd'], ['KUR', 'Kurdish', 'ku'],
   ['ZHS', 'Chinese, simplified', 'zh-Hans'], ['ZHT', 'Chinese, traditional', 'zh-Hant'], ['ZHH', 'Chinese, Hong Kong', 'zh-HK'], ['JAN', 'Japanese', 'ja'], ['KOR', 'Korean', 'ko'],
 ].map(([tag, label, code]) => ({ tag, label, code }));
@@ -119,16 +121,18 @@ const placeRule = (list, r) => {
   list.splice(end, 0, { kind: r.kind, flag: r.flag, ins: r.ins, outs: r.outs, rules: [r.rule] });
 };
 
-/** Put languages into a table from writeLayout: a feature with `lang` acts only in that language (`features` in the table's order). */
+// (text marked only as Malayalam looks for MAL, then for MLR: without a MAL of its own it would get the reformed letters)
+const BESIDE = { 'MLR ': 'MAL ' };
+/** Put languages into a table from writeLayout: a feature with `lang` acts only in that language, one with `not` in every other (`features` in the table's order). */
 const withLanguages = (table, scriptTags, features) => {
-  if (!features.some(f => f.lang)) return table;
+  if (!features.some(f => f.lang || f.not)) return table;
   const v = new DataView(table.buffer, table.byteOffset, table.byteLength);
   const w = new Writer(1024); const tags = [...new Set(scriptTags)].sort();
-  const langSys = (lang) => { const at = w.pos; const idx = features.flatMap((f, i) => (!f.lang || f.lang === lang ? [i] : [])); w.u16(0).u16(0xFFFF).u16(idx.length); idx.forEach(i => w.u16(i)); return at; };
+  const langSys = (lang) => { const at = w.pos; const idx = features.flatMap((f, i) => ((!f.lang || f.lang === lang) && !(lang && f.not === lang) ? [i] : [])); w.u16(0).u16(0xFFFF).u16(idx.length); idx.forEach(i => w.u16(i)); return at; };
   w.u16(tags.length); const rec = tags.map((t) => { w.tag(t); const at = w.pos; w.u16(0); return at; });
   tags.forEach((t, i) => {
     const s = w.pos; w.setU16(rec[i], s);
-    const langs = t === 'DFLT' ? [] : [...new Set(features.filter(f => f.lang && f.scripts.has(t)).map(f => f.lang))].sort();
+    const langs = t === 'DFLT' ? [] : [...new Set(features.filter(f => (f.lang || f.not) && f.scripts.has(t)).flatMap(f => (f.lang ? [f.lang] : BESIDE[f.not] ? [f.not, BESIDE[f.not]] : [f.not])))].sort();
     w.u16(0).u16(langs.length); const at = langs.map((l) => { w.tag(l); const q = w.pos; w.u16(0); return q; });
     w.setU16(s, langSys(null) - s); langs.forEach((l, k) => w.setU16(at[k], langSys(l) - s));
   });
@@ -259,10 +263,10 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
   const idsOf = (names) => names.map(n => byName.get(n) ?? null);
   const slot = (r) => {
-    const lang = r.lang ? r.lang.trim().padEnd(4) : ''; const k = `${r.feature}|${lang}`;
-    if (!sub.has(k)) sub.set(k, { tag: r.feature, lang, scripts: new Set(), runs: [], list: [], seen: new Set() });
+    const lang = r.lang ? r.lang.trim().padEnd(4) : ''; const not = r.not ? r.not.padEnd(4) : ''; const k = `${r.feature}|${lang}|${not}`;
+    if (!sub.has(k)) sub.set(k, { tag: r.feature, lang, not, scripts: new Set(), runs: [], list: [], seen: new Set() });
     const s = sub.get(k);
-    if (lang) { const own = ruleScripts(p, r.input.flat().map(n => p.glyphs[byName.get(n)])); (own.length ? own : ruleScriptsOf(p)).forEach(t => s.scripts.add(t)); }
+    if (lang || not) { const own = ruleScripts(p, r.input.flat().map(n => p.glyphs[byName.get(n)])); (own.length ? own : ruleScriptsOf(p)).forEach(t => s.scripts.add(t)); }
     return s;
   };
   const taken = (r, kind, input) => { const { seen } = slot(r); const k = `${kind}|${r.flag || 0}|${input.join()}`; if (seen.has(k)) return true; seen.add(k); return false; };
@@ -271,7 +275,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
   const own = ownKern(p);
   // the letters stay until what takes their place is drawn
-  activeRules(p, rules).forEach(({ r, index, quiet }) => {
+  activeRules(p, inOrthographies(p, rules)).forEach(({ r, index, quiet }) => {
     if (['cycle', 'edge', 'fit'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
       if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, flag: r.flag || 0, subs });
@@ -327,7 +331,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       const idx = []; const add = (l) => { idx.push(lookups.length); lookups.push(l); };
       f.runs.sort((a, b) => a.rank - b.rank).forEach(c => add({ type: 6, flag: c.flag, runs: c.subs }));
       f.list.forEach((l) => { if (l.kind === 'ctx') add({ type: 6, flag: l.flag, ctx: l.rules[0] }); else add({ type: WRITE[l.kind][0], flag: l.flag, subtables: [WRITE[l.kind][1](l.rules)] }); });
-      if (idx.length) features.push({ tag: f.tag, lang: f.lang, scripts: f.scripts, lookups: idx });
+      if (idx.length) features.push({ tag: f.tag, lang: f.lang, not: f.not, scripts: f.scripts, lookups: idx });
     });
     // the single substitutions that rules in context call go after every feature's lookups
     const single = (map) => { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); return lookups.length + nested.length - 1; };
