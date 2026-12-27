@@ -474,7 +474,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // picture (`showView`), and it is drawn anew when the hand rests or does something else (`flushView`). `moving`: where it is meanwhile
   const pageRef = useRef(null); const [moving] = useState(() => liveStore(null)); const viewTimer = useRef(0);
   const viewNow = () => moving.get() || view;
-  const carried = (v) => { const el = pageRef.current; if (!el) return; if (!v) { el.style.transform = ''; el.style.removeProperty('--pan-x'); return; } const k = v.s / s; const dx = v.ox - ox * k; el.style.transform = `translate(${dx}px,${v.oy - oy * k}px)${k === 1 ? '' : ` scale(${k})`}`; if (k === 1) el.style.setProperty('--pan-x', `${-dx}px`); else el.style.removeProperty('--pan-x'); };
+  const namesRef = useRef(null); // the names of the lines, a sheet of their own: they go up and down with the page and stay at the left edge
+  const carried = (v) => {
+    const el = pageRef.current; const names = namesRef.current; if (!el) return;
+    if (!v) { [el, names].forEach((x) => { if (x) { x.style.transform = ''; x.style.willChange = ''; } }); return; }
+    // (each a layer of its own meanwhile, so that a move paints nothing again. No custom property here: setting one has every element inside styled anew, some 40 ms a move)
+    const k = v.s / s; const dy = v.oy - oy * k; const to = `translate(${v.ox - ox * k}px,${dy}px)${k === 1 ? '' : ` scale(${k})`}`;
+    el.style.willChange = 'transform'; el.style.transform = to; if (names) { names.style.willChange = 'transform'; names.style.transform = k === 1 ? `translate(0,${dy}px)` : to; }
+  };
   const flushView = () => { clearTimeout(viewTimer.current); const v = moving.get(); if (!v) return; flushSync(() => setTab({ view: v })); moving.set(null); heard.current.carried?.(null); };
   const showView = (v) => {
     moving.set(v); clearTimeout(viewTimer.current); const k = v.s / s; const far = Math.max(Math.abs(v.ox - ox * k) / size.w, Math.abs(v.oy - oy * k) / size.h);
@@ -2534,6 +2541,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type)); if (f && mode === 'draw' && g) { e.preventDefault(); e.stopPropagation(); onImageFile?.(f); } }}
         onPointerLeave={() => { moves.flush(); setCursorAt(null); setStem(null); ink.set({ ring: null }); if (edge.get()?.hover) edge.set(null); }}>
+        {display.metrics !== false && <svg ref={namesRef} data-line-names width={size.w} height={size.h} className="absolute left-0 top-0 origin-top-left overflow-visible pointer-events-none" aria-hidden="true">
+          {lines.map((ln, k) => (nameAt.get(k) < 3 ? <text key={k} x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-500 dark:fill-gray-400 text-[10px]">{ln.label} {ln.y}</text> : null))}
+        </svg>}
         <div ref={pageRef} data-page className="absolute inset-0 origin-top-left">
         <svg
           ref={svgRef} width={size.w} height={size.h} className="block overflow-visible focus:outline-none" /* (the ring of the keyboard stands on the frame around it: the page itself moves) */ style={{ cursor }}
@@ -2546,7 +2556,6 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map((ln, k) => (
             <g key={`m${li}:${k}`}>
               <line x1={-size.w} x2={2 * size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
-              {li === 0 && nameAt.get(k) < 3 && <text style={{ transform: 'translateX(var(--pan-x, 0px))' }} x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-500 dark:fill-gray-400 text-[10px]">{ln.label} {ln.y}</text>}
             </g>
           )))}
           {/* how far round letters go past the lines they stand on and reach */}
