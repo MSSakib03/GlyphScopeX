@@ -13,6 +13,7 @@ import { designsOn, withDesigns } from '../fontlab/engine/designs';
 import { pathOpsReady } from '../fontlab/engine/pathops';
 import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
+import AxisLine from './AxisLine';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
 import { openProject, familyName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
@@ -49,6 +50,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const typed = String(value).trim() === '' ? NaN : Number(value);
   const fits = Number.isFinite(typed) && !(typed < min) && !(typed > max);
   const [source, setSource] = useState(null); // { project, file }
+  const [fixes, setFixes] = useState(false); const adjust = fixes && info.masters.length > 0;
   const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [busy, setBusy] = useState(false); const [building, setBuilding] = useState(false);
   const [ask, setAsk] = useState(null); // { at, gids }: glyphs that would stay the same, while the person decides
@@ -75,10 +77,10 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
       let res = null;
       const axis = fresh ? { tag, name: AXIS_NAMES[tag], default: main } : null;
       // a master that comes from another font is drawings: the designs that are on are put on them, as on the main one
-      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: source?.project || null, axis }); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
+      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: adjust ? null : source?.project || null, axis, adjust }); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
       setTimeout(() => {
         if (!res) return;
-        toast.success(source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
+        toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
       }, 0);
       if (res) setSource(null); // after an error (a name in use, say) the chosen file is still there to try again
     } catch (err) { toast.error(err.message); }
@@ -153,7 +155,8 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
                   <NumberField value={m.location[a.tag] ?? a.default} round={false} min={PLACES[a.tag]?.min} max={PLACES[a.tag]?.max} ariaLabel={`${a.name} of ${m.name}`} className="w-16" onChange={(v) => change(p => moveMaster(p, m.name, a.tag, v), `Moved the master ${m.name}`)} />
                 </span>
               )) : <span className="text-gray-500 dark:text-gray-400">No axis yet</span>}
-              {!m.main && status[m.name] && (
+              {m.adjust && status[m.name] && <span className="flex items-center gap-2 ml-auto text-amber-700 dark:text-amber-300">Adjusts {plural(status[m.name].same.length + status[m.name].differs.length, 'letter')}<button type="button" onClick={() => apply(p => removeMaster(p, m.name), `Removed the master ${m.name}`)} aria-label={`Remove the master ${m.name}`} className="p-1 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><Trash2 size={14} /></button></span>}
+              {!m.main && !m.adjust && status[m.name] && (
                 <span className="flex items-center gap-2 ml-auto">
                   <span className="text-green-700 dark:text-green-400">{status[m.name].same.length} match</span>
                   {status[m.name].differs.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].differs)} className="text-amber-700 dark:text-amber-300 hover:underline">{status[m.name].differs.length} differ</button>}
@@ -166,6 +169,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
           ))}
         </ul>
       </section>
+      <AxisLine project={project} apply={apply} />
       <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Add a master</h3>
         <div className="grid sm:grid-cols-3 gap-3">
@@ -181,6 +185,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
             {tag === 'opsz' && <span className="text-gray-500 dark:text-gray-400">points: the text size it is drawn for. Browsers and Office pick the drawing by the size of the text.</span>}
           </div>
         )}
+        {info.masters.length > 0 && <label className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-200 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><input type="checkbox" checked={fixes} onChange={e => setFixes(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>Only for small corrections<span className="block text-[11px] text-gray-500 dark:text-gray-400">Every letter there is worked out from the masters around it; what you change in one stays, and only that is kept. For a letter that goes wrong half way.</span></span></label>}
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative inline-flex items-center gap-1.5 rounded text-xs text-brand-700 dark:text-brand-300 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={14} /> {source ? `Glyphs from ${source.file}` : 'Take its glyphs from a font file (optional)'}
             <input type="file" accept=".ttf,.otf,.woff,.woff2" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; pickFile(file); }} />

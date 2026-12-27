@@ -15,6 +15,7 @@ export const OPTICAL_KINDS = [
   { id: 'overshoot', name: 'Round letters look short', about: 'A curve has to pass the line a little, or it looks smaller than a flat letter beside it.', fix: 'Let them pass the line' },
   { id: 'level', name: 'Level strokes look heavy', about: 'A level stroke as thick as the upright ones looks thicker.' },
   { id: 'clog', name: 'Clogged joins', about: 'Where strokes meet, the ink fills up at small sizes. Thin the strokes into the join, or cut into the corner.' },
+  { id: 'stress', name: 'Weight on the wrong side', about: 'The other letters are thick on one slant and thin on the other, as a pen held at one angle makes them. In this one it is the other way round: it may have been mirrored, or drawn with the pen turned.' },
   { id: 'dark', name: 'Darker or lighter than the rest', about: 'How much of its room a letter fills with ink, against letters of its own kind.' },
 ];
 
@@ -31,6 +32,13 @@ export const endKind = (contours, which, tol) => {
 const UPRIGHT = new Set('BDEFGHIJLOPQRTUabcdefghijlmnopqrtuΒΓΔΕΗΘΙΟΠΡΤБВГЕНОПРСТЦЧШЩЪЫЬЭЮЯбвгенопрстцчшщъыьэюя');
 const kindOfLetter = (cp) => { const s = String.fromCodePoint(cp); const id = scriptOf(cp); return /\p{Lu}/u.test(s) ? `${id}:capital` : /\p{Ll}/u.test(s) ? `${id}:small` : /\p{Nd}/u.test(s) ? 'figure' : /\p{Lo}/u.test(s) ? `${id}:letter` : null; };
 const areaOf = (contours, b, steps = 28) => { let a = 0; const h = (b.yMax - b.yMin) / steps; for (let k = 0; k < steps; k++) inkSpans(contours, 'x', b.yMin + h * (k + 0.5), 10).forEach(([x, z]) => { a += (z - x) * h; }); return a; };
+
+/** How much thicker the strokes that run down to the right are than those that run up to the right (as a logarithm), or null when a letter has too little of either. */
+const slantOf = (cs, upm) => {
+  const { rays } = thicknessMap(cs, Math.max(10, upm / 60)); const down = []; const up = []; const most = upm * 0.3;
+  rays.forEach((q) => { if (q.w > most) return; const a = Math.abs(q.nx); const b = Math.abs(q.ny); if (a < 0.25 || b < 0.25) return; (q.nx * q.ny > 0 ? down : up).push(q.w); }); // (an edge that looks up to the right belongs to a stroke that runs down to the right)
+  return down.length < 5 || up.length < 5 || down.length + up.length < rays.length * 0.3 ? null : Math.log(median(down) / median(up));
+};
 
 /**
  * Look over the letters drawn.
@@ -59,6 +67,10 @@ export const opticalCheck = (p, { only = null, parts = ['shape', 'strokes'] } = 
     const usual = median(dark.map(q => q.d)); const off = median(dark.map(q => Math.abs(q.d - usual))) || 0.01;
     if (list.length >= 6) dark.forEach(({ x, d }) => { const by = (d / usual - 1) * 100; if (Math.abs(by) > 22 && Math.abs(d - usual) > off * 3) rows.push({ kind: 'dark', gid: x.gid, by: r(by), note: by > 0 ? 'darker' : 'lighter' }); });
   });
+  if (parts.includes('shape')) { // where the weight lies: the thickness of what runs down to the right beside what runs up to the right
+    const by = letters.filter(x => String.fromCodePoint(x.cp).normalize('NFD').length === 1).map(x => ({ x, s: slantOf(x.cs, upm) })).filter(q => q.s !== null); const usual = median(by.map(q => q.s)); const same = by.filter(q => Math.sign(q.s) === Math.sign(usual) && Math.abs(q.s) > 0.1).length;
+    if (Math.abs(usual) > 0.12 && by.length >= 5 && same >= by.length * 0.6) by.forEach(({ x, s }) => { if (Math.sign(s) !== Math.sign(usual) && Math.abs(s) > 0.12) rows.push({ kind: 'stress', gid: x.gid, by: r((Math.exp(Math.abs(s)) - 1) * 100), note: usual > 0 ? 'thick where the others are thin' : 'thin where the others are thick' }); });
+  }
   if (parts.includes('strokes')) letters.forEach(({ gid, cs, b, cp, lined }) => {
     const w = b.xMax - b.xMin; const h = b.yMax - b.yMin; if (w < upm * 0.12 || h < upm * 0.2) return;
     const near = (axis) => { const out = []; for (let k = 1; k < 16; k++) { const at = axis === 'x' ? b.yMin + (h * k) / 16 : b.xMin + (w * k) / 16; inkSpans(cs, axis, at, 12).forEach(([a, z]) => { if (z - a < (axis === 'x' ? w : h) * 0.42) out.push(z - a); }); } return out; };

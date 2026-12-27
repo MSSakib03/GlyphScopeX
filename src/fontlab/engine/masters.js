@@ -47,6 +47,7 @@ export const hasMasters = (p) => (sourceOf(p).masters || []).length > 0;
 export const masterGlyph = (p, gid, name) => {
   const g = p.glyphs[gid];
   const m = name && metaOf(g).masters?.[name];
+  const mid = name && !m && middle(p, gid, name); if (mid) return { ...mid, own: false };
   if (m) return { contours: m.contours, advance: m.advance, own: true, ...(m.parts && { parts: m.parts }) };
   return { contours: g.contours, advance: g.advance, own: false };
 };
@@ -112,7 +113,7 @@ const designsCopied = (p, name) => {
   if (!p.glyphs.some(g => g.meta?.designed?.base && g.meta.masters?.[name])) return p;
   return { ...p, glyphs: p.glyphs.map((g) => { const d = g.meta?.designed; const m = g.meta?.masters?.[name]; if (!d?.base || !m?.contours.length || d.masters?.[name] || !sameShape(m.contours, g.contours) || m.contours.some((c, i) => c.some((q, k) => q.x !== g.contours[i][k].x || q.y !== g.contours[i][k].y))) return g; const { masters: _, ...own } = d; return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: { ...own, made: m.advance } } } } }; }) };
 };
-const masterAdded = (p, { name, location, source = null, axis = null, layout = source }) => {
+const masterAdded = (p, { name, location, source = null, axis = null, layout = source, adjust = false }) => {
   const clean = String(name || '').trim();
   // the main master is called as its font is, unless a master has that name already
   const style = styleName(p); const named = sourceOf(p).masters || [];
@@ -126,6 +127,8 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
   if (axes.every(a => loc[a.tag] === a.default)) throw new Error('Put the master somewhere else on an axis than the main master.');
   if (info.masters.some(m => axes.every(a => (m.location[a.tag] ?? a.default) === loc[a.tag]))) throw new Error('Another master already sits there.');
   axes = axesFor(axes, [loc, ...info.masters.map(m => m.location)]);
+  // (one that only adjusts has no drawings of its own to begin with: each glyph there is what the others make of it)
+  if (adjust) return { project: setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, adjust: true }] }), matched: p.glyphs.filter(drawn).length, differs: [], missing: [] };
   let q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: { ...layoutFrom(layout, p.upm), since: madeSoFar(p) } }) }] });
   const byName = source ? new Map(source.glyphs.map((g, i) => [g.name, i]).filter(([, i]) => !source.glyphs[i].removed)) : null;
   let matched = 0; const differs = []; const missing = [];
@@ -216,17 +219,31 @@ const modelOf = (p) => {
   return { info, model: new VariationModel(norm, info.axes.map(a => a.tag)) };
 };
 
-/** A glyph of parts at a point of the design space: every part drawn there, in its place there. */
-const placeParts = (p, g, location, { info, model }, depth) => {
-  if (depth > 8) return null;
+// An adjustment master (`adjust: true`) holds only what was changed there; every other glyph is, at its place, what the masters
+// around it make of it. So it is worked out from the project without that master.
+const others = new WeakMap(); // project → master → the project without it
+const without = (p, name) => { const m = others.get(p) || others.set(p, new Map()).get(p); if (!m.has(name)) m.set(name, { ...p, design: { ...p.design, masters: (sourceOf(p).masters || []).filter(x => x.name !== name) } }); return m.get(name); };
+const adjusting = (p, name) => (sourceOf(p).masters || []).find(m => m.name === name && m.adjust) || null;
+/** A glyph at the place of an adjustment master that has no drawing of it: { contours, advance, parts? }, or null. */
+const middle = (p, gid, name) => {
+  const m = adjusting(p, name); const g = p.glyphs[gid]; if (!m || !g || g.removed) return null; const rest = without(p, name);
+  if (g.components?.length) { const mm = modelOf(rest); if (!mm) return null; const v = partValues(rest, g, gid, m.location, mm); return { contours: [], advance: v[v.length - 1], parts: g.components.map((_, i) => ({ dx: v[i * 2], dy: v[i * 2 + 1] })) }; }
+  return interpolateGlyph(rest, gid, m.location);
+};
+/** Where the parts of a glyph stand at a point of the design space, and its width: [dx, dy, dx, dy, …, width]. */
+const partValues = (p, g, gid, location, { info, model }) => {
   const values = info.all.map(m => {
-    const own = m.main ? null : metaOf(g).masters?.[m.name];
+    const own = m.main ? null : metaOf(g).masters?.[m.name] || middle(p, gid, m.name);
     const at = own?.parts?.length === g.components.length ? own.parts : g.components;
     return [...at.flatMap(c => [c.dx, c.dy]), own?.advance ?? g.advance];
   });
   const loc = normalLocation(info.axes, location);
   const deltas = model.getDeltas(values);
-  const out = values[0].map((_, i) => r(model.supports.reduce((s, sup, k) => s + supportScalar(loc, sup) * deltas[k][i], 0)));
+  return values[0].map((_, i) => r(model.supports.reduce((s, sup, k) => s + supportScalar(loc, sup) * deltas[k][i], 0)));
+};
+/** A glyph of parts at a point of the design space: every part drawn there, in its place there. */
+const placeParts = (p, g, gid, location, mm, depth) => {
+  if (depth > 8) return null; const out = partValues(p, g, gid, location, mm);
   const contours = [];
   for (const [i, c] of g.components.entries()) {
     const part = interpolateGlyph(p, c.glyph, location, depth + 1);
@@ -248,8 +265,8 @@ export const interpolateGlyph = (p, gid, location, depth = 0) => {
   if (!g || g.removed) return null;
   if (!mm) return drawn(g) ? { contours: g.contours, advance: g.advance } : null;
   const { info, model } = mm;
-  if (g.components?.length) return placeParts(p, g, location, mm, depth);
-  const versions = info.all.map(m => (m.main ? g : metaOf(g).masters?.[m.name] || g));
+  if (g.components?.length) return placeParts(p, g, gid, location, mm, depth);
+  const versions = info.all.map(m => (m.main ? g : metaOf(g).masters?.[m.name] || middle(p, gid, m.name) || g));
   const want = sig(g.contours);
   if (versions.some(v => sig(v.contours) !== want)) return null;
   const values = versions.map(v => [...v.contours.flatMap(c => c.flatMap(pt => [pt.x, pt.y])), v.advance]);
@@ -284,11 +301,18 @@ export const masterDrawnOut = (p, gid, name) => {
   return own ? { contours: drawnOut({ glyphs }, gid).contours, advance: glyphs[gid].advance } : null;
 };
 
+const middles = new WeakMap(); // glyphs of a project → adjustment master → the glyphs there
+/** The glyphs at the place of an adjustment master: its own drawings, and for the others what the masters around it give. */
+const between = (p, name) => {
+  const kept = middles.get(p.glyphs) || middles.set(p.glyphs, new Map()).get(p.glyphs); const had = kept.get(name); if (had?.masters === sourceOf(p).masters) return had.glyphs;
+  const glyphs = p.glyphs.map((g, i) => { if (metaOf(g).masters?.[name]) return inMaster(g, name); const m = middle(p, i, name); return m ? drawnThere(g, m, name) : g; }); kept.set(name, { masters: sourceOf(p).masters, glyphs }); return glyphs;
+};
+
 /** One project per master (the main one first), for building a variable font or a static master. */
 export const masterProjects = (p) => {
   const info = mastersOf(p);
   return info.all.map(m => {
-    if (m.main) return p;
+    if (m.main) return p; if (m.adjust) return { ...p, glyphs: between(p, m.name) };
     return { ...p, glyphs: p.glyphs.map(g => inMaster(g, m.name)) };
   });
 };
@@ -464,14 +488,15 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
     layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m).own : m.main || spots[i] === p.anchors ? projects[0] : { ...projects[0], glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }));
   }
   const axes = info.axes.map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
-  const instances = info.all.map(m => ({ name: m.name, location: m.location }));
+  const instances = info.all.filter(m => !m.adjust).map(m => ({ name: m.name, location: m.location }));
   const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const named = new Set(instances.map(i => place(i.location)));
   (sourceOf(p).styles || []).forEach((s) => {
     if (named.has(place(s.location)) || axes.some(a => (s.location[a.tag] ?? a.default) < a.min || (s.location[a.tag] ?? a.default) > a.max)) return;
     named.add(place(s.location)); instances.push({ name: s.name, location: s.location });
   });
   const avar = Object.fromEntries(info.axes.filter(a => a.map?.length).map(a => [a.tag, a.map]));
-  return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar, layouts });
+  const spaced = info.all.flatMap((m, i) => (m.adjust ? [] : [i])); // (an adjustment changes drawings: kerning and marks run on between the masters around it)
+  return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar, layouts, ...(spaced.length < info.all.length && { layoutAt: spaced }) });
 };
 
 /**

@@ -18,6 +18,7 @@ import PracticePage from './PracticePage';
 import DrawTwice from './DrawTwice';
 import CellsPage from './CellsPage';
 import WallPage from './WallPage';
+import TidyWord from './TidyWord';
 import AlternatesPage from './AlternatesPage';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
@@ -193,11 +194,11 @@ const LookOver = ({ project, apply, onOpen, gridNames, onShow }) => {
   };
   const stale = res && res.at !== project;
   return (
-    <Card title={t('Look over the letters')} text={t('Four things a trained eye looks for. They are hints, not faults: a design may want any of them.')}>
+    <Card title={t('Look over the letters')} text={t('Five things a trained eye looks for. They are hints, not faults: a design may want any of them.')}>
       <Which {...{ gridNames, only, setOnly }} /><Button size="sm" disabled={busy !== null || !gids.length} onClick={go}>{busy !== null ? `${t('Looking…')} ${Math.round(busy * 100)}%` : res ? t('Look again') : t('Look them over')}</Button>
       {stale && <p className="text-xs text-amber-700 dark:text-amber-300">{t('The font changed since. Look again to see how it is now.')}</p>}
       {res && OPTICAL_KINDS.map((k) => { const rows = res.rows.filter(x => x.kind === k.id).sort((a, b) => Math.abs(b.by) - Math.abs(a.by)); return <div key={k.id} className="pt-2 border-t border-gray-100 dark:border-gray-800"><div className="flex items-center gap-2 text-xs"><span className="font-semibold text-gray-800 dark:text-gray-100">{t(k.name)}</span><span className="text-gray-500 dark:text-gray-400">{rows.length || t('none')}</span>{rows.length > 0 && <button type="button" onClick={() => onShow(rows.map(x => x.gid))} className="text-brand-700 dark:text-brand-300 hover:underline">{t('Show in the font table')}</button>}{k.fix && rows.length > 0 && !stale && <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => { apply(p => fixOvershoot(p, rows).project, 'Round letters pass the line'); toast.success(`${plural(rows.length, 'curve')} moved`, { id: 'design' }); }}>{t(k.fix)}</button>}</div><p className="text-[11px] text-gray-500 dark:text-gray-400">{t(k.about)}</p>
-        <div className="mt-1.5 flex flex-wrap gap-1">{rows.slice(0, 60).map((x, i) => { const g = project.glyphs[x.gid]; return <button key={i} type="button" title={`${g.name}: ${x.by}${k.id === 'dark' ? '%' : ' units'}`} onClick={() => onOpen(g.name)} className="min-w-8 h-8 px-1.5 rounded border border-gray-200 dark:border-gray-700 text-base text-gray-900 dark:text-gray-100 hover:border-brand-500">{g.unicodes[0] ? String.fromCodePoint(g.unicodes[0]) : g.name}</button>; })}</div></div>; })}
+        <div className="mt-1.5 flex flex-wrap gap-1">{rows.slice(0, 60).map((x, i) => { const g = project.glyphs[x.gid]; return <button key={i} type="button" title={`${g.name}: ${x.by}${['dark', 'stress'].includes(k.id) ? '%' : ' units'}`} onClick={() => onOpen(g.name)} className="min-w-8 h-8 px-1.5 rounded border border-gray-200 dark:border-gray-700 text-base text-gray-900 dark:text-gray-100 hover:border-brand-500">{g.unicodes[0] ? String.fromCodePoint(g.unicodes[0]) : g.name}</button>; })}</div></div>; })}
     </Card>
   );
 };
@@ -262,7 +263,7 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
           {page === 'designs' ? <DesignsPage buffer={compiled.buffer} project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : page === 'cells' ? <CellsPage project={project} apply={apply} ready={ready} onOpen={i => onOpen(project.glyphs[i].name)} /> : page === 'practice' ? <PracticePage project={project} buffer={compiled.buffer} ready={ready} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
             {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <DrawTwice project={project} apply={apply} family={compiled.family} ready={ready} onOpen={onOpenGlyph} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
             {page === 'sets' && <AlternatesPage project={project} apply={apply} family={compiled.family} onOpenGlyph={onOpenGlyph} />}
-            {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}
+            {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}{page === 'wall' && <TidyWord project={project} apply={apply} />}
             {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
           </>}
         </div></KeptScroll>

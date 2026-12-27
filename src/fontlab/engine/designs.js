@@ -24,6 +24,7 @@ import { addGlyph } from './edits';
 import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
+import { finish, notches, stepTeeth } from './finishOps';
 
 const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
@@ -47,6 +48,10 @@ const PEN_KINDS = { round: { thin: 100, pressure: 0, swell: 0, speed: 0, start: 
 
 /** The font's letters of the Cyrillic alphabet that Bulgarian and Serbian write in forms of their own. */
 const CYRL_FORMS = { bulgarian: { feature: 'ss01', suffix: 'bgr', letters: 'вгджзийклпттцчшщъьюДЛФ' }, serbian: { feature: 'ss02', suffix: 'srb', letters: 'бгдпт' } };
+
+/** Sin, shin and the letters with their body (ص has another), alone and in their joining forms. */
+const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
+const isSin = (g) => (g.unicodes || []).some(cp => SIN.has(cp)) || SIN.has(parseInt(/^uni([0-9A-F]{4})\.(init|medi|fina)$/.exec(g.name || '')?.[1] || '0', 16)) || /^(seen|sheen)(-ar)?\.(init|medi|fina)$/.test(g.name || '');
 
 export const DESIGNS = [
   // --- for every script ---
@@ -81,6 +86,13 @@ export const DESIGNS = [
     controls: [range('amount', 'Leaner ↔ squarer', -40, 70, 30, { unit: '%', safe: [-25, 45] })], presets: { Arab: [['Kufi', { amount: 65 }]], Mymr: [['Full circles', { amount: 0 }], ['Squarish', { amount: 40 }]], Khmr: [['Squarish', { amount: 35 }]] },
     also: ['Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh', 'Khmr', 'Mymr', 'Arab'],
     run: (cs, s) => ops.squareness(cs, { amount: s.amount }) },
+  { id: 'traps', group: 'all', how: 'outline', name: 'Ink traps', about: 'A small notch where strokes meet, for small print: the ink that spreads fills it and the corner stays open. In large sizes the notches show.',
+    controls: [range('depth', 'How deep', 5, 80, 34), range('width', 'How wide', 5, 60, 20)], presets: { Latn: [['Small print', { depth: 34, width: 20 }], ['For show', { depth: 70, width: 40 }]] },
+    run: (cs, s, c) => notches(cs, { depth: s.depth * c.k, width: s.width * c.k, keep: c.head(cs) ? c.band : null }) },
+  { id: 'finish', group: 'all', how: 'outline', name: 'Finish pass', about: 'The last touches in one place: strokes a little lighter where they meet, knots a little smaller, the headline thinner, sharp points blunted. Set one to 0 and it is left out.',
+    controls: [range('joins', 'Lighten the joins', 0, 40, 14, { unit: '%' }), range('knots', 'Shrink the knots', 0, 40, 12, { unit: '%' }), range('line', 'Thin the headline', 0, 45, 0, { unit: '%' }), range('points', 'Blunt the points', 0, 30, 6)],
+    presets: { Beng: [['Joins and knots', { joins: 14, knots: 14, line: 0, points: 6 }], ['And the headline', { joins: 14, knots: 14, line: 18, points: 6 }]], Latn: [['Light touch', { joins: 10, knots: 0, line: 0, points: 4 }]] },
+    run: (cs, s, c) => finish(cs, s, { band: c.band, head: c.head, stem: c.weigh().stems.x, k: c.k, upm: c.upm }) },
   { id: 'dots', group: 'all', how: 'outline', name: 'Dots', about: 'Every dot in one shape and size: round, square, or a square on its corner as a reed pen makes it. Dots that belong together can stand closer or further apart.',
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['rhombic', 'On its corner'], ['square', 'Square'], ['drawn', 'As drawn']], 'round'), range('size', 'Size', 60, 160, 100, { unit: '%' }), range('spacing', 'Distance between dots', 70, 160, 100, { unit: '%' })],
     presets: { Arab: [['Naskh', { shape: 'rhombic' }], ['Kufi', { shape: 'square' }], ['Maghribi', { shape: 'round' }], ['Ruqah: close together', { shape: 'rhombic', spacing: 75 }]] }, also: ['Arab', 'Syrc', 'Hebr', 'Thaa'],
@@ -125,6 +137,8 @@ export const DESIGNS = [
     controls: [range('depth', 'Depth', 60, 150, 120, { unit: '%' })], run: (cs, s, c) => ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.depth) / 100], [0, 0]], { rigid: c.upm * 0.14 }) },
   { id: 'tooth-height', group: 'joined', how: 'guided', for: { scripts: ['Arab', 'Syrc'] }, name: 'Height of the teeth', about: 'A guided setting: a guide for the top of the teeth (the short uprights of ب ت ن ي س), lower than the loops. It changes no outline.',
     controls: [range('height', 'Height', 30, 90, 62, { unit: '% of the loops', approx: true })], guide: (s, c) => [{ key: 'tooth', y: (c.m.xHeight * s.height) / 100, name: 'Top of the teeth' }] },
+  { id: 'sin-teeth', group: 'joined', how: 'outline', for: { scripts: ['Arab'] }, only: isSin, name: 'The three teeth of sin, stepped', about: 'The teeth of س and ش go down from the right, each a little lower than the one before, as most hands write them. Of a plain sin all three stand alike.',
+    controls: [range('step', 'Each lower than the last by', -15, 30, 12, { unit: '%' })], run: (cs, s) => stepTeeth(cs, { amount: s.step }) },
   { id: 'kashida-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Nkoo'] }, page: 'kashida', name: 'Kashida: how long the joins stretch', about: 'Long joins are made on the Kashida page.' },
   { id: 'cascade-link', group: 'joined', how: 'link', for: { scripts: ['Arab'] }, page: 'joins', name: 'Nastaliq: words that step down to the line', about: 'The slope of the baseline is made on the Joins page, letter by letter.' },
   { id: 'tail-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Mong'] }, page: 'words', name: 'A longer tail on the last letter', about: 'Forms for the end of a word are made on the page Word starts and ends.' },
@@ -187,7 +201,7 @@ const turnMark = (cs, angle) => {
 };
 
 /** The order designs are put on in, whatever order they were chosen in: the pen first, heights and widths, then the stroke's form, then effects. */
-const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'ends', 'knots', 'corners', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
+const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'sin-teeth', 'ends', 'knots', 'corners', 'finish', 'traps', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
 export const DESIGN_BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
 export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a headline', rounded: 'Round letters', joined: 'Joined writing', alphabetic: 'Letters on a baseline', loop: 'Letters with loops', stacked: 'Stacked letters', syllabic: 'Syllable signs', boxed: 'Signs in a square' };
 
