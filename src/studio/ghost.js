@@ -65,6 +65,8 @@ const measure = (font, text, lang = '') => {
   if (m && !m[0] && /^\p{M}+$/u.test(text)) m[0] = m[1] + m[2] || 0.001; // (a bare mark: a width that sets the middle of its ink where the mark stands)
   m = m && m.every(Number.isFinite) && (m[0] > 0 || /^\p{M}+$/u.test(text)) ? m : null; measured.set(key, m); return m;
 };
+/** How far the box of a line of text reaches above the baseline, in parts of the font size. */
+const heightOver = (font) => { try { canvas.font = `1000px ${font}`; return (canvas.measureText('\u0D9A').fontBoundingBoxAscent || 0) / 1000; } catch { return 0; } };
 let ruler = null;
 const lengthOf = (font, text, lang) => {
   try {
@@ -119,6 +121,8 @@ const nextOnes = (p, g, key) => {
 const boxed = (p, pale, g) => { if (g?.line) return pale; const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null };
   const before = beforeIt(g); if (before) { const cut = Math.round((measure(pale.family, before, pale.lang)?.[0] || 0) * size); const advance = Math.max(1, Math.round(m[0] * size) - cut); return { ...pale, size, cut, box: { advance, xMin: 0, xMax: advance, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
   // a form before or after its letter, shown at a dotted circle: the width is that of the form alone, the circle lies outside it
+  // Abhaya's sign below is shown under a letter, of which only what lies below the line is seen
+  if (/^\u0D9A\u0DCA\u200D\u0DBB$/.test(pale.text) && /\.below$/.test(g?.name || '')) return { ...pale, size, cutTop: Math.round(heightOver(pale.family) * size), box: { advance: Math.round(m[0] * size), xMin: Math.round(m[1] * size), xMax: Math.round(m[2] * size), yMin: Math.round(m[3] * size), yMax: 0 } };
   const side = /\.(pre|post)$/.exec(g?.name || '')?.[1]; const round = side && /^\u25CC./u.test(pale.text) ? Math.round((measure(pale.family, '\u25CC', pale.lang)?.[0] || 0) * size) : 0; const wide = Math.round(m[0] * size) - round;
   if (round && wide > 20) { const shift = side === 'post' ? round : 0; return { ...pale, size, shift, box: { advance: wide, xMin: 0, xMax: wide, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
   const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };
