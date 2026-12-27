@@ -6,6 +6,8 @@
 //   = A + acutecomb@0,30   a part moved by x,y
 //   = f & i ^560           the width
 //   = Á                    characters can stand for their glyphs
+//   = o +^ dot, = o +_ dot a part put over or under the ink of what is there, in the middle
+//   = n*x, = n*y, = n*xy   a part mirrored left to right, top to bottom, or both (turned round)
 //
 // Building makes components (linked: the glyph follows its parts) or plain outlines.
 
@@ -31,10 +33,10 @@ export const parseRecipe = (text) => {
   if (!s) return { error: 'Empty recipe' };
   if (s.startsWith('=')) s = s.slice(1).trim();
   let width = null;
-  const w = /\^\s*(-?\d+)\s*$/.exec(s);
+  const w = /(?<!\+)\^\s*(-?\d+)\s*$/.exec(s);
   if (w) { width = Number(w[1]); s = s.slice(0, w.index).trim(); }
   const parts = [];
-  const re = /([+&])?\s*([^\s+&]+)/g;
+  const re = /(\+[\^_]|[+&])?\s*([^\s+&]+)/g;
   let m; let first = true;
   while ((m = re.exec(s))) {
     const join = m[1] || (first ? '&' : null);
@@ -42,8 +44,10 @@ export const parseRecipe = (text) => {
     let ref = m[2]; let dx = 0; let dy = 0;
     const at = /@(-?\d+),(-?\d+)$/.exec(ref);
     if (at) { dx = Number(at[1]); dy = Number(at[2]); ref = ref.slice(0, at.index); }
+    const turned = /^(.+)\*(xy|x|y)$/.exec(ref); if (turned) [, ref] = turned;
     if (!ref) return { error: 'A part has no name.' };
-    parts.push({ ref, join: first ? '&' : join, dx, dy });
+    if (turned && join === '+' && !first) return { error: 'A mirrored part goes over (+^), under (+_) or beside (&) the others.' };
+    parts.push({ ref, join: first ? '&' : join, dx, dy, ...(turned && { flip: turned[2] }) });
     first = false;
   }
   if (!parts.length) return { error: 'No parts' };
@@ -79,6 +83,11 @@ const anchorOffset = (p, baseGid, markGid, kinds = ['base', 'mark']) => {
   return null;
 };
 
+/** A part mirrored within its own width (x) and its own ink (y), as the numbers of a component. */
+const mirrorOf = (p, gid, flip) => { if (!flip) return null; const b = inkBounds(p, gid); const x = flip.includes('x'); const y = flip.includes('y'); return { a: x ? -1 : 1, d: y ? -1 : 1, mx: x ? p.glyphs[gid].advance : 0, my: y && b ? Math.round(b.yMin + b.yMax) : 0 }; };
+/** The ink of a component where it stands. */
+const inkOf = (p, c) => { const b = inkBounds(p, c.glyph); if (!b) return null; const xs = [b.xMin, b.xMax].map(v => v * (c.a ?? 1) + c.dx); const ys = [b.yMin, b.yMax].map(v => v * (c.d ?? 1) + c.dy); return { xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys) }; };
+
 /**
  * Lay out a recipe: the components with their offsets and the width.
  * @returns {{ components: { glyph, dx, dy }[], width: number, missing: string[], placed: ('anchor'|'centred'|'side')[] } | { error }}
@@ -93,9 +102,14 @@ export const layoutRecipe = (p, recipe, { names, codes } = mapsOf(p)) => {
   r.parts.forEach((part) => {
     const gid = resolveRef(p, part.ref, names, codes);
     if (gid === null) { missing.push(part.ref); return; }
-    const g = p.glyphs[gid];
+    const g = p.glyphs[gid]; const turn = mirrorOf(p, gid, part.flip);
+    if (base !== null && (part.join === '+^' || part.join === '+_')) { // over or under the ink of what is there, in its middle
+      const there = [seat, ...on].map(c => inkOf(p, c)).filter(Boolean); const c = { glyph: gid, dx: turn?.mx || 0, dy: turn?.my || 0, ...(turn && { a: turn.a, d: turn.d }) }; const own = inkOf(p, c); const gap = Math.round(p.upm * 0.04);
+      if (own && there.length) { const l = Math.min(...there.map(b => b.xMin)); const h = Math.max(...there.map(b => b.xMax)); c.dx += Math.round((l + h) / 2 - (own.xMin + own.xMax) / 2); c.dy += Math.round(part.join === '+^' ? Math.max(...there.map(b => b.yMax)) + gap - own.yMin : Math.min(...there.map(b => b.yMin)) - gap - own.yMax); }
+      c.dx += part.dx; c.dy += part.dy; comps.push(c); on.push(c); placed.push('centred'); return;
+    }
     if (part.join === '&' || base === null) {
-      seat = { glyph: gid, dx: Math.round(x + part.dx), dy: part.dy }; comps.push(seat);
+      seat = { glyph: gid, dx: Math.round(x + part.dx + (turn?.mx || 0)), dy: part.dy + (turn?.my || 0), ...(turn && { a: turn.a, d: turn.d }) }; comps.push(seat);
       placed.push('side');
       base = gid; baseX = x; on = [];
       x += g.advance;
@@ -142,7 +156,7 @@ export const buildFromRecipe = (p, gid, recipe, { linked = true } = {}) => {
   const round = lay.components.find(c => madeOf(p, c.glyph, gid));
   if (round) return { project: p, error: `${p.glyphs[round.glyph].name} is itself built from this glyph.` };
   const g = p.glyphs[gid];
-  const components = lay.components.map(c => ({ glyph: c.glyph, dx: c.dx, dy: c.dy, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null }));
+  const components = lay.components.map(c => ({ glyph: c.glyph, dx: c.dx, dy: c.dy, a: c.a ?? 1, b: 0, c: 0, d: c.d ?? 1, flags: 0x0004, match: null }));
   const meta = { ...(g.meta || {}), recipe: typeof recipe === 'string' ? recipe.trim() : undefined };
   let next = replaceGlyphs(p, new Map([[gid, { ...g, contours: [], components, advance: lay.width, edited: true, instructions: null, vars: null, meta }]]));
   if (!linked) next = decompose(next, gid);

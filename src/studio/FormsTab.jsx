@@ -25,6 +25,7 @@ import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import ConjunctStyles from './ConjunctStyles';
+import MakeFrom from './MakeFrom';
 import BeginLetters from './BeginLetters';
 import { parentOf } from './drawingOrder';
 import { beginningOf } from '../fontlab/engine/beginFrom';
@@ -160,6 +161,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
         </div>
         {picked !== null && pickedRow === undefined && stage()}
       </Card>
+      <MakeFrom project={project} apply={apply} onOpen={onOpen} />
       {arab && <Sample project={project} family={family} start="بتثپٹ تثبیت پتنگ چشم گلاب" rtl />}
     </>
   );

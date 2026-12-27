@@ -277,7 +277,7 @@ export const hasJoined = (g) => !!g?.meta?.live?.some(it => it.kind === 'join');
  * Set an end on chosen stem ends. `spots`: [[contour index, index of the first point of the end]].
  * A contour with live ends keeps the ones it has. `end` null takes them off.
  */
-export const setEnds = (p, gid, spots, { end, size = 100, flip = false }) => {
+export const setEnds = (p, gid, spots, { end, size = 100, flip = false, corner = false, unit }) => {
   const g = p.glyphs[gid]; const pieces = livePieces(g); let contours = g.contours.slice(); let items = pieces.map(x => x.item); let any = false;
   [...new Set(spots.map(s => s[0]))].forEach((ci) => {
     const x = pieces.find(q => q.idx.includes(ci) && q.item.kind === 'ends');
@@ -286,7 +286,7 @@ export const setEnds = (p, gid, spots, { end, size = 100, flip = false }) => {
     // a point of the outline as it looks, back in the outline underneath
     const under = (i) => { const q = g.contours[ci][i]; return was.base.findIndex(b => b.on && Math.abs(b.x - q.x) < 1 && Math.abs(b.y - q.y) < 1); };
     let ends = was.ends.slice();
-    spots.filter(s => s[0] === ci).forEach(([, i, inBase]) => { const at = inBase ? i : under(i); if (at < 0) return; ends = ends.filter(e => e.i !== at); if (end) ends.push({ i: at, end, size, ...(flip ? { flip } : {}) }); });
+    spots.filter(s => s[0] === ci).forEach(([, i, inBase]) => { const at = inBase ? i : under(i); if (at < 0) return; ends = ends.filter(e => e.i !== at); if (end) ends.push({ i: at, end, size, ...(flip ? { flip } : {}), ...(corner ? { corner: true, unit } : {}) }); });
     const next = { ...was, ends }; const made = ends.length ? drawPiece(p, next) : [was.base];
     contours[ci] = made[0]; any = true;
     items = items.filter(q => q.id !== was.id); if (ends.length) items.push(placed(next, made));
