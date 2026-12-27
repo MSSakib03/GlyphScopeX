@@ -20,7 +20,9 @@ module.exports = {
         gray: colors.stone,
       },
       borderRadius: {
-        lg: '0.375rem',
+        // one corner for every control, field, card and window: 8 px (4 px only for what lies inside one)
+        md: '0.5rem',
+        lg: '0.5rem',
         xl: '0.5rem',
         '2xl': '0.75rem',
         '3xl': '1rem',

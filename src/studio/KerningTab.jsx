@@ -311,7 +311,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
           <p className="text-[11px] text-gray-500 dark:text-gray-400">{Object.keys(kerning).length < LEARN_LEAST ? `Kern ten to thirty pairs by eye first (${Object.keys(kerning).length} so far, ${LEARN_LEAST} at least): the others are then proposed the way you kern.` : 'The other pairs, the way you kerned yours: as strongly, and like the pairs of yours they look like.'}</p>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Nothing is changed yet: you see each letter’s pairs as they are and as proposed, and take or leave them.</p>
         </div>
-        {!groupRows.length && <p className="text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
+        {!groupRows.length && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">
           {groupRows.map(([name, members]) => (
             <li key={name} className="text-xs">
