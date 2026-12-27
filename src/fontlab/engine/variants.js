@@ -19,10 +19,10 @@ const inked = (g) => !g.removed && (g.contours?.length || g.components?.length);
 /** Letters that can have more forms: drawn, encoded, and not a form or a sign. */
 export const letterGids = (p) => p.glyphs.flatMap((g, i) => (inked(g) && g.unicodes.some(isLetter) ? [i] : []));
 
-const summary = (list) => ({ input: list.slice(0, 6), output: list.length > 6 ? `+${list.length - 6}` : '' });
+export const summary = (list) => ({ input: list.slice(0, 6), output: list.length > 6 ? `+${list.length - 6}` : '' });
 export const cycleRule = (p) => (p.rules || []).find(r => r.kind === 'cycle') || null;
 export const edgeRule = (p, where) => (p.rules || []).find(r => r.kind === 'edge' && r.where === where) || null;
-const putRule = (p, match, rule) => {
+export const putRule = (p, match, rule) => {
   const rules = (p.rules || []).slice(); const at = rules.findIndex(match);
   if (rule) { if (at >= 0) rules[at] = rule; else rules.push(rule); } else if (at >= 0) rules.splice(at, 1);
   return { ...p, rules };

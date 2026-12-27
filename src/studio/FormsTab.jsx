@@ -26,6 +26,8 @@ import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import ConjunctStyles from './ConjunctStyles';
 import MakeFrom from './MakeFrom';
+import CursiveForms from './CursiveForms';
+import NeighbourGrid from './NeighbourGrid';
 import BeginLetters from './BeginLetters';
 import { parentOf } from './drawingOrder';
 import { beginningOf } from '../fontlab/engine/beginFrom';
@@ -172,7 +174,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
 // ---------------------------------------------------------------------------
 
 const FORMS = [['isol', 'Alone'], ['init', 'First'], ['medi', 'Middle'], ['fina', 'Last']];
-const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) => {
+const Joining = ({ project, apply, script, family, buffer, onOpen, ready, gridNames }) => {
   const t = useT(); const at = useIndex(project); const inScript = useMemo(() => [...at.cp.keys()].filter(cp => joiningType(cp) !== 'U' && SCRIPT_BY_ID[script] && new RegExp(`\\p{Script=${script}}`, 'u').test(ch(cp))).sort((a, b) => a - b), [at, script]);
   const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp)) : inScript;
   const usual = useMemo(() => checkJoins(project, 'joined').usual, [project]); const pen = useMemo(() => { const w = inScript.map(cp => project.glyphs[at.cp.get(cp)]).filter(g => g.contours?.length).slice(0, 8).map(g => strokeWeight(g.contours)).sort((a, b) => a - b); return Math.round(w[w.length >> 1] || project.upm * 0.08); }, [inScript, at, project]);
@@ -196,6 +198,7 @@ const Joining = ({ project, apply, script, family, onOpen, ready, gridNames }) =
               <td><Button size="sm" variant="ghost" disabled={!ready || !hasInk(project, project.glyphs[gid])} onClick={() => begin([cp])}>{t('Begin the forms')}</Button></td></tr>
           ); })}</tbody></table>
       </Card>
+      <NeighbourGrid key={`n${script}`} project={project} buffer={buffer} letters={inScript.filter(cp => hasInk(project, project.glyphs[at.cp.get(cp)])).map(ch)} onOpen={onOpen} />
       <Sample project={project} key={script} family={family} start={script === 'Arab' ? 'ببب ححح سسس ععع ههه ممم' : SCRIPT_BY_ID[script].sample} rtl={isRtl(script)} />
     </>
   );
@@ -388,7 +391,7 @@ const Vertical = ({ project, apply, onOpen }) => {
   );
 };
 
-const VIEWS = { shapes: Shapes, joining: Joining, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
+const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
 const FormsTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
   const scripts = useMemo(() => scriptsInFont(project), [project]); const script = scripts.includes(tab.script) ? tab.script : scripts[0]; const pages = useMemo(() => pagesFor(project, script), [project, script]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0]?.id; const View = VIEWS[page];
