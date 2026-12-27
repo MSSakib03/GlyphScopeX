@@ -470,6 +470,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const bare = !!tab.glyphWindow && mode === 'draw' && (tab.text || '').trim() === '/?' && !tab.showText;
   const setView = (v) => setTab({ view: typeof v === 'function' ? v(view) : v });
   const { s, ox, oy } = view;
+  // While the page is moved or zoomed nothing of the letter is drawn again: the page as it was last drawn is carried along as one
+  // picture (`showView`), and it is drawn anew when the hand rests or does something else (`flushView`). `moving`: where it is meanwhile
+  const pageRef = useRef(null); const [moving] = useState(() => liveStore(null)); const viewTimer = useRef(0);
+  const viewNow = () => moving.get() || view;
+  const carried = (v) => { const el = pageRef.current; if (!el) return; if (!v) { el.style.transform = ''; el.style.removeProperty('--pan-x'); return; } const k = v.s / s; const dx = v.ox - ox * k; el.style.transform = `translate(${dx}px,${v.oy - oy * k}px)${k === 1 ? '' : ` scale(${k})`}`; if (k === 1) el.style.setProperty('--pan-x', `${-dx}px`); else el.style.removeProperty('--pan-x'); };
+  const flushView = () => { clearTimeout(viewTimer.current); const v = moving.get(); if (!v) return; flushSync(() => setTab({ view: v })); moving.set(null); heard.current.carried?.(null); };
+  const showView = (v) => {
+    moving.set(v); clearTimeout(viewTimer.current); const k = v.s / s; const far = Math.max(Math.abs(v.ox - ox * k) / size.w, Math.abs(v.oy - oy * k) / size.h);
+    if (k < 0.6 || k > 1.7 || far > 0.9) { heard.current.flushView(); return; } // (further than what was drawn reaches)
+    carried(v); viewTimer.current = setTimeout(() => heard.current.flushView?.(), drag.current?.kind === 'pan' || pinch.current ? 400 : 150);
+  };
+  useLayoutEffect(() => { clearTimeout(viewTimer.current); moving.set(null); carried(null); }, [s, ox, oy]); // eslint-disable-line react-hooks/exhaustive-deps -- (drawn anew, by whatever: the picture stands at its place again)
+  useEffect(() => () => clearTimeout(viewTimer.current), []);
   useEffect(() => { onZoom?.(s); }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
   // the toolbar asked for a zoom (one asked for before this tab was opened again is done with)
   const zoomed = useRef(zoomTo);
@@ -495,16 +508,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // (the listeners below are put on once and call the newest of their kind, kept in `heard`)
   const onWheel = (e) => {
     e.preventDefault(); gesturePulse();
-    const rect = svgRef.current.getBoundingClientRect();
+    const rect = wrapRef.current.getBoundingClientRect();
     const px = e.clientX - rect.left; const py = e.clientY - rect.top;
-    setTab({ view: (() => {
-      const v = view;
+    showView((() => {
+      const v = viewNow();
       if (e.ctrlKey || e.metaKey) {
         const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; const k = Math.exp(-(Math.abs(step) < 30 ? step * 0.006 : Math.max(-300, Math.min(300, step)) * 0.0012)); // (a notch of the wheel: an eighth more or less; the pinch of a trackpad comes in small steps)
         return zoomAt(v, v.s * k, px, py);
       }
       return { ...v, ox: v.ox - (e.shiftKey ? e.deltaY : e.deltaX), oy: v.oy - (e.shiftKey ? 0 : e.deltaY) };
-    })() });
+    })());
   };
   useEffect(() => {
     const el = svgRef.current;
@@ -1267,7 +1280,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
 
   const startPan = (e) => {
     svgRef.current.setPointerCapture?.(e.pointerId);
-    drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, v: view };
+    drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, v: viewNow() };
   };
 
   // One pointer draws at a time: a palm, or a second finger, does not run into its stroke. Two
@@ -1289,7 +1302,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     lifts.go(); // (what was let go before it and waited for its end)
   };
   const fingers = () => {
-    const rect = svgRef.current.getBoundingClientRect(); const [a, b] = [...touches.current.values()];
+    const rect = wrapRef.current.getBoundingClientRect(); const [a, b] = [...touches.current.values()];
     return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top, far: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)) };
   };
   // which touches are meant (touchGuard.js)
@@ -1349,7 +1362,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         svgRef.current.setPointerCapture?.(e.pointerId);
         if (touches.current.size > 2 || (drag.current && !drag.current.touch)) return;
         const turned = drag.current?.kind === 'ruler' && !drag.current.base.lock ? drag.current.base : null; // two fingers on a ruler move, turn and size it
-        cancelDrag(); guard.current = guardPinch(guard.current); pinch.current = { ...fingers(), v: view, ...(turned ? { ruler: turned, at: twoPlaces() } : {}) };
+        cancelDrag(); guard.current = guardPinch(guard.current); pinch.current = { ...fingers(), v: viewNow(), ...(turned ? { ruler: turned, at: twoPlaces() } : {}) };
         return;
       }
     }
@@ -1368,6 +1381,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // The screen is drawn once a frame, so the moves of one frame are handled once, with the last of
   // them (`moves`); every place of a stroke under way is kept as it comes (`sample`). Whatever must
   // come after a move (a press, a lift, a key) has the waiting one done first: `moves.flush()`
+  /** What waits is done before something else begins: the last move, and the page drawn where it was carried to. */
+  const settle = () => { moves.flush(); heard.current.flushView?.(); };
   const [moves] = useState(() => perFrame((e) => { flushSync(() => heard.current.moveNow?.(e)); ink.paint(); })); // (the draft in the same frame as the move)
   useEffect(() => () => { moves.drop(); gestureEnded(); }, [moves]);
   // What is held is not state, but the canvas shows it (the Hand's closed fist, what hides during a drag): it is drawn again when a drag begins or ends
@@ -1413,7 +1428,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (touches.current.size < 2) return;
       if (pinch.current.ruler) { const [a, b] = twoPlaces(); setRulerDraft(pinchRuler(pinch.current.ruler, ...pinch.current.at, a, b)); return; }
       const p0 = pinch.current; const now = fingers(); const v = zoomAt(p0.v, p0.v.s * (now.far / p0.far), p0.x, p0.y);
-      setView({ ...v, ox: v.ox + now.x - p0.x, oy: v.oy + now.y - p0.y });
+      showView({ ...v, ox: v.ox + now.x - p0.x, oy: v.oy + now.y - p0.y });
       return;
     }
     if (drag.current && drag.current.pointer !== e.pointerId) return;
@@ -1423,12 +1438,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const letGo = (e) => {
     touches.current.delete(e.pointerId); if (stylus.current === e.pointerId) { stylus.current = null; penLeft1.current = performance.now(); }
     if (palms.current.delete(e.pointerId)) { if (drag.current?.two === e.pointerId) { const d = drag.current; d.two = null; d.twoOff = performance.now(); setTimeout(() => { if (drag.current === d && !d.two) heldAgain(); }, 260); } return true; }
-    if (pinch.current) { if (touches.current.size < 2) { if (pinch.current.ruler) rulerDone(); pinch.current = null; } return true; }
+    if (pinch.current) { if (touches.current.size < 2) { if (pinch.current.ruler) rulerDone(); pinch.current = null; heard.current.flushView?.(); } return true; }
     return !!drag.current && drag.current.pointer !== e.pointerId;
   };
   const pointerUp = (e) => {
     stillGoes();
-    if (e.pointerType === 'touch') { const got = tapUp(taps.current, touchOf(e)); taps.current = got.state; if (got.fingers) { const v = pinch.current?.v; guardUp(guard.current, touchOf(e)); letGo(e); pinch.current = null; touches.current.clear(); guard.current = newGuard(); if (drag.current?.touch) cancelDrag(); if (v) setView(v); tapped2(got.fingers); return; } }
+    if (e.pointerType === 'touch') { const got = tapUp(taps.current, touchOf(e)); taps.current = got.state; if (got.fingers) { const v = pinch.current?.v; guardUp(guard.current, touchOf(e)); letGo(e); pinch.current = null; touches.current.clear(); guard.current = newGuard(); if (drag.current?.touch) cancelDrag(); clearTimeout(viewTimer.current); moving.set(null); carried(null); if (v) setView(v); tapped2(got.fingers); return; } }
     const known = guard.current.down[e.pointerId]; const tapWas = guard.current.tap; const up = touchOf(e); const { state, mark, why } = guardUp(guard.current, up, NO_TWICE); guard.current = state;
     const tappedTwice = why === 'short' && !!tapWas && !!state.tap && up.t - tapWas.t <= GUARD.again && Math.hypot(state.tap.x - tapWas.x, state.tap.y - tapWas.y) <= GUARD.near;
     if (letGo(e)) return;
@@ -1510,7 +1525,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       d.next = widenAt(d.item, d.h.mark, by, d.marks); if (one) { const knots = strokeKnots(d.item); const k = knots.findIndex(q => q.i === d.h.mark.i); if (k >= 0) d.next = bendStroke(d.next, knots, k, d.h.mark.nx * by * d.h.side, d.h.mark.ny * by * d.h.side); }
       says.set(near ? tr('{n}: a stem of the font', { n: r(thick + 2 * by) }) : String(r(thick + 2 * by))); setBent(d.next === d.item ? null : d.next); return;
     }
-    if (d.kind === 'pan') { setView({ ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }); return; }
+    if (d.kind === 'pan') { showView({ ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }); return; }
     if (d.kind === 'stem') {
       const v = r((d.st.axis === 'x' ? L.gx : L.gy) - d.at); const most = r(d.st.width) - 1;
       if (d.part === 'move') { d.lo = v; d.hi = v; }
@@ -1608,6 +1623,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setSnapGuide(null);
     if (!d) return;
     const draft = draftNow.current; const pen = penNow.current; // as they are now, not as last drawn
+    if (d.kind === 'pan') { heard.current.flushView(); return; }
     if (d.kind === 'space') {
       const sd = spaceDraftNow.current; setSpaceDraft(null);
       if (sd && sd.d) {
@@ -2158,7 +2174,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const shapeHasKeys = active && (!!pen || !!rapid || onStroke || onRuler || again || !!redoItem);
   useEffect(() => {
     if (!shapeHasKeys) return undefined;
-    const key = (e) => { moves.flush(); heard.current.shapeKeys(e); };
+    const key = (e) => { settle(); heard.current.shapeKeys(e); };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [shapeHasKeys, moves, waysOpen, !!menu]); // eslint-disable-line react-hooks/exhaustive-deps -- (put on again when the card or the menu opens: their Esc comes first, as it did)
@@ -2323,13 +2339,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // (put on once while the canvas has the keys: the Studio's own listener, put on again whenever it is drawn, comes after this one)
   useEffect(() => {
     if (!active) return undefined;
-    const first = (e) => { moves.flush(); heard.current.keyFirst(e); }; const down = (e) => { moves.flush(); heard.current.keyDown(e); heard.current.tellGesture(); }; const up = (e) => { moves.flush(); heard.current.keyUp(e); };
+    const first = (e) => { settle(); heard.current.keyFirst(e); }; const down = (e) => { settle(); heard.current.keyDown(e); heard.current.tellGesture(); }; const up = (e) => { moves.flush(); heard.current.keyUp(e); };
     window.addEventListener('keydown', first, true);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', first, true); window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
-  }, [active, moves]);
-  useLayoutEffect(() => { heard.current = { gid: current, onWheel, moveNow, pointerDown, pointerUp, pointerCancel, onDouble, openMenu, shapeKeys, keyFirst, keyDown, keyUp, tellGesture, showLine }; });
+  }, [active, moves]); // eslint-disable-line react-hooks/exhaustive-deps -- (`settle` calls the newest of everything through `heard`)
+  useLayoutEffect(() => { heard.current = { gid: current, flushView, carried, onWheel, moveNow, pointerDown, pointerUp, pointerCancel, onDouble, openMenu, shapeKeys, keyFirst, keyDown, keyUp, tellGesture, showLine }; });
 
   // ---------------------------------------------------------------------------
   // Drawing
@@ -2514,26 +2530,27 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       </div>}
 
       <div className="flex-1 min-h-0 flex">
-      <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none"
+      <div ref={wrapRef} className="relative flex-1 min-w-0 bg-white dark:bg-gray-950 overflow-hidden select-none touch-none has-[svg[data-stage]:focus-visible]:outline has-[svg[data-stage]:focus-visible]:outline-2 has-[svg[data-stage]:focus-visible]:-outline-offset-2 has-[svg[data-stage]:focus-visible]:outline-brand-500"
         onDragOver={(e) => { if (mode === 'draw' && g && [...(e.dataTransfer?.items || [])].some(it => it.kind === 'file')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } }}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type)); if (f && mode === 'draw' && g) { e.preventDefault(); e.stopPropagation(); onImageFile?.(f); } }}
         onPointerLeave={() => { moves.flush(); setCursorAt(null); setStem(null); ink.set({ ring: null }); if (edge.get()?.hover) edge.set(null); }}>
+        <div ref={pageRef} data-page className="absolute inset-0 origin-top-left">
         <svg
-          ref={svgRef} width={size.w} height={size.h} className="block focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500" style={{ cursor }}
+          ref={svgRef} width={size.w} height={size.h} className="block overflow-visible focus:outline-none" /* (the ring of the keyboard stands on the frame around it: the page itself moves) */ style={{ cursor }}
           data-stage tabIndex={0} role="application" aria-label={`${g ? `${charOf(g) ? `${charOf(g)}, ` : ''}${g.name}` : tr('No glyph open')} · ${tr(MODES.find(m => m.id === mode)?.label || 'Draw')}`}
-          onFocus={() => { tabOut.current = false; }} onPointerDown={(e) => { tabOut.current = false; moves.flush(); heard.current.pointerDown(e); tellGesture(); }} onPointerMove={pointerMove}
+          onFocus={() => { tabOut.current = false; }} onPointerDown={(e) => { tabOut.current = false; settle(); heard.current.pointerDown(e); tellGesture(); }} onPointerMove={pointerMove}
           onPointerUp={(e) => { moves.flush(); heard.current.pointerUp(e); lifts.go(); tellGesture(); }} onPointerCancel={(e) => { moves.flush(); heard.current.pointerCancel(e); lifts.go(); tellGesture(); }}
-          onDoubleClick={(e) => { moves.flush(); heard.current.onDouble(e); }} onContextMenu={(e) => { moves.flush(); heard.current.openMenu(e); tellGesture(); }}
+          onDoubleClick={(e) => { settle(); heard.current.onDouble(e); }} onContextMenu={(e) => { settle(); heard.current.openMenu(e); tellGesture(); }}
         >
           {/* metric lines across each text line */}
           {display.metrics !== false && Array.from({ length: baseLayout.lines }, (_, li) => lines.map((ln, k) => (
             <g key={`m${li}:${k}`}>
-              <line x1={0} x2={size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
-              {li === 0 && nameAt.get(k) < 3 && <text x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-500 dark:fill-gray-400 text-[10px]">{ln.label} {ln.y}</text>}
+              <line x1={-size.w} x2={2 * size.w} y1={SY(-li * lineGap + ln.y)} y2={SY(-li * lineGap + ln.y)} className={ln.headline ? 'stroke-amber-400/70' : ln.strong ? 'stroke-gray-300 dark:stroke-gray-700' : 'stroke-gray-200 dark:stroke-gray-800'} strokeWidth={1} strokeDasharray={ln.strong || ln.headline ? undefined : '4 4'} />
+              {li === 0 && nameAt.get(k) < 3 && <text style={{ transform: 'translateX(var(--pan-x, 0px))' }} x={(mode === 'draw' && display.rulers !== false ? 24 : 6) + nameAt.get(k) * 140} y={SY(ln.y) - 3} className="fill-gray-500 dark:fill-gray-400 text-[10px]">{ln.label} {ln.y}</text>}
             </g>
           )))}
           {/* how far round letters go past the lines they stand on and reach */}
-          {display.metrics !== false && mode === 'draw' && roundLines0 && act && [[0, -1], [project.os2.sxHeight, 1], [project.os2.sCapHeight, 1]].filter(([y]) => Number.isFinite(y)).map(([y, way], k) => { const o = overshootFor(project); const a = SY(act.by + (way > 0 ? y + o : y)); return <rect key={`ov${k}`} data-overshoot={y + way * o} x={0} width={size.w} y={a} height={Math.max(1, o * s)} className="fill-brand-500/10 dark:fill-brand-400/15" />; })}
+          {display.metrics !== false && mode === 'draw' && roundLines0 && act && [[0, -1], [project.os2.sxHeight, 1], [project.os2.sCapHeight, 1]].filter(([y]) => Number.isFinite(y)).map(([y, way], k) => { const o = overshootFor(project); const a = SY(act.by + (way > 0 ? y + o : y)); return <rect key={`ov${k}`} data-overshoot={y + way * o} x={-size.w} width={3 * size.w} y={a} height={Math.max(1, o * s)} className="fill-brand-500/10 dark:fill-brand-400/15" />; })}
           {/* the picture to trace, under everything */}
           {act && g && pictures.map(layerArt)}
           {act && img && mode === 'draw' && (
@@ -2557,17 +2574,17 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {glyphGuides.map((gd, i) => {
                 const v = guideDraft && guideDraft.list === 'glyph' && guideDraft.i === i && guideDraft.v !== undefined ? guideDraft.v : null;
                 const gone = guideDraft && guideDraft.list === 'glyph' && guideDraft.i === i && guideDraft.gone;
-                if (Number.isFinite(gd.y)) { const y = SY(act.by + (v ?? gd.y)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line x1={0} x2={size.w} y1={y} y2={y} className="stroke-cyan-500" strokeWidth={1} /><text x={size.w - 6} y={y - 3} textAnchor="end" className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.y}</text></g>; }
-                if (Number.isFinite(gd.x)) { const x = SX(act.ox + (v ?? gd.x)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line y1={0} y2={size.h} x1={x} x2={x} className="stroke-cyan-500" strokeWidth={1} /><text x={x + 3} y={size.h - 6} className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.x}</text></g>; }
+                if (Number.isFinite(gd.y)) { const y = SY(act.by + (v ?? gd.y)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line x1={-size.w} x2={2 * size.w} y1={y} y2={y} className="stroke-cyan-500" strokeWidth={1} /><text x={size.w - 6} y={y - 3} textAnchor="end" className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.y}</text></g>; }
+                if (Number.isFinite(gd.x)) { const x = SX(act.ox + (v ?? gd.x)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line y1={-size.h} y2={2 * size.h} x1={x} x2={x} className="stroke-cyan-500" strokeWidth={1} /><text x={x + 3} y={size.h - 6} className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.x}</text></g>; }
                 return null;
               })}
               {fontGuides.map((gd, i) => {
                 if (!Number.isFinite(gd?.x)) return null;
                 const v = guideDraft && guideDraft.list === 'font' && guideDraft.i === i && guideDraft.v !== undefined ? guideDraft.v : gd.x;
                 const x = SX(act.ox + v);
-                return <g key={`fg${i}`}><line y1={0} y2={size.h} x1={x} x2={x} className="stroke-violet-400" strokeWidth={1} strokeDasharray="6 3" /><text x={x + 3} y={size.h - 18} className="fill-violet-500 text-[10px] tabular-nums">{gd.label || 'Guide'} {v}</text></g>;
+                return <g key={`fg${i}`}><line y1={-size.h} y2={2 * size.h} x1={x} x2={x} className="stroke-violet-400" strokeWidth={1} strokeDasharray="6 3" /><text x={x + 3} y={size.h - 18} className="fill-violet-500 text-[10px] tabular-nums">{gd.label || 'Guide'} {v}</text></g>;
               })}
-              {guideDraft && guideDraft.list === 'font' && guideDraft.axis === 'y' && guideDraft.v !== undefined && <line x1={0} x2={size.w} y1={SY(act.by + guideDraft.v)} y2={SY(act.by + guideDraft.v)} className="stroke-violet-500" strokeWidth={1} opacity={guideDraft.gone ? 0.3 : 1} />}
+              {guideDraft && guideDraft.list === 'font' && guideDraft.axis === 'y' && guideDraft.v !== undefined && <line x1={-size.w} x2={2 * size.w} y1={SY(act.by + guideDraft.v)} y2={SY(act.by + guideDraft.v)} className="stroke-violet-500" strokeWidth={1} opacity={guideDraft.gone ? 0.3 : 1} />}
             </g>
           )}
           {/* the current glyph's width */}
@@ -2761,7 +2778,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         </svg>
         {/* the draft: what a gesture shows while it lasts; and over it what is said beside the pointer */}
         <DraftLayer painter={ink} />
-        <svg width={size.w} height={size.h} className="absolute left-0 top-0 pointer-events-none" aria-hidden="true">
+        <svg width={size.w} height={size.h} className="absolute left-0 top-0 pointer-events-none overflow-visible" aria-hidden="true">
           {/* (over the draft, so that the ink of the line under way does not hide the edge it lies on) */}
           {act && mode === 'draw' && !solid && rulers.length > 0 && aids.rulers && <RulerSign at={edge} rulers={rulers} scale={s} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
           <NoteAt at={pointer} says={says} size={size} />
@@ -2769,8 +2786,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {pickedShape && act && mode === 'draw' && !solid && <ShapeHandles at={shapeEdit} recipe={pickedShape.recipe} handles={gripsOf} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} touch={phone || coarse} />}
           {act && <LoupeAt at={pointer} shown={() => MAGNIFY.includes(drag.current?.kind) && (drag.current.moved || drag.current.far)} path={curPath} transform={tf(act)} size={size} ring={tool === 'eraser' ? (rubWide * s) / 2 : 0} />}
         </svg>
+        </div>
         {mode === 'draw' && rulers.length > 0 && <RulerChip at={edge} top={under} />}
-        {mode === 'draw' && display.rulers !== false && <Rulers view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
+        {mode === 'draw' && display.rulers !== false && <Rulers moving={moving} view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
           <ControlBar layer={layerSay} leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
