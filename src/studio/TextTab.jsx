@@ -17,7 +17,7 @@ import { resolveContours, inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
 import { contoursToPath, reverseContour, exactBounds, makeMatrix } from '../fontlab/engine/outline';
 import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, keepSmooth, transformPoints } from '../fontlab/editorOps';
-import { knifeCut, snapTo, rapidContour, meshWarp, meshNodes } from '../fontlab/engine/drawTools';
+import { knifeCut, snapTo, rapidContour, meshWarp, meshNodes, meshStands } from '../fontlab/engine/drawTools';
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { combineContours, loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
@@ -1226,7 +1226,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (tool === 'warp' && warpBox) {
       const nodes = meshNodes(warpBox);
-      const ni = nodes.indexOf(nearestOf(nodes, farFrom(L), reachOf(L, 9)));
+      const ni = nodes.indexOf(nearestOf(meshStands(warpBox, phone || coarse ? 26 / s : 0).map(i => nodes[i]), farFrom(L), reachOf(L, 9)));
       if (ni >= 0) { drag.current = { kind: 'warp', ni, nodes, start: L, base: contours }; setWarpNodes(nodes); }
     }
   };
@@ -2732,7 +2732,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             </g>
           )}
           {tool === 'warp' && warpBox && act && (() => {
-            const nodes = warpNodes || meshNodes(warpBox);
+            const nodes = warpNodes || meshNodes(warpBox); const stand = new Set(meshStands(warpBox, phone || coarse ? 26 / s : 0));
             const P = (n) => [SX(act.ox + n.x), SY(act.by + n.y)];
             const lines = [];
             for (let j = 0; j < 3; j++) lines.push([nodes[j * 3], nodes[j * 3 + 1], nodes[j * 3 + 2]]);
@@ -2740,7 +2740,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             return (
               <g>
                 {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-violet-500" strokeWidth={1} />)}
-                {nodes.map((n, k) => { const [x, y] = P(n); const z = phone || coarse ? Math.max(6, Math.min(12, Math.min(warpBox.x1 - warpBox.x0, warpBox.y1 - warpBox.y0) * s * 0.23)) : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
+                {nodes.map((n, k) => { if (!stand.has(k)) return null; const [x, y] = P(n); const z = phone || coarse ? 12 : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
               </g>
             );
           })()}

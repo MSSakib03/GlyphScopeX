@@ -304,3 +304,9 @@ export const meshNodes = (box) => {
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) out.push({ x: box.x0 + (box.x1 - box.x0) * i / 2, y: box.y0 + (box.y1 - box.y0) * j / 2 });
   return out;
 };
+
+/**
+ * Which of the nine mesh nodes stand on the canvas (numbers in `meshNodes`): all of them, but where two would lie nearer than
+ * `apart` units to each other the middle column (or row) steps aside, so that every node that stands there can be taken by a finger.
+ */
+export const meshStands = (box, apart = 0) => { const thin = (box.x1 - box.x0) / 2 < apart; const low = (box.y1 - box.y0) / 2 < apart; return Array.from({ length: 9 }, (_, i) => i).filter(i => !(thin && i % 3 === 1) && !(low && Math.floor(i / 3) === 1)); };

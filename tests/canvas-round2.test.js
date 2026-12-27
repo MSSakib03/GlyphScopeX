@@ -3,6 +3,7 @@ import { chosenToSketch, layersOf, addLayer, lockShapes, lockedShapes, hideShape
 import { outOfReach } from '../src/studio/layerEdit';
 import { AUTO_ALL, MAX_AUTO, MAX_VERSIONS, keepAuto, keepVersion, renameVersion, restoreVersion, versionsOf } from '../src/fontlab/engine/versions';
 import { relatedGlyphs, relatedTo } from '../src/fontlab/engine/relatedLetters';
+import { meshStands } from '../src/fontlab/engine/drawTools';
 import { giveTension, settled, tensionAt } from '../src/studio/pointEdits';
 import { chosenOpacity, pictureShown } from '../src/studio/imageLayer';
 
@@ -58,4 +59,8 @@ describe('edits by hand', () => {
     const g = three(); const a = chosenToSketch(g, 'i1', [1], { move: true }); expect(a.contours.map(c => c[0].x)).toEqual([0, 200]); expect(layersOf(a).find(l => l.kind === 'sketch').contours.map(c => c[0].x)).toEqual([100]);
     const b = chosenToSketch(a, layersOf(a).find(l => l.kind === 'ink').id, [0]); expect(b.contours).toHaveLength(2); expect(layersOf(b).filter(l => l.kind === 'sketch')).toHaveLength(1); expect(layersOf(b).find(l => l.kind === 'sketch').contours).toHaveLength(2); expect(chosenToSketch(g, 'i1', [])).toBe(g);
   });
+});
+
+it('the mesh keeps the nodes a finger can tell apart: on a narrow shape the middle ones step aside', () => {
+  const box = (w, h) => ({ x0: 0, y0: 0, x1: w, y1: h }); expect(meshStands(box(500, 500), 60)).toHaveLength(9); expect(meshStands(box(70, 500), 60)).toEqual([0, 2, 3, 5, 6, 8]); expect(meshStands(box(500, 70), 60)).toEqual([0, 1, 2, 6, 7, 8]); expect(meshStands(box(50, 50), 60)).toEqual([0, 2, 6, 8]); expect(meshStands(box(50, 50))).toHaveLength(9);
 });
