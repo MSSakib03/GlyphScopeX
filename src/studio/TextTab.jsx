@@ -49,6 +49,8 @@ import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
 import { SOLID_EVENT } from './holdSolid';
+import { beginLetter, beginningOf } from '../fontlab/engine/beginFrom';
+import { parentOf } from './drawingOrder';
 import { setAnchors, addAnchorClass, newAnchorClass, readFontAnchors } from '../fontlab/engine/anchors';
 import { anchorPlan } from '../fontlab/engine/anchorPlan';
 import { setMeta } from '../fontlab/engine/source';
@@ -2425,12 +2427,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         const z = s < 0.16 ? (on ? 3 : 2) : on ? 5 : 4;
         if (first) pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} rx={p.smooth ? z : 0} className={ink('stroke-sky-500', 'fill-sky-500')} strokeWidth={1.6} />);
         else if (p.smooth && a.on !== b.on) pointMarks.push(<path key={key} d={`M${X},${Y - z - 1} L${X + z + 1},${Y + z} L${X - z - 1},${Y + z} Z`} className={ink('stroke-purple-600 dark:stroke-purple-400', 'fill-purple-600 dark:fill-purple-400')} strokeWidth={1.5} />);
-        else if (p.smooth) { const straight = Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1; pointMarks.push(<circle key={key} cx={X} cy={Y} r={z + 0.4} className={straight ? ink('stroke-green-700 dark:stroke-green-500', 'fill-green-700 dark:fill-green-500') : ink('stroke-lime-500', 'fill-lime-500')} strokeWidth={1.6} />); }
+        else if (p.smooth) { const straight = Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1; pointMarks.push(<circle key={key} cx={X} cy={Y} r={z + 0.4} className={straight ? ink('stroke-green-700 dark:stroke-green-500', 'fill-green-700 dark:fill-green-500') : ink('stroke-lime-500', 'fill-lime-500')} strokeWidth={1.6} />); if (straight) { const up = Math.abs(a.x - b.x) < 1; pointMarks.push(<line key={`b${key}`} data-straight={up ? 'upright' : 'level'} x1={X - (up ? 0 : z + 3)} x2={X + (up ? 0 : z + 3)} y1={Y - (up ? z + 3 : 0)} y2={Y + (up ? z + 3 : 0)} className="stroke-green-800 dark:stroke-green-300 pointer-events-none" strokeWidth={1.4} />); } }
         else pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} className={ink('stroke-red-600 dark:stroke-red-500', 'fill-red-600 dark:fill-red-500')} strokeWidth={1.6} />);
       });
     });
   }
   const inkBox = useMemo(() => (g ? exactBounds(g.components?.length ? resolveContours(project, current) : contours) : null), [g, contours, project, current]);
+  const beginOffer = useMemo(() => { const ch = waysOpen && empty && g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : ''; if (!ch.trim()) return null; try { const b = beginningOf(project, ch, { parent: parentOf(ch) }); return b && { ch, from: b.from, how: b.how }; } catch { return null; } }, [waysOpen, empty, g, project]);
   const showPale = !!act && !!pale && !solid && display.ghost !== false && (empty || (mode === 'draw' && (!!g.meta?.guide || display.ghost === true || tool === 'brush' || tool === 'pencil')));
   const painting = mode === 'draw' && !solid && PAINT.includes(tool);
   const cloud = !(display.cloud ?? tool === 'anchor') || !g ? [] : glyphAnchors.filter(a => a.role === 'bases').map(a => (anchorDraft?.id === a.id && anchorDraft.role === a.role ? anchorDraft : a)).flatMap((a) => {
@@ -2820,7 +2823,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
         {mode === 'draw' && act && !empty && hasMasters(base) && <VariationsWidget top={under} project={base} gid={current} frame={frame} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
-          ? <StartCard top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
+          ? <StartCard from={beginOffer && { ...beginOffer, run: () => begin(() => apply(p => beginLetter(p, beginOffer.ch, { parent: parentOf(beginOffer.ch) }).project, `Began ${beginOffer.ch} from ${beginOffer.from}`)) }} top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
           : !pen && !(phone && (STROKES.includes(heldKind) || !empty)) && <WaysButton top={under} foot={phone || waysOnHeadline} aside={!empty && size.w >= 720 && hasMasters(base)} onOpen={() => setWays({ gid: current, open: true })} />)}
         {mode === 'draw' && tool === 'pen' && pen && act && g.contours[pen.ci] && !solid && (() => {

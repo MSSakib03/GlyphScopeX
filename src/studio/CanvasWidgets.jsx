@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize } from 'lucide-react';
+import { Copy, PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
@@ -156,7 +156,7 @@ export const WaysButton = ({ onOpen, aside, top, foot = false }) => {
 };
 
 /** The ways to draw a glyph: shown by itself while the glyph is empty, and from its button later. */
-export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
+export const StartCard = ({ sheet = false, from = null, tool, drawn, hasPicture, onBrush, onDraw, onPicture, onSheet, onConjuncts, onClear, onClose, top }) => {
   const t = useT(); const card = useRef(null);
   useEffect(() => {
     // the card is open by itself, so it leaves Esc to a dialog, a field or a panel that is in use
@@ -166,6 +166,7 @@ export const StartCard = ({ sheet = false, tool, drawn, hasPicture, onBrush, onD
   }, [onClose]);
   const now = tool === 'brush' ? onBrush : tool === 'pen' ? onDraw : hasPicture && tool === 'image' ? onPicture : null;
   const rows = [
+    ...(from && !drawn ? [[Copy, t('Begin from {n}', { n: from.from }), from.how, from.run]] : []),
     [Brush, 'Write it', 'With the brush, over the pale letter', onBrush],
     [PenTool, 'Draw its outline', 'With the pen, point by point', onDraw],
     [ImagePlus, 'Upload a picture', 'A photo or scan of the letter on paper', onPicture],
