@@ -38,7 +38,7 @@ export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24
  * proportions were set by hand (else a font to start from keeps its own).
  * @returns {Promise<{ project, notes: string[] }>}
  */
-export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false }) => {
+export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null }) => {
   const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount });
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
@@ -47,7 +47,7 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   let p = await createFont({ family, style, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
   p = setSource(p, {
     targets: { sets: picks, extra },
-    settings: { ...sourceOf(p).settings, scripts, kind, ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
+    settings: { ...sourceOf(p).settings, scripts, kind, ...(types && Object.keys(types).length && { types }), ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
   });
   if (designer.trim()) p = setNames(p, { 9: designer.trim() });
   const notes = [];
