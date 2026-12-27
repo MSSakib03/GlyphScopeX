@@ -10,6 +10,7 @@ import { dialogBody, dialogFit } from './styles';
 import { TOOLS, radioKeys } from './tools';
 import { BARRELS, FINGERS, HANDS, toggleStrip } from './hands';
 import { padFacts, padSays } from './penPad';
+import { DWELLS, dwellTime, setDwell } from './dwell';
 
 const keys = radioKeys();
 const Part = ({ title, children }) => <fieldset className="min-w-0"><legend className="text-xs font-semibold text-gray-800 dark:text-gray-100 mb-1.5">{title}</legend>{children}</fieldset>;
@@ -48,7 +49,7 @@ const Pad = () => {
 };
 
 const HandsDialog = ({ hands = HANDS, onHands, phone = false, onClose }) => {
-  const t = useT(); useEscape(onClose);
+  const t = useT(); useEscape(onClose); const [rest, setRest] = useState(dwellTime);
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[8vh] max-sm:pt-0 max-sm:items-end px-3 max-sm:px-0" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Pen, fingers and hands')} data-hands className={cn(dialogFit, 'w-full max-w-xl rounded-xl max-sm:rounded-b-none bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl')}>
@@ -63,6 +64,8 @@ const HandsDialog = ({ hands = HANDS, onHands, phone = false, onClose }) => {
           </Part>
           <Part title={t('The button on the side of the pen')}><Ways name={t('The button on the side of the pen')} value={hands.barrel} options={BARRELS} onChange={(barrel) => onHands({ barrel })} /></Part>
           <Part title={t('Your hand')}><Row on={hands.left} onChange={(left) => onHands({ left })} title={t('I draw with my left hand')} about={t('What stands at the right edge of the canvas moves to the left, and the other way round, so that your hand does not cover it.')} /></Part>
+          <Part title={t('Press by resting')}><p className="mb-1.5 text-xs text-gray-600 dark:text-gray-300">{t('For a hand that shakes: rest the pointer on a button and it is pressed. A ring shows it coming; move away and nothing happens. The drawing itself is never pressed this way.')}</p>
+            <div role="radiogroup" aria-label={t('How long to rest')} onKeyDown={keys} className="grid grid-cols-4 gap-1">{DWELLS.map(([ms, label]) => <button key={ms} type="button" role="radio" aria-checked={rest === ms} tabIndex={rest === ms ? 0 : -1} onClick={() => { setDwell(ms); setRest(ms); }} className={cn('min-h-11 px-2 rounded-lg border text-sm font-medium text-gray-800 dark:text-gray-100', rest === ms ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-gray-400')}>{t(label)}</button>)}</div></Part>
           {phone && <Part title={t('Tools at the foot of the screen ({n} of 6)', { n: hands.strip.length })}>
             <div className="grid grid-cols-4 gap-1" data-strip-choice>{TOOLS.map((x) => { const on = hands.strip.includes(x.id); return <button key={x.id} type="button" aria-pressed={on} disabled={!on && hands.strip.length >= 6} onClick={() => onHands({ strip: toggleStrip(hands.strip, x.id) })} className={cn('min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium disabled:opacity-40', on ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}><x.icon size={17} />{t(x.name)}</button>; })}</div>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('Tap a tool to take it out, another to put it in.')}</p></Part>}

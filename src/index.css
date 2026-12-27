@@ -369,3 +369,9 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 
 /* keys are named only where there are keys */
 @media (hover: none) and (pointer: coarse) { .for-keys { display: none !important; } }
+
+/* pressing by resting (dwell.js): the ring that fills round the pointer */
+@keyframes dwell-fill { from { transform: translate(-50%, -50%) scale(1.6); opacity: .25; } to { transform: translate(-50%, -50%) scale(.5); opacity: 1; } }
+.dwell-ring { position: fixed; z-index: 200; width: 30px; height: 30px; border-radius: 9999px; border: 4px solid #2563eb; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; animation: dwell-fill linear forwards; }
+/* the size of the words under the drawing: upright beside a mouse's small icons, level under a finger */
+@media (pointer: fine) { .size-upright { writing-mode: vertical-lr; direction: rtl; } }

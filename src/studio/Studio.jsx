@@ -80,6 +80,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
 
   // Back and Forward move through the Studio (trail.js). The editor records its own places.
   const goTo = useRef(null);
+  useEffect(() => { import('./dwell').then(m => m.start()); }, []); // (pressing by resting, for whoever switched it on)
   useEffect(() => {
     goTo.current = async (to) => {
       // staying with a project that can't be saved: this step stands for the place it is at

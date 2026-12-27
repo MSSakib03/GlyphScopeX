@@ -58,6 +58,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
             <svg viewBox={`0 ${-frame.top} ${Math.max(all, 40 / k)} ${h}`} width="100%" height={px} preserveAspectRatio="none" aria-hidden="true">
               {lines.map((y, i) => <line key={y} x1="0" x2={all + 200} y1={-y} y2={-y} strokeWidth={h / (i ? 200 : 130)} className={i ? 'stroke-sky-300 dark:stroke-sky-800' : 'stroke-sky-600'} />)}
               {guest && [0, gw + w].map(at => <text key={at} x={at} y="0" fontSize={upm} fontFamily={`"${other.replace(/["\\]/g, '')}", sans-serif`} className="fill-gray-400 dark:fill-gray-600">{beside}</text>)}
+              {x.off && <text x={gw + g.advance / 2} y={-frame.top + h * 0.11} textAnchor="middle" fontSize={h * 0.12} className="fill-amber-700 dark:fill-amber-400 font-bold">{x.offTop > 0 || x.offFoot > 0 ? '▲' : '▼'}</text>}
               <path d={glyphPath(project, x.gid)} transform={`translate(${gw} 0) scale(1 -1)`} className={x.off ? 'fill-amber-700 dark:fill-amber-400' : 'fill-gray-900 dark:fill-gray-100'} />
             </svg>
           </button>

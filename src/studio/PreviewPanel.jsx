@@ -2,9 +2,10 @@
 // as it is now, solid and large, with its features and kerning.
 
 import React, { memo, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Contrast, Eye, PenTool, Pencil } from 'lucide-react';
+import { ScanEye, ChevronDown, Contrast, Eye, PenTool, Pencil } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
+import { holdSolid } from './holdSolid';
 import { IconBtn, Popover } from './ui';
 import { GHOST_FONT } from './ghost';
 import { glyphOf, lacksIn, lettersOf, lineFor, showsGlyph, wordsHolding } from './wordBank';
@@ -90,13 +91,14 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
         </div></div>}
       </div>
       </div>
-      <div className="w-9 shrink-0 flex flex-col items-center gap-0.5 py-1 border-l border-gray-200 dark:border-gray-800">
+      <div className="w-9 shrink-0 flex flex-col items-center gap-0.5 py-1 border-l border-gray-200 dark:border-gray-800 [@media(pointer:coarse)]:w-[5.25rem] [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-2 [@media(pointer:coarse)]:content-start [@media(pointer:coarse)]:gap-0 [@media(pointer:coarse)]:px-0.5 [@media(pointer:coarse)]:[&>button]:!w-10 [@media(pointer:coarse)]:[&>button]:!h-10 [@media(pointer:coarse)]:[&>div>button]:!w-10 [@media(pointer:coarse)]:[&>div>button]:!h-10">
         {held && onOpen && <IconBtn icon={Pencil} label="Type your own words" active={typing} onClick={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className="w-7 h-6" size={13} />}
         <Popover align="right" menu={t('Look at it another way')} button={({ toggle, aria }) => <IconBtn icon={Eye} label="Look at it another way" {...aria} active={views.length > 0} onClick={toggle} className="w-7 h-6" size={14} />} className="w-60">
           {() => <div className="p-1">{VIEWS.map(v => <button key={v.id} type="button" role="menuitemcheckbox" aria-checked={has(v.id)} onClick={() => flip(v.id)} className={cn('w-full text-left px-2 py-1.5 rounded-md text-xs', has(v.id) ? 'bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-800')}><span className="block font-medium">{t(v.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(v.about)}</span></button>)}</div>}
         </Popover>
+        {held && onOpen && <button type="button" aria-label={t('Hold to see the letter as it prints')} title={t('Hold: as it prints')} data-hold-eye onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); holdSolid(true); }} onPointerUp={() => holdSolid(false)} onPointerCancel={() => holdSolid(false)} onLostPointerCapture={() => holdSolid(false)} onContextMenu={e => e.preventDefault()} className="hidden [@media(pointer:coarse)]:inline-flex w-10 h-10 items-center justify-center rounded-md text-gray-600 dark:text-gray-300 active:bg-gray-900 active:text-white touch-none select-none"><ScanEye size={14} /></button>}
         <IconBtn icon={Contrast} label="Light on dark" active={dark} onClick={() => setDark(d => !d)} className="w-7 h-6" size={14} />
-        <input type="range" min={20} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${size} px`} className="accent-brand-600 h-9 w-4 shrink-0" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
+        <input type="range" min={20} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${size} px`} className="size-upright accent-brand-600 h-9 w-4 shrink-0 [@media(pointer:coarse)]:col-span-2 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-full" />
       </div>
     </section>
   );

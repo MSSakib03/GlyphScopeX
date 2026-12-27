@@ -2,6 +2,7 @@
 // download, a failing disk, a merge in version control. What is whole is kept piece by piece, a
 // rule, a kerning pair, the data of one glyph, and `lost` says what is not there any more.
 
+import { withPictures } from './pictureStore';
 import { META_KEYS } from './source';
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -104,5 +105,5 @@ export const readSaved = (bytes) => {
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder().decode(bytes); broken = true; }
   let out;
   try { const data = JSON.parse(text); out = { data: isObject(data) ? data : {}, lost: broken ? ['some names'] : [] }; } catch { out = mend(text); }
-  seen.set(bytes, out); return out;
+  out = { ...out, data: withPictures(out.data) }; seen.set(bytes, out); return out;
 };

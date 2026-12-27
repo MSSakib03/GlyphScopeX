@@ -7,6 +7,7 @@
 // downloaded font. What the saved font file itself cannot hold (cubic curves, smooth points, glyph
 // names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
 
+import { storePictures } from './pictureStore';
 import { structureKey } from './outline';
 import { renameInLink, renameInRecipe } from './glyphRefs';
 
@@ -152,7 +153,8 @@ export const applyGlyphState = (p, state) => {
 };
 
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
-export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? encodeSourceData(p) : {}), ...(state ? { state } : {}) }));
+// (each picture once: pictureStore.js)
+export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
 export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
