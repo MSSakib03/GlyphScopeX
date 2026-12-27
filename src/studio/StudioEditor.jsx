@@ -1134,7 +1134,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
-      {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} left={hands.left} />}
+      {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}
