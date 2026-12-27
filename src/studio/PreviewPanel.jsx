@@ -7,7 +7,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { holdSolid } from './holdSolid';
 import { IconBtn, Popover } from './ui';
-import { paleText } from './ghost';
+import { paleLine } from './ghost';
 import { useModels } from '../fontlab/models';
 import { glyphOf, lacksIn, lettersOf, lineFor, showsGlyph, wordsHolding } from './wordBank';
 
@@ -59,7 +59,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   const [views, setViews] = useState([]); const has = (id) => views.includes(id);
   const flip = (id) => setViews(v => (v.includes(id) ? v.filter(x => x !== id) : [...v.filter(x => !['sizes', 'page'].includes(id) || !['sizes', 'page'].includes(x)), id]));
   const held = project && gid !== null ? project.glyphs[gid] : null; const ch = held?.unicodes?.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(held.unicodes[0])) ? String.fromCodePoint(held.unicodes[0]) : '';
-  useModels(); const said = blank && pale && project ? paleText(project, pale) : null; // (in the font of the type that was chosen)
+  useModels(); const said = blank && pale && project ? paleLine(project, pale) : null; // (in the font of the type that was chosen)
   const words = useMemo(() => (ch ? wordsHolding(project, ch) : null), [project, ch]); const found = !!words && (words.start.length + words.middle.length + words.end.length) > 0;
   const [typing, setTyping] = useState(false); const field = useRef(null); const letters = !!held && !!onOpen && !typing;
   const fallback = (found && lineFor(project, ch)) || usual;

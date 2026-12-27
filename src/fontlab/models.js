@@ -15,7 +15,8 @@ const urlOf = (path) => new URL(`models/${path}`, local() && path.includes('/') 
 
 let FILES = null; let filesComing = null;
 /** The list of models: each with its file, licence and characters. Comes with the first model. */
-export const modelList = () => (filesComing ||= import('../data/modelFiles.json').then((m) => { FILES = m.default; tell(); return FILES; }).catch((e) => { filesComing = null; throw e; }));
+export const modelList = () => (filesComing ||= import('../data/modelFiles.json').then((m) => { FILES = m.default; if (!bringing) tell(); return FILES; }).catch((e) => { filesComing = null; throw e; }));
+let bringing = 0; // (a font is on its way: the page is told once, when it is there, not for the list as well)
 export const modelInfo = (key) => FILES?.[key] || null;
 
 // --- who listens ---------------------------------------------------------------------------------------
@@ -67,10 +68,11 @@ const slicesFor = (list, text) => { const need = new Set(); lettersOf(text).forE
 
 /** Bring what a text needs of a model. Resolves when it is there, or when it cannot come. */
 export const bringModel = async (key, text = '') => {
+  bringing++;
   try {
     await modelList(); const f = FILES[key]; if (!f) return false; if (f.file) { await makeFace(key, key, f.file); return faces.get(key).state === 'ready'; }
     const need = slicesFor(await tableOf(key), text); await Promise.all(need.map(([n, r]) => makeFace(`${key}/${n}`, key, `${f.dir}/${n}.woff2`, r))); return need.every(([n]) => faces.get(`${key}/${n}`)?.state === 'ready');
-  } catch { if (!faces.has(key)) faces.set(key, { state: 'failed', at: Date.now() }); tell(); return false; }
+  } catch { if (!faces.has(key)) faces.set(key, { state: 'failed', at: Date.now() }); tell(); return false; } finally { bringing--; }
 };
 /**
  * How a text stands with a model: 'ready'; 'coming'; 'failed' (not on this device, and it could not be fetched); 'lacks' (the

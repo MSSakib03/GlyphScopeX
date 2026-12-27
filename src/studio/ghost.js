@@ -104,12 +104,14 @@ const nextOnes = (p, g, key) => {
   const cp = g.unicodes?.[0]; if (cp === undefined || typeof window === 'undefined' || sparing() || asked.has(`${key}${cp}`)) return; asked.add(`${key}${cp}`);
   setTimeout(() => import('./drawingOrder').then(({ drawGroups }) => { const order = drawGroups(p).flatMap(q => q.glyphs.map(x => x.ch)); const at = order.indexOf(String.fromCodePoint(cp)); const words = asked.has(key) ? '' : SCRIPT_BY_ID[mainScriptOf(p)]?.sample || ''; asked.add(key); fetchAhead([key], `${order.slice(at + 1, at + 11).join('')}${words}`); }).catch(() => { /* they come when they are asked for */ }), 1500);
 };
-const boxed = (p, pale, g) => { const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null }; const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };
+const boxed = (p, pale, g) => { if (g?.line) return pale; const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null }; const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };
 
 // --- the same for a text -------------------------------------------------------------------------------
 const asGlyph = new Map(); const glyphFor = (text) => { if (!asGlyph.has(text)) asGlyph.set(text, { name: `text ${text}`, meta: { conjunct: { text } } }); return asGlyph.get(text); };
 /** The pale letter of a text (a cell, a printed form, the line under the canvas). */
 export const paleText = (p, text) => (text?.trim() ? make(p, glyphFor(text)) : null);
+/** The same for a line that is only read: the font and its state, without measuring. */
+export const paleLine = (p, text) => (text?.trim() ? make(p, { name: 'line', line: true, meta: { conjunct: { text } } }) : null);
 /** Font size, in font units, that sets the ghost of `text` to the project's proportions. */
 export const ghostSize = (p, text) => paleText(p, text)?.size || sizeIn(p, scriptFor(p, text), GHOST_FONT, text);
 /** The ghost's width and reach in font units: { advance, xMin, xMax, yMin, yMax } from its origin; null while its font is coming. */

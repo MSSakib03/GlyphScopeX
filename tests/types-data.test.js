@@ -3,8 +3,9 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import wawoff2 from 'wawoff2';
 import models from '../src/data/modelFiles.json';
-import { ALIGN, TYPES, handsOf, langOf, modelOfType, regionOf, setType, typeBeside, typeOf, typesFor } from '../src/fontlab/engine/fontTypes.js';
+import { ALIGN, TYPES, designsFor, handsOf, langOf, modelOfType, regionOf, setType, typeBeside, typeOf, typesFor } from '../src/fontlab/engine/fontTypes.js';
 import { brushById } from '../src/fontlab/engine/brushSet.js';
+import { DESIGNS, designGroupsByType } from '../src/fontlab/engine/designs.js';
 import { kindOf, profileOf, startFor } from '../src/fontlab/engine/scriptProfiles.js';
 import { SCRIPT_BY_ID, metricsForScripts, scriptOf } from '../src/fontlab/engine/scripts.js';
 
@@ -34,4 +35,8 @@ describe('a type chosen', () => {
   it('brings its heights', () => { const m = metricsForScripts(['Arab'], { Arab: TYPES.Arab.find(t => t.id === 'nastaliq').metrics }); expect(m).toMatchObject({ ascender: 1300, descender: -900 }); expect(metricsForScripts(['Arab']).ascender).toBeLessThan(1000); });
   it('Urdu begins with Nastaliq, Persian with Naskh; the second script takes the type that goes with the first', () => { expect(typesFor('Arab', 'ur')[0].id).toBe('nastaliq'); expect(typesFor('Arab', 'fa').slice(0, 2).map(t => t.id)).toEqual(['naskh', 'modern']); expect(typesFor('Arab', 'ur')).toHaveLength(TYPES.Arab.length); expect(typeBeside('Beng', 'text', 'Latn')).toBe('serif'); expect(typeBeside('Beng', 'sans', 'Latn')).toBe('sans'); expect(typeBeside('Latn', 'sans', 'Arab')).toBe('modern'); expect(typeBeside('Latn', 'mono', 'Cyrl')).toBe('mono'); });
   it('a character of China, Taiwan, Japan or Korea takes that region’s model', () => { const song = TYPES.Hani[0]; const of = (l) => modelOfType(song, regionOf([l])); expect(of('lang:zh')).toContain('-sc'); expect(of('lang:zh-Hant')).toContain('-tc'); expect(of('lang:zh-Hant-HK')).toContain('-tc'); expect(of('lang:ja')).toContain('-jp'); expect(of('lang:ko')).toContain('-kr'); expect(langOf('Arab', ['lang:ur'])).toBe('ur'); expect(langOf('Cyrl', ['lang:bg'])).toBe('bg'); });
+});
+describe('what follows from a type', () => {
+  it('the designs that suit it come first, once each, and only those the script has', () => { const p = (s, id) => ({ upm: 1000, glyphs: [{ name: 'x', unicodes: [{ Latn: 97, Arab: 0x628, Beng: 0x995 }[s]], contours: [] }], design: { settings: { scripts: [s], types: { [s]: id } } } }); const a = designGroupsByType(p('Latn', 'letterpress')); expect(a[0].id).toBe('type'); expect(a[0].designs.map(d => d.id)).toEqual(['wear', 'corners', 'serifs']); const rest = a.slice(1).flatMap(g => g.designs.map(d => d.id)); a[0].designs.forEach(d => expect(rest).not.toContain(d.id)); expect(designGroupsByType(p('Arab', 'nastaliq'))[0].designs.map(d => d.id)).toContain('cascade-link'); expect(designGroupsByType({ ...p('Beng', 'x') })[0].id).toBe('all'); });
+  it('every type offers at least one design that exists', () => { all.forEach(([s, t]) => { const l = designsFor(s, t); expect(l.some(id => DESIGNS.some(d => d.id === id)), `${s} ${t.id}`).toBe(true); }); });
 });
