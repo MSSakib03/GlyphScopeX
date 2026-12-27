@@ -24,6 +24,7 @@ import { fitRun, fitOne, cornersIn, densify, steady } from './curveFit';
 import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibThickness } from './nib';
 import { movesAlong, endMoves, endLengths } from './nibMoves';
 import { nibAt, cleanNibs } from './strokeWidths';
+import { isModelled } from './modelLine';
 
 const RAD = Math.PI / 180; const TAU = Math.PI * 2;
 const r = Math.round;
@@ -56,24 +57,33 @@ const extremesIn = (run, least) => {
 /**
  * A hand's line as a few cubics: [[p0, h1, h2, p3] or [p0, p3], …]. Corners stay corners; pieces end
  * at the line's extremes, where they run level or upright.
+ * @param loose  how far the curve may stray to save a point (never less than `tolerance`): more for a hand that shook. A line
+ *   that strays no further than this from its chord, now to one side and now to the other, was meant straight; one that
+ *   bows to one side only keeps its bow
  */
-export const fitSkeleton = (line, tolerance = 1.5) => {
+export const fitSkeleton = (line, tolerance = 1.5, loose = tolerance) => {
   const given = line.filter((p, i) => i === 0 || dist(p, line[i - 1]) > 1e-6); if (given.length < 2) return [];
   const pts = densify(given, Math.max(4, tolerance * 4), false);
   const cuts = [0, ...cornersIn(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = []; // (sharp turns, and places the hand marked as corners)
   for (let k = 0; k + 1 < cuts.length; k++) {
     const run = pts.slice(cuts[k], cuts[k + 1] + 1); const m = run.length - 1; if (m < 1) continue;
-    if (straight(run, tolerance)) { out.push([run[0], run[m]]); continue; }
-    const ex = extremesIn(run, tolerance * 2.5); const stops = [0, ...ex.map(e => e.i), m];
+    if (straight(run, tolerance) || (loose > tolerance && straight(run, loose) && swaysAbout(run, tolerance * 0.5))) { out.push([run[0], run[m]]); continue; }
+    const ex = extremesIn(run, loose * 2.5); const stops = [0, ...ex.map(e => e.i), m];
     const axis = (e, sign) => { const a = run[Math.max(0, e.i - 2)]; const b = run[Math.min(m, e.i + 2)]; return e.axis === 'x' ? { x: 0, y: sign * (Math.sign(b.y - a.y) || 1) } : { x: sign * (Math.sign(b.x - a.x) || 1), y: 0 }; };
     for (let j = 0; j + 1 < stops.length; j++) {
-      const sub = run.slice(stops[j], stops[j + 1] + 1); const w = Math.min(3, sub.length - 1); const z = sub.length - 1;
+      const sub = run.slice(stops[j], stops[j + 1] + 1); const w = Math.min(loose > tolerance ? Math.max(3, Math.min(6, sub.length >> 2)) : 3, sub.length - 1); const z = sub.length - 1;
       const t1 = j ? axis(ex[j - 1], 1) : unit(sub[w].x - sub[0].x, sub[w].y - sub[0].y);
       const t2 = j + 2 < stops.length ? axis(ex[j], -1) : unit(sub[z - w].x - sub[z].x, sub[z - w].y - sub[z].y);
-      fitRun(sub, t1, t2, tolerance).forEach(P => out.push(P));
+      fitRun(sub, t1, t2, loose).forEach(P => out.push(P));
     }
   }
   return out;
+};
+
+/** Whether a line lies now on one side of its chord and now on the other (each time by more than `least`), twice over or more. */
+const swaysAbout = (run, least) => {
+  const a = run[0]; const b = run[run.length - 1]; const d = unit(b.x - a.x, b.y - a.y); let side = 0; let turns = 0;
+  run.forEach((p) => { const off = (p.x - a.x) * -d.y + (p.y - a.y) * d.x; if (Math.abs(off) < least) return; if (side && Math.sign(off) !== side) turns++; side = Math.sign(off); }); return turns > 0;
 };
 
 /** Places along the skeleton, close together: { x, y, tx, ty, s, corner }. At a corner there are two at one place, one for each direction. */
@@ -659,8 +669,17 @@ const inside = (p, l) => { let in1 = false; for (let i = 0, j = l.length - 1; i 
 const lineOf = (points, size, steadyBy) => {
   const given = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6); if (!given.length) return null;
   const line = steadyBy && given.length > 2 ? steady(given, steadyBy) : given; let total = 0; for (let i = 1; i < line.length; i++) total += dist(line[i], line[i - 1]);
-  return total < Math.max(1, size * 0.04) ? { dot: given[0] } : { line, total };
+  return total < Math.max(1, size * 0.04) ? { dot: given[0] } : { line, total, ...(steadyBy && isModelled(given) ? { shook: shakeOf(given, line) } : {}) };
 };
+
+/** How much a hand shook: how far its places lie from the line made of them, on the whole. */
+const shakeOf = (given, line) => {
+  let sum = 0; let j = 0;
+  given.forEach((p) => { let best = Infinity; for (let k = j; k + 1 < line.length && k < j + 40; k++) { const d = fromChord(p, line[k], line[k + 1]); if (d < best) { best = d; j = k; } } sum += best * best; });
+  return Math.sqrt(sum / given.length);
+};
+/** How far the skeleton may stray for a stroke this wide by a hand that shook so: up to a twentieth of the width. */
+const looseFor = (got, size, tolerance) => (got.shook > 0 ? clamp(got.shook * 3.5, tolerance, Math.max(tolerance, size * 0.055)) : tolerance);
 
 /** A hook at an end: the line runs on in a small curl. An end may also run on straight (`out`). */
 const withHooks = (line, size, ends) => {
@@ -679,7 +698,7 @@ const withHooks = (line, size, ends) => {
 };
 
 const walk = (line, size, rec, opts, tine) => {
-  const pieces = fitSkeleton(line, opts.tolerance); if (!pieces.length) return null;
+  const pieces = fitSkeleton(line, opts.tolerance, opts.loose); if (!pieces.length) return null;
   let total = 0; for (let i = 1; i < line.length; i++) total += dist(line[i], line[i - 1]);
   const step = Math.max(clamp(size * 0.1, 1.5, 12), total / 360);
   const st = stationsOf(pieces, step); if (st.length < 2) return null;
@@ -996,7 +1015,7 @@ export const nibSizeFor = (points, size, rec, steadyBy = 0) => {
  */
 export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolerance = 1.5, nibs = null, debug = false } = {}) => {
   const opts = { raw, tolerance, nibs: nibs ? cleanNibs(nibs) : null, debug };
-  const got = lineOf(points, size, steadyBy); if (!got || !(size > 0)) return { parts: [], overlap: false };
+  const got = lineOf(points, size, steadyBy); if (!got || !(size > 0)) return { parts: [], overlap: false }; opts.loose = looseFor(got, size, tolerance);
   const tines = rec.nib.tines > 1 ? Array.from({ length: rec.nib.tines }, (_, i) => i) : [-1];
   if (got.dot) return { parts: tines.map(t => dotOf(got.dot, size, rec, opts, t)).filter(Boolean).map(c => ({ contours: [c] })), overlap: false };
   // a headline may have a weight of its own, whatever the nib would give it
@@ -1049,7 +1068,7 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
  */
 export const nibStops = (points, size, rec, { raw = points, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
   const opts = { raw, tolerance, nibs: nibs ? cleanNibs(nibs) : null };
-  const got = lineOf(points, size, steadyBy); if (!got || !(size > 0)) return [];
+  const got = lineOf(points, size, steadyBy); if (!got || !(size > 0)) return []; opts.loose = looseFor(got, size, tolerance);
   const tines = rec.nib.tines > 1 ? Array.from({ length: rec.nib.tines }, (_, i) => i) : [-1];
   if (got.dot) return [{ x: got.dot.x, y: got.dot.y, s: 0, tips: tines.map(t => tipOf(dotFrame(got.dot, size, rec, opts, t))), more: [] }];
   const line = withHooks(got.line, size, rec.ends); const walks = tines.map(t => walk(line, size, rec, opts, t));

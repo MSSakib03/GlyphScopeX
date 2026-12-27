@@ -9,6 +9,7 @@
 // whole stroke or has a rough edge (the edge is read at the stops, and those lie elsewhere in a
 // piece), nor for a pattern: these are painted whole each frame, as they always were.
 
+import { modelReach, modelled } from '../fontlab/engine/modelLine';
 import { brushPreview, brushStops, cleanBrush, coverSteps, growthOf, strokeCover, tipRing } from '../fontlab/engine/brushes';
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -27,8 +28,9 @@ export const growable = (brush) => growthOf(brush, 1).pieces;
  */
 export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
   const { brush: b, inL, outL, reach, later } = growthOf(brush, size); // (`later`: only the line's own beginning tapers in)
-  const END = Math.max(steadyBy, outL / 0.9, size * 0.5, reach) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
-  const HEAD = steadyBy + size * 0.6 + reach + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
+  const seen = steadyBy ? modelReach(steadyBy) : 0; // (what a place becomes by steadying depends on the line this far round it)
+  const END = Math.max(seen, outL / 0.9, size * 0.5, reach) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
+  const HEAD = seen + size * 0.6 + reach + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
   const CHUNK = Math.max(16 * unit, size * 0.25); // kept this much at a time
   const flatOf = (stops) => coverSteps(stops, b).flat();
   let from = 0; let edge = null;
@@ -36,7 +38,7 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
     from: () => from,
     step(pts, ahead = []) {
       if (!pts.length) return { settle: [], tail: [] };
-      const sub = from ? pts.slice(from) : pts; const win = ahead.length ? [...sub, ...ahead] : sub;
+      const sub = modelled(from ? pts.slice(from) : pts); const win = ahead.length ? [...sub, ...ahead] : sub;
       const stops = brushStops(win, size, from ? later : b, { raw: win, steadyBy });
       if (stops.length < 3) return { settle: [], tail: flatOf(stops) };
       const ds = [0]; for (let i = 1; i < stops.length; i++) ds.push(ds[i - 1] + far(stops[i], stops[i - 1]));
@@ -126,7 +128,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         if (got.settle.length) { const piece = new Path(); polys(piece, got.settle, null); cur.whole.addPath(piece); put(gk, 'brush', piece, 0, cur.rub); }
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
-        (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
+        (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
       } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
     } else if (cur.grow) {
       // a trail: every part but the newest is kept as it was painted, each part once (painted twice, its edge would be heavier)

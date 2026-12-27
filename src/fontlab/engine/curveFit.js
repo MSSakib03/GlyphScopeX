@@ -4,6 +4,8 @@
 // would stray further than the tolerance (Schneider's algorithm).
 
 import { signedArea } from './outline';
+import { isModelled, modelLine } from './modelLine';
+import { fitCubic } from './curveMath';
 
 const r = Math.round;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
@@ -25,52 +27,7 @@ const isStraight = (pts, tol) => lineOn(pts, 0, pts.length - 1, tol);
 /** Whether the loop runs straight for `span` steps from `from` on. */
 const lineOn = (pts, from, span, tol) => { const n = pts.length; const a = pts[from % n]; const b = pts[(from + span) % n]; for (let i = 0; i <= span; i++) if (!(fromChord(pts[(from + i) % n], a, b) <= tol)) return false; return true; };
 
-/** The cubic from the first to the last point, leaving along t1 and arriving along t2 (least squares). */
-const oneCubic = (pts, u, t1, t2) => {
-  const p0 = pts[0]; const p3 = pts[pts.length - 1];
-  let c00 = 0; let c01 = 0; let c11 = 0; let x0 = 0; let x1 = 0;
-  // (plain numbers: this is where the time goes)
-  const { x: px, y: py } = p0; const { x: sx, y: sy } = p3; const { x: ax, y: ay } = t1; const { x: bx, y: by } = t2;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]; const t = u[i]; const v = 1 - t;
-    const b0 = v * v * v; const b1 = 3 * v * v * t; const b2 = 3 * v * t * t; const b3 = t * t * t;
-    const ux = ax * b1; const uy = ay * b1; const wx = bx * b2; const wy = by * b2;
-    c00 += ux * ux + uy * uy; c01 += ux * wx + uy * wy; c11 += wx * wx + wy * wy;
-    const qx = p.x - px * (b0 + b1) - sx * (b2 + b3); const qy = p.y - py * (b0 + b1) - sy * (b2 + b3);
-    x0 += ux * qx + uy * qy; x1 += wx * qx + wy * qy;
-  }
-  const det = c00 * c11 - c01 * c01; const L = dist(p0, p3);
-  let a = Math.abs(det) > 1e-9 ? (x0 * c11 - x1 * c01) / det : 0;
-  let b = Math.abs(det) > 1e-9 ? (c00 * x1 - c01 * x0) / det : 0;
-  // handles that turn back or run far past the other end make loops
-  if (a < L * 1e-3 || b < L * 1e-3 || a > L * 3 || b > L * 3) { a = L / 3; b = L / 3; }
-  return [p0, { x: p0.x + t1.x * a, y: p0.y + t1.y * a }, { x: p3.x + t2.x * b, y: p3.y + t2.y * b }, p3];
-};
-
 const lengths = (pts) => { const s = new Float64Array(pts.length); for (let i = 1; i < pts.length; i++) s[i] = s[i - 1] + dist(pts[i], pts[i - 1]); return s; };
-
-/** One Newton step: the place on the curve nearest to each point. */
-const reparam = (P, pts, u) => {
-  const [{ x: ax, y: ay }, { x: bx, y: by }, { x: cx, y: cy }, { x: dx, y: dy }] = P; const out = new Float64Array(pts.length);
-  for (let i = 0; i < pts.length; i++) {
-    const t = u[i]; const v = 1 - t; const a = v * v * v; const b = 3 * v * v * t; const c = 3 * v * t * t; const d = t * t * t;
-    const qx = a * ax + b * bx + c * cx + d * dx - pts[i].x; const qy = a * ay + b * by + c * cy + d * dy - pts[i].y;
-    const x1 = 3 * (v * v * (bx - ax) + 2 * v * t * (cx - bx) + t * t * (dx - cx)); const y1 = 3 * (v * v * (by - ay) + 2 * v * t * (cy - by) + t * t * (dy - cy));
-    const x2 = 6 * (v * (cx - 2 * bx + ax) + t * (dx - 2 * cx + bx)); const y2 = 6 * (v * (cy - 2 * by + ay) + t * (dy - 2 * cy + by));
-    const den = x1 * x1 + y1 * y1 + (qx * x2 + qy * y2);
-    out[i] = Math.abs(den) < 1e-9 ? t : Math.max(0, Math.min(1, t - (qx * x1 + qy * y1) / den));
-  }
-  return out;
-};
-
-const worst = (P, pts, u) => {
-  const [{ x: ax, y: ay }, { x: bx, y: by }, { x: cx, y: cy }, { x: dx, y: dy }] = P; let e = 0; let at = 1;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const t = u[i]; const v = 1 - t; const a = v * v * v; const b = 3 * v * v * t; const c = 3 * v * t * t; const d = t * t * t;
-    const x = a * ax + b * bx + c * cx + d * dx - pts[i].x; const y = a * ay + b * by + c * cy + d * dy - pts[i].y; const far = Math.sqrt(x * x + y * y); if (far > e) { e = far; at = i; }
-  }
-  return [e, at];
-};
 
 /** Cubics (4 points each) through a run of points, within `tol`, with the given end directions. */
 const fitRun = (pts, t1, t2, tol, depth = 0) => {
@@ -82,10 +39,7 @@ const fitRun = (pts, t1, t2, tol, depth = 0) => {
     const len = (t) => Math.min(L, (tol * 0.5) / Math.max(1e-6, Math.abs(way.x * t.y - way.y * t.x))); const a = len(t1); const b = len(t2);
     return [[p0, { x: p0.x + t1.x * a, y: p0.y + t1.y * a }, { x: p3.x + t2.x * b, y: p3.y + t2.y * b }, p3]];
   }
-  const s = lengths(pts); const total = s[s.length - 1] || 1;
-  let u = s.map(v => v / total);
-  let P = oneCubic(pts, u, t1, t2); let [e, at] = worst(P, pts, u);
-  for (let k = 0; k < 6 && e > tol && e < tol * 12; k++) { u = reparam(P, pts, u); P = oneCubic(pts, u, t1, t2); [e, at] = worst(P, pts, u); }
+  const { P, far: e, at: where } = fitCubic(pts, t1, t2, 6, { enough: tol, hopeless: tol * 12 }); const at = Math.max(1, where);
   if (e <= tol || depth > 12) return [P];
   const w = Math.max(1, Math.min(at, pts.length - 1 - at, 3));
   const mid = unit(sub(pts[at + w], pts[at - w]));
@@ -290,8 +244,10 @@ export const refit = (contours, tolerance = 1.5, { always = false } = {}) => {
 /**
  * A hand's shake taken out of an open line: each point moves to the average of those within `reach` units along the line. The ends stay.
  * A place marked `corner: true` (where the hand rested: pauseCorners.js) stays as well, with its mark: the line is steadied on each side of it.
+ * A line that asks for it (`way: 2` on its first place) is read by its course instead of averaged: modelLine.js.
  */
 export const steady = (points, reach) => {
+  if (isModelled(points)) return modelLine(points, reach);
   const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6);
   if (pts.length < 3 || reach <= 0) return pts;
   const marks = []; for (let i = 1; i < pts.length - 1; i++) if (pts[i].corner === true) marks.push(i);
@@ -401,9 +357,6 @@ export const straightStroke = (a, b, width, { ys = [], reach = 0, within = 0.2 }
  */
 export const fitOne = (pts, t1, t2, tol = 1.5) => {
   if (pts.length < 3 || isStraight(pts, tol * 0.25)) return { piece: fitRun(pts.length < 3 ? pts : [pts[0], pts[pts.length - 1]], t1, t2, tol)[0], far: 0 };
-  const s = lengths(pts); const total = s[s.length - 1] || 1; let u = s.map(v => v / total);
-  let P = oneCubic(pts, u, t1, t2); let [e] = worst(P, pts, u);
-  for (let k = 0; k < 5 && e > tol * 0.5; k++) { const v = reparam(P, pts, u); const Q = oneCubic(pts, v, t1, t2); const [f] = worst(Q, pts, v); if (f >= e) break; u = v; P = Q; e = f; }
-  return { piece: P, far: e };
+  const { P, far } = fitCubic(pts, t1, t2, 5, { enough: tol * 0.5, best: true }); return { piece: P, far };
 };
 export { fitRun, sharpTurns, densify };

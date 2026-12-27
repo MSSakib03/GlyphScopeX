@@ -5,6 +5,7 @@
 // points at the extremes, straight runs as lines, smooth joins marked smooth.
 
 import { fitLoop } from './curveFit';
+import { fitCubic } from './curveMath';
 import { correctDirections } from './outline';
 import { fixOutline } from './outlineChecks';
 
@@ -285,42 +286,13 @@ export const refineCurves = (c, pts, reach = 4) => {
     if (h1.on || h2.on || !h1.cubic || !h2.cubic || !b.on) return;
     const from = at[k]; const to = k + 1 < at.length ? at[k + 1] : N; const count = to - from + 1;
     if (count < 6) return;
-    let ax = h1.x - a.x; let ay = h1.y - a.y; let bx = h2.x - b.x; let by = h2.y - b.y; const la = Math.hypot(ax, ay); const lb = Math.hypot(bx, by);
-    if (la < 1e-6 || lb < 1e-6) return;
-    ax /= la; ay /= la; bx /= lb; by /= lb;
-    const xs = new Float64Array(count); const ys = new Float64Array(count); const u = new Float64Array(count);
-    for (let j = 0; j < count; j++) { const q = pts[(start + from + j) % N]; xs[j] = q.x; ys[j] = q.y; }
-    xs[0] = a.x; ys[0] = a.y; xs[count - 1] = b.x; ys[count - 1] = b.y;
-    for (let j = 1; j < count; j++) u[j] = u[j - 1] + Math.hypot(xs[j] - xs[j - 1], ys[j] - ys[j - 1]);
-    const total = u[count - 1] || 1; for (let j = 0; j < count; j++) u[j] /= total;
-    const chord = Math.hypot(b.x - a.x, b.y - a.y);
-    const was = [a.x, a.y, h1.x, h1.y, h2.x, h2.y, b.x, b.y]; let best = was; let least = strayFrom(was, xs, ys, count);
-    let P = was;
-    for (let round = 0; round < 5; round++) {
-      // the handle lengths that bring the curve nearest to the points (least squares)
-      let c00 = 0; let c01 = 0; let c11 = 0; let x0 = 0; let x1 = 0;
-      for (let j = 0; j < count; j++) {
-        const t = u[j]; const v = 1 - t; const b0 = v * v * v; const b1 = 3 * v * v * t; const b2 = 3 * v * t * t; const b3 = t * t * t;
-        const ux = ax * b1; const uy = ay * b1; const wx = bx * b2; const wy = by * b2;
-        c00 += ux * ux + uy * uy; c01 += ux * wx + uy * wy; c11 += wx * wx + wy * wy;
-        const qx = xs[j] - a.x * (b0 + b1) - b.x * (b2 + b3); const qy = ys[j] - a.y * (b0 + b1) - b.y * (b2 + b3);
-        x0 += ux * qx + uy * qy; x1 += wx * qx + wy * qy;
-      }
-      const det = c00 * c11 - c01 * c01; if (Math.abs(det) < 1e-9) break;
-      const l1 = (x0 * c11 - x1 * c01) / det; const l2 = (c00 * x1 - c01 * x0) / det;
-      if (!(l1 > chord * 0.02 && l2 > chord * 0.02 && l1 < chord * 2 && l2 < chord * 2)) break;
-      P = [a.x, a.y, Math.round(a.x + ax * l1), Math.round(a.y + ay * l1), Math.round(b.x + bx * l2), Math.round(b.y + by * l2), b.x, b.y];
-      const e = strayFrom(P, xs, ys, count); if (e < least - 1e-9) { least = e; best = P; }
-      // each point's place along the curve, one Newton step nearer
-      for (let j = 1; j < count - 1; j++) {
-        const t = u[j]; const v = 1 - t;
-        const qx = v * v * v * P[0] + 3 * v * v * t * P[2] + 3 * v * t * t * P[4] + t * t * t * P[6] - xs[j]; const qy = v * v * v * P[1] + 3 * v * v * t * P[3] + 3 * v * t * t * P[5] + t * t * t * P[7] - ys[j];
-        const dx = 3 * (v * v * (P[2] - P[0]) + 2 * v * t * (P[4] - P[2]) + t * t * (P[6] - P[4])); const dy = 3 * (v * v * (P[3] - P[1]) + 2 * v * t * (P[5] - P[3]) + t * t * (P[7] - P[5]));
-        const ex = 6 * (v * (P[4] - 2 * P[2] + P[0]) + t * (P[6] - 2 * P[4] + P[2])); const ey = 6 * (v * (P[5] - 2 * P[3] + P[1]) + t * (P[7] - 2 * P[5] + P[3]));
-        const den = dx * dx + dy * dy + qx * ex + qy * ey;
-        if (Math.abs(den) > 1e-9) u[j] = Math.max(0, Math.min(1, t - (qx * dx + qy * dy) / den));
-      }
-    }
+    const la = Math.hypot(h1.x - a.x, h1.y - a.y); const lb = Math.hypot(h2.x - b.x, h2.y - b.y); if (la < 1e-6 || lb < 1e-6) return;
+    const xs = new Float64Array(count); const ys = new Float64Array(count); const run = new Array(count);
+    for (let j = 0; j < count; j++) { const q = pts[(start + from + j) % N]; const p = j === 0 ? a : j === count - 1 ? b : q; xs[j] = p.x; ys[j] = p.y; run[j] = { x: p.x, y: p.y }; }
+    const chord = Math.hypot(b.x - a.x, b.y - a.y); const was = [a.x, a.y, h1.x, h1.y, h2.x, h2.y, b.x, b.y]; let best = was;
+    // (the fitter of curveMath.js, as everywhere; what it gives is taken in whole units and only when it lies nearer than what was there)
+    const { P } = fitCubic(run, { x: (h1.x - a.x) / la, y: (h1.y - a.y) / la }, { x: (h2.x - b.x) / lb, y: (h2.y - b.y) / lb }, 5, { best: true }); const l1 = Math.hypot(P[1].x - a.x, P[1].y - a.y); const l2 = Math.hypot(P[2].x - b.x, P[2].y - b.y);
+    if (l1 > chord * 0.02 && l2 > chord * 0.02 && l1 < chord * 2 && l2 < chord * 2) { const next = [a.x, a.y, Math.round(P[1].x), Math.round(P[1].y), Math.round(P[2].x), Math.round(P[2].y), b.x, b.y]; if (strayFrom(next, xs, ys, count) < strayFrom(was, xs, ys, count) - 1e-9) best = next; }
     if (best !== was) { out[(i + 1) % n].x = best[2]; out[(i + 1) % n].y = best[3]; out[(i + 2) % n].x = best[4]; out[(i + 2) % n].y = best[5]; }
   });
   return out;

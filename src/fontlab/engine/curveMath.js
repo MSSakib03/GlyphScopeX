@@ -160,15 +160,21 @@ export const nearestOnPieces = (pieces, p, reach = Infinity) => {
  * one, t2 pointing back into the run), nearest to the places between (least squares on the two handle lengths, then
  * each place moved to where the curve is nearest: Schneider's way). Returns { P, far, at }: the curve, how far the
  * worst place lies from it, and which place that is.
+ *
+ * This is the one fitter: the pencil and the pens (pencilFit.js, penOps.js), what a brush or an eraser makes of a line and
+ * what is traced from a picture (curveFit.js, strokeOutline.js, traceOutline.js) all ask here for their curves.
+ * @param rounds  how often the places are moved and the handles found again, at most
+ * @param opts    enough: near enough, stop there; hopeless: so far off that another round is no use;
+ *   best: give the nearest of all the rounds, and stop at the first that is no nearer than the one before
  */
-export const fitCubic = (pts, t1, t2, rounds = 4) => {
+export const fitCubic = (pts, t1, t2, rounds = 4, { enough = 1e-3, hopeless = Infinity, best = false } = {}) => {
   const n = pts.length; const p0 = pts[0]; const p3 = pts[n - 1]; const L = dist(p0, p3);
   const third = () => [p0, { x: p0.x + t1.x * L / 3, y: p0.y + t1.y * L / 3 }, { x: p3.x + t2.x * L / 3, y: p3.y + t2.y * L / 3 }, p3];
   if (n < 3) return { P: third(), far: 0, at: 0 };
   let u = new Float64Array(n); for (let i = 1; i < n; i++) u[i] = u[i - 1] + dist(pts[i], pts[i - 1]);
   const total = u[n - 1] || 1; for (let i = 1; i < n; i++) u[i] /= total;
   const px = p0.x; const py = p0.y; const sx = p3.x; const sy = p3.y; const ax = t1.x; const ay = t1.y; const bx = t2.x; const by = t2.y;
-  let P = null; let far = 0; let where = 0;
+  let P = null; let far = 0; let where = 0; let kept = null;
   for (let round = 0; round <= rounds; round++) {
     let c00 = 0; let c01 = 0; let c11 = 0; let x0 = 0; let x1 = 0;
     for (let i = 0; i < n; i++) {
@@ -196,7 +202,8 @@ export const fitCubic = (pts, t1, t2, rounds = 4) => {
       next[i] = Math.abs(den) < 1e-9 ? t : clamp(t - (qx * d1x + qy * d1y) / den, 0, 1);
     }
     far = Math.sqrt(far);
-    if (!next || far < 1e-3) break;
+    if (best) { if (kept && far >= kept.far) return kept; kept = { P, far, at: where }; }
+    if (!next || far <= enough || far >= hopeless) break;
     u = next;
   }
   return { P, far, at: where };

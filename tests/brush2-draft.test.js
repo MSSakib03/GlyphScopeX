@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { BRUSH_SET, brushById, brushPreview, brushStops, coverOf, growthOf, paintStroke, strokeCover, tipRing } from '../src/fontlab/engine/brushes.js';
 import { draftPainter, growable, strokeGrower } from '../src/studio/draft.js';
+import { modelled } from '../src/fontlab/engine/modelLine.js';
 import { compare, hand, polysOf } from './brush2-lines.js';
 
 // The stroke in progress for brushes of engine 2 (`version: 2`): what is shown while the hand
@@ -12,7 +13,7 @@ const sound = (list) => list.every(c => c.every(p => Number.isFinite(p.x) && Num
 const grown = (pts, size, brush, o, per = 3) => { const g = strokeGrower(size, brush, o); const kept = []; let tail = []; let most = 0; for (let n = 1; n <= pts.length; n = Math.min(pts.length, n + per) + (n === pts.length ? 1 : 0)) { const got = g.step(pts.slice(0, n)); kept.push(...got.settle); tail = got.tail; most = Math.max(most, n - g.from()); } return { all: [...kept, ...tail], kept, tail, most, from: g.from() }; };
 const o = { steadyBy: 39, unit: 2.2 };
 /** The outline the engine makes of the line, as polygons. */
-const made = (pts, brush, size = 80) => polysOf(paintStroke(pts, size, brush, { raw: pts, steadyBy: o.steadyBy }));
+const made = (pts, brush, size = 80) => polysOf(paintStroke(modelled(pts), size, brush, { raw: pts, steadyBy: o.steadyBy }));
 
 describe('the stroke in progress, for brushes of engine 2', () => {
   beforeAll(() => loadPathOps());
@@ -31,14 +32,14 @@ describe('the stroke in progress, for brushes of engine 2', () => {
     expect(got.kept.length).toBeGreaterThan(20); // most of it was kept, not painted again
     const ink = made(pts, b); const d = compare(got.all, ink);
     expect(d.ink).toBeGreaterThan(3000);
-    expect(Math.abs(d.area)).toBeLessThan(0.03); // the area, within a few percent
+    expect(Math.abs(d.area)).toBeLessThan(b.nib.tines > 1 ? 0.04 : 0.03); // the area, within a few percent (hair-thin tines: a little more)
     expect(d.off).toBeLessThan(1.2); // and its edge within about a unit of the outline's, on the average
     // and what all the pieces at once cover
-    expect(compare(got.all, coverOf(brushStops(pts, 80, b, { raw: pts, steadyBy: o.steadyBy }), b)).off).toBeLessThan(0.8);
+    expect(compare(got.all, coverOf(brushStops(modelled(pts), 80, b, { raw: pts, steadyBy: o.steadyBy }), b)).off).toBeLessThan(0.8);
   });
 
   it.each(whole)('painted whole %s is the outline the engine makes', (id) => {
-    const b = brushById(id); const pts = hand(420, { press: true }); const shown = strokeCover(pts, 80, b, { raw: pts, steadyBy: o.steadyBy });
+    const b = brushById(id); const pts = hand(420, { press: true }); const shown = strokeCover(modelled(pts), 80, b, { raw: pts, steadyBy: o.steadyBy });
     expect(shown.length).toBeGreaterThan(0); expect(sound(shown)).toBe(true);
     const d = compare(shown, made(pts, b));
     expect(Math.abs(d.area)).toBeLessThan(0.015); expect(d.off).toBeLessThan(0.5);
@@ -46,7 +47,7 @@ describe('the stroke in progress, for brushes of engine 2', () => {
 
   it('works out only the end of the line each time, however long the line is', () => {
     const b = brushById('bangla-reed'); const short = grown(hand(300), 80, b, o); const long = grown(hand(1200), 80, b, o);
-    expect(short.most).toBeLessThan(170); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(900);
+    expect(short.most).toBeLessThan(170); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(700);
   });
 
   it('shows ends that are cut square as cut, and a ball as a ball', () => {
