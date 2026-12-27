@@ -297,7 +297,7 @@ const Square = ({ project, apply, onOpen }) => {
           <Button size="sm" onClick={() => runTool(apply, p => ({ project: withSquareGuides(p, true) }), 'Laid down the upright guides of the square', () => say('Upright guides of the square laid down: they show on every glyph'))} disabled={on}>{on ? t('The upright guides are laid down') : t('Lay down the upright guides')}</Button>
           {on && <Button size="sm" variant="ghost" onClick={() => runTool(apply, p => ({ project: withSquareGuides(p, false) }), 'Took away the upright guides of the square', () => say('Upright guides of the square taken away'))}>{t('Take them away')}</Button>}
         </div>
-        {on && <p className="text-xs text-gray-500 dark:text-gray-400">{t('They are guides of the font: Font info lists them, and View can hide them.')}</p>}
+        {on && <p className="text-xs text-gray-500 dark:text-gray-400">{t('They are guides of the font: Info lists them, and View can hide them.')}</p>}
       </Card>
       <Card title={t('Strokes and balance')} text={t('How many strokes each character is written with, where that is known here: kana, the 214 radicals, and characters put together from parts. A character drawn stroke by stroke with another number wants a look. So does ink that leaves the smaller square. Nothing here changes a drawing.')}>
         {rows.length === 0 ? <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a character first.')}</p> : <>
