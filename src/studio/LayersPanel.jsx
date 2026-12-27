@@ -244,7 +244,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                     className={cn('flex-1 min-w-0 self-stretch flex items-center gap-1.5 text-left text-xs', l.hide ? 'text-gray-400 dark:text-gray-500' : 'text-gray-800 dark:text-gray-100', l.kind === 'guides' && 'cursor-default')}>
                     {l.kind === 'picture' ? (l.src ? <img src={l.src} alt="" draggable={false} className="w-5 h-5 shrink-0 object-cover rounded border border-gray-200 dark:border-gray-700" /> : <ImagePlus size={14} className="shrink-0 w-5" />)
                       : l.kind === 'guides' ? <Ruler size={14} className="shrink-0 w-5 text-gray-400" />
-                      : count ? <Shape contours={ownOf(g, l)} className={cn('w-5 h-5 shrink-0', l.kind === 'sketch' && 'text-sky-400')} style={l.kind === 'sketch' && l.tint ? { color: l.tint } : undefined} />
+                      : count ? <Shape contours={ownOf(g, l)} within={l.kind === 'sketch' ? [...g.contours, ...ownOf(g, l)] : g.contours} className={cn('w-5 h-5 shrink-0', l.kind === 'sketch' && 'text-sky-400')} style={l.kind === 'sketch' && l.tint ? { color: l.tint } : undefined} />
                       : l.kind === 'sketch' ? <Pencil size={13} className="shrink-0 w-5 text-sky-500" /> : <PenLine size={13} className="shrink-0 w-5 text-gray-400" />}
                     <span className={cn('truncate min-w-[2.75rem]', mine && 'font-semibold')}>{t(l.name)}</span>
                     {l.kind === 'ink' && l.mode === 'cut' && <span title={t('Cut out of the layers below')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200">{t('Cut')}</span>}

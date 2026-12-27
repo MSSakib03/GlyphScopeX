@@ -8,12 +8,25 @@ import { stepAngle, tidyLine } from './assist';
 import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
-export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false }; // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
+export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false, square: 'off' }; // square: strokes that are nearly upright, nearly level, or both are made so (`squared`); // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
 export const TIDY = ['off', 'gentle', 'exact'];
+export const SQUARE = ['off', 'stems', 'level', 'both'];
+/**
+ * A nearly straight line that is meant as a stem or as a headline, made exactly upright or level; a level one goes onto a line of
+ * the font (`ys`) that is near. Null for every other line: only these are touched. @param way 'stems' | 'level' | 'both'
+ */
+export const squared = (pts, way, { width = 0, ys = [], tol = 0, lean = 0 } = {}) => {
+  if (way === 'off' || !way || pts.length < 2) return null; const a = pts[0]; const b = pts[pts.length - 1]; const dx = b.x - a.x; const dy = b.y - a.y; const L = Math.hypot(dx, dy); if (L < Math.max(width * 1.2, 1)) return null;
+  if (pts.some(p => Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / L > L * 0.07)) return null;
+  const near = Math.sin((9 * Math.PI) / 180); const k = Math.tan((lean * Math.PI) / 180); // (lean: how far an upright stem leans, in an italic)
+  if (way !== 'level' && Math.abs(dx - dy * k) / L < near) { const x = (a.x + b.x) / 2; const half = (dy * k) / 2; return [{ ...a, x: x - half }, { ...b, x: x + half }]; }
+  if (way !== 'stems' && Math.abs(dy) / L < near) { const m = (a.y + b.y) / 2; const y = ys.filter(v => Math.abs(v - m) <= Math.max(tol, 1)).sort((p, q) => Math.abs(p - m) - Math.abs(q - m))[0] ?? m; return [{ ...a, y }, { ...b, y }]; }
+  return null;
+};
 /** The choices kept on this device, read back; what is not known is as it begins. */
 export const readAids = (v) => {
   const o = v && typeof v === 'object' ? v : {}; const flag = (k) => (typeof o[k] === 'boolean' ? o[k] : AIDS[k]);
-  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow'), even: flag('even'), neat: flag('neat') };
+  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow'), even: flag('even'), neat: flag('neat'), square: SQUARE.includes(o.square) ? o.square : AIDS.square };
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 
@@ -31,11 +44,12 @@ export const withHandOf = (pts, raw) => {
  * @param {{ aids: object, rulers?: object[], reach?: number, width?: number, caught?: object, angles?: number[], shift?: boolean, lifted?: boolean, plain: Function, hold?: object }} o
  * @returns {{ pts: object[], straight: boolean, on?: object, tidy?: object }}
  */
-export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain, hold = null }) => {
+export const lineFor = (pts, { aids, rulers = [], reach = 14, width = 0, caught = {}, angles = [], shift = false, lifted = false, plain, hold = null, lean = 0 }) => {
   // (`hold`: a firmer hold of the ruler, as rulers.js `rulerHold` gives it; it brings a reach of its own)
   if (aids.rulers && rulers.length) { const got = pullOnto(rulers, pts, { reach, ...(hold || {}), side: aids.side, width }); if (got.touched) return { straight: true, pts: got.pts, on: got.on }; }
   if (aids.steps && !shift && pts.length > 1) return { straight: true, pts: [pts[0], { ...pts[pts.length - 1], ...stepAngle(pts[0], pts[pts.length - 1], { angles }) }] };
   if (!shift && lifted && aids.tidy !== 'off') { const tidy = tidyLine(pts, { mode: aids.tidy, width, ...caught }); if (tidy) return { straight: true, pts: withHandOf(tidy.pts, pts), tidy }; }
+  if (!shift && lifted && aids.square && aids.square !== 'off') { const got = squared(pts, aids.square, { width, ys: caught.ys, tol: (caught.tol || 0) * 1.75, lean }); if (got) return { straight: true, pts: withHandOf(got, pts) }; }
   return plain(pts, shift, aids.tidy === 'off');
 };
 

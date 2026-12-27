@@ -51,6 +51,24 @@ export const curvatureComb = (contours, { scale = 4000, steps = 16 } = {}) => {
   });
   return { teeth, tips };
 };
+/**
+ * The two places where a curve bends hardest against its neighbourhood: where the curvature jumps most between two teeth that
+ * lie close together. What a smooth joint should not have; corners are not counted. @returns {[{ x, y, jump }]} worst first
+ */
+export const worstBumps = (contours, { most = 2, least = 0.35 } = {}) => {
+  const all = [];
+  contours.forEach((c) => {
+    if (c.length < 3) return; const segs = toSegments(c); const n = segs.length;
+    segs.forEach((s, i) => {
+      const z = segs[(i + 1) % n]; if (s.kind === 'line' && z.kind === 'line') return;
+      const a = at(s, s.kind === 'line' ? 1 : 0.999); const b = at(z, z.kind === 'line' ? 0 : 0.001); const va = Math.hypot(a.dx, a.dy); const vb = Math.hypot(b.dx, b.dy); if (va < 1e-6 || vb < 1e-6) return;
+      if ((a.dx * b.dx + a.dy * b.dy) / (va * vb) < 0.996) return; // (a corner)
+      const ka = s.kind === 'line' ? 0 : (a.dx * a.ddy - a.dy * a.ddx) / va ** 3; const kb = z.kind === 'line' ? 0 : (b.dx * b.ddy - b.dy * b.ddx) / vb ** 3; const big = Math.max(Math.abs(ka), Math.abs(kb)); if (big < 1e-5) return;
+      const jump = Math.abs(ka - kb) / big; if (jump >= least && s.kind !== 'line' && z.kind !== 'line') { const p = at(z, 0); all.push({ x: p.x, y: p.y, jump: jump * Math.sqrt(big) }); }
+    });
+  });
+  return all.sort((p, q) => q.jump - p.jump).slice(0, most);
+};
 
 /** One arrow per contour, part way along its first segment, pointing the way the contour runs. */
 export const directionMarks = (contours) => contours.map((c) => {
