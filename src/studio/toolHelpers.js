@@ -8,6 +8,7 @@ import { undrawnOutputs } from '../fontlab/engine/rules';
 import { contoursOfSelection } from '../fontlab/editorOps';
 import { setOutline, setGlyphProps } from '../fontlab/engine/edits';
 import { isBlank } from './glyphSets';
+import { letterSpan } from '../fontlab/engine/pictureFit';
 
 /** Esc closes a dialog, wherever the focus is, unless something in it took the key (a number field putting its value back). */
 export const useEscape = (close) => {
@@ -118,6 +119,22 @@ export const fitSvgToFont = (p, contours, { left = Math.round(p.upm * 0.06) } = 
   const k = h > 0 && (h > target * 1.5 || h < target / 4) ? target / h : 1;
   const placed = up.map(c => c.map(pt => ({ ...pt, x: Math.round((pt.x - b.xMin) * k + left), y: Math.round((pt.y - b.yMin) * k) })));
   return correctDirections(placed);
+};
+
+/**
+ * The lines a brought drawing may span, for the person to choose from, the likely one first: what the letter it is for
+ * usually fills (pictureFit.js letterSpan), then the font's other heights, then as it came. [{ id, name, bottom, top }]
+ */
+export const spansFor = (p, cp) => {
+  const r = Math.round; const cap = p.os2?.sCapHeight || r(p.upm * 0.7); const xh = p.os2?.sxHeight || r(cap * 0.7); const head = p.design?.settings?.headline; const asc = p.hhea?.ascender || r(p.upm * 0.8); const desc = p.hhea?.descender || -r(p.upm * 0.2); const own = letterSpan(p, cp); const near = (a, b) => Math.abs(a - b) <= p.upm * 0.03;
+  const all = [head && { id: 'head', name: 'Baseline to headline', bottom: 0, top: head }, { id: 'x', name: 'Baseline to the small letters', bottom: 0, top: xh }, { id: 'cap', name: 'Baseline to the capitals', bottom: 0, top: cap }, { id: 'asc', name: 'Baseline to the top line', bottom: 0, top: asc }, { id: 'tail', name: 'Below the line to the small letters', bottom: desc, top: head || xh }, { id: 'whole', name: 'The whole height', bottom: desc, top: asc }].filter(Boolean).filter((s, i, l) => l.findIndex(q => near(q.bottom, s.bottom) && near(q.top, s.top)) === i);
+  const hit = all.find(s => near(s.bottom, own.bottom) && near(s.top, own.top)) || (cp !== undefined && cp !== null ? { id: 'own', name: `As ${String.fromCodePoint(cp)} usually stands`, bottom: r(own.bottom), top: r(own.top) } : all[0]);
+  return [hit, ...all.filter(s => s !== hit)];
+};
+/** SVG contours (y down) as glyph contours that fill a span from line to line. */
+export const fitSvgToSpan = (p, contours, { bottom, top }, { left = Math.round(p.upm * 0.06) } = {}) => {
+  const up = (contours || []).map(c => c.map(pt => ({ ...pt, y: -pt.y }))); const b = boundsOfContours(up); if (!b || b.yMax <= b.yMin) return fitSvgToFont(p, contours, { left }); const k = Math.min((top - bottom) / (b.yMax - b.yMin), (p.upm * 2) / Math.max(1, b.xMax - b.xMin));
+  return correctDirections(up.map(c => c.map(pt => ({ ...pt, x: Math.round((pt.x - b.xMin) * k + left), y: Math.round((pt.y - b.yMin) * k + bottom) }))));
 };
 
 /**

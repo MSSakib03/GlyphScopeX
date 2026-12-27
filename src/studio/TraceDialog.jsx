@@ -26,6 +26,7 @@ import { keyText } from './commands';
 import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Choice, PictureStage, CropHandles, CornerHandles } from './traceUi';
 import { greyToPng } from './traceCanvas';
+import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 
 const SIDE = 1600; // the most pixels a letter's picture is read at
 const isPicture = (f) => !!f && (/^image\//.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(f.name || ''));
@@ -120,7 +121,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
     }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else setMade(out); });
   }, [prep, crop, auto, level, weight, clean, sharp, smooth, mode]);
 
-  const take = (list) => { const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
+  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { pdfPicture(pdf).then(setFile, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
   const takeRef = useRef(take); useEffect(() => { takeRef.current = take; });
   useEffect(() => {
     if (picture) return undefined;
@@ -129,6 +130,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
     return () => window.removeEventListener('paste', onPaste);
   }, [picture]);
 
+  const [two, setTwo] = useState(false); const blank = useMemo(() => (prep ? { data: new Uint8Array(prep.width * prep.height).fill(255), width: prep.width, height: prep.height } : null), [prep]); // the result below the picture, at the same size
   const busy = preparing || tracing || !ready;
   const fresh = made && made.prep === prep ? made : null;
   const count = fresh ? pointsIn(fresh.contours || fresh.strokes) : 0;
@@ -209,7 +211,8 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          <div className="relative h-[36dvh] md:h-auto md:min-h-[min(36rem,62dvh)] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800">
+          <div className={cn('relative md:h-auto', two && fresh && !pull ? 'h-[52dvh] flex flex-col' : 'h-[36dvh]', 'md:min-h-[min(36rem,62dvh)] md:flex-1 min-w-0 shrink-0 md:shrink bg-gray-100 dark:bg-gray-950 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800')}>
+            <div className={two && fresh && !pull ? 'relative flex-1 min-h-0 border-b border-gray-300 dark:border-gray-700' : 'contents'}>
             {pull && image ? (
               <PictureStage pic={image} label={t('The picture as it came, with the four corners to put on the paper')}>
                 {s => <CornerHandles w={image.width} h={image.height} s={s} corners={pull} onChange={setPull} names={cornerNames} />}
@@ -238,10 +241,20 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">{error || t('Reading the picture…')}</div>
             )}
+            </div>
+            {two && fresh && !pull && (
+              <div className="relative flex-1 min-h-0" data-trace-after>
+                <PictureStage pic={blank} label={t('What it will be: the letter as it is traced')}>
+                  {() => <g transform={`translate(${fresh.box.x0} ${fresh.box.y1}) scale(1 -1)`} className="pointer-events-none">{fresh.contours ? <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-gray-900" /> : fresh.strokes.map((st, i) => { const ws = st.pts.map(p => p.w).sort((a, b) => a - b); return <polyline key={i} points={st.pts.map(p => `${p.x},${p.y}`).join(' ') + (st.closed ? ` ${st.pts[0].x},${st.pts[0].y}` : '')} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-900" strokeWidth={ws[ws.length >> 1] || 2} />; })}</g>}
+                </PictureStage>
+                <span className="absolute bottom-1.5 left-2 px-1.5 rounded bg-white/90 dark:bg-gray-900/90 text-[11px] text-gray-700 dark:text-gray-200">{t('After')}</span>
+              </div>
+            )}
             {(preparing || tracing) && prep && <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/90 dark:bg-gray-900/90 text-[11px] text-brand-700 dark:text-brand-300 shadow-sm">{t('Working…')}</span>}
           </div>
 
           <div className="md:w-[21.5rem] shrink-0 flex-1 md:flex-none min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-4">
+            {prep && !pull && <button type="button" aria-pressed={two} onClick={() => setTwo(v => !v)} className="w-full h-8 [@media(pointer:coarse)]:h-10 max-md:h-10 px-2.5 rounded-lg border border-gray-300 dark:border-gray-700 text-xs font-medium text-gray-700 dark:text-gray-200">{two ? t('One picture') : t('Before and after, below each other')}</button>}
             {quality?.reason && <Note>{t('This picture may trace badly.')} {t(quality.reason)}{quality.problems.length > 1 ? ` ${quality.problems.slice(1).map(q => t(q.text)).join(' ')}` : ''}</Note>}
             <Step n={1} title={t('Straighten')} hint={found ? t('The writing was found turned by {d}° and was set level.', { d: Math.abs(found).toFixed(1) }) : t('Turn the picture until the writing lies level, and pull the dotted frame in to the letter.')}>
               {pull ? (
@@ -299,7 +312,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
           </div>
         </div>
       )}
-      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; take(f); }} />
+      <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; take(f); }} />
     </TraceShell>
   );
 };

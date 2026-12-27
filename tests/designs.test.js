@@ -133,13 +133,13 @@ describe('the table of designs', () => {
   });
   const idsFor = (script) => { const p = FONTS[script] ? FONTS[script]() : fontOf(['l'], script); const groups = designGroups({ ...p, design: { settings: { scripts: [script] } } }, [script]); return { all: groups[0].designs.map(d => d.id), own: groups[1]?.designs.map(d => d.id) || [] }; };
   it('offers the same designs to every script, and to each script its own', () => {
-    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'weight', 'round', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
+    expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'weight', 'round', 'traps', 'finish', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
     expect(idsFor('Beng').all).not.toContain('stencil'); expect(idsFor('Thai').all).not.toContain('stencil'); expect(idsFor('Arab').all).toContain('stencil'); // left out where it was seen not to look right
     expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'slant']);
     expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual(idsFor('Beng').own); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);
     expect(idsFor('Gujr').own).toEqual(['knots', 'loop-size', 'round']); // no headline: none of the headline designs
     expect(idsFor('Taml').own).toEqual(['knots', 'loop-size', 'round']); expect(idsFor('Telu').own).toEqual(['knots', 'top-height', 'loop-size', 'tick', 'round']); expect(idsFor('Orya').own).toEqual(['knots', 'top-height', 'loop-size', 'round']);
-    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'kashida-link', 'cascade-link', 'tail-link', 'pen', 'round', 'dots']);
+    expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'sin-teeth', 'kashida-link', 'cascade-link', 'tail-link', 'pen', 'round', 'dots']);
     expect(idsFor('Cyrl').own).toEqual(['serifs', 'x-height', 'extenders', 'cyrl-forms', 'slant']); expect(idsFor('Grek').own).toEqual(['serifs', 'x-height', 'extenders', 'tonos', 'slant']);
     expect(idsFor('Hebr').own).toEqual(['contrast', 'pen', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
     expect(idsFor('Khmr').own).toEqual(['stack-gap', 'round']); expect(idsFor('Mymr').own).toEqual(['loop-size', 'stack-gap', 'round']); expect(idsFor('Tibt').own).toEqual(['stack-gap']);

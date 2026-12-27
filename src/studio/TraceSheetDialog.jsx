@@ -17,6 +17,7 @@ import { pageScale } from '../fontlab/engine/pictureFit';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { TAKES, putTake, putTraced, sidesFor } from './tracedGlyph';
 import { pixelsOf } from './imageLayer';
+import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 import { useEscape } from './toolHelpers';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
@@ -85,7 +86,8 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
   }, []);
 
   /** `said`: the letters that are on it, where the place it was dropped on says so. */
-  const load = async (file, said = null) => {
+  const load = async (given, said = null) => {
+    let file = given; if (isPdf(given)) { setReading(true); try { file = await pdfPicture(given); } catch (err) { setReading(false); toast.error(t(err.message), { duration: 7000 }); return; } setReading(false); }
     const why = notPicture(file); if (why) { toast.error(t(why, { n: file?.name || '' }), { duration: 6000 }); return; }
     if (said !== null) setText(said);
     setReading(true); setError(null);
@@ -407,7 +409,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null }) => {
           )}
         </div>
       </div>
-      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; const said = zone.current; zone.current = null; if (f) load(f, said); }} onCancel={() => { zone.current = null; }} />
+      <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; const said = zone.current; zone.current = null; if (f) load(f, said); }} onCancel={() => { zone.current = null; }} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(f); }} />
     </TraceShell>
   );

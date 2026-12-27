@@ -21,6 +21,7 @@ import { parseSvgName } from '../fontlab/engine/ligature';
 import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
 import { letterSpan, letterSides } from '../fontlab/engine/pictureFit';
 import { placeForLetter, tracePicture } from './imageLayer';
+import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 import { placeImage } from '../fontlab/engine/canvasOps';
 import { useEscape } from './toolHelpers';
 import { oneCode } from '../editor/glyphSearch';
@@ -69,7 +70,8 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
   const fileRef = useRef(null);
   const only = onlyGid !== null ? project.glyphs[onlyGid] : null;
 
-  const add = (list) => {
+  const add = async (given) => {
+    let list = given; if (given.some(isPdf)) { const made = await Promise.all(given.map(f => (isPdf(f) ? pdfPicture(f).catch((err) => { toast.error(`${f.name}: ${t(err.message)}`, { duration: 7000 }); return null; }) : f))); list = made.filter(Boolean); if (!list.length) return; }
     const pics = list.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name));
     if (!pics.length) { if (list.length) toast.error(t('That is not a picture.')); return; }
     if (only) { setItems([{ id: ++seq, file: pics[0], target: charOf(only) || only.name, gid: onlyGid }]); return; }
@@ -159,7 +161,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
         if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text, seen.get(to.text)); p = res.project; gid = res.gid; if (gid < 0) return; }
         if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
-        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im, opacity: 0.4 })); // (a picture layer more: the ones there stay)
+        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im })); // (a picture layer more: the ones there stay)
         if (trace) p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
         last = gid; n++;
       });
@@ -238,7 +240,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
               )}
             </>
           )}
-          <input ref={fileRef} type="file" accept="image/*" multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
+          <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
         </div>
         <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
           <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">{replacing > 0 && ready.length > 0 ? (replacing === 1 ? t('This glyph is drawn already; its outline will be replaced (you can undo).') : t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing })) : ''}</span>

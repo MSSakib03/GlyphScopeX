@@ -14,6 +14,10 @@ export const setTips = (on) => { const v = read(); write({ ...v, off: !on }); if
 export const tipsAgain = () => { const v = read(); write({ off: false, seen: [], ...(v.keep && { keep: v.keep }) }); };
 /** Whether a tip may be shown now: tips are on and this one was not seen here. */
 export const tipWaits = (id) => { const v = read(); return v.off !== true && !(v.seen || []).includes(id); };
+/** A phone that is touched: a card in the middle of it would lie on the letter and take the fingers meant for the canvas. */
+export const smallTouch = () => typeof window !== 'undefined' && window.innerWidth < 640 && !!window.matchMedia?.('(pointer: coarse)').matches;
+/** A line that only says something: touches go through it to what lies under it. */
+export const PASSING = { pointerEvents: 'none' };
 /**
  * Show a tip, when it was not seen yet. Every tip has the same place, so a new one takes the place of the last.
  * @param {string} id  @param {string} text  @param {{ label: string, run: () => void }} [act]  something to do about it
@@ -21,6 +25,8 @@ export const tipWaits = (id) => { const v = read(); return v.off !== true && !(v
  */
 export const tip = (id, text, act = null) => {
   if (!tipWaits(id)) return false; const v = read(); write({ ...v, seen: [...(v.seen || []), id].slice(-60) });
+  toast.dismiss('like'); // (never two at once: an offer about a stroke makes room)
+  if (!act && smallTouch()) { toast(text, { id: 'tip', duration: 5000, style: PASSING }); return true; } // (Help has the switch for all of them)
   const btn = 'min-h-10 font-semibold text-brand-600 dark:text-brand-300 hover:underline';
   toast(t => <span className="block text-sm"><span className="block">{text}</span><span className="flex flex-wrap gap-x-4">{act && <button type="button" className={btn} onClick={() => { toast.dismiss(t.id); act.run(); }}>{act.label}</button>}<button type="button" className={btn} onClick={() => toast.dismiss(t.id)}>Got it</button><button type="button" className="min-h-10 text-gray-500 dark:text-gray-400 hover:underline" onClick={() => { setTips(false); toast('No more tips. Help has the switch.', { id: 'tip-off' }); }}>No more tips</button></span></span>, { id: 'tip', duration: 12000 });
   return true;

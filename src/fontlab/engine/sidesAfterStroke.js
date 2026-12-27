@@ -22,7 +22,7 @@ import { inkBounds } from './project';
 import { setSpacing } from './edits';
 import { metaOf, setMeta, sourceOf } from './source';
 import { autoSides, spacingRef } from './autoSides';
-import { sideEdges, spacingZone } from './spacing';
+import { sideEdges, sideProfile, spacingZone } from './spacing';
 import { letterSides } from './pictureFit';
 import { headlineBand, LINED } from './headline';
 import { inkSpans } from './stems';
@@ -30,11 +30,12 @@ import { scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
 
 const r = Math.round;
+const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp));
 /** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
 export const LEAST_SIDE = 0.01;
 const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb', 'advance'].some(k => typeof m[k] === 'string' && m[k].trim()); };
-/** Whether a glyph's sides are someone's own doing: typed, dragged or linked. */
-export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || linked(g);
+/** Whether a glyph's sides are someone's own doing: typed, dragged, linked, or held with a padlock. */
+export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || !!metaOf(g).hold || linked(g);
 /** Mark glyphs as spaced by hand (after the sides were typed or dragged), or take the mark off again. */
 export const sidesByHand = (p, gids, by = true) => setMeta(p, gids, { sidesBy: by ? 'hand' : undefined });
 
@@ -71,6 +72,16 @@ export const headlineSides = (p, gid) => {
   return seen ? { left, right } : null;
 };
 
+/** A curve wants about two thirds of the white a stem wants: near its edge it is thin, and the corners above and below give white of their own. */
+export const ROUND_SHARE = 2 / 3;
+/**
+ * Whether a side is an upright stroke: ink at its very edge over most of the height it has. A bowl, or a slanting stroke,
+ * comes to its edge only in one place.
+ */
+export const isStraightSide = (p, gid, side) => {
+  const z = spacingZone(p); const prof = sideProfile(p, gid, z.bottom, z.top); const rows = (prof?.rows || []).filter(q => q.left !== null); if (rows.length < 4) return true; const tol = p.upm * 0.015;
+  return rows.filter(q => (side === 'l' ? q.left - prof.xMin : prof.xMax - q.right) <= tol).length >= rows.length * 0.55;
+};
 /**
  * The side bearings a freshly drawn glyph should have.
  * @returns {null | { lsb: number, rsb: number, advance: number, why: { left: string, right: string }, ref: number, settled: boolean }}
@@ -98,15 +109,15 @@ export const proposeSides = (p, gid) => {
   }
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
-  const head = headlineSides(p, gid); const why = {}; const side = (key, at) => {
+  const head = headlineSides(p, gid); const why = {}; let curved = false; const side = (key, at) => {
     if (head?.[at]) { why[at] = 'headline'; return 0; }
     // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
     if (shape) { why[at] = 'shape'; return Math.max(least, shape[key]); }
     // (a script with a headline has no white of its own in `letterSides`: an open side gets the white other scripts use)
-    why[at] = 'usual'; return head ? usual : letterSides(p, cp);
+    why[at] = 'usual'; if (head) return usual; const white = letterSides(p, cp); if (!white || !letterish(cp) || isStraightSide(p, gid, key === 'lsb' ? 'l' : 'r')) return white; curved = true; return r(white * ROUND_SHARE);
   };
   const lsb = side('lsb', 'left'); const rsb = side('rsb', 'right');
-  return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why, ref, settled: why.left !== 'usual' && why.right !== 'usual' };
+  return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why, ref, settled: why.left !== 'usual' && why.right !== 'usual', ...(curved && { curved }) };
 };
 
 /**
@@ -157,7 +168,7 @@ export const sidesSaid = (p, gid, proposal) => {
   const how = why.left === 'headline' && why.right === 'headline' ? '0 where the headline joins the next letter'
     : why.left === 'headline' || why.right === 'headline' ? `0 where the headline joins, the open side ${why.left === 'shape' || why.right === 'shape' ? `measured against ${refChar}` : 'with the usual white'}`
       : why.left === 'shape' ? `measured against ${refChar}`
-        : 'the usual white, until there is a letter to measure against';
+        : `the usual white${proposal.curved ? ', two thirds of it beside a curve' : ''}, until there is a letter to measure against`;
   const again = proposal.again ? `. ${proposal.again} earlier ${proposal.again === 1 ? 'letter is' : 'letters are'} spaced against it now` : '';
   return `Sides set: ${proposal.lsb} · ${proposal.rsb}, ${how}${again}`;
 };

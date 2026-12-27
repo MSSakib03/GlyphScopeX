@@ -3,20 +3,21 @@
 // other side, or free. A linked side follows its letter; a link that no longer works says so.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Link2, Search } from 'lucide-react';
+import { AlertTriangle, Link2, Lock, LockOpen, Search } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { inkBounds } from '../fontlab/engine/project';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { typingIn } from './commands';
+import { heldSides, holdSide } from '../fontlab/engine/holdSides';
 import { fieldCls } from './styles';
 import { glyphWord } from './glyphWords';
 import { useWindow } from './windowed';
 import { SIDE_NAME, brokenLinks, followersOf, linkChoices, linkedTo, refOf, setSideLink, setSideOfAll, setSideValue, sideRows, sidesOf } from './sideLinks';
 
 const ROW = 44;
-const chipCls = (on, bad) => cn('inline-flex items-center gap-1.5 min-h-8 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 px-2.5 rounded-full border text-xs font-medium whitespace-nowrap transition-colors',
+const chipCls = (on, bad) => cn('inline-flex items-center gap-1.5 min-h-8 max-md:min-h-10 max-md:min-w-10 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 justify-center px-2.5 rounded-full border text-xs font-medium whitespace-nowrap transition-colors',
   bad ? 'border-amber-400 text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40' : on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800');
 
 /** The glyph large, with its two sides marked. */
@@ -34,16 +35,17 @@ const SideDrawing = ({ project, gid, frame, className }) => {
 };
 
 /** One side of the picked glyph: its value and the chips. */
-const SideChoices = ({ project, gid, field, value, disabled, problem, onLink, onValue }) => {
+const SideChoices = ({ project, gid, field, value, disabled, problem, held, onHold, onLink, onValue }) => {
   const choices = useMemo(() => linkChoices(project, gid, field), [project, gid, field]);
   const step = (d) => <button key={d} type="button" disabled={disabled} aria-label={`${field === 'l' ? 'Left' : 'Right'} side: ${d > 0 ? `${d} more` : `${-d} less`}`} onClick={() => onValue(value + d)} className="h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 min-w-9 max-md:min-w-10 [@media(pointer:coarse)]:min-w-10 px-1.5 rounded-md border border-gray-200 dark:border-gray-700 text-xs font-medium tabular-nums text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40">{d > 0 ? `+${d}` : `−${-d}`}</button>;
   return (
     <div role="group" aria-label={field === 'l' ? 'Left side' : 'Right side'} className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-10 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
+        <span className="w-10 max-sm:w-8 text-xs font-semibold text-gray-800 dark:text-gray-100">{field === 'l' ? 'Left' : 'Right'}</span>
         {[-10, -1].map(step)}
-        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
+        <NumberField value={value} min={-32768} max={32767} disabled={disabled} onChange={onValue} ariaLabel={field === 'l' ? 'Left side bearing' : 'Right side bearing'} className="w-20 max-sm:w-14 shrink-0" inputClassName="!mt-0 text-center font-semibold max-md:h-10 [@media(pointer:coarse)]:h-10" />
         {[1, 10].map(step)}
+        <button type="button" disabled={disabled} aria-pressed={held} onClick={() => onHold(!held)} aria-label={`Hold the ${SIDE_NAME[field]}`} title={held ? 'Held: this white stays when the letter gets another shape, and the width follows. Press to let it go' : 'Hold this white: when the letter gets another shape it stays, and the width follows'} className={cn('h-8 w-9 max-md:h-10 max-md:w-10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 inline-flex items-center justify-center rounded-md border disabled:opacity-40', held ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{held ? <Lock size={14} /> : <LockOpen size={14} />}</button>
         {problem && <span role="alert" className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0" /> Broken link: {problem}</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -86,7 +88,7 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
         <div className="relative flex-1 min-w-[9rem] max-w-sm">
           <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a glyph: n, or a name" aria-label="Find a glyph" className={cn(fieldCls, 'pl-7')} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a glyph: n, or a name" aria-label="Find a glyph" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
         </div>
         <div role="group" aria-label="Which glyphs" className="flex gap-1">{FILTERS.map(([id, name]) => <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)} className={chipCls(only === id, false)}>{name}{id === 'linked' && linkedCount > 0 && <span className="text-[10px] tabular-nums opacity-80">{linkedCount}</span>}{id === 'broken' && broken.size > 0 && <span className="text-[10px] tabular-nums opacity-80">{broken.size}</span>}</button>)}</div>
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'glyph')}</span>
@@ -95,10 +97,10 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
         <div className="flex max-sm:flex-col gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40" role="group" aria-label="The glyph">
           <div className="sm:w-56 shrink-0 flex flex-col items-center">
             <SideDrawing project={project} gid={gid} frame={frame} className="w-full h-32 sm:h-40 text-gray-950 dark:text-white" />
-            <div className="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{glyphWord(project, g)}</span>{glyphWord(project, g) !== g.name && <span className="text-gray-500 dark:text-gray-400">{g.name}</span>}<span className="tabular-nums">width {Math.round(g.advance)}</span>{onOpenGlyph && <button type="button" onClick={() => onOpenGlyph(gid)} className="text-brand-700 dark:text-brand-300 hover:underline">Draw</button>}</div>
+            <div className="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="font-medium text-gray-900 dark:text-white">{glyphWord(project, g)}</span>{glyphWord(project, g) !== g.name && <span className="text-gray-500 dark:text-gray-400">{g.name}</span>}<span className="tabular-nums">width {Math.round(g.advance)}</span>{onOpenGlyph && <button type="button" onClick={() => onOpenGlyph(gid)} className="max-md:min-h-10 max-md:min-w-10 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 text-brand-700 dark:text-brand-300 hover:underline">Draw</button>}</div>
           </div>
           <div className="flex-1 min-w-0 space-y-3">
-            {['l', 'r'].map(f => <SideChoices key={f} project={project} gid={gid} field={f} value={ask?.field === f ? ask.v : f === 'l' ? now.lsb : now.rsb} disabled={!now.ink} problem={broken.get(gid)?.[f]} onLink={t => link(f, t)} onValue={v => value(f, v)} />)}
+            {['l', 'r'].map(f => <SideChoices key={f} project={project} gid={gid} field={f} value={ask?.field === f ? ask.v : f === 'l' ? now.lsb : now.rsb} disabled={!now.ink} problem={broken.get(gid)?.[f]} held={heldSides(g)[f]} onHold={on => apply(p => holdSide(p, [gid], f, on), `${on ? 'Held' : 'Let go'} the ${SIDE_NAME[f]} of ${glyphWord(project, g)}`)} onLink={t => link(f, t)} onValue={v => value(f, v)} />)}
             {ask?.to && (() => { const from = glyphWord(project, project.glyphs[ask.to.gid]); const me = glyphWord(project, g); const btn = 'min-h-8 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 px-3 rounded-md text-xs font-medium'; return (
               <div role="alert" className="rounded-lg border border-brand-300 dark:border-brand-800 bg-brand-50 dark:bg-brand-950/50 p-2.5 space-y-2">
                 <p className="text-xs text-gray-800 dark:text-gray-100">The {SIDE_NAME[ask.field]} of {me} follows {from}{ask.to.also > 0 && `, as ${plural(ask.to.also, 'other glyph', 'other glyphs')} do${ask.to.also === 1 ? 'es' : ''}`}. Which should be {ask.v}?</p>

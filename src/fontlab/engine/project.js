@@ -350,6 +350,11 @@ export const safeName = (n, i) => (n || `glyph${i}`).replace(/[^\x21-\x7E]/g, ''
  * @param {{ dropHinting?: boolean }} [opts]
  * @returns {ArrayBuffer}
  */
+// what a drawing becomes in the file, kept for as long as the drawing is there: a font is written again after every change,
+// and all but one or two of its glyphs are as they were
+const quadsFor = new WeakMap(); const made = new WeakMap(); // contours → quadratics; quadratics → { bounds, bytes, … }
+const quadsOf = (contours) => { let q = quadsFor.get(contours); if (!q) { q = toQuadratic(contours).filter(c => c.length); quadsFor.set(contours, q); made.set(q, {}); } return q; };
+
 /**
  * The font file for a project. `forStorage` keeps the person's rules apart (in a private table)
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
@@ -369,9 +374,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     return g;
   });
   // Outlines as quadratics
-  const quads = drawn.map(g => (g.components?.length ? null : toQuadratic(g.contours).filter(c => c.length)));
+  const quads = drawn.map(g => (g.components?.length ? null : quadsOf(g.contours)));
   const qProject = { glyphs: drawn.map((g, i) => (quads[i] ? { ...g, contours: quads[i] } : g)) };
-  const bounds = p.glyphs.map((_, i) => glyphBounds(qProject, i, cache));
+  const bounds = p.glyphs.map((_, i) => { if (!quads[i]) return glyphBounds(qProject, i, cache); const kept = made.get(quads[i]); if (!('bounds' in kept)) kept.bounds = glyphBounds(qProject, i, cache); return kept.bounds; });
 
   let maxPoints = 0; let maxContours = 0; let maxCPoints = 0; let maxCContours = 0; let maxElements = 0; let maxDepth = 0; let maxInstr = 0;
   // the program of a glyph of parts counts the points of all of them: it goes when a part lost its own by a redraw
@@ -396,7 +401,9 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     const contours = quads[i];
     maxPoints = Math.max(maxPoints, contours.reduce((s, c) => s + c.length, 0));
     maxContours = Math.max(maxContours, contours.length);
-    return b ? writeGlyph({ contours, components: [], instructions, overlap: g.overlap }, b) : new Uint8Array(0);
+    if (!b) return new Uint8Array(0); const kept = made.get(contours);
+    if (!kept.bytes || kept.instructions !== instructions || kept.overlap !== g.overlap) Object.assign(kept, { instructions, overlap: g.overlap, bytes: writeGlyph({ contours, components: [], instructions, overlap: g.overlap }, b) });
+    return kept.bytes;
   });
   const { glyf, loca, longFormat } = writeGlyfLoca(records);
 

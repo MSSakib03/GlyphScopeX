@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { CircleHelp, Compass, GraduationCap, Search, X } from 'lucide-react';
 import { setTips, tipsAgain, tipsOn } from './hints';
 import { startBasics } from './basicsStart';
+import ScriptHelp from './ScriptHelp';
 import { IconBtn, Kbd } from './ui';
 import { keyText, showKeys } from './commands';
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
@@ -22,7 +23,7 @@ const Rows = ({ rows }) => (
   </dl>
 );
 
-const HelpPanel = ({ page, tool, mode, onClose }) => {
+const HelpPanel = ({ page, tool, mode, onClose, project = null, current = null }) => {
   const drawing = page === 'text'; const [tips, setShown] = useState(tipsOn);
   const it = drawing ? (mode === 'draw' ? TOOLS.find(x => x.id === tool) : LINE_TOOLS.find(x => x.id === mode)) : PAGE_HELP[page];
   if (!it) return null;
@@ -42,6 +43,7 @@ const HelpPanel = ({ page, tool, mode, onClose }) => {
           <label className={more}><input type="checkbox" checked={tips} onChange={(e) => { setTips(e.target.checked); setShown(e.target.checked); }} className="rounded text-brand-600 accent-brand-600" />Tips while I work</label>
           {tips && <button type="button" className={more} onClick={() => { tipsAgain(); toast('The tips you have seen come again when they fit.', { id: 'tip-off' }); }}><CircleHelp size={14} aria-hidden="true" />Show me the tips again</button>}
         </div>
+        {project && <ScriptHelp project={project} current={drawing ? current : null} />}
         {drawing && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">With every tool</h3><Rows rows={EVERYWHERE.filter(([act]) => !it.how.some(row => row[0] === act))} /></div>}
       </div>
     </aside>

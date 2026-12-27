@@ -16,6 +16,7 @@ const model = (id) => SCRIPT_BY_ID[id]?.model;
 export const FORM_PAGES = [
   { id: 'shapes', label: 'Shared shapes', hint: 'Draw a shape once, set dots and marks on it', when: (p, id) => id === 'Arab' || familiesOf(p, id).length > 0 },
   { id: 'joining', label: 'Joining forms', hint: 'Alone, first, middle and last', when: (p, id) => ['arabic', 'mongolian'].includes(model(id)) && hasJoiningLetters(p) },
+  { id: 'cursive', label: 'Joined writing', hint: 'Letters that run into each other', when: (p, id) => ['Latn', 'Cyrl', 'Grek', 'Armn', 'Geor', 'Copt', 'Glag'].includes(id) },
   { id: 'clusters', label: 'Conjunct forms', hint: 'Half, below, reph and others', when: (p, id) => !!SCRIPT_BY_ID[id]?.virama },
   { id: 'syllables', label: 'Syllables', hint: 'Hangul built from jamo', when: (p, id) => id === 'Hang' },
   { id: 'compose', label: 'Characters from parts', hint: '明 = ⿰日月', when: (p, id) => id === 'Hani' },

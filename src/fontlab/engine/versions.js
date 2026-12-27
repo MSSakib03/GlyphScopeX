@@ -11,6 +11,8 @@ const r = Math.round;
 export const VERSION_KEYS = ['layers', 'live', 'masters', 'designed', 'headed', 'madeAs'];
 /** How many versions a glyph keeps: the oldest goes when one more is kept. */
 export const MAX_VERSIONS = 12;
+/** …and how many of those that were kept by themselves; how long the text of one may be, and of all of them in the font (characters). */
+export const MAX_AUTO = 3; export const AUTO_ONE = 24000; export const AUTO_ALL = 400000;
 
 const PLAIN = new Set(['x', 'y', 'on', 'cubic', 'smooth']);
 const isPoint = (q) => q && typeof q === 'object' && Number.isInteger(q.x) && Number.isInteger(q.y) && Object.keys(q).every(k => PLAIN.has(k)) && (q.on === true || q.on === false || q.on === undefined) && (q.cubic === undefined || typeof q.cubic === 'boolean') && (q.smooth === undefined || typeof q.smooth === 'boolean');
@@ -45,7 +47,7 @@ const stateOf = (g) => {
 const sameState = (a, b) => JSON.stringify([a.advance, a.contours, a.components || null, a.meta || null]) === JSON.stringify([b.advance, b.contours, b.components || null, b.meta || null]);
 
 /** The versions kept of a glyph, the newest first: [{ id, name, at, advance, contours, components, masters }] with the outlines as points. */
-export const versionsOf = (g) => (g?.meta?.versions || []).map(v => ({ id: v.id, name: v.name, at: v.at, advance: v.advance, contours: unsqueeze(v.contours), components: v.components || [], masters: v.meta?.masters ? unsqueeze(v.meta.masters) : null })).reverse();
+export const versionsOf = (g) => (g?.meta?.versions || []).map(v => ({ id: v.id, name: v.name, at: v.at, auto: !!v.auto, advance: v.advance, contours: unsqueeze(v.contours), components: v.components || [], masters: v.meta?.masters ? unsqueeze(v.meta.masters) : null })).reverse();
 /** How many versions a glyph has. */
 export const versionCount = (g) => g?.meta?.versions?.length || 0;
 /** A name nobody gave: "Version 3". */
@@ -69,11 +71,11 @@ export const keepVersion = (p, gid, name, { now = Date.now() } = {}) => {
   if (last && sameState(last, state)) return { project: p, why: 'same' };
   const ids = new Set(had.map(v => v.id)); let k = had.length + 1; while (ids.has(`v${k}`)) k++;
   const v = { id: `v${k}`, name: String(name || '').trim().slice(0, 60) || nextVersionName(g), at: r(now), ...state };
-  const list = [...had, v]; const gone = list.length > MAX_VERSIONS ? list.shift() : null;
+  const list = [...had, v]; const own = list.filter(x => !x.auto); const gone = own.length > MAX_VERSIONS ? own[0] : null; if (gone) list.splice(list.indexOf(gone), 1);
   return { project: withVersions(p, gid, list), id: v.id, ...(gone && { dropped: gone.name }) };
 };
 /** Give a version another name. */
-export const renameVersion = (p, gid, id, name) => { const clean = String(name || '').trim().slice(0, 60); const had = p.glyphs[gid]?.meta?.versions || []; if (!clean || !had.some(v => v.id === id && v.name !== clean)) return p; return withVersions(p, gid, had.map(v => (v.id === id ? { ...v, name: clean } : v))); };
+export const renameVersion = (p, gid, id, name) => { const clean = String(name || '').trim().slice(0, 60); const had = p.glyphs[gid]?.meta?.versions || []; if (!clean || !had.some(v => v.id === id && v.name !== clean)) return p; return withVersions(p, gid, had.map(v => (v.id === id ? { ...Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'auto')), name: clean } : v) /* (named, it is kept as any other) */)); };
 /** Take a version away (the glyph stays as it is). */
 export const dropVersion = (p, gid, id) => { const had = p.glyphs[gid]?.meta?.versions || []; if (!had.some(v => v.id === id)) return p; return withVersions(p, gid, had.filter(v => v.id !== id)); };
 /**
@@ -90,3 +92,24 @@ export const restoreVersion = (p, gid, id) => {
 };
 /** How a version differs from the glyph as it is: { points, contours, advance } (each: version minus now). */
 export const versionDiff = (g, v) => { const n = (cs) => cs.reduce((s, c) => s + c.length, 0); return { points: n(v.contours) - n(g.contours || []), contours: v.contours.length - (g.contours || []).length, advance: v.advance - g.advance }; };
+
+// --- kept by themselves --------------------------------------------------------------------------------------
+
+const sizeOf = (v) => (typeof v.size === 'number' ? v.size : JSON.stringify([v.contours, v.components || null, v.meta || null]).length);
+/**
+ * The state a letter was in when work on it began (`was`: the glyph as it stood then), kept by itself once it was changed. Few
+ * and small: MAX_AUTO of a letter, the oldest makes room; a very large drawing is not kept; when all of them in the font grow past
+ * AUTO_ALL the oldest go. What was kept under a name is never touched. The same project when there is nothing to keep.
+ */
+export const keepAuto = (p, gid, was, { now = Date.now() } = {}) => {
+  const g = p.glyphs[gid]; if (!g || g.removed || !was || (!was.contours?.length && !was.components?.length)) return p;
+  const state = stateOf(was); if (sameState(state, stateOf(g))) return p; // (nothing was changed after all)
+  const had = g.meta?.versions || []; if (had.some(v => sameState(v, state))) return p;
+  const size = sizeOf(state); if (size > AUTO_ONE) return p;
+  const ids = new Set(had.map(v => v.id)); let k = had.length + 1; while (ids.has(`v${k}`)) k++;
+  const list = [...had, { id: `v${k}`, name: 'Before you went on', auto: true, at: r(now), ...state }]; const autos = list.filter(v => v.auto);
+  let q = withVersions(p, gid, autos.length > MAX_AUTO ? list.filter(v => v !== autos[0]) : list);
+  const all = q.glyphs.flatMap((x, i) => (x.removed ? [] : (x.meta?.versions || []).filter(v => v.auto).map(v => ({ i, id: v.id, at: v.at, size: sizeOf(v) })))); let sum = all.reduce((s, v) => s + v.size, 0);
+  if (sum > AUTO_ALL) all.sort((a, b) => a.at - b.at).some((v) => { if (v.i === gid && v.at === r(now)) return false; q = dropVersion(q, v.i, v.id); sum -= v.size; return sum <= AUTO_ALL; });
+  return q;
+};

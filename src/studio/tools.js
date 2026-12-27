@@ -46,7 +46,7 @@ export const useTakesFocus = () => {
 /** Every tool, with the short name the pill shows and FontLab's keys. */
 export const TOOLS = [
   { id: 'points', name: 'Contour', label: 'Contour: nodes and handles', icon: Spline, keys: 'A', group: 'pick', about: 'Change the shape point by point.',
-    how: [['Click a point', 'select it'], ['Drag', 'move points, handles or a stretch of outline'], ['Shift-click', 'add to the selection'], ['Alt-click a line', 'bend it into a curve'], ['Double-click a point', 'corner ↔ smooth'], ['Alt-drag on empty space', 'lasso'], ['Arrows', 'nudge by 1, Shift 10, Ctrl 100']] },
+    how: [['Click a point', 'select it'], ['Drag', 'move points, handles or a stretch of outline'], ['Shift-click', 'add to the selection'], ['Alt-click a line', 'bend it into a curve'], ['Ctrl-drag a curve', 'rounder or squarer: both its handles longer or shorter'], ['Ctrl while dragging', 'no snapping'], ['Double-click a point', 'corner ↔ smooth'], ['Alt-drag on empty space', 'lasso'], ['Arrows', 'nudge by 1, Shift 10, Ctrl 100']] },
   { id: 'select', name: 'Element', label: 'Element: whole shapes, resize and turn', icon: MousePointer2, keys: 'V', group: 'pick', about: 'Move, resize and turn whole shapes.',
     how: [['Click a shape', 'select it'], ['Drag a handle', 'resize; Shift keeps proportions, Alt from the centre'], ['Drag outside a corner', 'turn; Shift for 15° steps'], ['Click another letter', 'go to it']] },
   { id: 'stem', name: 'Stem', label: 'Stem: make strokes thicker, thinner or move them', icon: UnfoldHorizontal, keys: 'G', group: 'pick', about: 'Finds the strokes in the outline. Fix a stroke that is too thin, or make a letter bolder, without touching points.',

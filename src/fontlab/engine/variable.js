@@ -326,7 +326,7 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
  * @param {boolean} [spec.layout]  vary kerning and mark positions between masters (default true)
  * @returns {{ project, report }}  report.hinting: the default master had hinting, which was left out
  */
-export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null }) => {
+export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null, layoutAt = null }) => {
   const base = masters[defaultIndex];
   const projects = masters.map(p => atUpm(p, base.upm));
   const tags = axes.map(a => a.tag);
@@ -401,7 +401,9 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
   // kerning and mark positions per master
   report.layout = { kerning: 0, anchors: 0, skipped: [] };
   if (layout && projects.length > 1) {
-    const lay = buildVariableLayout(layouts || projects, defaultIndex, model, tags, new Set(base.glyphs.filter((g, i) => !report.matches[i]).map(g => g.name)));
+    // (`layoutAt`: only these masters have kerning and marks of their own to say; the others lie between them)
+    const at = layoutAt || projects.map((_, i) => i); const some = (l) => at.map(i => l[i]);
+    const lay = buildVariableLayout(some(layouts || projects), at.indexOf(defaultIndex), layoutAt ? new VariationModel(some(norm), tags) : model, tags, new Set(base.glyphs.filter((g, i) => !report.matches[i]).map(g => g.name)));
     if (lay.GPOS) raw.GPOS = lay.GPOS;
     if (lay.GDEF) raw.GDEF = lay.GDEF;
     report.layout = lay.report;

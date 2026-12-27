@@ -48,8 +48,9 @@ const Mark = ({ cursor, across }) => {
   return across ? <line x1={c.sx} x2={c.sx} y1={0} y2={RULER} className="stroke-brand-500" strokeWidth={1} /> : <line y1={c.sy} y2={c.sy} x1={0} x2={RULER} className="stroke-brand-500" strokeWidth={1} />;
 };
 
-const Rulers = ({ view, size, at, cursor, onGuide }) => {
-  const t = useT();
+const still = { get: () => null, subscribe: () => () => {} };
+const Rulers = ({ view: drawn, moving = still, size, at, cursor, onGuide }) => {
+  const t = useT(); const view = useLive(moving) || drawn; // (while the page is carried along only the rulers are drawn again)
   const [drag, setDrag] = useState(null); // { axis: 'x'|'y', px }
   const { s, ox, oy } = view;
   const zx = at?.x || 0; const zy = at?.y || 0;

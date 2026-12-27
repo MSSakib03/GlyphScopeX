@@ -19,6 +19,7 @@ import { fieldCls } from './styles';
 import { glyphWord } from './glyphWords';
 import { sampleFor, writerOf } from './proofTexts';
 import { lacksIn } from './wordBank';
+import WhiteBubbles from './WhiteBubbles';
 
 const finger = 'max-md:h-10 [@media(pointer:coarse)]:h-10';
 const stepCls = `h-8 w-9 ${finger} max-md:w-10 [@media(pointer:coarse)]:w-10 shrink-0 rounded-md border border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-gray-800 disabled:opacity-40`;
@@ -79,6 +80,7 @@ const RhythmPage = ({ project, apply, compiled = null, onOpenGlyph = null }) => 
   const trial = useCompiledFont(got ? got.project : null, 60); const nowFont = useCompiledFont(compiled?.family ? null : project, 60);
   const base = compiled?.family || nowFont.family; const family = before || !got ? base : trial.family || base;
   const reset = () => { setTight(100); setLetters(0); setWord(null); };
+  const [said, setSaid] = useState('');
   const many = (sourceOf(project).masters || []).length;
   const take = () => {
     const said = [tight !== 100 && `${tight}% white`, letters && `${letters > 0 ? '+' : '−'}${Math.abs(letters)} between letters`, word !== null && word !== space && `space ${word}`].filter(Boolean).join(', ');
@@ -120,6 +122,12 @@ const RhythmPage = ({ project, apply, compiled = null, onOpenGlyph = null }) => 
           <Button size="sm" onClick={again} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10">Space {stale.length === 1 ? 'it' : 'them'} again</Button>
         </section>
       )}
+      <section className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-2" aria-label="The white between the letters of this line">
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">The white between the letters</h3>
+        <p className="text-xs text-gray-600 dark:text-gray-400">Each bubble is the white between two letters of the line above, with how many per cent more or less than usual it holds. Drag one sideways to change it: both letters give half, in every word.</p>
+        <WhiteBubbles project={project} apply={apply} line={[...line].slice(0, 24).join('')} onSay={setSaid} />
+        {said && <p role="status" className="text-xs text-gray-700 dark:text-gray-200">{said}</p>}
+      </section>
       <Greys project={project} onOpenGlyph={onOpenGlyph} />
     </div></div>
   );

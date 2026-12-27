@@ -8,17 +8,22 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
 import { loadPathOps } from '../fontlab/engine/pathops';
+import { verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
 import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
 import PracticePage from './PracticePage';
+import DrawTwice from './DrawTwice';
+import CellsPage from './CellsPage';
 import WallPage from './WallPage';
+import TidyWord from './TidyWord';
 import AlternatesPage from './AlternatesPage';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
+import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
 import { ORNAMENTS, addOrnaments, drawOrnament, ornamentGid } from '../fontlab/engine/ornaments';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
@@ -49,6 +54,7 @@ const PAGES = [
   { id: 'ornaments', label: 'Ornaments', hint: 'Flowers, dividers, frames, swashes' },
   { id: 'poster', label: 'Poster', hint: 'A picture that shows the font' },
   { id: 'proof', label: 'Proof', hint: 'Sizes, a paragraph, beside another font' },
+  { id: 'cells', label: 'A page of cells', hint: 'A template to fill on the screen' },
   { id: 'practice', label: 'Practice', hint: 'Warm-up strokes, sheets to print' },
 ];
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
@@ -133,7 +139,7 @@ const Words = ({ project, apply, gridNames, onOpen, family, sample }) => {
 
 const JOIN_NAMES = { joined: 'Joined letters (Arabic and others)', latin: 'Small letters of a script hand', headline: 'Letters under one headline' };
 const Joins = ({ project, apply, onOpen, family }) => {
-  const t = useT(); const groups = useMemo(() => joinGroups(project), [project]); const has = Object.keys(JOIN_NAMES).filter(k => groups[k].length > 2); const [pick, setPick] = useState(null); const group = has.includes(pick) ? pick : has[0]; const res = useMemo(() => (group ? checkJoins(project, group) : null), [project, group]); const [drop, setDrop] = useState(40); const curs = hasCurs(project);
+  const t = useT(); const groups = useMemo(() => joinGroups(project), [project]); const has = Object.keys(JOIN_NAMES).filter(k => groups[k].length > 2); const [pick, setPick] = useState(null); const group = has.includes(pick) ? pick : has[0]; const res = useMemo(() => (group ? checkJoins(project, group) : null), [project, group]); const [drop, setDrop] = useState(40); const curs = hasCurs(project); const high = heightKernOf(project);
   const say = { gap: () => t('does not reach the side'), height: v => `${Math.abs(v)} ${v > 0 ? t('too high') : t('too low')}`, weight: v => `${Math.abs(v)} ${v > 0 ? t('too thick') : t('too thin')}`, angle: v => `${Math.abs(v)}° ${t('off the usual angle')}` };
   if (!group) return <Card title={t('Joins')} text={t('Draw a few letters that join first.')} />;
   const fix = () => runTool(apply, p => fixJoins(p, group), 'Made the joins meet', r => toast.success(`${plural(r.fixed, 'join')} corrected`, { id: 'design' }));
@@ -151,6 +157,10 @@ const Joins = ({ project, apply, onOpen, family }) => {
           <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, cursFromDrawings, 'Set joining points', r => toast.success(`${plural(r.count, 'glyph')} joined at their own points`, { id: 'design' }))}>{t('Join them where I drew the ends')}</Button>{curs && <Button size="sm" variant="ghost" onClick={() => apply(p => setCurs(p, p.glyphs.flatMap((g, i) => (g.meta?.curs ? [i] : [])), null), 'Removed joining points')}>{t('Back to one line')}</Button>}</div>
           <Range label={t('Step for each letter')} value={drop} min={5} max={200} onChange={setDrop} /><Button size="sm" variant="ghost" onClick={() => apply(p => cascade(p, drop).project, 'Letters step down')}>{t('Bend the ends so the letters step down')}</Button>
           <Sample project={project} family={family} start="بستهنسمبسم" rtl />
+          <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" data-height-kern><p className="text-xs text-gray-600 dark:text-gray-400">{t('A long group begins high above the line, so the letter before it can come nearer than beside a short one. This measures how near, for groups of two, three, and four or more letters.')}</p>
+            <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, p => measureHeightKern(p, verticalFrame(p)), 'Kerned by height', r => (r.rows.length ? toast.success(`${plural(r.rows.length, 'letter')} kerned by height`, { id: 'design' }) : toast(r.step ? t('No pair wants it: the letters stand evenly at every height.') : t('The letters do not step down yet. Join them where you drew the ends first.'), { id: 'design' })))}>{high ? t('Measure the heights again') : t('Kern by height')}</Button>{high && <Button size="sm" variant="ghost" onClick={() => apply(p => setHeightKern(p, null), 'Removed kerning by height')}>{t('Take it out')}</Button>}</div>
+            {high && <table className="w-full max-w-md text-xs"><thead><tr className="text-left text-gray-500 dark:text-gray-400"><th className="py-1 font-medium">{t('After')}</th>{HEIGHT_GROUPS.map(n => <th key={n} className="py-1 font-medium">{t(n)}</th>)}</tr></thead><tbody>{high.rows.slice(0, 24).map(x => <tr key={x.left} className="border-t border-gray-100 dark:border-gray-800 text-gray-800 dark:text-gray-100"><td className="py-1">{x.left}</td>{x.by.map((v, i) => <td key={i} className="py-1 tabular-nums">{v}</td>)}</tr>)}</tbody></table>}
+          </div>
         </Card>
       )}
     </>
@@ -184,11 +194,11 @@ const LookOver = ({ project, apply, onOpen, gridNames, onShow }) => {
   };
   const stale = res && res.at !== project;
   return (
-    <Card title={t('Look over the letters')} text={t('Four things a trained eye looks for. They are hints, not faults: a design may want any of them.')}>
+    <Card title={t('Look over the letters')} text={t('Five things a trained eye looks for. They are hints, not faults: a design may want any of them.')}>
       <Which {...{ gridNames, only, setOnly }} /><Button size="sm" disabled={busy !== null || !gids.length} onClick={go}>{busy !== null ? `${t('Looking…')} ${Math.round(busy * 100)}%` : res ? t('Look again') : t('Look them over')}</Button>
       {stale && <p className="text-xs text-amber-700 dark:text-amber-300">{t('The font changed since. Look again to see how it is now.')}</p>}
       {res && OPTICAL_KINDS.map((k) => { const rows = res.rows.filter(x => x.kind === k.id).sort((a, b) => Math.abs(b.by) - Math.abs(a.by)); return <div key={k.id} className="pt-2 border-t border-gray-100 dark:border-gray-800"><div className="flex items-center gap-2 text-xs"><span className="font-semibold text-gray-800 dark:text-gray-100">{t(k.name)}</span><span className="text-gray-500 dark:text-gray-400">{rows.length || t('none')}</span>{rows.length > 0 && <button type="button" onClick={() => onShow(rows.map(x => x.gid))} className="text-brand-700 dark:text-brand-300 hover:underline">{t('Show in the font table')}</button>}{k.fix && rows.length > 0 && !stale && <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => { apply(p => fixOvershoot(p, rows).project, 'Round letters pass the line'); toast.success(`${plural(rows.length, 'curve')} moved`, { id: 'design' }); }}>{t(k.fix)}</button>}</div><p className="text-[11px] text-gray-500 dark:text-gray-400">{t(k.about)}</p>
-        <div className="mt-1.5 flex flex-wrap gap-1">{rows.slice(0, 60).map((x, i) => { const g = project.glyphs[x.gid]; return <button key={i} type="button" title={`${g.name}: ${x.by}${k.id === 'dark' ? '%' : ' units'}`} onClick={() => onOpen(g.name)} className="min-w-8 h-8 px-1.5 rounded border border-gray-200 dark:border-gray-700 text-base text-gray-900 dark:text-gray-100 hover:border-brand-500">{g.unicodes[0] ? String.fromCodePoint(g.unicodes[0]) : g.name}</button>; })}</div></div>; })}
+        <div className="mt-1.5 flex flex-wrap gap-1">{rows.slice(0, 60).map((x, i) => { const g = project.glyphs[x.gid]; return <button key={i} type="button" title={`${g.name}: ${x.by}${['dark', 'stress'].includes(k.id) ? '%' : ' units'}`} onClick={() => onOpen(g.name)} className="min-w-8 h-8 px-1.5 rounded border border-gray-200 dark:border-gray-700 text-base text-gray-900 dark:text-gray-100 hover:border-brand-500">{g.unicodes[0] ? String.fromCodePoint(g.unicodes[0]) : g.name}</button>; })}</div></div>; })}
     </Card>
   );
 };
@@ -246,14 +256,14 @@ const DesignTab = ({ project, apply, compiled, tab, setTab, gridNames = [], onOp
   const onOpen = (n) => { const gid = project.glyphs.findIndex(g => g.name === n && !g.removed); if (gid >= 0) onOpenGlyph(gid); }; const shared = { project, apply, ready, sample, family: compiled.family, buffer: compiled.buffer, gridNames, onOpen };
   const empty = !project.glyphs.some((g, i) => i && !g.removed && g.contours?.length);
   return (
-    <div className="h-full flex min-h-0">
+    <div className="touch-40 h-full flex min-h-0">
       <nav aria-label={t('Design tools')} className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block"><PageWhat page="design" className="mb-1" />{pages.map(p => <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined} className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}><span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span><span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span></button>)}</nav>
       <KeptScroll key={page} id={`design ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4"><PageWhat page="design" className="sm:hidden mb-1 -ml-2" /><select value={page} onChange={e => setTab({ page: e.target.value })} aria-label={t('Design tools')} className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>{pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select>
         <div className={cn('space-y-4', page === 'designs' ? 'max-w-[110rem]' : 'max-w-4xl')}>
-          {page === 'designs' ? <DesignsPage buffer={compiled.buffer} project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : page === 'practice' ? <PracticePage project={project} buffer={compiled.buffer} ready={ready} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
-            {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
+          {page === 'designs' ? <DesignsPage buffer={compiled.buffer} project={project} apply={apply} ready={ready} pages={pages} onPage={id => setTab({ page: id })} /> : page === 'cells' ? <CellsPage project={project} apply={apply} ready={ready} onOpen={i => onOpen(project.glyphs[i].name)} /> : page === 'practice' ? <PracticePage project={project} buffer={compiled.buffer} ready={ready} /> : empty && page !== 'ornaments' ? <Card title={t('Draw a few letters first')} text={t('These tools work on the letters you drew.')}><Button size="sm" onClick={() => onOpenGlyph(Math.max(1, project.glyphs.findIndex(g => g.unicodes.some(cp => /\p{L}/u.test(String.fromCodePoint(cp))))))}><PenTool size={14} /> {t('Draw')}</Button></Card> : <>
+            {page === 'headline' && <><HeadlineBars project={project} apply={apply} /><Headline {...shared} /></>}{page === 'signs' && <Signs {...shared} />}{page === 'forms' && <DrawTwice project={project} apply={apply} family={compiled.family} ready={ready} onOpen={onOpenGlyph} />}{page === 'forms' && <Forms {...shared} />}{page === 'words' && <Words {...shared} />}{page === 'joins' && <Joins {...shared} />}{page === 'kashida' && <Kashida {...shared} />}
             {page === 'sets' && <AlternatesPage project={project} apply={apply} family={compiled.family} onOpenGlyph={onOpenGlyph} />}
-            {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}
+            {page === 'wall' && <WallPage project={project} apply={apply} onOpenGlyph={onOpenGlyph} />}{page === 'wall' && <TidyWord project={project} apply={apply} />}
             {page === 'optical' && <LookOver {...shared} onShow={onShowGlyphs} />}{page === 'axes' && <Axes {...shared} onOpenMasters={onOpenMasters} />}{page === 'ornaments' && <Ornaments {...shared} />}{page === 'poster' && <Poster {...shared} name={name} />}{page === 'proof' && <ProofPage project={project} family={compiled.family} />}
           </>}
         </div></KeptScroll>

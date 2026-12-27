@@ -6,6 +6,7 @@
 // lengths are in stem widths, so an end fits any stem and never makes a letter taller.
 
 import { inkSpans } from './stems';
+import { cornerPoints } from './corners';
 
 const r = Math.round;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -45,7 +46,9 @@ const endFrom = (contours) => {
 /** Put ends on a contour. `ends`: [{ i: index of A, end: id or 'glyph:name', size %, flip }]. */
 export const putEnds = (contour, ends, shapeOf = () => []) => {
   const n = contour.length; const put = new Map(); const skip = new Set();
-  ends.forEach(({ i, end, size = 100, flip }) => {
+  ends.filter(e => e.corner).forEach((e) => { const made = cornerPoints(contour, e, shapeOf); if (made) put.set(e.i, made); });
+  ends.forEach(({ i, end, size = 100, flip, corner }) => {
+    if (corner) return;
     const j = (i + 1) % n; const A = contour[i]; const B = contour[j]; const before = contour[(i - 1 + n) % n]; const after = contour[(j + 1) % n];
     if (!A?.on || !B?.on) return;
     let path = String(end).startsWith('glyph:') ? endFrom(shapeOf(end.slice(6))) : ENDS.find(e => e.id === end)?.path;

@@ -62,11 +62,17 @@ import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { VIEW_AIDS, aidOn } from './viewAids';
-import { HANDS, readHands } from './hands';
+import { keepAuto } from '../fontlab/engine/versions';
+import { HANDS, pillOn, readHands } from './hands';
+import TouchTips from './TouchTips';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
+import PhoneWords from './PhoneWords';
+import RefCard from './RefCard';
+import { openRefCard } from './refPicture';
+import LikeHint from './LikeHint';
 import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
 import { MastersPanel } from './ElementsPanel';
 import LayersPanel from './LayersPanel';
@@ -267,6 +273,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     setPointSel(new Set(doc.restore.points || []));
   }, [doc.restore]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new letter that is left gets its side bearings (once; never one whose sides were set by hand)
+  // a letter that is changed keeps the state one began from, by itself (versions.js `keepAuto`): when it is left, and every ten minutes of work on it
+  const began = useRef(null);
+  useEffect(() => {
+    began.current = current !== null && docRef.current ? { gid: current, g: docRef.current.project.glyphs[current] } : null;
+    const look = () => { const b = began.current; const now = b && docRef.current && docRef.current.seat === seat ? docRef.current.project.glyphs[b.gid] : null; if (!now || now.removed || now.name !== b.g?.name || (now.contours === b.g.contours && now.components === b.g.components)) return; began.current = { gid: b.gid, g: now }; apply((p) => keepAuto(p, b.gid, b.g), 'Kept a version', { record: false }); };
+    const t = setInterval(look, 600000); return () => { clearInterval(t); look(); };
+  }, [current, seat]); // eslint-disable-line react-hooks/exhaustive-deps
   const leftFrom = useRef(current);
   useEffect(() => {
     const was = leftFrom.current; leftFrom.current = current;
@@ -575,7 +588,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         const own = shown.glyphs[current].contours;
         const cs = drawing && pointSel.size && !g.components?.length ? contoursOfSelection(own, pointSel).map(i => own[i]) : resolveContours(shown, current);
         if (!cs.length) { toast('The glyph has no contours yet', { id: 'copy' }); return; }
-        setCopied({ kind: 'contours', contours: cs, upm: project.upm }); toast(`Copied ${plural(cs.length, 'contour')}`, { id: 'copy' });
+        setCopied({ kind: 'contours', contours: cs, upm: project.upm, from: `${docKey}:${current}` }); toast(`Copied ${plural(cs.length, 'contour')}`, { id: 'copy' });
+      }, noRepeat: true },
+      { id: 'cut', label: 'Cut', keys: 'Ctrl+X', hint: 'The chosen shapes go to the clipboard; Paste puts them back in the same place, here or in another letter', when: () => (onFontTab ? 'Works on shapes while drawing a letter' : !g ? noGlyph : drawing && pointSel.size && !g.components?.length ? true : 'Select a shape first'), run: () => {
+        const own = shown.glyphs[current].contours; const those = contoursOfSelection(own, pointSel); if (!those.length) return; const gone = new Set(those.map(i => own[i]));
+        navigator.clipboard?.writeText(shownName(g)).catch(() => {}); setCopied({ kind: 'contours', contours: those.map(i => own[i]), upm: project.upm, from: `${docKey}:${current}` });
+        editContours(cs => cs.filter(c => !gone.has(c)), `Cut ${plural(those.length, 'shape')}`); setPointSel(new Set());
       }, noRepeat: true },
       { id: 'paste', label: 'Paste', keys: 'Ctrl+V', when: () => (!getCopied() ? 'Copy something first' : targets().length ? true : onFontTab ? 'Select glyphs' : noGlyph), run: () => {
         const c = getCopied();
@@ -588,7 +606,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           return;
         }
         if (current === null) return;
-        let n0 = 0; let done; const put = fitPasted(project, current, c); // (what would land beside the letter, or in another size, is brought in)
+        let n0 = 0; let done; const put = c.from === `${docKey}:${current}` ? c : fitPasted(project, current, c); // (in the letter it came from: the very same place. In another, what would land beside the letter, or in another size, is brought in)
         if (put.moved || put.scaled) toast(put.scaled ? 'The shape was far from the size of a letter: it is fitted to this one.' : 'The shape stood outside this letter: it is brought in.', { id: 'paste-fit' });
         if (plainNow) { if (refuseLayer()) return; done = applySeen((p) => { const res = pasteContours(p, current, put); n0 = res.from; return res.project; }, 'Pasted contours'); } else { n0 = addShapes(copiedFor(project, put), 'Pasted contours'); done = n0 !== -1; } // (into the layer in hand)
         if (done && drawing && n0 >= 0) setPointSel(new Set(c.contours.flatMap((cc, i) => cc.map((_, pi) => `${n0 + i}:${pi}`))));
@@ -606,6 +624,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         // the points go, the curve stays: the two stretches beside a point become one that runs as they did
         editContours(cs => removePoints(cs, pointSel).contours, 'Deleted points', { none: 'These points hold the shape: a shape keeps two points, one of straight lines three.' }); setPointSel(new Set());
       } },
+      { id: 'deselect', label: 'Deselect', keys: 'Ctrl+Shift+A', when: () => ((onFontTab ? gridSel.size : pointSel.size) ? true : 'Nothing is selected'), run: () => { if (onFontTab) setGridSelState(new Set()); else setPointSel(new Set()); }, noRepeat: true },
       { id: 'select-all', label: 'Select all', keys: 'Ctrl+A', when: () => (onFontTab ? true : !g || tab.type !== 'text' ? noGlyph : drawing ? true : 'Works in Draw mode'), run: () => { if (onFontTab) setGridSelState(new Set(listedRef.current)); else setPointSel(keysIn(shown.glyphs[current].contours, pickSet(shown.glyphs[current]))); }, noRepeat: true },
     ]);
     add('glyph', [
@@ -692,8 +711,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
       { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
+      { id: 'show-layers', label: 'Layers of this glyph', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('layers'); patchUi({ inspector: true, full: false }); }, noRepeat: true },
       { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
+      { id: 'ref-card', label: 'Reference picture beside the letter', names: ['Reference card', 'Picture to look at'], hint: 'A card with a picture to look at while you draw; it can be laid pale under the letter', run: () => openRefCard() },
       { id: 'pictures', label: 'Letters from pictures…', keys: 'Alt+U', hint: `Photos of letters drawn on paper, one in each; named ${pictureNameFor(project)} they find their glyphs`, run: () => openPictures([]) },
       { id: 'conjuncts', label: 'Build conjuncts from letters…', keys: 'Alt+J', hint: 'Both letters on screen: place, resize and cut them', when: () => (hasClusters ? true : 'No letters that join through a virama'), run: () => openConjunct(g?.meta?.conjunct?.text) },
       { id: 'trace-image', label: 'Trace the picture', hint: 'Its dark parts become contours', when: () => (pictureInHand(g, picPick)?.src ? true : 'Place a picture first'), run: () => tracePictureNow() },
@@ -810,6 +831,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'hands', label: 'Pen, fingers and hands…', names: ['Pen, fingers and hands'], hint: 'Taps of two and three fingers, whether a finger draws beside a pen, the button of the pen, left-handed, a pad to try your pen', run: () => setDialog('hands'), noRepeat: true },
       // (the aids of viewAids.js, by the same names as under View in the toolbar and beside the canvas)
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
+      { id: 'show-pill', label: 'Buttons beside a selection', hint: 'Copy, flip, cut and delete next to what is chosen on the canvas', checked: pillOn(ui.display), run: () => patchUi(u => ({ display: { ...u.display, pill: !pillOn(u.display) } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
@@ -1011,6 +1033,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   return (
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
+      <TouchTips />
       {/* title bar */}
       <div className="touch-40 flex flex-wrap items-center gap-x-1 max-sm:gap-x-0 px-1.5 py-1 min-h-10 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <IconBtn icon={House} label="All projects" onClick={onHome} />
@@ -1071,10 +1094,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
+          {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
+          {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
           {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
-        {ui.help && <HelpPanel page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
+        {ui.help && <HelpPanel project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
         {!full && ui.inspector && ['font', 'text'].includes(tab.type) && (
           <aside data-side-panel={phone ? (sideTall ? 'tall' : 'sheet') : 'side'} aria-label="Inspector" className={cn('shrink-0 bg-white dark:bg-gray-900 flex flex-col', phone
             // on a phone the panels are a sheet under the letter, which keeps the room above it; "Taller" gives them the whole view, with the way back in the same place
@@ -1109,6 +1134,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
 
       {/* status bar */}
+      {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText })), ...Object.entries(PAGE_TABS).filter(([type]) => type !== 'conjunct' || hasClusters).map(([type, p]) => ({ id: type, label: p.label, icon: p.icon }))].map(p => ({ ...p, on: tab.type === p.id }))}

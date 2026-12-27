@@ -29,8 +29,8 @@ describe('side bearings proposed after a stroke', () => {
 
   it('with nothing to measure against, a letter gets the usual white of its script, and says it is not settled', () => {
     const p = setOutline(latin, at(latin, 'o'), { contours: O }); const got = proposeSides(p, at(p, 'o'));
-    expect(got).toMatchObject({ lsb: letterSides(p, 111), rsb: letterSides(p, 111), why: { left: 'usual', right: 'usual' }, ref: at(p, 'o'), settled: false });
-    expect(got.lsb).toBe(60); expect(got.advance).toBe(60 + 460 + 60);
+    const two = Math.round(letterSides(p, 111) * 2 / 3); expect(got).toMatchObject({ lsb: two, rsb: two, curved: true, why: { left: 'usual', right: 'usual' }, ref: at(p, 'o'), settled: false });
+    expect(got.lsb).toBe(40); expect(got.advance).toBe(40 + 460 + 40); // a curve gets two thirds of a stem's 60
     // the reference letter itself is never measured against itself
     const q = setOutline(latin, at(latin, 'n'), { contours: N }); expect(proposeSides(q, at(q, 'n')).why).toEqual({ left: 'usual', right: 'usual' });
   });
