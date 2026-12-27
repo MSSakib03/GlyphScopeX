@@ -67,6 +67,7 @@ import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
 import OneMessage from './OneMessage';
+import SideDock from './SideDock';
 import HeldHint from './HeldHint';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
@@ -252,8 +253,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const inFront = currentOf(ui); const current = inFront !== null && inFront !== undefined && project.glyphs[inFront] && !project.glyphs[inFront].removed ? inFront : null;
   const tab = ui.tabs.find(t => t.id === ui.active) || ui.tabs[1];
   // the problems belong to the view they were opened over: they close when another tab is shown, where they would cover half of it
-  if (problemsAt === true) setProblemsOpen(tab.id); else if (problemsAt && problemsAt !== tab.id) setProblemsOpen(false);
-  const problemsOpen = !!problemsAt && (problemsAt === true || problemsAt === tab.id);
+  const problemsFor = tab.type === 'text' ? `${tab.id}:${current}` : tab.id; // (another letter in the same tab is another view)
+  if (problemsAt === true) setProblemsOpen(problemsFor); else if (problemsAt && problemsAt !== problemsFor) setProblemsOpen(false);
+  const problemsOpen = !!problemsAt && (problemsAt === true || problemsAt === problemsFor);
   const onFontTab = tab.type === 'font';
   // A pan or a zoom changes nothing but a tab's `view`: the commands, the menus and the panels beside the canvas are not made again for it
   const calm = useRef({ ui, tab });
@@ -1121,7 +1123,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{body}</div></main>
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && !problemsOpen && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1143,9 +1145,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         )}
       </div>
 
-      {/* problems drawer */}
-      {problemsOpen && (
-        <div role="region" aria-label="Problems" className="h-[30vh] min-h-[200px] shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col">
+      {/* the problems: over the panel at the right, so the letter or the glyphs stay in sight; without one, a drawer at the foot */}
+      {problemsOpen && <SideDock>{(beside) => (
+        <div role="region" aria-label="Problems" data-problems={beside ? 'side' : 'foot'} className={cn('bg-white dark:bg-gray-900 flex flex-col', beside ? 'flex-1 min-h-0' : 'h-[30vh] min-h-[200px] shrink-0 border-t border-gray-200 dark:border-gray-800')}>
           <div className="flex items-center gap-2 px-3 h-9 border-b border-gray-100 dark:border-gray-800">
             <AlertTriangle size={14} className="text-amber-700 dark:text-amber-400" /><span className="text-xs font-semibold text-gray-800 dark:text-gray-100">Problems</span>
             <div className="flex-1" /><IconBtn icon={X} label="Close" onClick={() => setProblemsOpen(false)} className="w-7 h-7" size={14} />
@@ -1156,7 +1158,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             </Suspense>
           </div>
         </div>
-      )}
+      )}</SideDock>}
 
       {/* status bar */}
       {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
