@@ -6,7 +6,7 @@
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
 import { ALIGN, langOf, modelOfType, regionOf, typeOf, typeScript, typesOf } from '../fontlab/engine/fontTypes';
-import { SCRIPT_BY_ID, isConsonant, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { SCRIPT_BY_ID, consonantsOf, isConsonant, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { bringModel, bringOwnModel, familyOf, fetchAhead, hasCircle, lackedBy, modelInfo, modelState, modelsVersion, ownState, sparing } from '../fontlab/models';
 
 export const GHOST_FONT = '"Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala UI", "Bangla Sangam MN", "Segoe UI", system-ui, sans-serif';
@@ -62,6 +62,8 @@ const measure = (font, text, lang = '') => {
   // a canvas loses the joiners at the ends of a text and parts a dotted circle from its sign: letters set by their neighbours are
   // measured as the page itself sets them
   if (m && [...text].length > 1) { const wide = lengthOf(font, text, lang); if (wide > 0 && Math.abs(wide - m[0]) > 0.01) m = [wide, 0, wide, m[3], m[4]]; }
+  // (so the height of a reph or a form below is taken over a letter: with the circle it would be that of the letters side by side)
+  const own = m && text.includes('\u25CC') && /\p{L}/u.exec(text)?.[0]; const letter = own && consonantsOf(scriptOf(own.codePointAt(0)))[0]; const on = letter ? measure(font, text.replace('\u25CC', String.fromCodePoint(letter)), lang) : null; if (on) { m[3] = on[3]; m[4] = on[4]; }
   if (m && !m[0] && /^\p{M}+$/u.test(text)) m[0] = m[1] + m[2] || 0.001; // (a bare mark: a width that sets the middle of its ink where the mark stands)
   m = m && m.every(Number.isFinite) && (m[0] > 0 || /^\p{M}+$/u.test(text)) ? m : null; measured.set(key, m); return m;
 };

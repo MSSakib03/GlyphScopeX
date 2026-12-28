@@ -9,6 +9,7 @@ import { holdSolid } from './holdSolid';
 import { IconBtn, Popover } from './ui';
 import { paleLine } from './ghost';
 import { useModels } from '../fontlab/models';
+import { scriptOf } from '../fontlab/engine/scripts';
 import { glyphOf, lacksIn, lettersOf, lineFor, showsGlyph, wordsHolding } from './wordBank';
 
 /** Ways to look at the same line with fresh eyes. */
@@ -49,12 +50,14 @@ const WordChips = ({ project, ch, words, line, own, onText }) => {
   );
 };
 
+const STACKED = new Set(['Khmr', 'Mymr', 'Tibt', 'Sinh', 'Telu', 'Knda', 'Mlym', 'Orya']);
 /** Its height, the same before and after the first stroke and for every letter: another one would size the canvas anew and move the letter under the hand. */
 const ROOM = 'h-[124px]';
 /** `project`, `gid`, `onOpen`: the letter in hand, to show it in words, bright, with every other letter a way to open that one. */
 const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = false, next = null, onDraw, pale = '', project = null, gid = null, onOpen = null }) => {
   const t = useT();
-  const [size, setSize] = useState(56);
+  // letters with others below them need more height than the panel has at the usual size
+  const deep = [...(text || usual || '')].some(c => STACKED.has(scriptOf(c.codePointAt(0)))); const [ownSize, setSize] = useState(null); const size = ownSize ?? (deep ? 40 : 56);
   const [dark, setDark] = useState(false);
   const [views, setViews] = useState([]); const has = (id) => views.includes(id);
   const flip = (id) => setViews(v => (v.includes(id) ? v.filter(x => x !== id) : [...v.filter(x => !['sizes', 'page'].includes(id) || !['sizes', 'page'].includes(x)), id]));
@@ -87,7 +90,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
       <div className={cn('flex-1 min-h-0 min-w-0', many ? 'px-4' : 'px-1', many ? 'flex flex-col overflow-hidden' : 'flex items-center overflow-x-auto overflow-y-hidden no-scrollbar', dark ? 'bg-gray-950 text-white' : 'bg-white dark:bg-gray-950 text-gray-950 dark:text-gray-50')}>
         {letters ? <LetterLine line={line} project={project} gid={gid} onOpen={onOpen} onType={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className={many ? '!h-14 shrink-0' : undefined} style={{ ...type, ...look, fontSize: many ? 28 : size, lineHeight: 1.5, paddingInline: many ? undefined : Math.max(12, Math.round(size * 0.35)) }} /> :
         <input ref={field} onBlur={() => setTyping(false)} onKeyDown={(e) => { if (typing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); } }} dir="auto" value={text ?? fallback} onChange={(e) => onText(e.target.value)} placeholder={t('Type to preview')} aria-label={t('Preview text')} spellCheck={false}
-          className={cn('w-full bg-transparent', many ? 'shrink-0' : '', ' border-0 focus:outline-none focus:ring-0 p-0 placeholder:text-gray-300 dark:placeholder:text-gray-700')} style={{ ...type, ...look, fontSize: many ? 28 : size, height: 'auto', lineHeight: 2 /* (a field with a height of its own cuts its letters off at the ascender: tall capitals, stacked marks) */, textIndent: many ? undefined : Math.max(12, Math.round(size * 0.35)) /* a field cuts its text at the edge: room for ink that stands outside the first letter's width */ }} />}
+          className={cn('w-full bg-transparent', many ? 'shrink-0' : '', ' border-0 focus:outline-none focus:ring-0 p-0 placeholder:text-gray-300 dark:placeholder:text-gray-700')} style={{ ...type, ...look, fontSize: many ? 28 : size, height: 'auto', lineHeight: deep ? 2.8 : 2 /* (a field with a height of its own cuts its letters off at the ascender: tall capitals, stacked marks) */, textIndent: many ? undefined : Math.max(12, Math.round(size * 0.35)) /* a field cuts its text at the edge: room for ink that stands outside the first letter's width */ }} />}
         {many && <div dir="auto" className="flex-1 min-h-0 overflow-auto custom-scrollbar pb-3"><div style={{ ...type, ...look }}>
           {has('sizes') ? TINY.map(px => <p key={px} style={{ fontSize: px, lineHeight: 1.6 }} className="whitespace-nowrap"><span className="inline-block w-9 text-[11px] text-gray-500 dark:text-gray-400 font-sans" dir="ltr">{px}</span>{line}</p>) : <div className="columns-2 lg:columns-3 gap-6 text-justify" style={{ fontSize: Math.max(10, Math.min(24, size / 4)), lineHeight: 1.6 }}>{Array.from({ length: Math.max(6, Math.ceil(1500 / (line.length + 1))) }, () => line).join(' ')}</div>}
         </div></div>}

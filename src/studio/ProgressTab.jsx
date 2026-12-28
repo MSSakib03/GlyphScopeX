@@ -82,17 +82,17 @@ const Groups = ({ project, groups, onGo, apply }) => {
   );
 };
 
-/** Forms the Studio made as small copies of their letters: signs of their own (a reph, a ya-phala) that still have to be drawn. */
+/** Forms of drawn letters that still have to be drawn: signs of their own (a reph, a ya-phala), empty, or a small copy of the letter. */
 const Copies = ({ project, forms, onGo }) => {
   const frame = useMemo(() => verticalFrame(project), [project]);
   return (
     <section>
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Forms still to draw</h2>
-      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Each is only a small copy of its letter for now, and most have a shape of their own. They are used in very many words, so draw them soon after their letters.</p>
+      <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Each is empty or only a small copy of its letter for now, and most have a shape of their own. They are used in very many words, so draw them soon after their letters.</p>
       <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
         {forms.slice(0, 60).map(f => (
           <button key={f.gid} type="button" onClick={() => onGo('text', f.gid)} title={`Draw ${f.name}`} className="w-24 p-1 rounded-lg border border-dashed border-amber-300 dark:border-amber-700 text-gray-900 dark:text-white hover:border-brand-400">
-            <GlyphThumb project={project} gid={f.gid} frame={frame} className="w-full h-12 opacity-40" /><span className="block truncate text-[11px] text-gray-600 dark:text-gray-300">{f.label}</span>
+            {project.glyphs[f.gid].components?.length ? <GlyphThumb project={project} gid={f.gid} frame={frame} className="w-full h-12 opacity-40" /> : <span className="flex h-12 items-center justify-center text-2xl text-gray-300 dark:text-gray-600">{String.fromCodePoint(f.cp)}</span>}<span className="block truncate text-[11px] text-gray-600 dark:text-gray-300">{f.label}</span>
           </button>
         ))}
         {forms.length > 60 && <span className="self-center text-xs text-gray-500 dark:text-gray-400">and {forms.length - 60} more</span>}
