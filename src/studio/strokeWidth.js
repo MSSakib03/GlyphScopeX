@@ -3,7 +3,7 @@
 // along it where the nib has another size. Here a place is a node of the line (live.js `strokeKnots`).
 
 import { openLine, strokeKnots } from '../fontlab/engine/live';
-import { isNewBrush, readBrush } from '../fontlab/engine/brushes';
+import { brushStops, isNewBrush, readBrush } from '../fontlab/engine/brushes';
 import { nibSizeFor, nibStops } from '../fontlab/engine/strokeOutline';
 import { addOverride, cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
 
@@ -90,4 +90,41 @@ export const restyled = (item, patch) => {
   if (patch.size == null || !(item.size > 0) || !widthsSet(item)) return next;
   const k = patch.size / item.size;
   return { ...next, nibs: cleanNibs(item.nibs).map(o => (o.size == null ? o : { ...o, size: one(o.size * k) })) };
+};
+
+/** Kinds of nib to put at one dot of a stroke, by name: [id, name, what it does, what it sets]. `size` is a share of the stroke's width. */
+export const DOT_NIBS = [
+  ['hair', 'Hairline', 'A third of the stroke’s width here', { size: 0.33 }],
+  ['light', 'Light', 'A little thinner here', { size: 0.75 }],
+  ['heavy', 'Heavy', 'A little thicker here', { size: 1.3 }],
+  ['flat', 'Flat', 'A flat nib here: thick across it, thin along it', { thinness: 0.2 }],
+  ['round', 'Round', 'A round nib here: the same thickness whichever way the line goes', { thinness: 1 }],
+  ['upright', 'Upright', 'The nib held upright here', { angle: 90 }],
+  ['slanted', 'Slanted', 'The nib held at 30° here, as in broad-pen writing', { angle: 30 }],
+];
+/** What such a kind sets at a dot of this stroke. */
+export const dotNib = (item, id) => { const to = DOT_NIBS.find(x => x[0] === id)?.[3]; return !to ? null : to.size ? { size: Math.max(1, Math.round(baseOf(item).size * to.size)) } : to; };
+
+/**
+ * How the nib is held along a stroke, as short lines: { x1, y1, x2, y2 }, `step` units apart, each as long and as
+ * slanted as the tip is there. None for a round tip, which has no way it is held.
+ */
+export const nibLines = (item, step) => {
+  if (item?.kind !== 'stroke' || !(item.line?.length > 1)) return [];
+  if (!isNewBrush(item.brush)) { // (the first brushes: a tip `a` long and `b` wide, turned by `turn`)
+    if (item.brush?.motif) return []; let at = 0; let gone = 0; let was = null;
+    return brushStops(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0 }).flatMap((q) => {
+      gone += was ? Math.hypot(q.x - was.x, q.y - was.y) : 0; was = q; if (gone < at || q.b > q.a * 0.8) return []; at = gone + step;
+      const c = Math.cos((q.turn * Math.PI) / 180) * q.a; const n = Math.sin((q.turn * Math.PI) / 180) * q.a; return [{ x1: q.x - c, y1: q.y - n, x2: q.x + c, y2: q.y + n }];
+    });
+  }
+  const places = cleanNibs(item.nibs); const stops = nibStops(openLine(item.line), item.size, readBrush(item.brush), { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, nibs: places.length ? places : null });
+  let next = 0; const base = baseOf(item); const total = stops[stops.length - 1]?.s || 1;
+  return stops.flatMap((q) => {
+    if (q.s < next || nibAt(places, clamp(q.s / total, 0, 1), base).thinness > 0.8) return []; const tip = q.tips?.[0]; if (!tip || tip.length < 3) return []; next = q.s + step;
+    let best = null; tip.forEach((a, i) => tip.slice(i + 1).forEach((b) => { const d = Math.hypot(a.x - b.x, a.y - b.y); if (!best || d > best.d) best = { d, a, b }; }));
+    // how wide the tip is across its longest line
+    const nx = -(best.b.y - best.a.y) / best.d; const ny = (best.b.x - best.a.x) / best.d; const across = tip.map(p => (p.x - best.a.x) * nx + (p.y - best.a.y) * ny); if (Math.max(...across) - Math.min(...across) > best.d * 0.8) return [];
+    return [{ x1: best.a.x, y1: best.a.y, x2: best.b.x, y2: best.b.y }];
+  });
 };

@@ -9,6 +9,16 @@ import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
 export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false, square: 'off' }; // square: strokes that are nearly upright, nearly level, or both are made so (`squared`); // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
+// what is done to a line after the hand drew it, as one switch: { aids, tab } with all of it off
+const RAW = { aids: { tidy: 'off', hold: false, pause: false, follow: false, square: 'off', steps: false }, tab: { brushSteady: 0, brushStraight: false } };
+/** Whether nothing at all is done to a line: it stays as the hand drew it. */
+export const isRaw = (aids, tab) => Object.entries(RAW.aids).every(([k, v]) => (aids[k] ?? AIDS[k]) === v) && (tab.brushSteady ?? 3) === 0 && tab.brushStraight === false;
+/** The switch thrown: what was set is kept in `tab.beforeRaw` and comes back with it. @returns {{ aids: object, tab: object }} patches */
+export const setRaw = (on, aids, tab) => {
+  if (on) return { aids: RAW.aids, tab: { ...RAW.tab, beforeRaw: { aids: Object.fromEntries(Object.keys(RAW.aids).map(k => [k, aids[k] ?? AIDS[k]])), tab: { brushSteady: tab.brushSteady ?? 3, brushStraight: tab.brushStraight !== false } } } };
+  const was = tab.beforeRaw || { aids: Object.fromEntries(Object.keys(RAW.aids).map(k => [k, AIDS[k]])), tab: { brushSteady: 3, brushStraight: true } };
+  return { aids: was.aids, tab: { ...was.tab, beforeRaw: undefined } };
+};
 export const TIDY = ['off', 'gentle', 'exact'];
 export const SQUARE = ['off', 'stems', 'level', 'both'];
 /**

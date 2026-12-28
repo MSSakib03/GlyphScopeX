@@ -48,12 +48,13 @@ const Part = ({ title, id, now, open = false, children }) => (useContext(Folding
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
 
 /** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: where a new one goes. */
-export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, narrowBar = false, panels = false }) => {
+export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, raw = null, narrowBar = false, panels = false }) => {
   const t = useT();
   const way = !axis ? 'off' : axis.x !== null && axis.y !== null ? 'both' : axis.x !== null ? 'x' : 'y';
   const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle.x, y: id === 'x' ? null : axis?.y ?? middle.y });
   const num = { className: 'flex items-center gap-1', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
   const handChecks = <>
+        {raw && <Check on={raw.on} onChange={raw.set} title={t('One switch for all of it: no steadying, straightening, tidying or corners at a pause. Switched off, your own settings come back.')}>{t('Leave my lines as I draw them')}</Check>}
         <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
         <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
   </>;
