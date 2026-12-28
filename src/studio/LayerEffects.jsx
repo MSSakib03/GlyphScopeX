@@ -11,15 +11,15 @@ import NumberField from './NumberField';
 const HINTS = { weight: 'Units added on every side; to the left takes away', round: 'How far every corner is rounded, in units', slant: 'Degrees, to the right; to the left leans back' };
 const btn = 'h-7 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-[11px] font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40';
 
-/** `layer`: from layersOf; `change(fn, label, { merge })`: changes the letter (LayersPanel). */
-const LayerEffects = ({ layer, change, onClose }) => {
+/** `layer`: from layersOf; `change(fn, label, { merge })`: changes the letter (LayersPanel); `onNewPoints`: the outline has other points now, so none is chosen. */
+const LayerEffects = ({ layer, change, onClose, onNewPoints }) => {
   const t = useT(); const fx = cleanEffects(layer.fx); const off = !!layer.fx?.off; const marked = layer.hid.length > 0 || layer.fix.length > 0;
   const [ready, setReady] = useState(pathOpsReady()); // (a slider must answer at once: the shape tools are fetched when the panel opens)
   useEffect(() => { if (ready) return undefined; let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error(t('The shape tools could not load.'))); return () => { on = false; }; }, [ready, t]);
   const put = (next, label, opts) => {
     if (layer.lock) { toast(t('This layer is locked.'), { id: 'layer-closed' }); return; }
     if (needsShapes(next) && !pathOpsReady()) return;
-    let no = false; change((x) => { const made = setEffects(x, layer.id, next); no = !made; return made || x; }, label, opts);
+    let no = false; change((x) => { const made = setEffects(x, layer.id, next); no = !made; return made || x; }, label, opts); if (!no) onNewPoints?.();
     if (no) toast(t(next.weight < 0 ? 'Not possible here: the strokes are too thin for that, or the masters would no longer fit each other.' : 'Not possible here: the masters would no longer fit each other.'), { id: 'layer-effects' });
   };
   return (
@@ -39,7 +39,7 @@ const LayerEffects = ({ layer, change, onClose }) => {
       )}
       <div className="flex flex-wrap items-center gap-1">
         {!marked && anyEffect(fx) && <button type="button" data-effect-none className={btn} onClick={() => put({}, t('Took the effects off a layer'))}>{t('Take off')}</button>}
-        {!marked && anyEffect(fx) && !off && <button type="button" data-effect-keep className={btn} title={t('The shapes stay as they look now, and can no longer be made plain')} onClick={() => { if (!layer.lock) change(x => keepEffects(x, layer.id), t('Made the effects part of the shape')); }}>{t('Make part of the shape')}</button>}
+        {!marked && anyEffect(fx) && !off && <button type="button" data-effect-keep className={btn} title={t('The shapes stay as they look now, and can no longer be made plain')} onClick={() => { if (!layer.lock) change(x => keepEffects(x, layer.id), t('Made the effects part of the shape')); }}>{t('Keep as it looks')}</button>}
         <button type="button" className={`${btn} ml-auto`} onClick={onClose}>{t('Close')}</button>
       </div>
     </div>
