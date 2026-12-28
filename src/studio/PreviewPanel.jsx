@@ -8,6 +8,7 @@ import { useT } from '../fontlab/i18n';
 import { holdSolid } from './holdSolid';
 import { columnSize, useStands } from './uprightText';
 import { IconBtn, Popover } from './ui';
+import { useLow } from './useDismiss';
 import { paleLine } from './ghost';
 import { useModels } from '../fontlab/models';
 import { scriptOf } from '../fontlab/engine/scripts';
@@ -39,10 +40,10 @@ const LetterLine = ({ line, project, gid, onOpen, onType, style, className, colu
 };
 
 /** Words with the letter in hand, at the start, inside and at the end: a click sets one in the line. */
-const WordChips = ({ project, ch, words, line, own, onText }) => {
+const WordChips = ({ slim, project, ch, words, line, own, onText }) => {
   const t = useT(); const chip = (on) => cn('shrink-0 h-6 [@media(pointer:coarse)]:h-9 px-2 rounded-full border text-xs whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
   return (
-    <div className="shrink-0 flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-11 px-3 overflow-x-auto no-scrollbar" role="group" aria-label={t('Words with this letter')}>
+    <div className={cn('shrink-0 flex items-center gap-1.5 [@media(pointer:coarse)]:h-11 px-3', slim ? 'h-7' : 'h-8', ' overflow-x-auto no-scrollbar')} role="group" aria-label={t('Words with this letter')}>
       <button type="button" aria-pressed={!own} title={t('The letter at the start, inside and at the end of a word; the words change with the letter')} onClick={() => onText(undefined)} className={chip(!own)}>{t('{c} in words', { c: ch })}</button>
       {[['start', 'at the start'], ['middle', 'inside'], ['end', 'at the end']].filter(([k]) => words[k].length).map(([k, name]) => (
         <React.Fragment key={k}><span className="shrink-0 pl-1 text-[11px] text-gray-500 dark:text-gray-400">{t(name)}</span>{words[k].slice(0, 5).map(w => <button key={w} type="button" aria-pressed={own && line === w} title={lacksIn(project, w, ch) ? t('Some of its letters are not drawn yet') : t('Set this word')} onClick={() => onText(w)} className={cn(chip(own && line === w), lacksIn(project, w, ch) > 0 && !(own && line === w) && 'border-dashed text-gray-500 dark:text-gray-400')}>{w}</button>)}</React.Fragment>
@@ -53,12 +54,13 @@ const WordChips = ({ project, ch, words, line, own, onText }) => {
 
 const STACKED = new Set(['Khmr', 'Mymr', 'Tibt', 'Sinh', 'Telu', 'Knda', 'Mlym', 'Orya']);
 /** Its height, the same before and after the first stroke and for every letter: another one would size the canvas anew and move the letter under the hand. */
-const ROOM = 'h-[124px]';
+const ROOM = 'h-[124px]'; const SLIM = 'h-[80px]'; // (slim: on a laptop, where the canvas needs the height more; never for words set as columns, nor for fingers)
+const FINGER = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 /** `project`, `gid`, `onOpen`: the letter in hand, to show it in words, bright, with every other letter a way to open that one. */
 const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = false, next = null, onDraw, pale = '', project = null, gid = null, onOpen = null }) => {
   const t = useT();
   // letters with others below them need more height than the panel has at the usual size
-  const deep = [...(text || usual || '')].some(c => STACKED.has(scriptOf(c.codePointAt(0)))); const [ownSize, setSize] = useState(null); const size = ownSize ?? (deep ? 40 : 56);
+  const deep = [...(text || usual || '')].some(c => STACKED.has(scriptOf(c.codePointAt(0)))); const [ownSize, setSize] = useState(null); const lowWindow = useLow(820);
   const [dark, setDark] = useState(false);
   const [views, setViews] = useState([]); const has = (id) => views.includes(id);
   const flip = (id) => setViews(v => (v.includes(id) ? v.filter(x => x !== id) : [...v.filter(x => !['sizes', 'page'].includes(id) || !['sizes', 'page'].includes(x)), id]));
@@ -67,27 +69,27 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   const words = useMemo(() => (ch ? wordsHolding(project, ch) : null), [project, ch]); const found = !!words && (words.start.length + words.middle.length + words.end.length) > 0;
   const [typing, setTyping] = useState(false); const field = useRef(null);
   const fallback = (found && lineFor(project, ch)) || usual;
-  const line = text || fallback; const stands = useStands(line); const letters = ((!!held && !!onOpen) || stands) && !typing; const paleStands = useStands(pale); /* (a script written downwards: its words as columns, as tall as the strip has room) */ const down = stands ? { writingMode: 'vertical-lr' } : null; const tall = !stands ? size : ownSize ?? columnSize(project, line, found ? 72 : 104, 56); const type = { fontFamily: family ? `"${family}"` : undefined }; const many = has('sizes') || has('page');
+  const line = text || fallback; const stands = useStands(line); const letters = ((!!held && !!onOpen) || stands) && !typing; const paleStands = useStands(pale); const slim = lowWindow && !FINGER && !stands && !paleStands; const room = slim ? SLIM : ROOM; const size = ownSize ?? (slim ? (deep ? 24 : 36) : deep ? 40 : 56); /* (a script written downwards: its words as columns, as tall as the strip has room) */ const down = stands ? { writingMode: 'vertical-lr' } : null; const tall = !stands ? size : ownSize ?? columnSize(project, line, found ? 72 : 104, 56); const type = { fontFamily: family ? `"${family}"` : undefined }; const many = has('sizes') || has('page');
   const look = { filter: has('blur') ? 'blur(3px)' : undefined, transform: `${has('down') ? 'rotate(180deg) ' : ''}${has('mirror') ? 'scaleX(-1)' : ''}` || undefined };
   // nothing to show before the first letter is drawn: one line that says so
   // beside the canvas it keeps its height, so the first stroke doesn't move the letter being drawn
   if (blank) {
     return (
-      <section className={cn('shrink-0 flex items-center gap-2', pale ? ROOM : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
-        <span className={cn('flex-1 min-w-0 truncate', paleStands && 'flex items-center gap-4 h-full')}>{pale && <span data-columns={paleStands || undefined} className={cn('block text-gray-300 dark:text-gray-700', paleStands ? 'shrink-0 py-1 leading-normal whitespace-normal [writing-mode:vertical-lr]' : 'truncate pb-1 text-4xl leading-normal')} style={{ ...(paleStands && { height: 116, fontSize: columnSize(null, pale, 100, 36) }), fontFamily: said?.family || undefined, visibility: said?.state === 'coming' ? 'hidden' : undefined }} lang={said?.lang || undefined} dir="auto" aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
+      <section className={cn('shrink-0 flex items-center gap-2', pale ? room : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
+        <span className={cn('flex-1 min-w-0 truncate', paleStands && 'flex items-center gap-4 h-full')}>{pale && <span data-columns={paleStands || undefined} className={cn('block text-gray-300 dark:text-gray-700', paleStands ? 'shrink-0 py-1 leading-normal whitespace-normal [writing-mode:vertical-lr]' : cn('truncate leading-normal', slim ? 'text-3xl' : 'pb-1 text-4xl'))} style={{ ...(paleStands && { height: 116, fontSize: columnSize(null, pale, 100, 36) }), fontFamily: said?.family || undefined, visibility: said?.state === 'coming' ? 'hidden' : undefined }} lang={said?.lang || undefined} dir="auto" aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
         {next && <button type="button" onClick={() => onDraw(next.gid)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-brand-700 dark:text-brand-300 font-medium hover:bg-brand-50 dark:hover:bg-gray-800"><PenTool size={13} /> {t('Draw {n}', { n: next.ch })}</button>}
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
       </section>
     );
   }
   return (
-    <section className={cn(many ? 'h-[min(44vh,22rem)]' : ROOM, 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
+    <section className={cn(many ? 'h-[min(44vh,22rem)]' : room, 'shrink-0 flex border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')} aria-label={t('Preview')}>
       <div className="w-7 shrink-0 flex flex-col items-center border-r border-gray-200 dark:border-gray-800 py-1">
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-6 h-6 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
-        <span className="flex-1 flex items-center text-[11px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180">{t('Preview')}</span>
+        <span className={cn(slim && !many ? 'hidden' : 'flex', 'flex-1 items-center text-[11px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 [writing-mode:vertical-rl] rotate-180')}>{t('Preview')}</span>
       </div>
       <div className="flex-1 min-w-0 flex flex-col">
-      {found && <WordChips project={project} ch={ch} words={words} line={line} own={text !== undefined && text !== null} onText={onText} />}
+      {found && <WordChips slim={slim} project={project} ch={ch} words={words} line={line} own={text !== undefined && text !== null} onText={onText} />}
       <div className={cn('flex-1 min-h-0 min-w-0', many ? 'px-4' : 'px-1', many ? 'flex flex-col overflow-hidden' : 'flex items-center overflow-x-auto overflow-y-hidden no-scrollbar', dark ? 'bg-gray-950 text-white' : 'bg-white dark:bg-gray-950 text-gray-950 dark:text-gray-50')}>
         {letters ? <LetterLine columns={stands} line={line} project={project} gid={gid} onOpen={onOpen} onType={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className={many ? cn(stands ? '!h-24' : '!h-14', 'shrink-0') : undefined} style={{ ...type, ...look, fontSize: stands ? Math.min(many ? 28 : 96, tall) : many ? 28 : size, lineHeight: 1.5, ...(stands ? { paddingLeft: many ? undefined : 12, paddingBlock: undefined } : { paddingInline: many ? undefined : Math.max(12, Math.round(size * 0.35)) }) }} /> :
         <input ref={field} onBlur={() => setTyping(false)} onKeyDown={(e) => { if (typing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); } }} dir="auto" value={text ?? fallback} onChange={(e) => onText(e.target.value)} placeholder={t('Type to preview')} aria-label={t('Preview text')} spellCheck={false}
@@ -97,14 +99,14 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
         </div></div>}
       </div>
       </div>
-      <div className="w-9 shrink-0 flex flex-col items-center gap-0.5 py-1 border-l border-gray-200 dark:border-gray-800 [@media(pointer:coarse)]:w-[5.25rem] [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-2 [@media(pointer:coarse)]:content-start [@media(pointer:coarse)]:gap-0 [@media(pointer:coarse)]:px-0.5 [@media(pointer:coarse)]:[&>button]:!w-10 [@media(pointer:coarse)]:[&>button]:!h-10 [@media(pointer:coarse)]:[&>div>button]:!w-10 [@media(pointer:coarse)]:[&>div>button]:!h-10">
+      <div className={cn(slim && !many ? 'w-[5.75rem] grid grid-cols-3 content-center justify-items-center [&_input]:!col-span-2' : 'w-9 flex flex-col', 'shrink-0 items-center gap-0.5 py-1 border-l border-gray-200 dark:border-gray-800 [@media(pointer:coarse)]:w-[5.25rem] [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-2 [@media(pointer:coarse)]:content-start [@media(pointer:coarse)]:gap-0 [@media(pointer:coarse)]:px-0.5 [@media(pointer:coarse)]:[&>button]:!w-10 [@media(pointer:coarse)]:[&>button]:!h-10 [@media(pointer:coarse)]:[&>div>button]:!w-10 [@media(pointer:coarse)]:[&>div>button]:!h-10')}>
         {held && onOpen && <IconBtn icon={Pencil} label="Type your own words" active={typing} onClick={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className="w-7 h-6" size={13} />}
         <Popover align="right" menu={t('Look at it another way')} button={({ toggle, aria }) => <IconBtn icon={Eye} label="Look at it another way" {...aria} active={views.length > 0} onClick={toggle} className="w-7 h-6" size={14} />} className="w-60">
           {() => <div className="p-1">{VIEWS.map(v => <button key={v.id} type="button" role="menuitemcheckbox" aria-checked={has(v.id)} onClick={() => flip(v.id)} className={cn('w-full text-left px-2 py-1.5 rounded-md text-xs', has(v.id) ? 'bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-800')}><span className="block font-medium">{t(v.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(v.about)}</span></button>)}</div>}
         </Popover>
         {held && onOpen && <button type="button" aria-label={t('Hold to see the letter as it prints')} title={t('Hold: as it prints')} data-hold-eye onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); holdSolid(true); }} onPointerUp={() => holdSolid(false)} onPointerCancel={() => holdSolid(false)} onLostPointerCapture={() => holdSolid(false)} onContextMenu={e => e.preventDefault()} className="hidden [@media(pointer:coarse)]:inline-flex w-10 h-10 items-center justify-center rounded-md text-gray-600 dark:text-gray-300 active:bg-gray-900 active:text-white touch-none select-none"><ScanEye size={14} /></button>}
         <IconBtn icon={Contrast} label="Light on dark" active={dark} onClick={() => setDark(d => !d)} className="w-7 h-6" size={14} />
-        <input type="range" min={20} max={96} value={tall} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${tall} px`} className="size-upright accent-brand-600 h-9 w-4 shrink-0 [@media(pointer:coarse)]:col-span-2 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-full" />
+        <input type="range" min={20} max={96} value={tall} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${tall} px`} className={cn(slim && !many ? 'h-5 w-14' : 'size-upright h-9 w-4', 'accent-brand-600 shrink-0 [@media(pointer:coarse)]:col-span-2 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-full')} />
       </div>
     </section>
   );

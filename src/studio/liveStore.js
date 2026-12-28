@@ -71,6 +71,9 @@ export const perFrame = (work, { frame = win?.requestAnimationFrame?.bind(win), 
   };
 };
 
+/** Waits until the screen has been drawn once more (or a moment, on a hidden page): large changes one after the other, each in a frame of its own. */
+export const nextFrame = (o) => new Promise(done => { perFrame(() => done(), o).ask(true); });
+
 /**
  * Functions that stay the same for the life of a component and call the newest of their name:
  * for parts of the window that are only drawn again when what they are given changes.

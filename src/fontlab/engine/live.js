@@ -165,7 +165,7 @@ const madeFrom = (it) => (it.kind === 'join' ? it.items.flatMap(x => madeFrom(x)
 export const joinedNibs = (item, around = null) => {
   const amount = Number(item.brush?.thinJoins) || 0; const others = amount > 0 ? (around || []).filter(o => o && o.kind === 'stroke' && o.id !== item.id && o.line?.length > 1) : [];
   const own = !others.length ? item.nibs || null : joinNibs([item, ...others].map(o => ({ line: o.line, size: o.size, nibs: o.nibs })), 0, amount);
-  return Number(item.brush?.openTurns) > 0 ? openTurns(item, own) : own; // (a brush that keeps its tight turns open: thinner in them)
+  return Number(item.brush?.openTurns) > 0 || Number(item.brush?.thinTops) > 0 ? openTurns(item, own) : own; // (a brush that keeps its tight turns open, or its round tops lighter: thinner in them)
 };
 /** The live strokes of a glyph as they stand now, for `drawPiece`'s `around`. */
 export const strokesAround = (g) => strokesOf(g).map(x => x.item);

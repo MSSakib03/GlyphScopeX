@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { cn } from '../utils/utils';
 import { readNumber } from '../editor/numberMath';
 import { fieldCls, labelCls } from '../fontlab/labUtils';
+import { still } from './still';
 
 /**
  * A number field for font units, as in FontLab: type arithmetic (300*1.2, +=20, 120%), drag the
@@ -17,7 +18,7 @@ import { fieldCls, labelCls } from '../fontlab/labUtils';
  *
  * `refuse`: (number) → true for one that makes no sense here (a size of 0): the old value stays, as it does for letters.
  */
-const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, refuse = null, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, refuse = null, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
   const tr = useT();
   const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
   const [text, setText] = useState(shown);
@@ -97,5 +98,9 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
     </label>
   );
 };
+
+/** (drawn again only when its number or its words change) */
+const Still = still(Field);
+const NumberField = (props) => <Still {...props} />;
 
 export default NumberField;

@@ -29,6 +29,7 @@
 //           as a stroke gets). Read by live.js `joinedNibs`, which knows the other strokes; a stroke
 //           painted by itself is not changed by it.
 //   openTurns 0, or how much a stroke is thinned in turns so tight that their inside would close up (1: the most; openTurns.js)
+//   thinTops 0, or how much narrower a bow is where it runs level (0.1: a tenth less than a stem; openTurns.js)
 //   version 2
 //
 // Angles: the direction of the nib's writing edge, anticlockwise from the baseline (nib.js). The
@@ -70,6 +71,7 @@ export const cleanRecord = (b) => {
   };
   if (Number(g.thinJoins) > 0) out.thinJoins = num(g.thinJoins, 0, 1, 0);
   if (Number(g.openTurns) > 0) out.openTurns = num(g.openTurns, 0, 1, 0);
+  if (Number(g.thinTops) > 0) out.thinTops = num(g.thinTops, 0, 0.3, 0);
   if (g.bridgeEvery != null && out.bridges > 0) out.bridgeEvery = num(g.bridgeEvery, 1, 20, 3.5);
   if (Number(g.pool) > 0) out.pool = num(g.pool, 0, 1, 0);
   if (g.calm) out.calm = num(g.calm, 0, 2, 0);

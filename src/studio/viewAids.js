@@ -1,7 +1,7 @@
 // What the canvas can show beside the letter itself: each aid with a name, one line that says what it is for, and
 // whether it is on when nothing was chosen. One list for the "View" button of the toolbar, the sheet of a phone and the strip of icons at the canvas's right edge.
 
-import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, ListOrdered, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench } from 'lucide-react';
+import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, ListOrdered, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench, MessageCircle } from 'lucide-react';
 
 /** { key (of the window's `display`), name, about, on: the default, group: where it stands in the strip } */
 export const VIEW_AIDS = [
@@ -19,6 +19,7 @@ export const VIEW_AIDS = [
   { key: 'directions', name: 'Contour directions', icon: MoveRight, about: 'An arrow where each contour starts: outer shapes run one way, holes the other.', on: false, group: 'check' },
   { key: 'inflections', name: 'Inflections', icon: Activity, about: 'Marks where a curve stops bending one way and begins to bend the other.', on: false, group: 'check' },
   { key: 'weak', name: 'Weak spots', icon: Wrench, about: 'The worst places of the outline, three at a time, each with a button that mends it: kinks, loops, flat curves, missing extremes, a stem or a flat end a little off the rest of the font.', on: false, group: 'check' },
+  { key: 'advice', name: 'Advice while drawing', icon: MessageCircle, about: 'Says in a word what does not agree with the rest of the font, once your hand rests: a stem a little too thick, a top a little too low, a stem that leans. Never over the canvas.', on: true, group: 'check' },
   { key: 'kerning', name: 'Kerning values', icon: ArrowLeftRight, about: 'In a line of text: the kerning between two letters, in units.', on: true },
   { key: 'color', name: 'Colour layers', icon: Palette, about: 'The colours of a letter that has colour layers.', on: true },
   { key: 'cloud', name: 'Marks at the anchors', icon: Cloud, about: 'The vowel signs and accents that sit on this letter’s anchors.', on: false, group: 'check' },

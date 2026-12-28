@@ -7,6 +7,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
 import { IconBtn, Panel } from './ui';
+import { still } from './still';
 import { radioKeys, useTakesFocus } from './tools';
 import { TIDY } from '../fontlab/engine/aids';
 import { GRIPS, gripOf } from './rulerGrip';
@@ -40,18 +41,18 @@ export const AidsButton = ({ aids, onAids, axis, rulers, open, onOpen, phone }) 
   );
 };
 
-const Check = ({ on, onChange, children, title }) => <label className="flex items-start gap-2 py-0.5 text-xs text-gray-700 dark:text-gray-200" title={title}><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>{children}</span></label>;
+const Check = still(({ on, onChange, children, title }) => <label className="flex items-start gap-2 py-0.5 text-xs text-gray-700 dark:text-gray-200" title={title}><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-brand-600" /><span>{children}</span></label>);
 const Folding = createContext(false);
 const PartOf = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5 pt-2 first:pt-0"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</legend>{children}</fieldset>;
 /** A part of the aids: under a heading in the sheet of a phone, a folding panel in the Tool tab. `now`: what is set, said while it is folded. */
 const Part = ({ title, id, now, open = false, children }) => (useContext(Folding) ? <Panel id={`tool-${id}`} title={title} summary={now} defaultOpen={open}><div className="space-y-1.5">{children}</div></Panel> : <PartOf title={title}>{children}</PartOf>);
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
 
-/** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: where a new one goes. */
-export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, raw = null, narrowBar = false, panels = false }) => {
+/** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: () → where a new one goes. */
+const Parts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, raw = null, narrowBar = false, panels = false }) => {
   const t = useT();
   const way = !axis ? 'off' : axis.x !== null && axis.y !== null ? 'both' : axis.x !== null ? 'x' : 'y';
-  const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle.x, y: id === 'x' ? null : axis?.y ?? middle.y });
+  const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle().x, y: id === 'x' ? null : axis?.y ?? middle().y });
   const num = { className: 'flex items-center gap-1', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
   const handChecks = <>
         {raw && <Check on={raw.on} onChange={raw.set} title={t('One switch for all of it: no steadying, straightening, tidying or corners at a pause. Switched off, your own settings come back.')}>{t('Leave my lines as I draw them')}</Check>}
@@ -84,7 +85,7 @@ export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
         {axis && <div className="flex flex-wrap items-center gap-2">
           {axis.x !== null && <NumberField label="X" ariaLabel={t('Axis at X')} value={axis.x} onChange={(x) => onAxis({ ...axis, x })} {...num} />}
           {axis.y !== null && <NumberField label="Y" ariaLabel={t('Axis at Y')} value={axis.y} onChange={(y) => onAxis({ ...axis, y })} {...num} />}
-          <button type="button" onClick={() => onAxis({ x: axis.x === null ? null : middle.x, y: axis.y === null ? null : middle.y })} title={t('Put the axis in the middle of the drawing')} className={cn(btn, plain)}>{t('Middle')}</button></div>}
+          <button type="button" onClick={() => onAxis({ x: axis.x === null ? null : middle().x, y: axis.y === null ? null : middle().y })} title={t('Put the axis in the middle of the drawing')} className={cn(btn, plain)}>{t('Middle')}</button></div>}
       </Part>
       {tool === 'brush' && <Part id="font" title={t('From the font')}>
         <div className="flex flex-wrap gap-1 -ml-2"><button type="button" onClick={onUsual} title={t('The width most stems of the font have; again for the next one')} className={cn(btn, plain)}><Rows3 size={13} className="rotate-90" />{t('Usual stem')}</button>
@@ -93,6 +94,7 @@ export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [
     </>;
   return panels ? <Folding.Provider value>{body}</Folding.Provider> : body;
 };
+export const AidsParts = still(Parts);
 
 /** The same as a sheet at the foot of the canvas, on a phone. */
 export const AidsPanel = ({ onClose, ...parts }) => {

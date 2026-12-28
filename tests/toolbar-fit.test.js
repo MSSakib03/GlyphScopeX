@@ -62,7 +62,7 @@ describe('the toolbar by its width', () => {
 
 describe('what the canvas shows', () => {
   it('every aid has a name and a line that says what it is for', () => {
-    expect(VIEW_AIDS).toHaveLength(17); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
+    expect(VIEW_AIDS).toHaveLength(18); VIEW_AIDS.forEach((a) => { expect(a.name.length).toBeGreaterThan(3); expect(a.about).toMatch(/\.$/); expect(typeof a.on).toBe('boolean'); });
     expect(VIEW_AIDS.map(a => a.name)).toEqual(expect.arrayContaining(['Curvature comb', 'Thickness map', 'Points', 'Edge numbers', 'Pale letter']));
   });
   it('on and off: the usual when nothing was chosen; the anchor tool shows the marks', () => {
@@ -71,9 +71,9 @@ describe('what the canvas shows', () => {
     expect(aidOn(by('cloud'), {}, 'anchor')).toBe(true); expect(aidOn(by('cloud'), {}, 'brush')).toBe(false); expect(aidOn(by('cloud'), { cloud: false }, 'anchor')).toBe(false);
   });
   it('the strip beside the canvas holds every aid of a letter at a fixed place, in one column where there is height for it', () => {
-    const all = stripAids().flat(); expect(all.map(a => a.key).sort()).toEqual(VIEW_AIDS.map(a => a.key).filter(k => k !== 'kerning').sort()); expect(stripAids()[1].map(a => a.key)).toEqual(['parts', 'grid', 'comb', 'thick', 'directions', 'inflections', 'weak', 'cloud']);
-    expect(stripFit(600, all.length)).toEqual({ size: 28, columns: 1 }); expect(stripFit(400, all.length)).toEqual({ size: 22, columns: 1 }); expect(stripFit(300, all.length)).toEqual({ size: 22, columns: 2 });
-    expect(stripFit(700, all.length, true)).toEqual({ size: 40, columns: 1 }); expect(stripFit(480, all.length, true)).toEqual({ size: 40, columns: 2 });
+    const all = stripAids().flat(); expect(all.map(a => a.key).sort()).toEqual(VIEW_AIDS.map(a => a.key).filter(k => k !== 'kerning').sort()); expect(stripAids()[1].map(a => a.key)).toEqual(['parts', 'grid', 'comb', 'thick', 'directions', 'inflections', 'weak', 'advice', 'cloud']);
+    expect(stripFit(600, all.length)).toEqual({ size: 28, columns: 1 }); expect(stripFit(420, all.length)).toEqual({ size: 22, columns: 1 }); expect(stripFit(300, all.length)).toEqual({ size: 22, columns: 2 });
+    expect(stripFit(740, all.length, true)).toEqual({ size: 40, columns: 1 }); expect(stripFit(480, all.length, true)).toEqual({ size: 40, columns: 2 });
     expect(changedAids({})).toBe(0); expect(changedAids({ comb: true, points: false, fill: true })).toBe(2); expect(changedAids({}, 'anchor')).toBe(0);
   });
 });

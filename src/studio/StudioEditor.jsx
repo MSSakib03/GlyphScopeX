@@ -74,6 +74,8 @@ import { openPanel } from './folded';
 import AreaShell, { AreaSwitch, ScriptPick } from './AreaShell';
 import { AREAS, PAGE_TYPES, TYPES_IN, areaOf, drawTab, isPage, movedPage, settleAreas } from './areas';
 import HeldHint from './HeldHint';
+import QuietWord from './QuietWord';
+import CanvasSays from './CanvasSays';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
@@ -1084,7 +1086,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <Steps spacing={tab.type === 'text' && ['space', 'kern'].includes(tab.mode)} />
         <div className="sm:w-[5rem] min-[1100px]:w-[6.5rem] min-[1560px]:w-[11rem] sm:shrink-0 max-sm:min-w-[2.5rem] max-sm:max-w-none max-sm:flex-1 max-sm:basis-10 mr-1">
           <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live="polite">{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : saved ? <><span className="min-[1560px]:hidden" title={tr('Saved on this device')}>{tr('Saved')}</span><span className="max-[1559px]:hidden">{tr('Saved on this device')}</span></> : tr('Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live={saveError ? 'assertive' : 'off' /* (not at every stroke) */}>{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : saved ? <><span className="min-[1560px]:hidden" title={tr('Saved on this device')}>{tr('Saved')}</span><span className="max-[1559px]:hidden">{tr('Saved on this device')}</span></> : tr('Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
         </div>
         <MenuBar menuItems={menuItems} ctx={ctx} onRun={steady.run} />
         <div className="w-2 min-[1560px]:w-6 shrink-0 max-md:hidden" />
@@ -1178,19 +1180,20 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
-      {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
+      {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...(area === 'draw' ? [] : [{ id: 'draw', label: 'The letter', icon: PenTool }]), ...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText, on: tab.id === f.id })), ...AREAS.filter(a => a.id !== 'draw').map(a => ({ id: a.id, label: a.name, icon: a.icon, on: area === a.id }))]}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : id === area ? null : goArea(id))} />}
-      {statusLine && <div data-status-line className={cn('[&:has([data-message])_[data-steps-aside]]:hidden flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'touch-40 min-h-7' : 'h-6')}>
+      {statusLine && <div data-status-line className={cn('[&:has([data-message])_[data-steps-aside=all]]:hidden max-lg:[&:has([data-message])_[data-steps-aside=narrow]:not(:focus-within)]:hidden flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'touch-40 min-h-7' : 'h-6')}>
         {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span className="max-lg:hidden shrink-0 whitespace-nowrap">{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />
         {!phone && <StatusMessage on={!dialog} />}
-        <span data-steps-aside className="contents">{drawing && desk && deskBar && <HeldHint tool={ui.tool} />}{tab.type === 'text' && desk && <Coords at={coords} />}</span>{/* (they make room for a message) */}
+        <span data-steps-aside="all" className="contents">{drawing && desk && deskBar && <HeldHint tool={ui.tool} rest={<QuietWord project={project} gid={current} on={ui.display?.advice !== false && !master} onShow={() => patchUi(u => ({ tool: 'points', display: { ...u.display, weak: true } }))} />} />}{tab.type === 'text' && desk && <Coords at={coords} />}</span>{/* (they make room for a message) */}
         {masterInfo.masters.length > 0 && (
           <select value={master || ''} onChange={(e) => patchUi({ master: e.target.value || null })} aria-label="Master shown in text tabs" title="The master you draw in text tabs"
             className="h-5 text-[11px] rounded border-0 bg-transparent text-brand-700 dark:text-brand-300 font-medium focus:ring-1 focus:ring-brand-400 py-0 pl-1 pr-5">
@@ -1198,7 +1201,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             {masterInfo.masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
           </select>
         )}
-        <span data-steps-aside className={cn('hidden sm:inline shrink-0 whitespace-nowrap', deskBar && 'max-lg:!hidden')}>{tally}</span>
+        <span data-steps-aside="all" className={cn('hidden sm:inline shrink-0 whitespace-nowrap', deskBar && 'max-lg:!hidden')}>{tally}</span>
       </div>}
 
       {tabMenu && ui.tabs.some(t => t.id === tabMenu.id) && <TabMenu at={tabMenu} kept={!!ui.tabs.find(t => t.id === tabMenu.id).pinned} others={ui.tabs.filter(isGlyphTab).length > 1} onKeep={() => patchUi(u => pin(u, tabMenu.id))} onClose={() => closeTab(tabMenu.id)} onOthers={() => patchUi(u => closeOthers(u, tabMenu.id))} onDone={() => setTabMenu(null)} />}

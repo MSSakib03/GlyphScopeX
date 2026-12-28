@@ -9,7 +9,8 @@ import { Button } from '../components/UIComponents';
 import { verticalFrame } from '../fontlab/labUtils';
 import { familyName, hasInk } from '../fontlab/engine/project';
 import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
-import { brushOf, handOf, paintStroke } from '../fontlab/engine/brushes';
+import { brushOf, handOf, knowsBarrel, paintStroke } from '../fontlab/engine/brushes';
+import { forBarrel, nibAngle } from './brushList';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { shapeWords } from '../fontlab/engine/collisions';
 import { Card } from './pageBits';
@@ -27,10 +28,10 @@ const WarmUp = ({ script, ready }) => {
   const { brush } = brushOf({}, 1000); const size = 55; const S = 1000; // one body height is 1000 units
   const [wide] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 3 : 6)); const lines = useMemo(() => linesWithin(drill.lines, wide), [drill, wide]); // (half as many, twice as large, for a finger)
   const pick = (d) => { setId(d.id); setInk([]); setSaid(null); };
-  const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e) }; };
+  const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e, nibAngle(brush)) }; };
   const down = (e) => { if (e.button || !ready) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const p0 = place(e); pts.current = { id: e.pointerId, list: [p0] }; setNow([p0]); };
   const move = (e) => { if (pts.current?.id !== e.pointerId) return; const all = e.nativeEvent.getCoalescedEvents?.() || []; pts.current.list.push(...(all.length ? all : [e]).map(place)); setNow([...pts.current.list]); };
-  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const list = pts.current.list; pts.current = null; setNow(null); if (list.length < 3) return; const t0 = list[0].t; let d; try { d = contoursToPath(paintStroke(list.map(q => ({ ...q, t: q.t - t0 })), size, brush, { steadyBy: 0 }), 1); } catch { return; } const near = howNear(list.map(q => [q.x / S, q.y / S]), lines); setInk(l => [...l, d].slice(-40)); setSaid(near); };
+  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const list = pts.current.list; pts.current = null; setNow(null); if (list.length < 3) return; const t0 = list[0].t; let d; try { d = contoursToPath(paintStroke(list.map(q => ({ ...q, t: q.t - t0 })), size, forBarrel(brush, knowsBarrel()), { steadyBy: 0 }), 1); } catch { return; } const near = howNear(list.map(q => [q.x / S, q.y / S]), lines); setInk(l => [...l, d].slice(-40)); setSaid(near); };
   return (
     <Card title="Warm-up" text={`Follow the pale strokes with the brush you draw letters with${brush.name ? ` (${brush.name})` : ''}. Nothing here goes into the font.`}>
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Warm-up strokes">{drills.map(d => <button key={d.id} type="button" aria-pressed={d === drill} onClick={() => pick(d)} className={cn('shrink-0', chip(d === drill))}>{d.name}</button>)}</div>

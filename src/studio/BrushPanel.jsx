@@ -3,12 +3,12 @@
 // engine is set with the nib dial (NibDial.jsx): its angle, width, thickness and how the pen is held;
 // one of the first engine keeps its own sliders. On a phone both are sheets from the bottom.
 
-import React, { useRef, useState } from 'react';
+import React, { useContext, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidersHorizontal, X, Check } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { cleanBrush, isNewBrush, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
+import { cleanBrush, isNewBrush, knowsBarrel, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
 import { radioKeys, useTakesFocus } from './tools';
 import { Panel } from './ui';
 import { endName, endOf } from './brushMore';
@@ -19,6 +19,7 @@ import { BrushAdvanced, EndsAndSide, WidthGraph } from './BrushExtras';
 import { brushAsMade, hasFlatNib, nibAngle, penWay, withNib } from './brushList';
 import { EarlierStrokes, TurningSlider } from './StrokeSets';
 import { turning } from './brushMore';
+import { FontNow, still } from './still';
 
 export { BrushSample };
 
@@ -26,13 +27,14 @@ const choiceKeys = radioKeys();
 /** Esc in an open panel closes it, and nothing else. */
 const escCloses = (onClose) => (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } };
 
-const Slider = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, off }) => (
+const SliderOf = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, off }) => (
   <label className={cn('flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 max-md:min-h-10', off && 'opacity-50')} title={title}>
     <span className="w-24 shrink-0">{label}</span>
     <input type="range" min={min} max={max} value={Math.max(min, Math.min(max, value))} disabled={off} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 accent-brand-600" />
     <span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{value}{unit}</span>
   </label>
 );
+const Slider = still(SliderOf);
 const Choice = ({ label, title, value, options, onChange }) => (
   <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" title={title} role="radiogroup" aria-label={label}>
     <span className="w-24 shrink-0">{label}</span>
@@ -86,6 +88,7 @@ const PenTrial = () => {
 /** What a stylus does with this brush, in a line; null when it does nothing. */
 const stylusSays = (b) => {
   const moves = b.moves || []; const press = moves.some(m => m.from === 'pressure'); const lean = moves.some(m => m.from === 'tilt' || m.from === 'twist');
+  if (knowsBarrel() && hasFlatNib(b) && penWay(b) !== 'line') return press ? 'Pressing a stylus makes the stroke thicker, and turning it in the hand turns the nib.' : 'Turning the stylus in the hand turns the nib.';
   return press && lean ? 'Pressing a stylus makes the stroke thicker, and the nib follows how it leans.' : press ? 'Pressing a stylus makes the stroke thicker.' : lean ? 'The nib follows how a stylus leans.' : null;
 };
 
@@ -99,10 +102,12 @@ const Columns = ({ left, right, end, sheet }) => (
 );
 
 /** The settings of a brush of the second engine: the nib. `end`: what stands under them. */
+/** (the font from around it where the settings are kept still: only this line looks through it at every stroke) */
+const Earlier = ({ project, ...rest }) => { const now = useContext(FontNow); const font = project || now; return font && <EarlierStrokes project={font} {...rest} />; };
 const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = null, onNibs = null, onAllJoins = null, project = null, gid = -1, onUpdate = null, panels = false }) => {
   const t = useT(); const flat = hasFlatNib(brush); const says = stylusSays(brush);
   const { least, most } = widthRange(upm);
-  const earlier = onUpdate && project && <EarlierStrokes project={project} brush={brush} gid={gid} onUpdate={onUpdate} />;
+  const earlier = onUpdate && <Earlier project={project} brush={brush} gid={gid} onUpdate={onUpdate} />;
   if (panels) return <>
     <Panel id="tool-nib" title="Nib" summary={flat ? `${nibAngle(brush)}°` : ''}><div className="space-y-2.5">
       {flat && <NibDial size={104} angle={nibAngle(brush)} thinness={brush.nib.thinness} off={turning(brush) >= 1} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
@@ -112,6 +117,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
         {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
+        {brush.stamp == null && <Slider label={t('Lighter round tops')} title={t('A bow looks heavier where it runs level than a stem of the same width. Here it gets this much narrower at its top and foot; about 10% is usual. A straight bar is never changed.')} value={Math.round((Number(brush.thinTops) || 0) * 100)} max={30} onChange={v => onChange({ ...brush, thinTops: v > 0 ? v / 100 : undefined })} />}
       </div>
       {flat && <TurningSlider brush={brush} onChange={onChange} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
@@ -130,6 +136,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
         {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
+        {brush.stamp == null && <Slider label={t('Lighter round tops')} title={t('A bow looks heavier where it runs level than a stem of the same width. Here it gets this much narrower at its top and foot; about 10% is usual. A straight bar is never changed.')} value={Math.round((Number(brush.thinTops) || 0) * 100)} max={30} onChange={v => onChange({ ...brush, thinTops: v > 0 ? v / 100 : undefined })} />}
       </Group>
       <EndsAndSide brush={brush} onChange={onChange} /></>}
     right={<>
@@ -194,7 +201,7 @@ const KeepBrush = ({ brush, onChange }) => {
 };
 
 /** Everything a brush can be told, as folding panels of the Tool tab. `size`, `onSize`: the width painted with. */
-export const BrushGroups = ({ brush, onChange, shapeOf, glyphNames, script, size, onSize, upm, ...more }) => {
+const Groups = ({ brush, onChange, shapeOf, glyphNames, script, size, onSize, upm, ...more }) => {
   const t = useT(); const base = brushAsMade(brush); const changed = base && JSON.stringify(cleanBrush(base)) !== JSON.stringify(cleanBrush(brush));
   return <>
     <Panel id="tool-brush" title="Brush" summary={brush.name}><BrushPicker panel script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} onClose={() => {}} onPick={onChange} /></Panel>
@@ -202,6 +209,10 @@ export const BrushGroups = ({ brush, onChange, shapeOf, glyphNames, script, size
     <Panel id="tool-keep" title="Your own brush" defaultOpen={false}><div className="space-y-2">{changed && <button type="button" onClick={() => onChange(base)} className="text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">{t('Put “{n}” back as it was made', { n: brush.name })}</button>}<KeepBrush brush={brush} onChange={onChange} /></div></Panel>
   </>;
 };
+
+// (what a pattern of the font's own letters looks like is needed while it is drawn)
+const StillGroups = still(Groups, (k, { brush }) => k === 'shapeOf' && !!brush.motif);
+export const BrushGroups = ({ project = null, ...rest }) => <FontNow.Provider value={project}><StillGroups {...rest} /></FontNow.Provider>;
 
 const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet, ...more }) => {
   const t = useT(); const box = useTakesFocus();
