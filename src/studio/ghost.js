@@ -7,7 +7,7 @@ import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
 import { ALIGN, langOf, modelOfType, regionOf, typeOf, typeScript, typesOf } from '../fontlab/engine/fontTypes';
 import { SCRIPT_BY_ID, isConsonant, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
-import { bringModel, bringOwnModel, familyOf, fetchAhead, modelInfo, modelState, modelsVersion, ownState, sparing } from '../fontlab/models';
+import { bringModel, bringOwnModel, familyOf, fetchAhead, hasCircle, lackedBy, modelInfo, modelState, modelsVersion, ownState, sparing } from '../fontlab/models';
 
 export const GHOST_FONT = '"Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala UI", "Bangla Sangam MN", "Segoe UI", system-ui, sans-serif';
 /** Types without an open font whose letters no other font has: the device's font would show other shapes, so nothing stands behind. */
@@ -18,6 +18,9 @@ const RA = { Beng: 'র', Deva: 'र', Gujr: 'ર', Orya: 'ର', Telu: 'ర', Kn
 const ZWJ = '\u200D'; const names = new WeakMap();
 const byName = (p) => { let m = names.get(p.glyphs); if (!m) { m = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); names.set(p.glyphs, m); } return m; };
 const cpOf = (p, name) => { const g = byName(p).get(name); if (g?.unicodes?.length) return g.unicodes[0]; if (/^[A-Za-z]$/.test(name)) return name.charCodeAt(0); const m = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))$/.exec(name); return m ? parseInt(m[1] || m[2], 16) : undefined; };
+const KHMER_LEFT = { 0x17BE: '\u17C1', 0x17BF: '\u17C1', 0x17C0: '\u17C1', 0x17C4: '\u17C1', 0x17C5: '\u17C1' };
+/** What stands before the glyph in the text that calls it up and is no part of it: of a Khmer vowel on both sides only the right part is drawn, of a tall Burmese one not the letter that makes it tall. */
+const beforeIt = (g) => { if (/^uni(102F|1030)\.tall$/.test(g?.name || '')) return '\u1020'; const m = /^uni(17B[EF]|17C[045])\.right$/.exec(g?.name || ''); return m ? `\u25CC${KHMER_LEFT[parseInt(m[1], 16)]}` : ''; };
 /** The text that calls a glyph up: its character, its conjunct, or its letter with the neighbours that make it take this form. '' when it cannot be told. */
 export const ghostText = (p, g) => {
   if (!g) return ''; if (g.unicodes?.length) { const c = g.unicodes[0]; return c > 32 && !(c >= 0x7F && c < 0xA1) && !(c >= 0xE000 && c < 0xF900) ? String.fromCodePoint(c) : ''; }
@@ -25,9 +28,9 @@ export const ghostText = (p, g) => {
   const cps = byName(p).get(root)?.unicodes?.length ? [byName(p).get(root).unicodes[0]] : root.split('_').map(n => cpOf(p, n)); if (!cps.length || cps.some(c => c === undefined)) return ''; const own = scriptOf(cps[0]); const v = SCRIPT_BY_ID[own]?.virama; const sign = v ? String.fromCodePoint(v) : '';
   // the parts of a conjunct are named without the sign that joins them (uni0915_uni0937 is क्ष)
   const text = cps.map((c, i) => (i > 0 && sign && c !== v && cps[i - 1] !== v && isConsonant(own, c) && isConsonant(own, cps[i - 1]) ? sign : '') + String.fromCodePoint(c)).join('');
-  if (form === 'init') return text + ZWJ; if (form === 'medi') return ZWJ + text + ZWJ; if (form === 'fina') return ZWJ + text; if (!form || form === 'isol') return dot > 0 || cps.length > 1 ? text : '';
+  if (form === 'right' && beforeIt(g)) return `\u25CC${text}`; if (form === 'tall' && beforeIt(g)) return `${beforeIt(g)}${text}`; if (form === 'init') return text + ZWJ; if (form === 'medi') return ZWJ + text + ZWJ; if (form === 'fina') return ZWJ + text; if (!form || form === 'isol') return dot > 0 || cps.length > 1 ? text : '';
   if (sign && form === 'reph' && !isConsonant(own, cps[0])) return `${RA[own] || ''}${sign}\u25CC${text}`; // (a vowel sign that carries the reph)
-  if (sign && form === 'half') return text + sign + ZWJ; if (sign && ['below', 'post', 'pre'].includes(form)) return `\u25CC${sign}${text}`; if (sign && ['reph', 'kinzi'].includes(form)) return `${text}${form === 'kinzi' ? '\u103A' : ''}${sign}\u25CC`;
+  if (sign && form === 'half') return text + sign + ZWJ; if (sign && ['below', 'post', 'pre'].includes(form)) return `\u25CC${sign}${own === 'Sinh' ? ZWJ : ''}${text}`; if (sign && ['reph', 'kinzi'].includes(form)) return `${text}${form === 'kinzi' ? '\u103A' : ''}${sign}${own === 'Sinh' ? ZWJ : ''}\u25CC`;
   return /^(ss\d\d|cv\d\d|alt\d*|swsh|salt|sc|smcp|vert|vrt2|tf|tnum|lnum|onum|loclb?\w*|right|tall|high|low|short|long)$/.test(form) ? (/^(sc|smcp)$/.test(form) ? text.toUpperCase() : text) : '';
 };
 const isSmallCap = (g) => /\.(sc|smcp)$/.test(g?.name || '') && !g.unicodes?.length;
@@ -59,8 +62,11 @@ const measure = (font, text, lang = '') => {
   // a canvas loses the joiners at the ends of a text and parts a dotted circle from its sign: letters set by their neighbours are
   // measured as the page itself sets them
   if (m && [...text].length > 1) { const wide = lengthOf(font, text, lang); if (wide > 0 && Math.abs(wide - m[0]) > 0.01) m = [wide, 0, wide, m[3], m[4]]; }
-  m = m && m.every(Number.isFinite) && m[0] > 0 ? m : null; measured.set(key, m); return m;
+  if (m && !m[0] && /^\p{M}+$/u.test(text)) m[0] = m[1] + m[2] || 0.001; // (a bare mark: a width that sets the middle of its ink where the mark stands)
+  m = m && m.every(Number.isFinite) && (m[0] > 0 || /^\p{M}+$/u.test(text)) ? m : null; measured.set(key, m); return m;
 };
+/** How far the box of a line of text reaches above the baseline, in parts of the font size. */
+const heightOver = (font) => { try { canvas.font = `1000px ${font}`; return (canvas.measureText('\u0D9A').fontBoundingBoxAscent || 0) / 1000; } catch { return 0; } };
 let ruler = null;
 const lengthOf = (font, text, lang) => {
   try {
@@ -88,16 +94,21 @@ export const paleOf = (p, g) => {
 };
 const make = (p, g) => {
   let text = ghostText(p, g); if (!text.trim()) return null; const script = scriptFor(p, text); const src = ghostSource(p, script); const lang = langOf(script, setsOf(p)); const { strength } = modelChoice(p, script); const base = { text, script, lang, strength, rtl: SCRIPT_BY_ID[script]?.dir === 'rtl', model: src.key || null, source: src };
+  // a mark by itself has no width: it stands on a dotted circle, or bare where the font has none
+  if (/^\p{M}+$/u.test(text) && (src.kind !== 'model' || hasCircle(src.key))) base.text = text = `\u25CC${text}`;
+  if (src.key === 'abhaya-libre|sinhala') base.text = text = text.replace(/^\u25CC(\u0DCA\u200D\u0DBB)$/, '\u0D9A$1'); // (it joins that sign to a letter only)
   const system = (say) => boxed(p, { ...base, state: 'ready', family: GHOST_FONT, model: null, say }, g);
   if (src.kind === 'none') return null; if (src.kind === 'system') return system(src.lacks ? 'There is no open font of this type: this is your device’s font, not the type' : 'Your device’s font, not the type that was chosen');
   if (src.kind === 'own') { const s = ownState(src.key); if (s === 'asleep') bringOwnModel(src.key); if (s === 'ready') return boxed(p, { ...base, state: 'ready', family: `${src.family}, ${GHOST_FONT}`, say: src.name }, g); return s === 'failed' ? system(`${src.name || 'Your font'} is not on this device: your device’s font instead`) : { ...base, state: 'coming' }; }
   const s = modelState(src.key, text);
   if (s === 'ready') { if (modelInfo(src.key)?.dir) nextOnes(p, g, src.key); return boxed(p, { ...base, state: 'ready', family: src.family, say: null }, g); }
   if (s === 'lacks') {
-    // an accented letter the font lacks: its plain letter stands there; figures and signs may be in the Latin model
-    const plain = text.normalize('NFD').replace(/\p{M}+/gu, ''); if (plain && plain !== text && [...plain].length === 1 && script !== 'Arab') { const q = modelState(src.key, plain); if (q === 'ready') return boxed(p, { ...base, text: plain, state: 'ready', family: src.family, say: `${modelInfo(src.key)?.family} has no ${text}: its plain letter` }, g); if (q !== 'lacks') { if (q === 'asleep') bringModel(src.key, plain); if (q !== 'failed') return { ...base, state: 'coming' }; } }
+    // a line in letters that stand alone: what the font has is set in it, only the rest in the device's font
+    if (g.line && ['Latn', 'Cyrl', 'Grek'].includes(script)) { const no = lackedBy(src.key, text); const rest = [...text].filter(c => !no.includes(c)).join(''); const q = rest.trim() ? modelState(src.key, rest) : 'failed'; if (q === 'ready') return { ...base, state: 'ready', family: `${src.family}, ${GHOST_FONT}`, say: `${modelInfo(src.key)?.family} has no ${no}: from your device’s font` }; if (q === 'asleep') bringModel(src.key, rest); if (q !== 'failed') return { ...base, state: 'coming' }; }
+    // an accented letter the font lacks: its plain letter stands there (a Latin one comes whole from the device's font: ğ is not g); figures and signs may be in the Latin model
+    const plain = text.normalize('NFD').replace(/\p{M}+/gu, ''); if (plain && plain !== text && [...plain].length === 1 && script !== 'Arab' && script !== 'Latn') { const q = modelState(src.key, plain); if (q === 'ready') return boxed(p, { ...base, text: plain, state: 'ready', family: src.family, say: `${modelInfo(src.key)?.family} has no ${text}: its plain letter` }, g); if (q !== 'lacks') { if (q === 'asleep') bringModel(src.key, plain); if (q !== 'failed') return { ...base, state: 'coming' }; } }
     if (!/\p{L}/u.test(text) && script !== 'Latn') { const latin = ghostSource(p, 'Latn'); if (latin.kind === 'model') { const q = modelState(latin.key, text); if (q === 'ready') return boxed(p, { ...base, script: 'Latn', model: latin.key, state: 'ready', family: latin.family, say: null }, g); if (q === 'asleep') bringModel(latin.key, text); if (q === 'asleep' || q === 'coming') return { ...base, state: 'coming' }; } }
-    return system(`${modelInfo(src.key)?.family || 'The model'} has no such letter: your device’s font`);
+    return system(`${modelInfo(src.key)?.family || 'The model'} has no ${text}: this letter comes from your device’s font`);
   }
   if (s === 'failed') return system('The model is not on this device yet; it comes when you are online. Your device’s font until then'); if (s === 'asleep') bringModel(src.key, text); return { ...base, state: 'coming' };
 };
@@ -107,7 +118,14 @@ const nextOnes = (p, g, key) => {
   const cp = g.unicodes?.[0]; if (cp === undefined || typeof window === 'undefined' || sparing() || asked.has(`${key}${cp}`)) return; asked.add(`${key}${cp}`);
   setTimeout(() => import('./drawingOrder').then(({ drawGroups }) => { const order = drawGroups(p).flatMap(q => q.glyphs.map(x => x.ch)); const at = order.indexOf(String.fromCodePoint(cp)); const words = asked.has(key) ? '' : SCRIPT_BY_ID[mainScriptOf(p)]?.sample || ''; asked.add(key); fetchAhead([key], `${order.slice(at + 1, at + 11).join('')}${words}`); }).catch(() => { /* they come when they are asked for */ }), 1500);
 };
-const boxed = (p, pale, g) => { if (g?.line) return pale; const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null }; const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };
+const boxed = (p, pale, g) => { if (g?.line) return pale; const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null };
+  const before = beforeIt(g); if (before) { const cut = Math.round((measure(pale.family, before, pale.lang)?.[0] || 0) * size); const advance = Math.max(1, Math.round(m[0] * size) - cut); return { ...pale, size, cut, box: { advance, xMin: 0, xMax: advance, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
+  // a form before or after its letter, shown at a dotted circle: the width is that of the form alone, the circle lies outside it
+  // Abhaya's sign below is shown under a letter, of which only what lies below the line is seen
+  if (/^\u0D9A\u0DCA\u200D\u0DBB$/.test(pale.text) && /\.below$/.test(g?.name || '')) return { ...pale, size, cutTop: Math.round(heightOver(pale.family) * size), box: { advance: Math.round(m[0] * size), xMin: Math.round(m[1] * size), xMax: Math.round(m[2] * size), yMin: Math.round(m[3] * size), yMax: 0 } };
+  const side = /\.(pre|post)$/.exec(g?.name || '')?.[1]; const round = side && /^\u25CC./u.test(pale.text) ? Math.round((measure(pale.family, '\u25CC', pale.lang)?.[0] || 0) * size) : 0; const wide = Math.round(m[0] * size) - round;
+  if (round && wide > 20) { const shift = side === 'post' ? round : 0; return { ...pale, size, shift, box: { advance: wide, xMin: 0, xMax: wide, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
+  const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };
 
 // --- the same for a text -------------------------------------------------------------------------------
 const asGlyph = new Map(); const glyphFor = (text) => { if (!asGlyph.has(text)) asGlyph.set(text, { name: `text ${text}`, meta: { conjunct: { text } } }); return asGlyph.get(text); };

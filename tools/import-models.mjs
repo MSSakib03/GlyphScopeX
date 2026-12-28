@@ -14,7 +14,7 @@ import { ADDED, COMMON, GROUPS, NOTES } from './model-choices.mjs';
 
 const from = process.argv[2]; if (!from) throw new Error('Which folder?');
 const read = (f) => JSON.parse(fs.readFileSync(path.join(from, f), 'utf8'));
-const T = read('types.json'); const files = { ...read('models/models.json'), ...read('models/extra.json') }; const slices = read('models/slices.json');
+const T = read('types.json'); const files = { ...read('models/models.json'), ...read('models/extra.json') }; const slices = read('models/slices.json'); const extras = read('models/latin-more.json');
 const out = 'public/models'; fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(`${out}/licences`, { recursive: true });
 
 /** The characters a font file has a glyph for, by its cmap. */
@@ -54,6 +54,11 @@ for (const [key, u] of uses) {
     fs.writeFileSync(`${out}/${id}/slices.json`, JSON.stringify(list)); models[key] = { ...row, dir: id, bytes: sum }; bytes += sum;
   } else {
     const buf = fs.readFileSync(path.join(from, 'models', f.file)); if (f.sha256 && createHash('sha256').update(buf).digest('hex') !== f.sha256) wrong.push(`${key}: not the file that was checked`); set = charsOf(await wawoff2.decompress(buf)); fs.writeFileSync(`${out}/${f.file}`, buf); models[key] = { ...row, file: f.file, bytes: buf.length, has: packed(set) }; bytes += buf.length;
+  }
+  // the accents of further languages lie in files of their own (latin-ext, vietnamese): each brings only what those before it lack
+  if (row.script === 'Latn') for (const part of ['latin-ext', 'vietnamese']) {
+    const e = extras[`${id}|${part}`]; if (!e) continue; const buf = fs.readFileSync(path.join(from, 'models', e.file)); if (createHash('sha256').update(buf).digest('hex') !== e.sha256) wrong.push(`${key} ${part}: not the file that was checked`); if (e.licence !== row.licence) wrong.push(`${key} ${part}: another licence`);
+    const more = new Set([...charsOf(await wawoff2.decompress(buf))].filter(c => !set.has(c))); more.forEach(c => set.add(c)); fs.writeFileSync(`${out}/${e.file}`, buf); (models[key].more ||= []).push({ file: e.file, bytes: buf.length, has: packed(more) }); bytes += buf.length;
   }
   const lacks = lacksOf(set, u); if (Object.keys(lacks).length) models[key].lacks = lacks;
 }
