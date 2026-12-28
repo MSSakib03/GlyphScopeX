@@ -171,9 +171,16 @@ const drawnPart = (p) => {
     // a rule that reads several glyphs acts only when all of them are drawn: the font that is downloaded
     // leaves out a character without a drawing (ক + ্ + ত with no ্ drawn is ক, a gap and ত, there and here)
     // (a form without a character that is not drawn is a step on the way: see activeRules)
-    const needs = rule && r.kind === 'sub' && r.input.length > 1 && r.input.some(drawn) ? [...new Set(r.input.filter(n => empty(n) && byName.get(n).unicodes.length))] : [];
+    // (ড + its dot → ড়, drawn: the dot is not seen, so it need not be drawn: see blankDots)
+    const needs = rule && r.kind === 'sub' && r.input.length > 1 && r.input.some(drawn) ? [...new Set(r.input.filter((n, i) => empty(n) && byName.get(n).unicodes.length && !(i && r.feature === 'nukt' && drawn(r.output))))] : [];
     return needs.length ? { rule: null, waits, needs } : { rule, waits, needs };
   };
+};
+/** The dots below that are not drawn while a letter with one is, with the letter it stands on: typed as two characters, the letter comes only when the font has the dot, as a blank. Names of glyphs. */
+export const blankDots = (p) => {
+  const rules = (p.rules || []).filter(r => r.kind === 'sub' && r.feature === 'nukt' && r.input.length === 2); if (!rules.length) return new Set();
+  const byName = new Map(); p.glyphs.forEach((g) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, g); }); const drawn = (n) => byName.has(n) && hasDrawing(p, byName.get(n));
+  return new Set(rules.filter(r => byName.has(r.input[1]) && needsDrawing(byName.get(r.input[1]), p) && drawn(r.input[0]) && drawn(r.output)).map(r => r.input[1]));
 };
 /**
  * The rules that cannot act because a glyph they read is not drawn, by that glyph:

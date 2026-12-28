@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as opentype from 'opentype.js';
 import { createFont } from '../src/fontlab/engine/newFont.js';
 import { compileProject, inkBounds } from '../src/fontlab/engine/project.js';
-import { makeClusterForms, testConjuncts, clusterList, copiedForms, formState, makeConjunct } from '../src/fontlab/engine/conjuncts.js';
+import { makeClusterForms, testConjuncts, clusterList, formsWaiting, formState, makeConjunct } from '../src/fontlab/engine/conjuncts.js';
 import { makeConjuncts } from '../src/fontlab/engine/conjunctBuilder.js';
 import { COMMON_BANGLA_CONJUNCTS, planLigatures, makeLigatures } from '../src/fontlab/engine/ligature.js';
 import { makeJoiningForms } from '../src/fontlab/engine/joining.js';
@@ -18,13 +18,15 @@ const box = (x0, y0, x1, y1) => [[{ x: x0, y: y0, on: true }, { x: x0, y: y1, on
 const BELOW = /[\u0E38-\u0E3A\u102F\u1030\u103D\u103E\u17BB-\u17BD\u0F74\u0650]/;
 let hb; beforeAll(async () => { hb = await getHarfBuzz(); await loadPathOps(); });
 /** A new font for a language as the wizard makes it, with boxes for drawings. */
-const make = async (lang, script, { empty = '' } = {}) => {
+const make = async (lang, script, { empty = '', forms = true } = {}) => {
   let p = await createFont({ family: 'T', metrics: SCRIPT_BY_ID[script].metrics, cps: targetSet(`lang:${lang}`).cps, opentype });
   p = { ...p, glyphs: p.glyphs.map((g) => { const cp = g.unicodes[0]; const ch = cp && String.fromCodePoint(cp); if (!cp || g.contours.length || /[\p{Z}\p{Cf}]/u.test(ch) || empty.includes(ch)) return g; const mark = /\p{Mn}/u.test(ch); return { ...g, advance: mark ? 0 : 500, contours: mark ? (BELOW.test(ch) ? box(-300, -160, -200, -60) : box(-300, 620, -200, 720)) : box(50, 0, 450, 500) }; }) };
   if (['arabic', 'mongolian'].includes(SCRIPT_BY_ID[script].model)) p = makeJoiningForms(p).project;
   const seeds = script === 'Beng' ? COMMON_BANGLA_CONJUNCTS : CLUSTER_SEEDS[script];
   if (seeds) p = makeConjuncts(p, seeds.split(' ')).project;
   if (SCRIPT_BY_ID[script].virama) p = makeClusterForms(p, script, { essential: true }).project;
+  // (forms that are signs of their own begin empty: they are drawn here)
+  const waits = forms ? new Set(formsWaiting(p).map(f => f.gid)) : new Set(); p = { ...p, glyphs: p.glyphs.map((g, i) => (waits.has(i) && !g.components?.length ? { ...g, contours: /\.(post|pre)$/.test(g.name) ? box(50, 0, 250, 500) : box(-300, -260, -200, -160) } : g)) };
   return placeMarks(p, scriptsWithMarks(p)).project;
 };
 const shaped = (p, text) => { const b = new hb.Buffer(); b.addText(text); b.guessSegmentProperties(); hb.shape(new hb.Font(new hb.Face(new hb.Blob(compileProject(p)))), b); const at = b.getGlyphPositions(); let x = 0; return b.getGlyphInfos().map((g, i) => { const q = { name: p.glyphs[g.codepoint].name, gid: g.codepoint, x: x + at[i].xOffset, y: at[i].yOffset }; x += at[i].xAdvance; return q; }); };
@@ -54,8 +56,8 @@ describe('new fonts of other scripts', () => {
     const p = await make('my', 'Mymr'); expect(names(p, 'မှု')).toBe('1019 103E 102F.tall'); expect(names(p, 'မှို')).toContain('102F.tall'); expect(names(p, 'ပြု')).toBe('103C 1015 102F.tall'); expect(names(p, 'ဝတ္ထု')).toContain('102F.tall'); expect(names(p, 'ကု')).toBe('1000 102F');
   });
   it('Bangla: every everyday conjunct joins', async () => {
-    const p = await make('bn', 'Beng'); expect(broken(p, clusterList(p, 'Beng'))).toEqual([]);
-    expect(copiedForms(p).map(f => f.name).sort()).toEqual(['uni09AF.post', 'uni09B0.below', 'uni09B0.reph']); expect(formState(p, copiedForms(p)[0].gid)).toBe('copy');
+    const drawn = await make('bn', 'Beng'); expect(broken(drawn, clusterList(drawn, 'Beng'))).toEqual([]); expect(formsWaiting(drawn)).toEqual([]);
+    const p = await make('bn', 'Beng', { forms: false }); expect(formsWaiting(p).map(f => f.name).sort()).toEqual(['uni09AF.post', 'uni09B0.below', 'uni09B0.reph']); expect(formState(p, formsWaiting(p)[0].gid)).toBe('empty');
   });
   it('Arabic: lam-alef with vowel marks, each over its own letter; Kurdish and Kashmiri ones', async () => {
     const p = await make('ar', 'Arab'); const run = shaped(p, 'لِأَ'); const lig = run.find(q => q.name === 'uni0644_uni0623'); const at = (n) => { const q = run.find(x => x.name === n); return q.x - 250 - lig.x; };

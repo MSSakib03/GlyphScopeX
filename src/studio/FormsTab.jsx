@@ -229,7 +229,7 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   };
   return (
     <>
-      <Card title={t('How {script} joins its consonants', { script: scriptName(script) })} text={kind === 'visible' ? t('Most pairs are written with a visible sign; only a few are one shape.') : t('With these forms any two consonants join, even those without a conjunct of their own. They begin as copies of the letters; draw them once and every pair uses them.')}>
+      <Card title={t('How {script} joins its consonants', { script: scriptName(script) })} text={kind === 'visible' ? t('Most pairs are written with a visible sign; only a few are one shape.') : t('With these forms any two consonants join, even those without a conjunct of their own. A form that is its letter made smaller begins as a copy; the others are empty, with the pale letter to draw over. Draw each once and every pair uses it.')}>
         <div className="flex flex-wrap gap-2">{kind !== 'visible' && <><Button size="sm" onClick={() => go(true)}>{more ? t('Make the forms needed most') : t('Make the forms')} ({count[0]})</Button>{more && <Button size="sm" variant="ghost" onClick={() => go(false)}>{t('Half forms of every letter too')} ({count[1]})</Button>}</>}</div>
       </Card>
       <Card title={t('Whole conjuncts')} text={t('A conjunct with a shape of its own is built from its letters: both stay on screen while you place them, and it follows when a letter is redrawn.')}>

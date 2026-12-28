@@ -65,7 +65,8 @@ describe('half and below forms', () => {
     expect(res.kind).toBe('half');
     expect(res.rules).toBe(5); // ka, kha half forms; ra's reph, below form and eyelash
     const hb = await getHarfBuzz();
-    const r = testConjuncts(hb, compileProject(res.project), res.project, ['क्ख', 'ख्क', 'र्क', 'क्र']);
+    const done = { ...res.project, glyphs: res.project.glyphs.map(g => (/\.(reph|below)$/.test(g.name) ? { ...g, contours: res.project.glyphs[1].contours } : g)) }; // (signs of their own: drawn here)
+    const r = testConjuncts(hb, compileProject(done), done, ['क्ख', 'ख्क', 'र्क', 'क्र']);
     expect(r.map(x => x.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
     expect(r[0].glyphs.join(' ')).toMatch(/\.half/);
   });
@@ -75,8 +76,9 @@ describe('half and below forms', () => {
     p = box(p);
     const res = makeClusterForms(p, 'Khmr');
     expect(res.kind).toBe('below');
-    const hb = await getHarfBuzz();
-    const r = testConjuncts(hb, compileProject(res.project), res.project, ['ក្ខ']);
+    const hb = await getHarfBuzz(); // (the form below has a shape of its own: until it is drawn, the pair does not stack)
+    expect(testConjuncts(hb, compileProject(res.project), res.project, ['ក្ខ'])[0].status).not.toBe('ok'); const done = { ...res.project, glyphs: res.project.glyphs.map(g => (/\.below$/.test(g.name) ? { ...g, contours: res.project.glyphs[1].contours } : g)) };
+    const r = testConjuncts(hb, compileProject(done), done, ['ក្ខ']);
     expect(r[0].status).toBe('ok');
   });
 });

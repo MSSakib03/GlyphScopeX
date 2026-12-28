@@ -7,7 +7,7 @@ import { createFont } from '../src/fontlab/engine/newFont.js';
 import { compileProject, inkBounds } from '../src/fontlab/engine/project.js';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, consonantsOf } from '../src/fontlab/engine/scripts.js';
 import { makeJoiningForms, joiningType, joiningSamples } from '../src/fontlab/engine/joining.js';
-import { makeClusterForms, joinerOf, testConjuncts, clusterList, CLUSTER_FORM } from '../src/fontlab/engine/conjuncts.js';
+import { formsWaiting, makeClusterForms, joinerOf, testConjuncts, clusterList, CLUSTER_FORM } from '../src/fontlab/engine/conjuncts.js';
 import { markSide, placeMarks, scriptsWithMarks, setAnchors, followMarks } from '../src/fontlab/engine/anchors.js';
 import { targetSet } from '../src/studio/glyphSets.js';
 import { drawGroups } from '../src/studio/drawingOrder.js';
@@ -38,7 +38,9 @@ const boxFont = async (id) => {
     return { ...g, advance: 0, contours: markSide(p, i) === 'below' ? box(-40, -160, 60, -60) : box(-40, 620, 60, 720) };
   }) };
 };
-const ready = async (id) => { let p = makeJoiningForms(await boxFont(id)).project; p = makeClusterForms(p, id).project; return placeMarks(p, scriptsWithMarks(p)).project; };
+/** Forms that are signs of their own begin empty: a box for each. */
+const drawnForms = (p) => { const waits = new Set(formsWaiting(p).map(f => f.gid)); return { ...p, glyphs: p.glyphs.map((g, i) => (waits.has(i) && !g.components?.length ? { ...g, contours: /\.(post|pre)$/.test(g.name) ? box(20, 0, 180, 500) : /\.(reph|kinzi)$/.test(g.name) ? box(-260, 560, -160, 660) : box(-300, -260, -120, -80) } : g)) }; };
+const ready = async (id) => { let p = makeJoiningForms(await boxFont(id)).project; p = drawnForms(makeClusterForms(p, id).project); return placeMarks(p, scriptsWithMarks(p)).project; };
 
 let hb;
 beforeAll(async () => { hb = await getHarfBuzz(); });
