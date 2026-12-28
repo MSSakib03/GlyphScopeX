@@ -44,7 +44,7 @@ const ProjectCard = ({ pr, busy, onOpen, onRename, onDuplicate, onDownload, onDe
   );
 };
 
-const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onJustDraw, onBasics, onSample, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
+const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onJustDraw, onBasics, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
@@ -104,12 +104,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
               </div>
             </div>
           )}
-          <button type="button" onClick={onSample} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors')}>
-            <BookOpen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{t('Look inside a finished font')}</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('Kolmi, a Bangla font made here, opens as your own copy. Try the tools on it; nothing can break.')}</span>
-          </button>
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors', !fontList.length && 'sm:col-span-2')}>
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors', fontList.length ? 'sm:col-span-2' : 'sm:col-span-3')}>
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
             <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{busy === 'file' && share > 0 ? t('Reading glyphs… {n}%', { n: Math.round(share * 100) }) : t(busy === 'file' ? 'Opening…' : 'Open a file')}</span>
             <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>

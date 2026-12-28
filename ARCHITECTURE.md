@@ -67,7 +67,7 @@ and grid-only shortcuts.
 | `src/studio/` | The Studio: home, new font, editor window, tabs, panels, commands (see §10) |
 | `src/fontlab/` | Pages the Studio reuses, and in `engine/` the font engine itself |
 | `src/pwa.js`, `src/sw-template.js` | Offline use, updates and installing |
-| `fonts/kolmi/` | Kolmi, a Bangla font drawn by script with the same engine; the Studio opens it as its finished example |
+| `fonts/kolmi/` | Kolmi, a Bangla font drawn by script with the same engine, under the SIL Open Font License (`OFL.txt`) |
 | `public/models/` | Open fonts shown pale behind the canvas, one for most types of design, with their licences; East Asian ones in slices. Fetched only when wanted (`src/fontlab/models.js`), never part of a project. Written with `src/data/fontTypes.json` and `modelFiles.json` by `tools/import-models.mjs`; the pictures on the type cards by `tools/type-cards.mjs` |
 | `src/utils/` | Font I/O, rendering, shaping, export builders and pure helpers |
 | `tests/` | Vitest suites and a generated test font (`fixture.js`) |
