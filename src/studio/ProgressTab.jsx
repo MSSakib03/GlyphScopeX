@@ -93,7 +93,7 @@ const Copies = ({ project, forms, onGo }) => {
     <section>
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Forms still to draw</h2>
       <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Each is empty or only a small copy of its letter for now, and most have a shape of their own. They are used in very many words, so draw them soon after their letters.</p>
-      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2 [content-visibility:auto] [contain-intrinsic-size:auto_20rem]">
         {forms.slice(0, 60).map(f => (
           <button key={f.gid} type="button" onClick={() => onGo('text', f.gid)} title={`Draw ${f.name}`} className="w-24 p-1 rounded-lg border border-dashed border-amber-300 dark:border-amber-700 text-gray-900 dark:text-white hover:border-brand-400">
             {project.glyphs[f.gid].components?.length ? <GlyphThumb project={project} gid={f.gid} frame={frame} className="w-full h-12 opacity-40" /> : <span className="flex h-12 items-center justify-center text-2xl text-gray-300 dark:text-gray-600">{String.fromCodePoint(f.cp)}</span>}<span className="block truncate text-[11px] text-gray-600 dark:text-gray-300">{f.label}</span>
@@ -112,7 +112,7 @@ const Drafts = ({ project, list, onGo }) => {
     <section>
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Conjuncts better drawn by hand</h2>
       <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">These are drafts: the Studio put them together from their letters, but readers know them by a shape of their own. The font works with them as they are.</p>
-      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2 [content-visibility:auto] [contain-intrinsic-size:auto_20rem]">
         {list.slice(0, 60).map(({ gid, text }) => (
           <button key={gid} type="button" onClick={() => onGo('conjunct', text)} title={`Open ${text}`} className="w-20 p-1 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white hover:border-brand-400">
             <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-12" /><span className="block text-[11px] text-gray-600 dark:text-gray-300">{text}</span>
