@@ -68,7 +68,7 @@ export const wordsHolding = (p, ch, { most = 6 } = {}) => {
   // (Korean words are written in syllables: a jamo is looked for inside them)
   const inside = own === 'Hang' && cp < 0xAC00 ? (c) => jamoOf(c).includes(ch) : (c) => c === ch;
   words.forEach((w) => { const cs = [...w]; const at = cs.flatMap((c, i) => (inside(c) ? [i] : [])); if (!at.length || cs.length < 2) return; if (at[0] === 0) out.start.push(w); else if (at[at.length - 1] === cs.length - 1) out.end.push(w); else out.middle.push(w); });
-  const rank = new Map(words.map((w, i) => [w, lacksIn(p, w, ch) * 1000 + [...w].length * 10 + i / words.length]));
+  const holds = new Set([...out.start, ...out.middle, ...out.end]); const rank = new Map(words.flatMap((w, i) => (holds.has(w) ? [[w, lacksIn(p, w, ch) * 1000 + [...w].length * 10 + i / words.length]] : [])));
   Object.keys(out).forEach((k) => { out[k] = [...new Set(out[k])].sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most); });
   return out;
 };
