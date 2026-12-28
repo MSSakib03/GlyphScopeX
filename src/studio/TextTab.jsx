@@ -2,7 +2,7 @@
 // current glyph is drawn with its points and can be edited; the others are filled. Three modes on
 // the same canvas: Draw, Space (side bearings) and Kern (pairs).
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useNow } from './useNow';
 import { liveStore, perFrame, useLive } from './liveStore';
@@ -33,8 +33,10 @@ import { brushById, brushOf, deadPress, handOf, pressless, isNewBrush, rememberB
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle } from '../fontlab/engine/penTool';
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, keepPenMode, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, giveTension, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, settled, simplifyOutline, slidePoint, squareHandle, tensionAt, tensionLines, togglePointAt, weakSpots } from './pointEdits';
-import { PlaceTag, TensionLines, WeakSpots } from './PointAids';
+import { HeavyMarks, LightTag, PlaceTag, TensionLines, WeakSpots } from './PointAids';
+import { HEAVY, contourMarks, joinPaths, lightDrag, markPaths, pointsOf } from './lightDrag';
 import CornerGhosts from './CornerGhosts';
+import { EXTRA, ExtraCanvas } from './extraLazy';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
 import { pictureShown } from './imageLayer';
 import { aboutOf, bendBox, bendKeys, bendShape, copiesRound, crossedBy, cutLines, evenStems, heldWay, knifeMore, roundedCorners } from '../fontlab/engine/toolMore';
@@ -142,8 +144,8 @@ const LINE_HELP = 'Type text; /name for a glyph, /? for the current one';
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];
 const STROKES = ['brush', 'pencil', 'eraser']; // a stray touch with one of these leaves no mark
 const MAGNIFY = ['eraser', 'points', 'pen', 'knot', 'bend', 'curl', 'anchor', 'ruler']; // drags whose place the finger hides
-const DRAWS = ['pen', 'brush', 'pencil', 'eraser', 'rect', 'ellipse', 'polygon', 'rapid', 'knife']; // tools that draw in the layer in hand
-const INK_ONLY = ['pen', 'knife']; // …and those that have no use in a sketch
+const DRAWS = ['pen', 'brush', 'pencil', 'eraser', 'rect', 'ellipse', 'polygon', 'rapid', 'knife', ...EXTRA]; // tools that draw in the layer in hand
+const INK_ONLY = ['pen', 'knife', ...EXTRA]; // …and those that have no use in a sketch
 /** A shape the pen leaves without closing it, on the canvas or when the glyph goes. */
 const penDone = (cs, pen, run = null) => (pen.easy ? (() => { const closed = easyDone(cs, pen); return closed.length < cs.length ? { contours: closed, label: 'Removed an unfinished contour', at: pen.ci } : penLeft(closed, pen.ci, run); })() : penLeft(cs, pen.ci, run));
 /** A line that is not closed, as a path: a sketch's own lines. */
@@ -305,7 +307,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // ---------------------------------------------------------------------------
   // Live changes while dragging (one undo step when the pointer comes up)
   // ---------------------------------------------------------------------------
-  const [draft, setDraft, draftNow] = useNow(null); // contours of the current glyph
+  const [draft, putDraft, draftNow] = useNow(null); // contours of the current glyph
+  const [light] = useState(lightDrag); const [marksKept] = useState(contourMarks); // a drag in a heavy letter, drawn past React (lightDrag.js)
+  const setDraft = useCallback((next) => { light.back(); putDraft(next); }, [light, putDraft]);
   const [spaceDraft, setSpaceDraft, spaceDraftNow] = useNow(null); // { gid, side: 'l'|'r'|'m', d }
   const [kernDraft, setKernDraft, kernDraftNow] = useNow(null); // { idx, d }
   // What only shows a gesture while it lasts is no state: it is painted on the draft (draft.js), and what the lift
@@ -363,7 +367,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLine(null); setAgain(false); }, [current, tool, mode, setLine]);
 
-  const contours = useMemo(() => draft || g?.contours || [], [draft, g]);
+  const contours = useMemo(() => draft || g?.contours || [], [draft, g]); const shownDraft = draft;
   // (while a shape is being added, the list is longer by what is new: that stands at the end of the layer in hand)
   const grown = g ? contours.length - g.contours.length : 0;
   const inSet = (set, ci) => { if (!set) return true; if (!grown) return set.has(ci); const end = hand?.kind === 'ink' ? hand.end : g.contours.length; return ci < end ? set.has(ci) : ci < end + grown || set.has(ci - grown); };
@@ -697,6 +701,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const pickedShape = liveShapes.find(x => x.id === shapePick) || null;
   useEffect(() => { setShapePick(null); }, [current]);
   const gripsOf = (recipe) => shapeHandles(recipe, { reach: (phone ? 34 : 26) / s });
+  const extraHand = useRef(null); const [extraPick, setExtraPick] = useState(null); // Push, Line and arc, Bricks (ExtraCanvas.jsx): the hand that takes the drag, the line in hand
   const putShape = (id, recipe, label = 'Changed a shape') => {
     const res = changeShape(g, id, recipe); if (!res || refuse()) return;
     setPointSel(new Set()); commitOutline(res.contours, label, q => setMeta(q, [current], { shapes: res.shapes })); setShapePick(res.id);
@@ -725,8 +730,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const flipChosen = (axis) => { const b = boundsOfKeys(g.contours, pointSel); if (!b || refuse()) return; const m = makeMatrix(axis === 'x' ? { sx: -1, ox: (b.xMin + b.xMax) / 2, oy: 0 } : { sy: -1, ox: 0, oy: (b.yMin + b.yMax) / 2 }); const keys = movingSet(g.contours, pointSel); const next = transformPoints(g.contours, keys, m).map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, axis === 'x' ? 'Flipped across' : 'Flipped up and down'); };
   const deleteChosen = () => { const whole = new Set(g.contours.map((_, i) => i).filter(ci => g.contours[ci].every((_, pi) => pointSel.has(keyOf(ci, pi))))); if (!whole.size) { onCommand?.('delete'); return; } setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => !whole.has(i)), whole.size > 1 ? 'Deleted shapes' : 'Deleted a shape'); };
   const pillBox = useMemo(() => (pillOn(display) && mode === 'draw' && ['select', 'points'].includes(tool) && pointSel.size > 1 && g && !g.components?.length ? selectionBox(g.contours, pointSel) : null), [display, mode, tool, pointSel, g]);
-  const placeTag = () => {
-    const d = drag.current; if (!draft || !d || !act) return null;
+  const placeTag = (now = null) => {
+    const d = drag.current; const draft = now || shownDraft; if (!draft || !d || !act) return null;
     const say = (p, text = `${r(p.x)}, ${r(p.y)}`) => ({ x: SX(act.ox + p.x), y: SY(act.by + p.y), text });
     if (d.tip) return d.tip; // (sized or turned: by how much)
     if (d.kind === 'points' && tool !== 'select') {
@@ -739,6 +744,19 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'knot') { const p = draft[d.pen.ci]?.filter(q => q.on)[d.i]; return p ? say(p) : null; }
     if (d.kind === 'pen') { const p = draft[d.pen.ci]?.[d.at]; return p?.on ? say(p) : null; }
     return null;
+  };
+  /** The marks of a heavy letter's points, as a path for each look. */
+  const heavyMarks = (cs) => {
+    const at = display.metrics === false ? [] : [...lines.map(l => l.y), ...glyphGuides.map(q => q.y).filter(Number.isFinite)]; const few = tool === 'pen' && phone; const chosen = (ci, pi) => pointSel.has(keyOf(ci, pi)); const picks = new Map(); pointSel.forEach((k) => { const [ci, pi] = parseKey(k); picks.set(ci, `${picks.get(ci) || ''},${pi}`); });
+    const how = { chosen, X: u => SX(act.ox + u), Y: u => SY(act.by + u), s, onLine: y => at.includes(y), shows: (ci, pi, n) => !few || [-1, 0, 1].some(k => chosen(ci, (pi + k + n) % n)) };
+    const all = `${s} ${SX(act.ox)} ${SY(act.by)} ${few} ${at.join()}`; const skips = (ci) => (pen?.easy && ci === pen.ci) || !inSet(pick, ci); // (the first is drawn larger, without handles; a layer that is hidden or locked shows no points)
+    return joinPaths(marksKept(cs, (ci) => `${all} ${skips(ci) ? '-' : picks.get(ci) || ''}`, (ci, c) => (skips(ci) ? null : markPaths([[ci, c]], how))));
+  };
+  /** The letter as a drag has it now: drawn by React, or in a heavy letter from the drag's second move on past it (lightDrag.js). */
+  const showDraft = (next) => {
+    const slow = display.comb || display.directions || display.inflections || display.parts || display.thick || seen || apart;
+    if (!shownDraft || !drag.current || slow || pointsOf(next) < HEAVY || next.length !== shownDraft.length) { setDraft(next); return; }
+    draftNow.current = next; light.show({ contours: next, paths: display.points === false ? null : heavyMarks(next), tag: placeTag(next) });
   };
   const addGuide = (gd) => { if (current !== null) apply((p) => setMeta(p, [current], { guides: [...(p.glyphs[current].meta?.guides || []), gd] }), 'Added a guide'); };
   // the control bar edits the glyph's outline with these
@@ -1280,6 +1298,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (grip) { drag.current = { kind: 'shapeedit', start: L, id: grip.id, item: pickedShape.id, base: pickedShape.recipe, g }; shapeEdit.set(pickedShape.recipe); return; }
       drag.current = { kind: 'shape', a: snapPoint(L.gx, L.gy) }; setShape({ kind: tool === 'polygon' ? formOf(tab) : tool, a: drag.current.a, b: drag.current.a }); return;
     }
+    if (EXTRA.includes(tool)) { if (extraHand.current?.down(L, e)) drag.current = { kind: 'extra' }; return; }
     if (tool === 'rotate' || tool === 'scale') {
       // one point has no size: its whole contour is meant
       const some = pointSel.size ? boundsOfKeys(contours, pointSel) : null;
@@ -1378,7 +1397,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   /** Drop a drag half-way, leaving everything as it was. */
   const cancelDrag = () => {
     strokeOn.set(false);
-    const d = drag.current; drag.current = null; stopHold();
+    const d = drag.current; drag.current = null; stopHold(); if (d?.kind === 'extra') extraHand.current?.cancel();
     shapeEdit.set(null);
     [setRulerDraft, setSnapGuide, setDraft, setSpaceDraft, setKernDraft, setMarquee, setShape, setWarpNodes, setImgDraft, setGuideDraft, setAnchorDraft, setLadderDraft, setLasso].forEach(clear => clear(null));
     ink.set({ stroke: null, mark: null }); says.set(null); closing.set(null); going.set(null);
@@ -1566,6 +1585,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!d) measureAt(L);
     if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy });
     if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
+    if (d.kind === 'extra') { extraHand.current?.move(L, e); return; }
     if (d.kind === 'lasso') { setLasso([...d.pts]); return; } // (its places: `sample`)
     if (d.kind === 'ladder') { const x = d.at.x + L.gx - d.start.gx; const y = d.at.y + L.gy - d.start.gy; const line = snap && !snapOff.current ? lines.find(l => Math.abs(l.y - y) < 6 / s) : null; setLadderDraft({ x: r(x), y: line ? line.y : r(y) }); return; } // (its foot meets the font's lines)
     if (d.kind === 'guide') {
@@ -1641,7 +1661,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       let dx = L.gx - d.start.gx; let dy = L.gy - d.start.gy;
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       if (d.anchor) { const sp = snapPoint(d.anchor.x + dx, d.anchor.y + dy, d.keys); dx = sp.x - d.anchor.x; dy = sp.y - d.anchor.y; }
-      setDraft(keepSmooth(movePoints(d.base, d.keys, dx, dy), d.keys));
+      showDraft(keepSmooth(movePoints(d.base, d.keys, dx, dy), d.keys));
       return;
     }
     if (d.kind === 'marquee') { setMarquee(m => ({ ...m, x1: L.sx, y1: L.sy })); return; }
@@ -1684,7 +1704,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'curve' || d.kind === 'slide') {
       if (!d.far && Math.hypot(L.sx - d.start.sx, L.sy - d.start.sy) < (L.touch ? 8 : 3)) return;
       d.far = true;
-      if (d.kind === 'curve') { const next = bendStretch(d.base, d.ci, d.i, d.t, L.gx - d.start.gx, L.gy - d.start.gy); if (next) setDraft(next); return; }
+      if (d.kind === 'curve') { const next = bendStretch(d.base, d.ci, d.i, d.t, L.gx - d.start.gx, L.gy - d.start.gy); if (next) showDraft(next); return; }
       const res = slidePoint(d.base, d.ci, d.pi, { x: L.gx, y: L.gy }); if (res) { d.to = res.key; setDraft(res.contours); }
       return;
     }
@@ -1724,6 +1744,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setSnapGuide(null);
     if (!d) return;
     const draft = draftNow.current; const pen = penNow.current; // as they are now, not as last drawn
+    if (d.kind === 'extra') { extraHand.current?.up(); return; }
     if (d.kind === 'pan') { heard.current.flushView(); return; }
     if (d.kind === 'space') {
       const sd = spaceDraftNow.current; setSpaceDraft(null);
@@ -2517,10 +2538,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const sketches = { under: others.filter(l => l.kind === 'sketch' && layerOrder.indexOf(l) < topInk), over: others.filter(l => l.kind === 'sketch' && layerOrder.indexOf(l) > topInk) };
   const onLines = new Set(display.metrics === false ? [] : [...lines.map(l => l.y), ...glyphGuides.map(q => q.y).filter(Number.isFinite)]);
   const handleLines = [];
-  const pointMarks = [];
+  const pointMarks = []; let heavy = null;
   // nodes stay out of the way of a hand that is painting
-  if (act && mode === 'draw' && !solid && display.points !== false && !PAINT.includes(tool) && !g?.components?.length) {
-    contours.forEach((c, ci) => {
+  if (act && mode === 'draw' && !solid && display.points !== false && !PAINT.includes(tool) && !EXTRA.includes(tool) && !g?.components?.length) {
+    if (pointsOf(contours) >= HEAVY) heavy = heavyMarks(contours); else contours.forEach((c, ci) => {
       if (pen?.easy && ci === pen.ci) return; // (drawn larger, without handles, below)
       if (!inSet(pick, ci)) return; // a layer that is hidden or locked shows no points
       const n = c.length;
@@ -2628,8 +2649,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
 
   const pillShown = !!pillBox && !!act && !heldKind && !pen && !simplify && !menu && !draft && !spaceHeld && !low;
   const named = (a) => tool === 'anchor' || (anchorDraft?.id === a.id && anchorDraft.role === a.role); // the names stand by in the Anchor tool; elsewhere an anchor is a quiet mark that says its name under the pointer
+  const extra = EXTRA.includes(tool) && mode === 'draw' && g && act && !g.components?.length ? { tool, tab, setTab, project, g, gid: current, own, master, apply, commitOutline, commitByHand, refuse, lifts, stillHere, snapPoint, s, brushTip, brushWidth, usual: usualStems.x[0]?.w || null, pick: extraPick, setPick: setExtraPick, setPointSel, pointSel } : null;
   const BOX_CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize', rotate: 'alias' };
-  const cursor = hoverBox && !spaceHeld && tool === 'select' ? BOX_CURSORS[hoverBox] : tool === 'image' && mode === 'draw' && !spaceHeld ? (img && !img.lock ? 'move' : 'copy') : ['brush', 'eraser', 'rapid', 'polygon', 'anchor', 'rotate', 'scale'].includes(tool) && mode === 'draw' && !spaceHeld ? 'crosshair' : spaceHeld || tool === 'hand' ? (drag.current?.kind === 'pan' ? 'grabbing' : 'grab') : mode === 'space' ? 'ew-resize' : mode === 'kern' ? 'col-resize' : tool === 'pen' || tool === 'rect' || tool === 'ellipse' || tool === 'knife' || tool === 'measure' || tool === 'pencil' ? 'crosshair' : tool === 'zoom' ? 'zoom-in' : 'default';
+  const cursor = hoverBox && !spaceHeld && tool === 'select' ? BOX_CURSORS[hoverBox] : tool === 'image' && mode === 'draw' && !spaceHeld ? (img && !img.lock ? 'move' : 'copy') : ['brush', 'eraser', 'rapid', 'polygon', 'anchor', 'rotate', 'scale', ...EXTRA].includes(tool) && mode === 'draw' && !spaceHeld ? 'crosshair' : spaceHeld || tool === 'hand' ? (drag.current?.kind === 'pan' ? 'grabbing' : 'grab') : mode === 'space' ? 'ew-resize' : mode === 'kern' ? 'col-resize' : tool === 'pen' || tool === 'rect' || tool === 'ellipse' || tool === 'knife' || tool === 'measure' || tool === 'pencil' ? 'crosshair' : tool === 'zoom' ? 'zoom-in' : 'default';
 
   return (
     <div className="h-full flex flex-col min-h-0">
@@ -2815,6 +2837,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               })() : null))}
               {handleLines}
               {pointMarks}
+              {heavy && <HeavyMarks paths={heavy} />}
               {mode === 'draw' && display.directions && directionMarks(contours).map((m, k) => (
                 <path key={`dir${k}`} d="M-6,-4 L4,0 L-6,4 Z" transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(${-m.angle})`} className="fill-emerald-500" />
               ))}
@@ -2836,7 +2859,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {selBox && (() => {
                 const X0 = SX(act.ox + selBox.xMin); const X1 = SX(act.ox + selBox.xMax); const Y0 = SY(act.by + selBox.yMax); const Y1 = SY(act.by + selBox.yMin); const grip1 = !(phone || coarse) ? 3.5 : Math.min(X1 - X0, Y0 - Y1 < 0 ? Y1 - Y0 : 99) < 70 ? 5 : 10; // (a small box keeps its middle in sight)
                 return (
-                  <g>
+                  <g data-sel-box>
                     <rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" className="stroke-brand-500/70" strokeWidth={1} />
                     {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - grip1} y={SY(act.by + y) - grip1} width={2 * grip1} height={2 * grip1} rx={grip1 > 5 ? 3 : 0} className="fill-white stroke-brand-600" strokeWidth={1.2} />)}
                     <text x={X1} y={Y1 + 13} textAnchor="end" className="fill-brand-700 dark:fill-brand-300 text-[10px] tabular-nums">{r(selBox.xMax - selBox.xMin)} × {r(selBox.yMax - selBox.yMin)}</text>
@@ -2860,7 +2883,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {/* thickness of the ink under the pointer */}
           {act && !solid && <StemGauge at={gauge} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} hidden={() => !!drag.current} />}
           {act && !solid && tensions.length > 0 && <TensionLines lines={tensions} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} touch={phone || coarse} />}
-          {(() => { const tag = placeTag(); return tag && <PlaceTag {...tag} size={size} touch={!!drag.current?.start?.touch} />; })()}
+          {(() => { const tag = placeTag(); return tag && <g data-react-tag><PlaceTag {...tag} size={size} touch={!!drag.current?.start?.touch} /></g>; })()}
+          <LightTag at={light.tag} size={size} touch={!!drag.current?.start?.touch} />
           {act && <ShapeDraft at={shapeNow} contoursOf={shapesDrawn} transform={tf(act)} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
           {act && mode === 'draw' && !solid && axis && <MirrorAxis axis={axis} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} />}
           {act && mode === 'draw' && !solid && rulers.length > 0 && (aids.rulers || tool === 'ruler') && <CanvasRulers touch={phone || coarse} rulers={rulers} pick={tool === 'ruler' ? rulerPick : null} scale={s} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} />}
@@ -2922,6 +2946,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <svg width={size.w} height={size.h} className="absolute left-0 top-0 pointer-events-none overflow-visible" aria-hidden="true">
           {/* (over the draft, so that the ink of the line under way does not hide the edge it lies on) */}
           {act && mode === 'draw' && !solid && rulers.length > 0 && aids.rulers && <RulerSign at={edge} rulers={rulers} scale={s} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
+          {extra && !solid && <Suspense fallback={null}><ExtraCanvas x={extra} handRef={extraHand} pointer={pointer} X={u => SX(act.ox + u)} Y={u => SY(act.by + u)} gx={px => (px - SX(act.ox)) / s} gy={py => (SY(act.by) - py) / s} size={size} touch={phone || coarse} /></Suspense>}
           <NoteAt at={pointer} says={says} size={size} />
           <CloseSign at={closing} />
           {pickedShape && act && mode === 'draw' && !solid && <ShapeHandles at={shapeEdit} recipe={pickedShape.recipe} handles={gripsOf} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} touch={phone || coarse} />}
@@ -2931,7 +2956,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {mode === 'draw' && rulers.length > 0 && <RulerChip at={edge} top={under} />}
         {mode === 'draw' && display.rulers !== false && <Rulers chosen={pointSel.size ? boundsOfKeys(contours, pointSel) : null} moving={moving} view={view} size={size} at={act ? { x: act.ox, y: act.by } : null} cursor={pointer} onGuide={act && g ? addGuide : null} />}
         {mode === 'draw' && g && (
-          <ControlBar docked={docked} rowWide={size.w} rowSlot={rowSlot} toolSlot={toolSlot} onToolPanel={onToolPanel} onSketch={g && !g.components?.length ? () => onCommand?.('sketch-hand') : null} layer={layerSay} leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setBrushTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
+          <ControlBar making={extra} onLearn={apply} docked={docked} rowWide={size.w} rowSlot={rowSlot} toolSlot={toolSlot} onToolPanel={onToolPanel} onSketch={g && !g.components?.length ? () => onCommand?.('sketch-hand') : null} layer={layerSay} leftHand={!!hands.left} room={size.h} readings={{ thick: thick && thick.rays.length ? (r(thick.min) === r(thick.max) ? String(r(thick.min)) : `${r(thick.min)}–${r(thick.max)}`) : '', weak: weak ? (weak.all ? weak.all.toLocaleString() : tr('none')) : '' }} low={low} phone={phone} onBottom={setBarEnd} tool={tool} tab={tab} setTab={setBrushTab} project={project} g={g} contours={g.contours} pointSel={pointSel} setPointSel={setPointSel}
             onEdit={editFromBar} picture={pic} onPicture={patchPicture} display={display} onDisplay={onDisplay || (() => {})} onPlaceImage={onPlaceImage} onTrace={onTrace} tracing={tracing} stem={{ pick: pickedStem, usual: pickedStem ? usualStems[pickedStem.axis] : [], onWidth: widenStem }}
             strokes={{ gid: current, list: strokes, onSmooth: smoothStrokes, onUpdate: updateStrokes, asleep, onWake: wake, picked, here: strokes.length, inFont: strokesInFont, onChange: (patch) => picked && restroke(it => (it.id === picked.id ? restyled(it, patch) : it), 'Changed a stroke', [current], { merge: true }), onSpread: spreadStroke, handles: !!picked && takesWidths(picked) && !(tab.strokeDo === 'thick' || tab.strokeDo === 'thin'), widths: picked ? widthsSet(picked) : 0, onEven: () => picked && restroke(it => (it.id === picked.id ? evenWidth(it) : it), 'Gave a stroke its even width'), last: lastLive, onAdjust: () => { if (lastLive) { setStrokePick(lastLive.id); onTool?.('stroke'); } }, onRemove: () => dropStroke(picked.id), onRedo: () => drawAgain(picked), node: nodeNib, onNode: setNode, onDotNib: (id) => { const to = picked && dotNib(picked, id); if (to) setNode(to); }, onAllJoins: master ? null : joinsOfFont, joinable, joined: !!g && !master && hasJoined(g), onJoin: joinLive, onPart: partLive, keepPen: sizesStrokes }}
             onTool={onTool} pen={{ drawing: !!pen, points: pen ? (contours[pen.ci] || []).filter(p => p.on).length : 0, canGoOn, onBack: penUndoPoint, onClose: () => penFinish(), onStop: endPen, onGoOn: penGoOn, mode: penMode, onMode: setPenMode, easy: !!pen?.easy }} pencil={{ last: pencilLast, onTrue: pencilRefit, onTrueEnd: pencilRefitEnd }} eraser={{ fixed: rubFixed, px: rubPx }} lastLine={lastLine && lastLine.gid === current && (lastLine.pencil ? pencilLast : lastLive?.id === lastLine.id || lastLine.tidied) ? { onKeep: keepDrawn } : null}
