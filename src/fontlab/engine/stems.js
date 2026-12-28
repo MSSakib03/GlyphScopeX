@@ -6,6 +6,7 @@
 import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
 import { toSegments } from './contourOps';
 import { exactBounds } from './outline';
+import { perFont } from './perFont';
 
 const r = Math.round;
 const other = (axis) => (axis === 'x' ? 'y' : 'x');
@@ -161,7 +162,9 @@ const glyphStems = (contours, upm) => {
 };
 
 /** The stem widths the font uses most: { x: [{ w, n }], y: [{ w, n }] }, most used first (n = glyphs). */
-export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => {
+export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => stemsKept(p, `${most} ${glyphs} ${p.upm}`);
+const stemsKept = perFont((p, key) => {
+  const [most, glyphs] = key.split(' ').map(Number);
   const count = { x: new Map(), y: new Map() };
   p.glyphs.filter(g => !g.removed && g.contours?.length).slice(0, glyphs).forEach((g) => {
     const s = glyphStems(g.contours, p.upm);
@@ -173,7 +176,7 @@ export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => {
     return out.filter(q => q.n > 1).sort((a, b) => b.n - a.n).slice(0, most);
   };
   return { x: tidy(count.x), y: tidy(count.y) };
-};
+});
 
 /** The next thicker (dir 1) or thinner (-1) usual width; ten units on when there is none. */
 export const nextStem = (list, width, dir) => {
