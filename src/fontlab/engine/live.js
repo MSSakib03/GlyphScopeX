@@ -22,6 +22,7 @@ import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
 import { ENDS, putEnds } from './stemEnds';
+import { chorded, squared } from './capEnds';
 import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
 
@@ -61,7 +62,7 @@ const shiftLine = (l, dx, dy) => (dx || dy ? l.map(([x, y, ...more]) => [x + dx,
 export const pieceNow = ({ item, dx, dy }) => {
   if (!dx && !dy) return item;
   if (item.kind === 'stroke') return { ...item, line: shiftLine(item.line, dx, dy), ...(item.raw ? { raw: shiftLine(item.raw, dx, dy) } : {}) };
-  if (item.kind === 'ends') return { ...item, base: shift(item.base, dx, dy) };
+  if (item.kind === 'ends') return { ...item, base: shift(item.base, dx, dy), ...(item.whole && { whole: shift(item.whole, dx, dy) }) };
   if (item.kind === 'join') return { ...item, items: item.items.map(x => pieceNow({ item: x, dx, dy })), ...(item.base ? { base: item.base.map(c => shift(c, dx, dy)) } : {}) };
   return { ...item, x: item.x + dx, y: item.y + dy };
 };
@@ -280,17 +281,25 @@ export const hasJoined = (g) => !!g?.meta?.live?.some(it => it.kind === 'join');
  * Set an end on chosen stem ends. `spots`: [[contour index, index of the first point of the end]].
  * A contour with live ends keeps the ones it has. `end` null takes them off.
  */
-export const setEnds = (p, gid, spots, { end, size = 100, flip = false, corner = false, unit }) => {
+export const setEnds = (p, gid, spots, { end, size = 100, flip = false, corner = false, unit, level = true }) => {
   const g = p.glyphs[gid]; const pieces = livePieces(g); let contours = g.contours.slice(); let items = pieces.map(x => x.item); let any = false;
   [...new Set(spots.map(s => s[0]))].forEach((ci) => {
     const x = pieces.find(q => q.idx.includes(ci) && q.item.kind === 'ends');
-    if (pieces.some(q => q.idx.includes(ci) && q.item.kind !== 'ends')) return; // a live stroke has ends of its own
-    const was = x ? pieceNow(x) : { id: newId(), kind: 'ends', base: g.contours[ci], ends: [] };
+    // a live stroke has corners of its own; given an end (a cap, with the point it goes to) it becomes a plain outline
+    const stroke = pieces.find(q => q.idx.includes(ci) && q.item.kind !== 'ends'); if (stroke && (corner || !end || !spots.some(s => s[0] === ci && s[3] !== undefined))) return;
+    if (stroke) items = items.filter(q => q.id !== stroke.item.id);
+    let was = x ? pieceNow(x) : { id: newId(), kind: 'ends', base: g.contours[ci], ends: [] };
     // a point of the outline as it looks, back in the outline underneath
-    const under = (i) => { const q = g.contours[ci][i]; return was.base.findIndex(b => b.on && Math.abs(b.x - q.x) < 1 && Math.abs(b.y - q.y) < 1); };
+    const first = was.base; const under = (i) => { const q = g.contours[ci][i]; return first.findIndex(b => b.on && Math.abs(b.x - q.x) < 1 && Math.abs(b.y - q.y) < 1); };
     let ends = was.ends.slice();
-    spots.filter(s => s[0] === ci).forEach(([, i, inBase]) => { const at = inBase ? i : under(i); if (at < 0) return; ends = ends.filter(e => e.i !== at); if (end) ends.push({ i: at, end, size, ...(flip ? { flip } : {}), ...(corner ? { corner: true, unit } : {}) }); });
-    const next = { ...was, ends }; const made = ends.length ? drawPiece(p, next) : [was.base];
+    // an end that is not one straight cut is made one first; `whole` keeps the outline as it was, for when the ends are taken off
+    const marks = spots.filter(s => s[0] === ci && s[3] !== undefined).map(([, i, inBase, j]) => [i, j].map(q => first[inBase ? q : under(q)])); const cutAt = new Map();
+    if (end && !corner) marks.forEach(([A, B]) => {
+      const i = was.base.indexOf(A); const j = was.base.indexOf(B); if (i < 0 || j < 0 || (!level && j === (i + 1) % was.base.length)) return; const made = level ? squared(was.base, i, j) : chorded(was.base, i, j); if (made.contour === was.base) return;
+      const held = ends.map(e => [e, was.base[e.i]]); was = { ...was, base: made.contour, whole: was.whole || first }; ends = held.flatMap(([e, q]) => { const at = made.contour.indexOf(q); return at < 0 ? [] : [{ ...e, i: at }]; }); cutAt.set(A, made.contour[made.i]);
+    });
+    spots.filter(s => s[0] === ci).forEach(([, i, inBase]) => { const q = first[inBase ? i : under(i)]; const at = was.base.indexOf(cutAt.get(q) || q); if (at < 0) return; ends = ends.filter(e => e.i !== at); if (end) ends.push({ i: at, end, size, ...(flip ? { flip } : {}), ...(corner ? { corner: true, unit } : {}) }); });
+    const next = { ...was, ends }; const made = ends.length ? drawPiece(p, next) : [was.whole || was.base];
     contours[ci] = made[0]; any = true;
     items = items.filter(q => q.id !== was.id); if (ends.length) items.push(placed(next, made));
   });
