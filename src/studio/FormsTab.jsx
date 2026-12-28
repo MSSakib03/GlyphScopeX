@@ -151,7 +151,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
               {f.letters.map(l => <Cell key={l.cp} project={project} gid={l.gid} char={ch(l.cp)} active={letterGid !== undefined && letterGid === l.gid} onClick={() => (letterGid !== undefined && letterGid === l.gid ? setPick(null) : l.gid !== undefined && hasInk(project, project.glyphs[l.gid]) ? setPick(l.gid) : make([l.cp]))} />)}
               {f.letters.length === 0 && <span className="text-xs text-gray-500 dark:text-gray-400">{t('Used in the first and middle forms of other letters')}</span>}
               {whole && <Button size="sm" variant="ghost" onClick={() => runTool(apply, p => shapeFromLetter(p, whole.cp), `Took the shape of ${ch(whole.cp)}`, () => say(`The shape is taken from ${ch(whole.cp)}`))}>{t('Take the shape from')} {ch(whole.cp)}</Button>}
-              {f.drawn && f.letters.length > 0 && <Button size="sm" variant="ghost" onClick={() => make(f.letters.map(l => l.cp))}>{t('Make these')}</Button>}
+              {f.drawn && f.letters.length > 0 && <Button size="sm" variant="outline" onClick={() => make(f.letters.map(l => l.cp))}>{t('Make these')}</Button>}
               {pickedRow === f.base && <div className="w-full pt-2">{stage()}</div>}
             </li>
           );

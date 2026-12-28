@@ -1,7 +1,7 @@
 import React from 'react';
 import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen } from 'lucide-react';
 import { cn } from '../utils/utils';
-import { navItem, guideUrl } from '../utils/nav';
+import { guideUrl } from '../utils/nav';
 import site from '../../site/pages.json';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
@@ -43,13 +43,17 @@ const Card = ({ icon, title, text, children, accent }) => {
  * What shows before any font is open: a place to drop fonts, and every part of the app with
  * what it does, so the Studio and the other tools are easy to find from the start.
  */
+const EMPTY = {
+  compare: ['Compare fonts side by side', 'Open two fonts or more: the same letters and the same text stand beside each other.'],
+  overview: ['Everything about a font', 'Open a font to see its languages, characters, features and names.'],
+  kerning: ['The kerning of a font', 'Open a font to see its pairs and how far they move.'],
+  specimen: ['A specimen of a font', 'Open a font to see it in every size, ready to print.'],
+};
+
 const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
-  const needsFont = ['tester', 'compare', 'overview', 'kerning', 'specimen'].includes(view);
+  const [title, text] = EMPTY[view] || ['See every glyph of a font', 'Search and download glyphs, then test, compare, fix and make fonts.'];
   return (
     <div className="max-w-5xl mx-auto py-2 sm:py-6 space-y-5 animate-fade-in">
-      {needsFont && (
-        <p className="rounded-xl border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950/40 px-3 py-2 text-xs text-brand-800 dark:text-brand-200">Open a font first to use {view === 'compare' ? 'Compare (two or more fonts)' : { kerning: 'Kerning', specimen: 'the Specimen' }[view] || navItem(view).title}.</p>
-      )}
       <label className="group relative block cursor-pointer rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 dark:hover:border-brand-600 bg-white/70 dark:bg-gray-900/60 p-6 sm:p-8 text-center transition-all hover:shadow-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500">
         {/* A few glyph cards, as the Glyphs view shows them: what the app is first of all for */}
         <div className="mx-auto flex justify-center gap-1.5 sm:gap-2" aria-hidden="true">
@@ -60,18 +64,18 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
             </span>
           ))}
         </div>
-        <h2 className="mt-5 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">See every glyph of a font</h2>
-        <p className="mt-1.5 text-sm sm:text-base text-gray-600 dark:text-gray-300">Search and download glyphs, then test, compare, fix and make fonts.</p>
+        <h2 className="mt-5 text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white">{title}</h2>
+        <p className="mt-1.5 text-sm sm:text-base text-gray-600 dark:text-gray-300">{text}</p>
         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400"><span className="hidden sm:inline">Drop fonts here, or browse. </span>TTF, OTF, WOFF, WOFF2 and TTC collections, static or variable.</p>
         <span className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold group-hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>
         <input type="file" className="sr-only" accept={FONT_ACCEPT} multiple onChange={onOpenFonts} />
       </label>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Card accent icon={LayoutGrid} title="See and download glyphs" text="Every glyph of a font in a grid, by Unicode block. Search by character, code or name, look at one up close, and download SVG or PNG, sprite sheets, icon packs, subsets and webfont CSS.">
+        <Card accent={!EMPTY[view]} icon={LayoutGrid} title="See and download glyphs" text="Every glyph of a font in a grid, by Unicode block. Search by character, code or name, look at one up close, and download SVG or PNG, sprite sheets, icon packs, subsets and webfont CSS.">
           <Action icon={FolderOpen} label="Open fonts" file onFiles={onOpenFonts} />
         </Card>
-        <Card icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, see coverage, languages, features and kerning in the Overview, and compare fonts side by side.">
+        <Card accent={!!EMPTY[view]} icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, see coverage, languages, features and kerning in the Overview, and compare fonts side by side.">
           <Action icon={TextCursorInput} label="Type Tester" onClick={() => onGo('tester')} />
           <Action icon={GitCompare} label="Compare" onClick={() => onGo('compare')} />
         </Card>

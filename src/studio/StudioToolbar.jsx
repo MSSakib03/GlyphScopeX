@@ -202,7 +202,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
   const flagColor = FLAGS.find(f => f.value === flag)?.value;
   const sheetItem = ITEMS[active] && inText ? ITEMS[active] : null; const SheetIcon = sheetItem?.icon || Ellipsis;
   return (
-    <div className="touch-40 relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
+    <div className="touch-40 relative z-40 flex items-center gap-1 px-1 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
       <IconBtn icon={PanelLeft} label="Font map" keys="Alt+[" active={panels.map && !why.map} why={why.map} onClick={() => onPanel('map')} className="hidden md:inline-flex" />
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
       {phone ? (
@@ -225,13 +225,15 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
         )}
       </Popover></div>
       {inText && zoom && (
-        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 px-2 rounded-full text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
+        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 w-11 rounded-full text-center text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
           {({ close }) => [['fit', t('Fit')], [0.25, '25%'], [0.5, '50%'], [1, '100%'], [2, '200%'], [4, '400%']].map(([z, label]) => <button key={label} type="button" role="menuitem" onClick={() => { onZoom(z); close(); }} className="w-full px-3 py-1 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{label}</button>)}
         </Popover></div>
       )}
+      {!(inText && zoom) && <span aria-hidden="true" className={cn('hidden sm:block shrink-0 w-11', aside)} /> /* (its place is kept where there is no letter, so that the tools stand the same on every tab) */}
       <IconBtn icon={Search} name="Find" label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
       <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className={cn('max-sm:hidden', aside)} />
       {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} name={full ? 'Less' : 'Full'} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
+      {full === null && <span aria-hidden="true" className="hidden sm:block shrink-0 w-8" />}
       <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
       <IconBtn icon={PanelRight} name="Panels" label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />
     </div>
