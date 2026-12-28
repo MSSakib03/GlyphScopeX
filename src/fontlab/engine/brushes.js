@@ -15,6 +15,7 @@
 //   motif     a pattern to repeat along the line instead of a tip (motifs.js; 'glyph:name' repeats a glyph)
 //   gap       room between its repeats, as a share of one (−50…200)
 
+import { arcBand, arcOf } from './lineArc';
 import { brushStroke, removeOverlaps } from './pathops';
 import { refit, steady } from './curveFit';
 import { MOTIFS, patternAlong, patternPieces } from './motifs';
@@ -302,6 +303,7 @@ const NEW_FOR_OLD = () => false;
 /** A brush stroke as a clean outline with few points. PathKit must have loaded. */
 export const paintStroke = (points, size, brush, opts = {}) => {
   const b = cleanBrush(brush);
+  if (b.arc && !isNewBrush(b) && isPlain(b) && !b.motif && !opts.nibs?.length) { const arc = arcOf(points.map(p => [p.x, p.y])); const band = arc && arcBand(arc, size, b.cap); if (band) return band; } // (a line or an arc of the tool of that name: true circles)
   return paintsNew(b) ? paintStrokeNew(points, size, b, opts) : paintStrokeOld(points, size, b, opts);
 };
 

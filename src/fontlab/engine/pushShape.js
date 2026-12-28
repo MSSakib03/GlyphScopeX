@@ -8,10 +8,8 @@
 
 const W = (d2, r2) => { if (d2 >= r2) return 0; const k = 1 - d2 / r2; return k * k; };
 const same = (a, b) => a.x === b.x && a.y === b.y;
-const TS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+const TS = Array.from({ length: 19 }, (_, i) => (i + 1) / 20);
 const BASIS = TS.map((t) => { const u = 1 - t; return [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; });
-// the two handles of a curve by least squares: the same nine places every time, so the sums are worked out once
-const SUM = BASIS.reduce((s, b) => ({ a: s.a + b[1] * b[1], b: s.b + b[1] * b[2], c: s.c + b[2] * b[2] }), { a: 0, b: 0, c: 0 }); const DET = SUM.a * SUM.c - SUM.b * SUM.b;
 
 /** Handles of a smooth point back in one line, each as long as it was; beside a straight edge the handle goes along the edge. */
 const straighten = (c) => {
@@ -42,10 +40,12 @@ const step = (contours, at, dx, dy, r, bend) => {
     const n = c.length; const go = c.map((p) => { const w = W((p.x - at.x) ** 2 + (p.y - at.y) ** 2, r2); if (w) any = true; return w; }); const own = go.slice();
     c.forEach((p, i) => {
       if (p.on || c[(i - 1 + n) % n].on === false) return; const h2 = c[(i + 1) % n]; const e = c[(i + 2) % n]; if (h2.on || !e.on || !p.cubic) return; const s = c[(i - 1 + n) % n];
-      const w0 = own[(i - 1 + n) % n]; const w3 = own[(i + 2) % n]; let q1 = 0; let q2 = 0; let hit = false;
-      for (const [b0, b1, b2, b3] of BASIS) { const x = b0 * s.x + b1 * p.x + b2 * h2.x + b3 * e.x; const y = b0 * s.y + b1 * p.y + b2 * h2.y + b3 * e.y; const w = W((x - at.x) ** 2 + (y - at.y) ** 2, r2); if (w) hit = true; const left = w - b0 * w0 - b3 * w3; q1 += b1 * left; q2 += b2 * left; }
-      if (!hit && !w0 && !w3) return; any = true; const lim = (v) => Math.max(-1.6, Math.min(1.6, v));
-      go[i] = lim((q1 * SUM.c - q2 * SUM.b) / DET); go[(i + 1) % n] = lim((q2 * SUM.a - q1 * SUM.b) / DET);
+      const w0 = own[(i - 1 + n) % n]; const w3 = own[(i + 2) % n]; let best = null; let most = 0;
+      for (const [b0, b1, b2, b3] of BASIS) { const x = b0 * s.x + b1 * p.x + b2 * h2.x + b3 * e.x; const y = b0 * s.y + b1 * p.y + b2 * h2.y + b3 * e.y; const w = W((x - at.x) ** 2 + (y - at.y) ** 2, r2); if (w > most) { most = w; best = [b1, b2, w - b0 * w0 - b3 * w3]; } }
+      if (!best && !w0 && !w3) return; any = true; const lim = (v) => Math.max(-2, Math.min(2, v));
+      // the place of the curve nearest to the tip goes with it; each handle does its share of that, and goes with its own point besides
+      const left = best ? best[2] - best[0] * w0 - best[1] * w3 : 0; const k = best ? left / (best[0] ** 2 + best[1] ** 2) : 0;
+      go[i] = lim(w0 + (best ? best[0] * k : 0)); go[(i + 1) % n] = lim(w3 + (best ? best[1] * k : 0));
     });
     let moved = false; c.forEach((p, i) => { if (!go[i]) return; moved = true; p.x += dx * go[i]; p.y += dy * go[i]; }); if (moved) straighten(c);
   });
