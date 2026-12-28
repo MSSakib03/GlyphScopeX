@@ -1137,8 +1137,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
+        {/* the panels are a layer of their own, as the map is: else the browser paints them again with every move of the brush */}
         {!full && ui.inspector && ['font', 'text'].includes(tab.type) && (
-          <aside data-side-panel={phone ? (sideTall ? 'tall' : 'sheet') : 'side'} aria-label="Inspector" className={cn('shrink-0 bg-white dark:bg-gray-900 flex flex-col', phone
+          <aside data-side-panel={phone ? (sideTall ? 'tall' : 'sheet') : 'side'} aria-label="Inspector" className={cn('will-change-[opacity] shrink-0 bg-white dark:bg-gray-900 flex flex-col', phone
             // on a phone the panels are a sheet under the letter, which keeps the room above it; "Taller" gives them the whole view, with the way back in the same place
             ? cn('z-30 border-t border-gray-200 dark:border-gray-800', sideTall ? 'absolute inset-0' : 'h-[44%] rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)]')
             : 'w-[272px] border-l border-gray-200 dark:border-gray-800')}>
