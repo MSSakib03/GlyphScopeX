@@ -27,6 +27,8 @@ import { typingIn } from './commands';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 import PageWhat from './PageWhat';
+import Stand from './Stand';
+import { useStands } from './uprightText';
 
 const CAPTIONS = [
   { value: 'char', label: 'Character' }, { value: 'name', label: 'Name' }, { value: 'unicode', label: 'Code point' },
@@ -38,10 +40,10 @@ export const GlyphThumb = ({ project, gid, frame, className, fill = 'currentColo
   const g = project.glyphs[gid];
   const h = frame.top - frame.bottom;
   const w = Math.max(g.advance, h * 0.6);
-  const colors = g.meta?.colorLayers ? colorDrawing(project, gid) : null;
+  const colors = g.meta?.colorLayers ? colorDrawing(project, gid) : null; const stands = useStands('', g); const turn = `${stands ? 'rotate(90) ' : ''}scale(1,-1)`;
   return (
-    <svg viewBox={`${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      {colors ? <ColorPaths project={project} layers={colors} transform="scale(1,-1)" /> : <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill={fill} />}
+    <svg viewBox={stands ? `${frame.bottom} ${g.advance / 2 - w / 2} ${h} ${w}` : `${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`} data-stands={stands || undefined} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      {colors ? <ColorPaths project={project} layers={colors} transform={turn} /> : <path d={glyphPath(project, gid)} transform={turn} fill={fill} />}
     </svg>
   );
 };
@@ -385,11 +387,11 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
                   {meta.flag && <span className="h-1 w-full shrink-0" style={{ background: meta.flag }} />}
                   <span className="relative flex-1 min-h-0 flex items-center justify-center p-1">
                     {it.ghost ? <span className="text-2xl leading-none">{String.fromCodePoint(it.cp)}</span>
-                      : info[it.gid]?.empty ? <span className="leading-none text-gray-400 dark:text-gray-500" style={{ fontSize: Math.round(cell * 0.42) }}>{charOf(g) || g.meta?.conjunct?.text || ''}</span>
+                      : info[it.gid]?.empty ? <span className="leading-none text-gray-400 dark:text-gray-500" style={{ fontSize: Math.round(cell * 0.42) }}><Stand>{charOf(g) || g.meta?.conjunct?.text || ''}</Stand></span>
                         : <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" />}
                     {!it.ghost && infoMark(info[it.gid], g, problems.has(it.gid), madeHere)}
                   </span>
-                  <span className={cn('h-5 shrink-0 px-1 text-[11px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}>{captionOf(project, it, caption)}</span>
+                  <span className={cn('h-5 shrink-0 px-1 text-[11px] leading-5 truncate text-center border-t', selected ? 'border-brand-200 dark:border-brand-800' : 'border-gray-100 dark:border-gray-800', it.ghost ? '' : 'text-gray-500 dark:text-gray-400')}><Stand className="leading-none">{captionOf(project, it, caption)}</Stand></span>
                 </button>
               );
             })) : items.slice(first, last).map((it, k) => {

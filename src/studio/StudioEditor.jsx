@@ -78,6 +78,8 @@ import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
+import Stand from './Stand';
+import { Upright } from './uprightText';
 import KeysDialog from './KeysDialog';
 import { ask } from './ask';
 import PhoneWords from './PhoneWords';
@@ -1071,6 +1073,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
   return (
+    <Upright value={ui.display.upright !== false}>
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
@@ -1120,7 +1123,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               onAuxClick={(e) => { if (e.button === 1 && !fixedTab) { e.preventDefault(); closeTab(t.id); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); /* (no scrolling by the middle button) */ }}
               onContextMenu={(e) => { if (!isGlyphTab(t)) return; e.preventDefault(); setTabMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}>
               <button type="button" role="tab" aria-selected={on} aria-controls="studio-view" tabIndex={on ? 0 : -1} onClick={(e) => { if (on && onlyClicked(e.currentTarget)) focusStage(); else showTab(t.id); }} onDoubleClick={() => { if (look) patchUi(u => pin(u, t.id)); }} title={look ? tr('Only a look: the next letter you open takes this tab. Draw in it, or double-click here, to keep it.') : undefined} className="flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 max-w-[11rem]">
-                <Icon size={13} className="shrink-0" /><span className={cn('truncate', look && 'italic')}>{tabLabel(t)}</span>
+                <Icon size={13} className="shrink-0" /><span className={cn('truncate', look && 'italic')}>{t.glyphWindow ? <Stand className="leading-none">{tabLabel(t)}</Stand> : tabLabel(t)}</span>
               </button>
               {!FIXED_TABS.some(f => f.id === t.id) && <button type="button" aria-label={`Close ${tabLabel(t)}`} onClick={() => closeTab(t.id)} className="mr-0.5 w-6 h-6 shrink-0 flex items-center justify-center rounded opacity-50 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-800"><X size={12} /></button>}
             </div>
@@ -1218,6 +1221,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
       {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
+    </Upright>
   );
 };
 

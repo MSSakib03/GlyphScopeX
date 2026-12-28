@@ -36,7 +36,7 @@ export const TurnButton = ({ turn, leftHand = false, high = 28 }) => {
   return (
     <div ref={box} className="relative">
       <button type="button" data-turn-button={Math.round(deg * 10) / 10} aria-haspopup="dialog" aria-expanded={open} aria-label={name} onClick={() => setOpen(o => !o)} style={{ height: high }}
-        className={cn('group/aid relative w-7 [@media(pointer:coarse)]:w-10 shrink-0 flex items-center justify-center rounded-md', deg ? 'text-[10px] font-semibold tabular-nums tracking-tight text-brand-700 dark:text-brand-300 bg-brand-50/60 dark:bg-gray-800 hover:bg-brand-50 dark:hover:bg-gray-700' : 'text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+        className={cn('group/aid relative w-7 [@media(pointer:coarse)]:w-10 shrink-0 flex items-center justify-center rounded-md', deg ? 'text-[11px] font-semibold tabular-nums tracking-tighter text-brand-700 dark:text-brand-300 bg-brand-50/60 dark:bg-gray-800 hover:bg-brand-50 dark:hover:bg-gray-700' : 'text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')}>
         {deg ? says : <RotateCw size={14} />}
         {!open && <span aria-hidden className={cn('hidden [@media(hover:hover)]:group-hover/aid:block group-focus-visible/aid:block absolute', leftHand ? 'left-full ml-2' : 'right-full mr-2', 'px-2 py-1 rounded-md bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] font-medium whitespace-nowrap pointer-events-none')}>{name}</span>}
       </button>
