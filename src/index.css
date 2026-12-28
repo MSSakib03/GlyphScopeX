@@ -374,6 +374,10 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 [data-drawing] [data-dims] { opacity: .3; transition: opacity .3s .25s; }
 .flash-away { animation: flash-away 1.8s linear forwards; }
 
+/* the canvas turned (viewTurn.js): the page goes round as a whole, what is written on it stays upright */
+[data-turned] text:not(.stands text, .in-window text, [data-pale]) { transform-box: fill-box; transform-origin: center; transform: rotate(var(--unturn)); }
+[data-turned] .stands { transform-origin: 0 0; transform: rotate(var(--unturn)); }
+
 /* keys are named only where there are keys */
 @media (hover: none) and (pointer: coarse) { .for-keys { display: none !important; } }
 
