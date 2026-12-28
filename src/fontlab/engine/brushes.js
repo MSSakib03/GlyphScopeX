@@ -114,9 +114,13 @@ export const deadPress = (pts) => { const p = pts.map(q => q.p).filter(v => v !=
 export const pressless = (pts) => pts.map((q) => { const o = { ...q }; delete o.p; return o; });
 // a pen that knows how its barrel is turned: most say 0 all the time, so the first other value tells it from them
 let barrel = false;
-export const forgetBarrel = () => { barrel = false; };
-/** What a pointer event says about the hand: pressure and lean of a stylus, and the time. A mouse and most fingers say nothing of pressure. */
-export const handOf = (e) => {
+// where the barrel stood when such a pen first touched the page: there the nib lies at the angle it is set to, however the pen is held
+let barrelZero = null;
+export const forgetBarrel = () => { barrel = false; barrelZero = null; };
+/** Whether a pen that tells how its barrel is turned has been seen. */
+export const knowsBarrel = () => barrel;
+/** What a pointer event says about the hand: pressure and lean of a stylus, and the time. A mouse and most fingers say nothing of pressure. `angle`: what the nib in hand is set to. */
+export const handOf = (e, angle = 45) => {
   const out = { t: e.timeStamp || 0 };
   const p = e.pressure; if (e.pointerType === 'pen' || (e.pointerType === 'touch' && p > 0 && p < 1 && p !== 0.5)) out.p = feltPress(p);
   if (e.pointerType === 'pen' && (e.tiltX || e.tiltY)) {
@@ -125,8 +129,11 @@ export const handOf = (e) => {
     out.turn = lean + 90;
   }
   if (e.pointerType === 'pen' && e.twist) barrel = true;
-  // turned in the fingers, the flat tip turns with the barrel: that is what such a pen is for, and it goes before the lean (45°: a broad pen as it is usually held)
-  if (barrel && e.pointerType === 'pen' && e.twist !== undefined) { out.twist = e.twist; out.turn = ((45 - e.twist + 540) % 360) - 180; }
+  // turned in the fingers, the flat tip turns with the barrel: that is what such a pen is for, and it goes before the lean
+  if (barrel && e.pointerType === 'pen' && e.twist !== undefined) {
+    if (barrelZero === null && (e.type === 'pointerdown' || e.buttons > 0)) barrelZero = e.twist;
+    out.twist = e.twist; out.turn = ((angle - (e.twist - (barrelZero ?? e.twist)) + 900) % 360) - 180;
+  }
   return out;
 };
 

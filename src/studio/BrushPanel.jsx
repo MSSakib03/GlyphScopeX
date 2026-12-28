@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { SlidersHorizontal, X, Check } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { cleanBrush, isNewBrush, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
+import { cleanBrush, isNewBrush, knowsBarrel, measureFeel, penFeel, setPenFeel, ownBrushNamed, saveOwnBrush } from '../fontlab/engine/brushes';
 import { radioKeys, useTakesFocus } from './tools';
 import { Panel } from './ui';
 import { endName, endOf } from './brushMore';
@@ -86,6 +86,7 @@ const PenTrial = () => {
 /** What a stylus does with this brush, in a line; null when it does nothing. */
 const stylusSays = (b) => {
   const moves = b.moves || []; const press = moves.some(m => m.from === 'pressure'); const lean = moves.some(m => m.from === 'tilt' || m.from === 'twist');
+  if (knowsBarrel() && hasFlatNib(b) && penWay(b) !== 'line') return press ? 'Pressing a stylus makes the stroke thicker, and turning it in the hand turns the nib.' : 'Turning the stylus in the hand turns the nib.';
   return press && lean ? 'Pressing a stylus makes the stroke thicker, and the nib follows how it leans.' : press ? 'Pressing a stylus makes the stroke thicker.' : lean ? 'The nib follows how a stylus leans.' : null;
 };
 
@@ -112,6 +113,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
         {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
+        {brush.stamp == null && <Slider label={t('Lighter round tops')} title={t('A bow looks heavier where it runs level than a stem of the same width. Here it gets this much narrower at its top and foot; about 10% is usual. A straight bar is never changed.')} value={Math.round((Number(brush.thinTops) || 0) * 100)} max={30} onChange={v => onChange({ ...brush, thinTops: v > 0 ? v / 100 : undefined })} />}
       </div>
       {flat && <TurningSlider brush={brush} onChange={onChange} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
@@ -130,6 +132,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {brush.stamp == null && <Slider label={t('Thin the joins')} title={t('Where two strokes meet, each gets thinner, so the join does not clot. 0 leaves them as drawn.')} value={Math.round((Number(brush.thinJoins) || 0) * 100)} onChange={v => onChange({ ...brush, thinJoins: v > 0 ? v / 100 : undefined })} />}
         {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
+        {brush.stamp == null && <Slider label={t('Lighter round tops')} title={t('A bow looks heavier where it runs level than a stem of the same width. Here it gets this much narrower at its top and foot; about 10% is usual. A straight bar is never changed.')} value={Math.round((Number(brush.thinTops) || 0) * 100)} max={30} onChange={v => onChange({ ...brush, thinTops: v > 0 ? v / 100 : undefined })} />}
       </Group>
       <EndsAndSide brush={brush} onChange={onChange} /></>}
     right={<>

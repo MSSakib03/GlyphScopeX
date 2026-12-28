@@ -112,6 +112,15 @@ describe('tight turns', () => {
   it('the brush keeps the choice', () => { expect(cleanRecord({ ...PLAIN, openTurns: 0.5 }).openTurns).toBe(0.5); expect(cleanRecord(PLAIN).openTurns).toBeUndefined(); });
 });
 
+describe('round tops', () => {
+  const ring = Array.from({ length: 49 }, (_, i) => [300 + 220 * Math.sin(i / 48 * 2 * Math.PI + 1.6), 300 + 220 * Math.cos(i / 48 * 2 * Math.PI + 1.6)]);
+  const it0 = { kind: 'stroke', size: 80, brush: { ...PLAIN, thinTops: 0.1 }, line: ring };
+  const at = (brush) => { const cs = drawPiece(project(), strokePiece({ line: ring.map(([x, y]) => ({ x, y })), raw: [], size: 80, brush })); const run = (f) => { let n = 0; for (let d = 100; d <= 400; d += 0.5) if (inkAt(cs, ...f(d))) n++; return n / 2; }; return { top: run(d => [300, 300 + d]), side: run(d => [300 - d, 300]) }; };
+  it('are a tenth narrower than the sides', () => { const a = at(PLAIN); const b = at(it0.brush); expect(Math.abs(a.top - a.side)).toBeLessThan(2); expect(b.side).toBeGreaterThan(77); expect(b.top / b.side).toBeGreaterThan(0.87); expect(b.top / b.side).toBeLessThan(0.93); });
+  it('a bar and a flat nib that is thin there already are left alone', () => { expect(openTurns({ ...it0, line: [[0, 0], [150, 0], [300, 0], [500, 0]] })).toBeNull(); expect(openTurns({ ...it0, brush: { ...broad, nib: { ...broad.nib, angle: 0 }, thinTops: 0.1 } })).toBeNull(); });
+  it('the brush keeps the choice', () => { expect(cleanRecord({ ...PLAIN, thinTops: 0.1 }).thinTops).toBe(0.1); expect(cleanRecord(PLAIN).thinTops).toBeUndefined(); });
+});
+
 describe('a stroke sized by its line', () => {
   it('keeps the pen, or lets it grow', () => {
     const it0 = { ...stem(), nibs: [{ at: 0.5, size: 100 }] }; const half = [0.5, 0, 0, 0.5, 0, 0];

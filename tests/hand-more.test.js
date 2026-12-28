@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { AIDS, isRaw, setRaw } from '../src/fontlab/engine/aids';
 import { fingerMoves, HANDS, penSeen, sawPen } from '../src/studio/hands';
-import { brushById, forgetBarrel, handOf } from '../src/fontlab/engine/brushes';
+import { brushById, forgetBarrel, handOf, knowsBarrel, paintStroke } from '../src/fontlab/engine/brushes';
+import { exactBounds } from '../src/fontlab/engine/outline';
+import { forBarrel, withPenWay } from '../src/studio/brushList';
 import { DOT_NIBS, dotNib, nibLines } from '../src/studio/strokeWidth';
 import { MANY_POINTS, pointsOf } from '../src/studio/brushMore';
 import { loadPathOps } from '../src/fontlab/engine/pathops';
@@ -18,7 +20,17 @@ describe('the barrel of a pen', () => {
   const pen = (o) => ({ pointerType: 'pen', pressure: 0.5, timeStamp: 1, tiltX: 0, tiltY: 0, twist: 0, ...o });
   it('turns the flat tip once it is known to tell; a pen that always says 0 changes nothing', () => {
     forgetBarrel(); expect(handOf(pen()).turn).toBeUndefined(); expect(handOf(pen({ tiltX: 30 })).turn).toBe(90);
-    expect(handOf(pen({ twist: 30 })).turn).toBe(15); expect(handOf(pen({ tiltX: 30 })).turn).toBe(45); expect(handOf(pen({ twist: 350 })).turn).toBe(55); expect(handOf({ pointerType: 'mouse', pressure: 0.5 }).turn).toBeUndefined(); forgetBarrel();
+    // the nib lies at its own angle where the pen first touches, whatever the barrel says there, and turns with it from then on
+    expect(handOf(pen({ twist: 30, type: 'pointermove', buttons: 0 }), 40).turn).toBe(40); expect(handOf(pen({ twist: 200, type: 'pointerdown', buttons: 1 }), 40).turn).toBe(40);
+    expect(handOf(pen({ twist: 230, tiltX: 30, buttons: 1 }), 40).turn).toBe(10); expect(handOf(pen({ twist: 170 }), 40).turn).toBe(70); expect(handOf(pen({ twist: 200 }), 20).turn).toBe(20); expect(handOf(pen({ twist: 0 }), 0).turn).toBe(-160);
+    expect(knowsBarrel()).toBe(true); expect(handOf({ pointerType: 'mouse', pressure: 0.5 }).turn).toBeUndefined(); forgetBarrel(); expect(knowsBarrel()).toBe(false);
+  });
+  it('is followed by every flat nib that keeps its angle, and by no other', () => {
+    const at = (b, turn) => { const pts = Array.from({ length: 30 }, (_, i) => ({ x: i * 10, y: 0, t: i * 8, turn })); const bx = exactBounds(paintStroke(pts, 80, b, { steadyBy: 0 })); return bx.yMax - bx.yMin; };
+    const broad = brushById('broad'); const held = forBarrel(broad, true);
+    expect(forBarrel(broad, false)).toBe(broad); expect(Math.abs(at(broad, 90) - at(broad, 0))).toBeLessThan(1); // (without such a pen as before)
+    expect(at(held, 90)).toBeGreaterThan(at(held, 0) + 40); expect(at(held, undefined)).toBeCloseTo(at(broad, undefined), 0); // upright edge: a thick level stroke; a mouse: its set angle
+    const line = withPenWay(broad, 'line'); expect(forBarrel(line, true)).toBe(line); const round = { ...broad, nib: { ...broad.nib, shape: 'ellipse', thinness: 1 } }; expect(forBarrel(round, true)).toBe(round);
   });
 });
 describe('one switch for what is done to a line', () => {
