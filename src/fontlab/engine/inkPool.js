@@ -4,8 +4,8 @@
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** From this many ms on a stay is a rest; after about `FULL` more the pool is two thirds of what it can become. */
-export const REST = 140; const FULL = 420;
+/** From this many ms on a stay is a rest; after about `FULL` more the pool is two thirds of what it can become (half a second is the longest: then a hold makes a tidy shape). */
+export const REST = 140; const FULL = 220;
 /** How far a pool reaches along the stroke to each side, in brush sizes, and how much wider the nib gets at most. */
 export const POOL_REACH = 0.9; const MOST = 0.7;
 
