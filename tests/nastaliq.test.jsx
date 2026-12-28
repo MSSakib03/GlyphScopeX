@@ -8,7 +8,7 @@ import { followAll } from '../src/fontlab/engine/follow.js';
 import { setType } from '../src/fontlab/engine/fontTypes.js';
 import { shapeWords } from '../src/fontlab/engine/collisions.js';
 import { reachOf, roomSaid, withRoom } from '../src/fontlab/engine/lineRoom.js';
-import { WORDS, addedBy, dotWhite, dotsNear, followEnds, moveEnd, nearName, nearWorth, openTips, shownBesides, tipsToOpen, withNastaliq } from '../src/fontlab/engine/nastaliq.js';
+import { WORDS, addedBy, dotWhite, dotsLeft, dotsNear, followEnds, moveEnd, nearName, nearWorth, openTips, shownBesides, tipsToOpen, withNastaliq } from '../src/fontlab/engine/nastaliq.js';
 import { buildFontFile } from '../src/fontlab/labExport.js';
 import { glyphPath, shownFont } from '../src/fontlab/labUtils.js';
 import { layoutEditText } from '../src/editor/textLine.js';
@@ -71,6 +71,21 @@ describe('dots', () => {
   it('keep their white in every everyday word the font can write', () => {
     const has = new Set(p.glyphs.flatMap(g => g.unicodes)); const words = WORDS.filter(w => [...w].every(c => has.has(c.codePointAt(0)))); expect(words.length).toBeGreaterThan(90); const lines = shapeWords(hb, compileProject(p), words);
     expect(dotWhite(p)).toBeGreaterThanOrEqual(15); expect(lines.flatMap(l => dotsNear(p, l).map(x => `${l.text} ${x.a} ${x.b} ${x.white}`))).toEqual([]);
+  });
+});
+
+describe('dots before a last ے', () => {
+  const words = ['پے', 'چے', 'چپے', 'لیے', 'پیے', 'بچے', 'نیچے'];
+  it('three dots go below its long tail where there is no room above it, clear of it; two and one, which have room, stay', async () => {
+    expect(dotsLeft(p)).toEqual([]); const lines = shapeWords(hb, compileProject(p), words); expect(lines.flatMap(l => dotsNear(p, l).map(x => `${l.text} ${x.a} ${x.b} ${x.white}`))).toEqual([]);
+    const low = (q) => ([a, b]) => { const w = withNastaliq(q); const box = (g) => { const y = resolveContours(w, gidOf(w, g.name)).flat().map(q => q.y + g.y); return [Math.min(...y), Math.max(...y)]; }; return box(b)[0] < box(a)[0]; }; // (from the left: ے first)
+    expect(set(p, ['پے', 'چے', 'لیے', 'بے']).map(low(p))).toEqual([true, false, false, false]);
+    const raw = await nastaliqFont(); expect(dotsLeft(raw)).toEqual([]); expect(set(raw, ['پے', 'چے', 'لیے', 'بے']).map(low(raw))).toEqual([true, true, false, false]); // (with tips at the joins the letters stand closer: no room for چ either)
+  });
+  it('no other pair is moved further than before, and the line that is told counts the low dots', () => {
+    const far = withNastaliq(p).rules.filter(r => r.kind === 'near').flatMap(r => r.cases.flatMap(c => c.to.map((n, i) => [n, c.from[i], c.next || c.before]))).filter(([n]) => +(/\.dm?\d+_(\d+)/.exec(n)?.[1] || 0) > 5);
+    expect(far.map(([, from, by]) => `${from} ${by}`).sort()).toEqual(['uni067E.init uni06D2.fina', 'uni067E.ye.medi uni06D2.fina']);
+    const buffer = compileProject(p); const bottom = (w) => reachOf(p, shapeWords(hb, buffer, [w])).bottom.y; expect(bottom('پے')).toBeLessThan(bottom('لے') - 50); const lines = shapeWords(hb, buffer, words); const r = withRoom(p, roomSaid(p, reachOf(p, lines)).want); expect(roomSaid(r, reachOf(r, lines)).fits).toBe(true); expect(-r.os2.usWinDescent).toBeLessThanOrEqual(reachOf(p, lines).bottom.y);
   });
 });
 

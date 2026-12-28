@@ -19,7 +19,7 @@ import { glyphPath } from '../fontlab/labUtils';
 import { runTool } from './scriptTools';
 
 const ENDS = { entry: 'Entry', exit: 'Exit' }; const FORM = { init: 'first form', medi: 'middle form' };
-const LONG = 'نستعلیق مستقبل مسلسل منتخب ٹیلیفون کمپنی تفصیلی جمہوریت بلوچستان سمجھنے'.split(' ');
+const LONG = 'نستعلیق مستقبل مسلسل منتخب ٹیلیفون کمپنی تفصیلی جمہوریت بلوچستان سمجھنے پے چپے'.split(' ');
 const ORDER = ['Draw the shapes without dots first (Shared shapes), then their first, middle and last forms. A first form is small; a last form is long and full.', 'Let a joining stroke leave at the left lower than it came in at the right: that drop is the step of the word. Do not lift the pen to a point there.', 'Try a word, then draw the forms before other letters from the top of the list. Each one serves every letter of its shape.'];
 
 /** Words as the font sets them, however high they begin: a line of text would cut them off until the line is made higher. */

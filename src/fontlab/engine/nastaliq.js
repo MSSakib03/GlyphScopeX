@@ -252,6 +252,8 @@ const between = (A, B, dx, dy, most) => {
 };
 /** How far a dot is moved at most, in halves of its height, and how much a step in each direction costs: away from the letter first. */
 const STEPS = (() => { const l = []; for (let y = 0; y <= 5; y++) for (let x = -4; x <= 4; x++) if (x || y) l.push([x, y, Math.abs(x) * 1.25 + y]); return l.sort((a, b) => a[2] - b[2]); })();
+/** Where nothing nearer is free, dots below go down past the stroke that runs under them, as under the long tail of ے: the least way down first. */
+const PAST = (() => { const l = []; for (let y = 6; y <= 12; y++) for (let x = -4; x <= 4; x++) l.push([x, y, Math.abs(x) * 1.25 + y]); return l.sort((a, b) => a[2] - b[2]); })();
 /** The white the dots of a font keep from the next letter and from its dots. */
 export const dotWhite = (p) => { const h = dotHeight(p); return Math.max(p.upm * 0.015, h * 0.3); };
 const dotHeight = (p) => { const i = p.glyphs.findIndex(g => !g.removed && g.name === MARKS.dot.name); const b = i >= 0 ? inkBounds(p, i) : null; if (b) return b.yMax - b.yMin; const l = p.glyphs.flatMap((g, gid) => (nearName(g.name) && !g.removed && hasInk(p, g) ? piecesOf(p, gid).dots.map(d => d.box.yMax - d.box.yMin) : [])).sort((a, b2) => a - b2); return l.length ? l[Math.floor(l.length / 2)] : p.upm * 0.1; };
@@ -274,6 +276,7 @@ const dotMoves = (p) => {
     const gap = (dx, dy) => Math.min(...me.dots.map(d => Math.min(between(d, other.body, ox - dx, oy - dy, white), ...other.dots.map(e => between(d, e, ox - dx, oy - dy, white))))); const now = gap(0, 0); if (now >= white) return null;
     const own = Math.min(white, ...me.dots.map(d => between(d, me.body, 0, 0, white))); const dir = me.above ? 1 : -1; let best = null;
     for (const [x, y] of STEPS) { const dx = x * unit; const dy = y * unit * dir; if (Math.min(...me.dots.map(d => between(d, me.body, -dx, -dy, white))) < own - 0.5) continue; const g = gap(dx, dy); if (g >= white) return { x, y }; if (g > now + 1 && (!best || g > best.g + 1)) best = { x, y, g }; }
+    const past = me.above ? null : PAST.find(([x, y]) => gap(x * unit, y * unit * dir) >= white); if (past) return { x: past[0], y: past[1] };
     return { ...best, short: true, stuck: !best };
   };
   const ahead = new Map(); const behind = new Map(); const put = (map, key, from, to, beside) => { const k = `${key}`; if (!map.has(k)) map.set(k, new Map()); const m = map.get(k); if (!m.has(from)) m.set(from, { to, beside: [] }); m.get(from).beside.push(beside); };
