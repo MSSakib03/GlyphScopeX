@@ -61,7 +61,8 @@ const HISTORY_LIMIT = 50;
 const CARD_SIZES = { '2xs': 56, xs: 68, sm: 80, md: 96, lg: 112, xl: 136, '2xl': 176, '3xl': 232 };
 const CARD_COMPACT_MAX = 80; // at this width and below the card hides the character name
 const CARD_SIZE_ORDER = Object.keys(CARD_SIZES);
-const SCAN_BATCH = 2000;
+const SCAN_BATCH = 2000; // from this many glyphs on it says how far it is
+const SCAN_SLICE_MS = 10;
 const SCAN_DEBOUNCE_MS = 400;
 
 
@@ -356,6 +357,7 @@ export default function GlyphScopeX() {
   // Rendering many glyphs at a new instance is expensive: let slider updates stay responsive
   // The deferred value names its font: right after a font switch it can still be the old
   // font's instance, which must never be applied to the new font
+  const wholePage = useDeferredValue(activeFont?.id ?? null, null) === (activeFont?.id ?? null); // a font that opens shows its first glyphs, then the whole page of them
   const deferredInstance = useDeferredValue(`${activeFont?.id ?? ''}\n${activeCoordsKey}`);
   const [deferredFontId, deferredKey] = deferredInstance.split('\n');
   const renderCoordsKey = deferredFontId === String(activeFont?.id ?? '') ? deferredKey : activeCoordsKey;
@@ -858,15 +860,16 @@ export default function GlyphScopeX() {
         damageTold.current.add(font);
         toast(`${plural(bad.length, 'glyph')} of this font ${bad.length === 1 ? 'is' : 'are'} damaged in the file and shown empty: ${bad.slice(0, 8).map(g => (hasUnicode(g) && g.unicode > 32 ? String.fromCodePoint(g.unicode) : g.name || `glyph ${g.index}`)).join(' ')}${bad.length > 8 ? ' …' : ''}`, { icon: '⚠️', duration: 9000, id: 'damaged' });
       };
+      let told = performance.now();
       const step = () => {
         if (scanIdRef.current !== scanId) return;
-        const end = Math.min(i + SCAN_BATCH, glyphs.length);
-        for (; i < end; i++) {
+        const from = performance.now(); // a few milliseconds at a time: an outline that is not read yet is read here
+        for (; i < glyphs.length && performance.now() - from < SCAN_SLICE_MS; i++) {
           const g = glyphs[i];
           if (isGlyphClipping(g, overrides[g.index] ? { ...globalSettings, ...overrides[g.index] } : globalSettings)) found.add(g.index);
         }
         if (i < glyphs.length) {
-          setScanProgress(Math.round((i / glyphs.length) * 100));
+          if (performance.now() - told > 250) { told = performance.now(); setScanProgress(Math.round((i / glyphs.length) * 100)); }
           timer = setTimeout(step, 0);
         } else {
           setErrorIndices(found);
@@ -2662,7 +2665,7 @@ ${samples}
     );
   };
 
-  const renderGlyphCard = (g) => (
+  const renderGlyphCard = (g, i) => (
     <GlyphCard
       key={g.index}
       g={g}
@@ -2680,6 +2683,7 @@ ${samples}
       isFocused={focusedGlyphIndex === g.index}
       isTabStop={tabStopIndex === g.index}
       exportOptions={exportOptions}
+      early={i < 60}
     />
   );
 
@@ -2987,11 +2991,13 @@ ${samples}
                       <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => handleModeSwitch('all')}>Show all glyphs</button>
                     </p>
                   )}
-                  {(paginatedBlocks[page - 1] || []).map((block) => {
+                  {(paginatedBlocks[page - 1] || []).slice(0, wholePage ? undefined : 1).map((block, nth) => {
                     const collapseKey = block.foldKey;
                     return (
                       <BlockSection
                         key={collapseKey}
+                        first={nth === 0}
+                        most={wholePage ? Infinity : 36}
                         block={block}
                         fullBlock={blocksByName.get(block.blockName)}
                         isCollapsed={collapsedBlocks.has(collapseKey)}

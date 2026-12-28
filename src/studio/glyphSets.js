@@ -138,7 +138,8 @@ const cpsOf = (str) => [...(str || '')].map(ch => ch.codePointAt(0)).filter(cp =
 
 /** Every language with its main script, sorted by name: { code, name, script, count }. */
 export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
-  code, name: languageName(code), script: scriptsOfText(row[0])[0] || 'Zyyy', count: [...row[0]].length,
+  // (its script is found out when it is asked for: all at once they would hold the page up as it opens)
+  code, name: languageName(code), get script() { const script = scriptsOfText(row[0])[0] || 'Zyyy'; Object.defineProperty(this, 'script', { value: script, enumerable: true }); return script; }, count: [...row[0]].length,
 })).sort((a, b) => a.name.localeCompare(b.name));
 
 /** The capital a font needs with a small letter, or null. Georgian's (Mtavruli) are for all-capital headlines only. */
