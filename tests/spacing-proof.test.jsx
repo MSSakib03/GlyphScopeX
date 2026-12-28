@@ -55,3 +55,11 @@ describe('the Proof page', () => {
     expect(plain(<ProofPage project={await font('سلامكتب')} family="F" view="paragraph" />)).toContain('dir="rtl"');
   });
 });
+
+describe('a text set downwards', () => {
+  it('is offered for the scripts that run so, Mongolian from left to right', async () => {
+    const kana = plain(<ProofPage project={await font('あいのー')} family="F" view="down" />); expect(kana).toContain('Downwards'); expect(kana).toContain('writing-mode:vertical-rl');
+    const mong = plain(<ProofPage project={await font('ᠠᠨᠮ')} family="F" view="down" />); expect(mong).toContain('writing-mode:vertical-lr');
+    expect(plain(<ProofPage project={await font('abc')} family="F" />)).not.toContain('Downwards');
+  });
+});

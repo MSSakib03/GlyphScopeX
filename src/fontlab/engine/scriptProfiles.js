@@ -212,7 +212,7 @@ export const withStartGuides = (p, id = mainScriptOf(p)) => {
 export const withoutScriptGuides = (p) => (hasScriptGuides(p) ? withGuides(p, guidesIn(p).filter(g => !isScriptGuide(g))) : p);
 
 // a type of capitals begins with capitals, a joined hand with the letters that show the join
-const FIRST_BY_TYPE = { 'Latn:display': 'HOEN', 'Latn:block': 'HOEN', 'Latn:roman': 'HOEN', 'Latn:script': 'nuio', 'Latn:hand': 'nuio', 'Latn:mono': 'noiH', 'Latn:pixel': 'noiH', 'Latn:typewriter': 'noiH', 'Latn:blackletter': 'nioa', 'Latn:gothic': 'nioa', 'Cyrl:script': 'инош', 'Cyrl:block': 'НОЕП', 'Arab:kufi': 'ابدك', 'Arab:nastaliq': 'ابجد', 'Hang:talnemo': 'ㄱㄴㅏㅗ' };
+const FIRST_BY_TYPE = { 'Latn:display': 'HOEN', 'Latn:block': 'HOEN', 'Latn:roman': 'HOEN', 'Latn:script': 'nuio', 'Latn:hand': 'nuio', 'Latn:mono': 'noiH', 'Latn:pixel': 'noiH', 'Latn:typewriter': 'noiH', 'Latn:blackletter': 'nioa', 'Latn:gothic': 'nioa', 'Cyrl:script': 'инош', 'Cyrl:block': 'НОЕП', 'Arab:kufi': 'ابدك', 'Arab:nastaliq': 'ابجد', 'Hang:talnemo': 'ㄱㄴㅏㅗ', 'Geor:mtavruli': 'ᲜᲝᲗᲘ', 'Geor:khutsuri': 'ႬႭႧႨ' };
 /** The letters to draw first in a script, as characters; `type`: those of a type of design where it has others. */
 export const controlLetters = (id, type = null) => [...(FIRST_BY_TYPE[`${id}:${type}`] || BY_ID[id]?.first || (SCRIPT_BY_ID[id]?.space || []).join(''))];
 /** What a new font of these scripts starts from: its lines, pen, first letters and a line to read, main script first. */

@@ -1,6 +1,7 @@
 // The Studio's start page: make a new font, edit an open one, open a file, or carry on with a
 // project kept on this device.
 
+import TourOffer from './TourOffer';
 import { useT } from '../fontlab/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Pencil, PenTool, BookOpen, Brush, GraduationCap } from 'lucide-react';
@@ -71,6 +72,8 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('Make a font from nothing, or change one you have. Everything stays on this device.')}</p>
           </div>
         </header>
+
+        <TourOffer />
 
         <div className="grid sm:grid-cols-3 gap-3">
           <button type="button" onClick={onNew} className="flex flex-col items-start text-left p-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition-colors shadow-sm">

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { helpEntries, searchHelp, askExplain, takeExplain } from '../src/studio/helpList.js';
-import { TOUR, stopsShown, cardPlace, around, tourOffered, noteOffer, noteDone } from '../src/studio/tour.js';
+import { TOUR, stopsShown, cardPlace, around, tourOffered, noteOffer, noteDone, tourLater, tourWaits } from '../src/studio/tour.js';
 import { PAGE_HELP, TOOLS } from '../src/studio/tools.js';
 import CommandPalette from '../src/studio/CommandPalette.jsx';
 import PageWhat from '../src/studio/PageWhat.jsx';
@@ -66,9 +66,9 @@ describe('the tour', () => {
     const phone = { w: 360, h: 740 }; const p = cardPlace({ left: 300, top: 8, width: 52, height: 40, bottom: 48 }, { w: 344, h: 170 }, phone); expect(p.left).toBe(8); expect(p.left + 344).toBeLessThanOrEqual(360);
     expect(cardPlace({ left: 0, top: 100, width: 360, height: 560, bottom: 660 }, { w: 344, h: 170 }, phone).top).toBe(285); // no room under or over: the middle
   });
-  it('is offered until it is taken or declined, and three times at most', () => {
+  it('is offered once, on the start page, and begins there only when asked for', () => {
     const mem = new Map(); const store = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) };
-    expect(tourOffered(store)).toBe(true); noteOffer(store); noteOffer(store); expect(tourOffered(store)).toBe(true); noteOffer(store); expect(tourOffered(store)).toBe(false);
+    expect(tourOffered(store)).toBe(true); noteOffer(store); expect(tourOffered(store)).toBe(false); expect(tourWaits(store)).toBe(false); tourLater(store); expect(tourWaits(store)).toBe(true); expect(tourWaits(store)).toBe(true); /* until it was seen */ noteDone(store); expect(tourWaits(store)).toBe(false);
     mem.clear(); noteOffer(store); noteDone(store, 'declined'); expect(tourOffered(store)).toBe(false); mem.clear(); noteDone(store); expect(tourOffered(store)).toBe(false);
     const broken = { getItem: () => '{not json', setItem: () => { throw new Error('full'); } }; expect(tourOffered(broken)).toBe(true); expect(() => noteDone(broken)).not.toThrow();
   });

@@ -1,12 +1,13 @@
 // Small building blocks of the Studio window, in the app's own look (brand colours, stone greys).
 
-import React, { memo, useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
 import { useT } from '../fontlab/i18n';
+import { PANEL_OPEN, folded } from './folded';
 import { placeCard } from './toolbarFit';
 
 
@@ -34,10 +35,10 @@ export const Kbd = ({ children }) => (
 );
 
 /** A folding section of the inspector. Its open state is remembered by `id`. */
-const folded = (() => { try { return new Set(JSON.parse(localStorage.getItem('gsx-studio-folded') || '[]')); } catch { return new Set(); } })();
 export const Panel = ({ id, title, summary, children, actions, defaultOpen = true }) => {
   const t = useT();
-  const [open, setOpen] = useState(() => (folded.has(id) ? false : folded.has(`+${id}`) ? true : defaultOpen));
+  const [open, setOpen] = useState(() => (folded.has(id) ? false : folded.has(`+${id}`) ? true : defaultOpen)); const at = useRef(null);
+  useEffect(() => { const on = (e) => { if (e.detail !== id) return; setOpen(true); requestAnimationFrame(() => at.current?.scrollIntoView({ block: 'start' })); }; window.addEventListener(PANEL_OPEN, on); return () => window.removeEventListener(PANEL_OPEN, on); }, [id]);
   const toggle = () => {
     setOpen(o => !o);
     folded.delete(id); folded.delete(`+${id}`);
@@ -45,7 +46,7 @@ export const Panel = ({ id, title, summary, children, actions, defaultOpen = tru
     try { localStorage.setItem('gsx-studio-folded', JSON.stringify([...folded])); } catch { /* private mode */ }
   };
   return (
-    <section className="border-b border-gray-200 dark:border-gray-800">
+    <section ref={at} data-panel={id} className="border-b border-gray-200 dark:border-gray-800">
       <div className="flex items-center gap-1 pl-2 pr-1.5 h-8 [@media(pointer:coarse)]:h-10">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 h-full flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -123,14 +124,14 @@ const MenuBarPlain = ({ menuItems, ctx, onRun }) => {
     if (open || down) setOpen(to.id); else ref.current.querySelector(`[data-menu="${to.id}"]`)?.focus();
   };
   return (
-    <nav ref={ref} onKeyDown={onKeyDown} className="hidden xl:flex items-center" aria-label="Menus">
+    <nav ref={ref} onKeyDown={onKeyDown} className="hidden min-[1360px]:flex items-center" aria-label="Menus">
       {menus.map(m => (
         <div key={m.id} className="relative">
           <button
             type="button" data-menu={m.id} aria-haspopup="menu" aria-expanded={open === m.id}
             onClick={() => setOpen(o => (o === m.id ? null : m.id))}
             onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
-            className={cn('px-2 h-7 rounded-md text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
+            className={cn('px-2 max-[1560px]:px-1.5 h-7 rounded-md text-[13px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800', open === m.id && 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white')}
           >{t(m.label)}</button>
           {open === m.id && (
             <div className="absolute left-0 top-full mt-1 z-50 w-72 max-h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">

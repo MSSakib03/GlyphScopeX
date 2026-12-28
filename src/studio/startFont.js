@@ -10,6 +10,7 @@ import { importSvgSet, planLigatures, makeLigatures, kindOf, COMMON_BANGLA_CONJU
 import { makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPT_BY_ID, CLUSTER_SEEDS, mainScriptOf } from '../fontlab/engine/scripts';
 import { withStartGuides } from '../fontlab/engine/scriptProfiles';
+import { REFORMED } from '../fontlab/engine/malayalam';
 import { targetSet, linkNukta } from './glyphSets';
 import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
@@ -22,15 +23,18 @@ const parseCff = (b) => opentype.parse(b);
 export const scriptsOf = (list) => [...new Set(list.map(id => targetSet(id)?.script).filter(Boolean))];
 // Malayalam is written in two ways: the reformed one keeps the doubled letters and those with their nasal, the traditional one joins
 // many more, and the signs of u and uu grow into the letter
-const REFORMED = 'ക്ക ങ്ക ങ്ങ ച്ച ഞ്ച ഞ്ഞ ട്ട ണ്ട ണ്ണ ത്ത ന്ത ന്ന ന്റ പ്പ മ്പ മ്മ യ്യ ല്ല വ്വ ള്ള റ്റ';
 const MALAYALAM = { reformed: REFORMED, traditional: `${CLUSTER_SEEDS.Mlym} ഗ്ഗ ക്ത ശ്ശ സ്ത ത്മ ന്മ ഹ്മ ഗ്ന ഡ്ഡ ണ്ഡ ബ്ധ കു കൂ ഗു ജു ണു തു നു ഭു രു രൂ ശു ഹു` };
 /** The conjuncts and clusters a font of these scripts starts with; `types`: the type of each script (Malayalam's two orthographies differ in them). */
 export const seedsFor = (ids, types = {}) => ids.map(id => (id === 'Beng' ? COMMON_BANGLA_CONJUNCTS : id === 'Mlym' && MALAYALAM[types.Mlym] ? MALAYALAM[types.Mlym] : CLUSTER_SEEDS[id] || '')).filter(Boolean).join(' ');
 
-/** The characters of a new font: its sets, what was typed besides, ASCII for code, places for icons. */
-export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24 }) => {
+// letters a type of design is about that are not among the usual ones of its language: Georgian capitals (Mtavruli), and the two old church alphabets
+const span = (...r) => r.flatMap(([a, b = a]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
+const TYPE_CHARS = { 'Geor:mtavruli': span([0x1C90, 0x1CBA], [0x1CBD, 0x1CBF]), 'Geor:khutsuri': span([0x10A0, 0x10C5], [0x2D00, 0x2D25]) };
+/** The characters of a new font: its sets, the letters its types are about, what was typed besides, ASCII for code, places for icons. */
+export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24, types = null }) => {
   const out = new Set();
   if (kind !== 'icons' || picks.length) picks.forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
+  Object.entries(types || {}).forEach(([s, t]) => TYPE_CHARS[`${s}:${t}`]?.forEach(cp => out.add(cp)));
   if (kind === 'mono') for (let cp = 0x21; cp < 0x7F; cp++) out.add(cp); // code is written in ASCII, whatever the language
   [...extra].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
   if (kind === 'icons') for (let i = 0; i < iconCount; i++) out.add(0xE000 + i);
@@ -43,7 +47,7 @@ export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24
  * @returns {Promise<{ project, notes: string[] }>}
  */
 export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null }) => {
-  const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount });
+  const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount, types });
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const own = src && !touched ? metricsOf(src) : null; const headline = metrics.headline && (own?.headline || metrics.headline);

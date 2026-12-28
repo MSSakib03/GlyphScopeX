@@ -1,12 +1,10 @@
-// The tour of the Studio. The first times a project is open it is offered in a small card that takes no room
-// from the work; taken, it goes from one real control to the next and says what each is for. It can be left at
-// any step, is not offered again once taken or declined, and Help starts it whenever it is wanted.
+// The tour of the Studio. It is offered once, on the start page (TourOffer.jsx), and never over a drawing; taken, it goes from
+// one real control to the next and says what each is for. It can be left at any step, and Help starts it whenever it is wanted.
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Compass, X } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { useT } from '../fontlab/i18n';
-import { START_TOUR, cardPlace, noteDone, noteOffer, stopsShown, tourOffered } from './tour';
+import { START_TOUR, cardPlace, noteDone, stopsShown, tourWaits } from './tour';
 
 const view = () => ({ w: window.innerWidth, h: window.innerHeight });
 const store = () => window.localStorage;
@@ -54,31 +52,16 @@ const Stops = ({ onEnd }) => {
 };
 
 const StudioTour = () => {
-  const t = useT(); const [state, setState] = useState('off'); const offer = useRef(null); // off | offer | on
-  // offered a moment after the project is open, when no dialog is in the way
+  const [on, setOn] = useState(false);
+  // asked for on the start page: a moment after the font is open, when no dialog is in the way
   useEffect(() => {
-    let tries = 0; let timer = 0;
-    const look = () => { if (!tourOffered(store())) return; if (busy() && tries++ < 20) { timer = window.setTimeout(look, 1500); return; } if (!busy()) { noteOffer(store()); setState(s => (s === 'off' ? 'offer' : s)); } };
-    timer = window.setTimeout(look, 1200); return () => window.clearTimeout(timer);
+    if (!tourWaits(store())) return undefined; let tries = 0; let timer = 0;
+    const look = () => { if (busy() && tries++ < 40) { timer = window.setTimeout(look, 1000); return; } if (!busy()) setOn(true); };
+    timer = window.setTimeout(look, 900); return () => { window.clearTimeout(timer); };
   }, []);
-  useEffect(() => { const start = () => setState('on'); window.addEventListener(START_TOUR, start); return () => window.removeEventListener(START_TOUR, start); }, []);
-  // the offer steps aside as soon as the work goes on: it is in nobody's way
-  useEffect(() => {
-    if (state !== 'offer') return undefined;
-    const away = (e) => { if (!offer.current?.contains(e.target)) setState('off'); };
-    window.addEventListener('pointerdown', away, true); return () => window.removeEventListener('pointerdown', away, true);
-  }, [state]);
-  const end = useCallback((how) => { if (how !== 'nothing') noteDone(store(), how); setState('off'); }, []);
-  if (state === 'on') return <Stops onEnd={end} />;
-  if (state !== 'offer') return null;
-  return (
-    <div ref={offer} data-tour="offer" role="region" aria-label={t('Tour of the Studio')} className="fixed z-[70] left-1/2 -translate-x-1/2 bottom-20 w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-3 flex items-center gap-3 pointer-events-none [&_button]:pointer-events-auto">{/* (only its two buttons take a click: what lies under the card stays within reach) */}
-      <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><Compass size={18} /></span>
-      <p className="flex-1 min-w-0 text-sm leading-snug text-gray-700 dark:text-gray-200"><span className="block font-semibold text-gray-900 dark:text-white">{t('New here?')}</span>{t('A short tour shows where things are.')}</p>
-      <Button size="sm" onClick={() => setState('on')} className="[@media(pointer:coarse)]:h-10">{t('Show me')}</Button>
-      <button type="button" aria-label={t('No tour: Help has it whenever you want')} title={t('No tour: Help has it whenever you want')} onClick={() => end('declined')} className="w-8 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"><X size={16} /></button>
-    </div>
-  );
+  useEffect(() => { const start = () => setOn(true); window.addEventListener(START_TOUR, start); return () => window.removeEventListener(START_TOUR, start); }, []);
+  const end = useCallback((how) => { if (how !== 'nothing') noteDone(store(), how); setOn(false); }, []);
+  return on ? <Stops onEnd={end} /> : null;
 };
 
 export default StudioTour;

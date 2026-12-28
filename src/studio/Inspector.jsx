@@ -259,7 +259,7 @@ const HistorySteps = ({ doc, jump, current, apply }) => {
     <ol className="max-h-64 overflow-y-auto custom-scrollbar text-xs -mx-1">
       {steps.map((st, i) => (
         <li key={`p${i}`} className="flex items-center">
-          <button type="button" onClick={() => jump(i)} title="Go back to just before this" className="flex-1 min-w-0 flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 shrink-0 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span>{(() => { const w = stepWord(st.project, steps[i + 1]?.project || doc.project, st.sel?.current); return w && !st.label.includes(w) ? <bdi className="shrink-0 max-w-[5rem] truncate font-medium text-gray-900 dark:text-gray-100">{w}</bdi> : null; })()}<span className="truncate">{st.label}</span>{layer[i] && <span className="shrink-0 max-w-[40%] truncate text-[10px] text-gray-500 dark:text-gray-400" title={t('The layer this changed')}>{layer[i].name}</span>}</button>
+          <button type="button" onClick={() => jump(i)} title="Go back to just before this" className="flex-1 min-w-0 flex gap-2 px-1 py-0.5 rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"><span className="w-5 shrink-0 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span>{(() => { const w = stepWord(st.project, steps[i + 1]?.project || doc.project, st.sel?.current); return w && !st.label.includes(w) ? <bdi className="shrink-0 max-w-[5rem] truncate font-medium text-gray-900 dark:text-gray-100">{w}</bdi> : null; })()}<span className="truncate">{st.label}</span>{layer[i] && <span className="shrink-0 max-w-[40%] truncate text-[11px] text-gray-500 dark:text-gray-400" title={t('The layer this changed')}>{layer[i].name}</span>}</button>
           {layer[i]?.back && <IconBtn icon={History} label={t('Put only the layer {name} back as it was before this', { name: layer[i].name })} onClick={() => apply((p) => restoreLayer(p, st.project, current, layer[i].id), t('Put the layer {name} back', { name: layer[i].name }))} className="w-5 h-5" size={11} />}
         </li>
       ))}
@@ -307,7 +307,7 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
           return (
             <div key={n} className="flex items-center gap-2 text-xs">
               <button type="button" onClick={() => setPointSel(new Set(keys))} className="flex-1 text-left truncate text-brand-700 dark:text-brand-300 hover:underline" title={`${keys.length} of ${count} points`}>{n}</button>
-              <span className={cn('text-[10px] tabular-nums', missing ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400')}>{missing ? `${keys.length}, ${missing} gone` : keys.length}</span>
+              <span className={cn('text-[11px] tabular-nums', missing ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400')}>{missing ? `${keys.length}, ${missing} gone` : keys.length}</span>
               <button type="button" onClick={() => remove(n)} aria-label={`Remove the selection ${n}`} className="text-gray-500 dark:text-gray-400 hover:text-red-600">×</button>
             </div>
           );
@@ -320,7 +320,7 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
 /** A layer's gradient: from its own colour to another of the palette. */
 const GradientRow = ({ paint, pal, color, n, onChange }) => (
   <div className="flex items-center gap-1.5 mt-0.5 pl-5 text-[11px] text-gray-500 dark:text-gray-400">
-    <select value={paint?.type || ''} disabled={!paint && pal.length < 2} title={pal.length < 2 ? 'A gradient needs a second colour in the palette (Font info → Colours)' : undefined} onChange={(e) => onChange(e.target.value ? { angle: 90, ...paint, to: paint?.to ?? pal.findIndex((_, i) => i !== color), type: e.target.value } : null)} aria-label={`Fill of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-24')}><option value="">Plain</option><option value="linear">Gradient</option><option value="radial">Round gradient</option></select>
+    <select value={paint?.type || ''} disabled={!paint && pal.length < 2} title={pal.length < 2 ? 'A gradient needs a second colour in the palette (Info › Colours)' : undefined} onChange={(e) => onChange(e.target.value ? { angle: 90, ...paint, to: paint?.to ?? pal.findIndex((_, i) => i !== color), type: e.target.value } : null)} aria-label={`Fill of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-24')}><option value="">Plain</option><option value="linear">Gradient</option><option value="radial">Round gradient</option></select>
     {paint && <>to<select value={paint.to} onChange={(e) => onChange({ ...paint, to: Number(e.target.value) })} aria-label={`Second colour of layer ${n}`} className={cn(fieldCls, 'py-0.5 w-16')}>{pal.map((c, i) => <option key={i} value={i}>{i + 1} {c.slice(0, 7)}</option>)}</select><span className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0" style={{ background: cssColor(pal[paint.to]) }} /></>}
     {paint?.type === 'linear' && <input type="range" min={0} max={345} step={15} value={paint.angle ?? 90} onChange={(e) => onChange({ ...paint, angle: Number(e.target.value) }, true)} title={`${paint.angle ?? 90}°`} aria-label={`Direction of layer ${n}`} className="w-14 accent-brand-600" />}
   </div>
@@ -369,7 +369,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
           {g.contours.length > 0 && <button type="button" onClick={() => apply(p => addShadowLayer(p, current, { dx: Math.round(project.upm * 0.04), dy: -Math.round(project.upm * 0.04) }).project, `Shadow for ${g.name}`)} className="text-brand-700 dark:text-brand-300 hover:underline">+ Shadow</button>}
         </div>
       )}
-      {!layers.length && !isLayer && <p className="mt-2 text-[10px] text-gray-500 dark:text-gray-400">A colour glyph is a stack of layers, each filled with a colour of the palette (Font info → Colours). Apps without colour show the glyph's own outline.</p>}
+      {!layers.length && !isLayer && <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">A colour glyph is a stack of layers, each filled with a colour of the palette (Info › Colours). Apps without colour show the glyph's own outline.</p>}
     </Panel>
   );
 };
@@ -394,13 +394,14 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       <div role="tablist" aria-label={t('Parts of this panel')} onKeyDown={keys} data-side-tabs className="shrink-0 flex border-b border-gray-200 dark:border-gray-800">
         {tabs.map((x) => { const on = x.id === tab; return (
           <button key={x.id} type="button" role="tab" id={`side-tab-${x.id}`} aria-controls="side-body" aria-selected={on} tabIndex={on ? 0 : -1} data-side={x.id} title={t(x.about)} onClick={() => show(x.id)}
-            className={cn('relative flex-1 min-w-0 h-10 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium border-b-2 -mb-px', on ? 'border-brand-600 dark:border-brand-300 text-brand-800 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
+            className={cn('relative flex-1 min-w-0 h-10 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 -mb-px', on ? 'border-brand-600 dark:border-brand-300 text-brand-800 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
             <x.icon size={15} /><span className="leading-none">{t(x.name)}</span>
             {x.id === 'edit' && points > 0 && !on && <span aria-hidden className="absolute top-1 left-1/2 ml-2.5 w-1.5 h-1.5 rounded-full bg-brand-600 dark:bg-brand-300" />}
           </button>
         ); })}
       </div>
       <div ref={body} id="side-body" role="tabpanel" aria-labelledby={`side-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      {tab === 'tool' && panels.tool}
       {tab === 'layers' && panels.layers}
       {tab === 'glyph' && <Panel id="selection" title={many ? `${gridSel.size} glyphs` : g ? 'Glyph' : 'Start here'} summary={g?.name}>
         {many ? (

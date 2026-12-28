@@ -462,7 +462,7 @@ export const glyphsToProject = async (text, deps) => {
         added++;
       } catch (err) { notes.push(`The master ${name} was left out: ${err.message}`); }
     });
-    if (added) notes.push(`${added + 1} masters: ${styleOf(main)} is the main one; the others are in Font info → Masters.`);
+    if (added) notes.push(`${added + 1} masters: ${styleOf(main)} is the main one; the others are in Info › Masters.`);
   }
   if (counts.open) notes.push(`${counts.open} open path${counts.open === 1 ? '' : 's'} (brush or line strokes) left out.`);
   if (braces) notes.push(`${braces} brace or bracket layer${braces === 1 ? '' : 's'} left out.`);
@@ -593,7 +593,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
     } catch (err) { notes.push(`${s.name || s.filename} was left out: ${err.message}`); }
   }
   const n = (p.design?.masters || []).length;
-  if (n) notes.push(`${n + 1} masters on ${moving.map(a => a.name).join(', ')}; they are in Font info → Masters.`);
+  if (n) notes.push(`${n + 1} masters on ${moving.map(a => a.name).join(', ')}; they are in Info › Masters.`);
   return { project: p, notes };
 };
 

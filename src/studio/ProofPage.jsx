@@ -13,6 +13,7 @@ import { PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } fro
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
 // a slider that gives way on a narrow screen, its value always in view
 const Range = ({ label, value, onChange, min, max, suffix = '' }) => <label className="min-w-0 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-24 shrink-0">{label}</span><input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 [@media(pointer:coarse)]:h-10 accent-brand-600" /><span className="w-14 shrink-0 tabular-nums text-right">{value}{suffix}</span></label>;
+const DOWNWARDS = { id: 'down', label: 'Downwards' };
 const paper = 'rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-50';
 
 /**
@@ -29,11 +30,12 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const [other, setOther] = useState({ name: '', family: '' }); const [pick, setPick] = useState('');
   const file = useRef(null); const face = useRef(null);
   useEffect(() => () => { if (face.current) document.fonts.delete(face.current); }, []);
+  const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
   const dir = sample.rtl ? 'rtl' : 'auto';
   const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
   const theirs = { ...mine, fontFamily: other.family ? `"${other.family.replace(/["\\]/g, '')}", sans-serif` : 'sans-serif' };
-  const lacks = lacking(view === 'paragraph' || view === 'beside' ? body : text);
+  const lacks = lacking(['paragraph', 'beside', 'down'].includes(view) ? body : text);
   const letters = useMemo(() => [...new Set(sample.words.join(''))].filter(c => /\p{L}/u.test(c) && !lacking(c).length).slice(0, 80), [sample, lacking]);
   const places = useMemo(() => wordsWith(sample.words, pick), [sample, pick]);
   const load = async (f) => {
@@ -43,7 +45,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const wordButton = (w) => { const no = lacking(w).length > 0; return <button key={w} type="button" onClick={() => { setLine(w); setView('waterfall'); }} title={no ? 'Some of its letters are not in the font yet' : 'Set this word in every size'} className={cn('px-2.5 py-1 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 rounded-md border text-2xl leading-snug', no ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-400 dark:text-gray-500' : 'border-gray-200 dark:border-gray-800 text-gray-950 dark:text-gray-50 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }} dir={dir}>{w}</button>; };
   return (
     <Card title="Proof" text="The font as it is now, as a reader meets it. Nothing here changes the font: the spacing sliders only show what looser or tighter setting would look like.">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Proof views">{PROOF_VIEWS.map(v => <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} className={chip(view === v.id)}>{v.label}</button>)}</div>
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Proof views">{[...PROOF_VIEWS, ...(down ? [DOWNWARDS] : [])].map(v => <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} className={chip(view === v.id)}>{v.label}</button>)}</div>
       {view !== 'words' && (
         <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
           {view !== 'waterfall' && <Range label="Size" value={size} onChange={setSize} min={8} max={96} suffix=" px" />}
@@ -59,6 +61,10 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
         </div>
       </>}
       {view === 'paragraph' && <textarea value={body} onChange={e => setPara(e.target.value)} dir={dir} spellCheck={false} rows={8} aria-label="The paragraph to set" className={cn(paper, 'block w-full min-h-[16rem] px-4 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/30')} style={{ ...mine, fontSize: size, lineHeight: leading / 100 }} />}
+      {view === 'down' && down && <>
+        <p className="text-xs text-gray-600 dark:text-gray-400">{down === 'vertical-lr' ? 'Lines run downwards, the columns from left to right.' : 'Lines run downwards, the columns from right to left. Forms, Make the vertical forms gives brackets, dashes and small kana their shapes for this.'}</p>
+        <textarea value={body} onChange={e => setPara(e.target.value)} spellCheck={false} aria-label="The text to set downwards" className={cn(paper, 'block w-full h-[26rem] px-4 py-3 resize-none overflow-auto focus:outline-none focus:ring-2 focus:ring-brand-500')} style={{ ...mine, writingMode: down, fontSize: size, lineHeight: leading / 100 }} />
+      </>}
       {view === 'beside' && <>
         <div className="flex flex-wrap items-end gap-2">
           <label className="block flex-1 min-w-[12rem]"><span className={labelCls}>A font on this device, by its name</span><input value={other.family.startsWith('Proof beside') ? '' : other.family} onChange={e => setOther({ name: '', family: e.target.value })} placeholder="Georgia, Noto Sans Bengali…" spellCheck={false} aria-label="The other font, by name" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
@@ -74,7 +80,6 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
       </>}
       {view === 'words' && <>
         <p className="text-xs text-gray-600 dark:text-gray-400">Words of this script that test a font: tap one to set it in every size. Words with a dashed border need letters that are not drawn yet.</p>
-        {sample.unsure && <p className="mb-1.5 text-[11px] text-gray-600 dark:text-gray-400" data-unsure>These words have not been read by a native reader yet.</p>}
         <div className="flex flex-wrap gap-1.5" aria-label="Words to try">{sample.words.map(wordButton)}</div>
         {letters.length > 0 && <div className="space-y-2">
           <div className={labelCls}>A letter in its places: at the start, inside and at the end of a word</div>

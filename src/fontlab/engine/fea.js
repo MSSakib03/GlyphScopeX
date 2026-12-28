@@ -342,7 +342,7 @@ export const parseFea = (text, p) => {
       continue;
     }
     if (t === 'lookup') { statement(null, []); continue; }
-    if (t === 'table' || t === 'anonymous' || t === 'anon') { problems.push({ line: at, message: `${t} blocks are kept out; edit those values in Font info.` }); next(); skipBlock(); continue; }
+    if (t === 'table' || t === 'anonymous' || t === 'anon') { problems.push({ line: at, message: `${t} blocks are kept out; edit those values in Info.` }); next(); skipBlock(); continue; }
     if (t === 'include') { problems.push({ line: at, message: 'include() can’t read other files here; paste the code instead.' }); skipStatement(); continue; }
     problems.push({ line: at, message: `Not understood: ${t}` });
     next(); if (t !== ';' && t !== '}') skipStatement();

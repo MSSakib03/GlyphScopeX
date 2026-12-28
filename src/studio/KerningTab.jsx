@@ -1,6 +1,7 @@
 // The Kerning tab: every pair in a table (filter, change, delete) and the kerning groups.
 
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { SPACE_PAGES } from './areas';
 import { useLater, useSlices, useWindow } from './windowed';
 import toast from 'react-hot-toast';
 import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
@@ -31,7 +32,6 @@ import { sheetLetters } from './toolHelpers';
 import { LEARN_LEAST, learnKern, ownPairs as ownKerns } from '../fontlab/engine/kernLearn';
 import { wordsWithPair } from './wordBank';
 import GroupPile from './GroupPile';
-import PageWhat from './PageWhat';
 
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
@@ -39,8 +39,8 @@ const order = new Intl.Collator();
 const SidesPage = lazy(() => import('./SidesPage'));
 const CollisionsPage = lazy(() => import('./CollisionsPage'));
 const RhythmPage = lazy(() => import('./RhythmPage'));
-const VIEWS = [['pairs', 'Pairs', 'Kerning: the room between two glyphs'], ['sides', 'Sides', 'Side bearings, and sides that follow another glyph'], ['whole', 'Whole font', 'Tighter or looser, letters and words, for every letter at once'], ['hits', 'Collisions', 'Glyphs that touch or come too close in words']];
-const kept = new Map(); // the view one was in, for coming back to the tab
+const VIEWS = SPACE_PAGES.map(x => [x.id, x.label, x.hint]);
+const ProofPage = lazy(() => import('./ProofPage'));
 const NO_OWN = { own: [], ownCount: 0 };
 const ownPairs = new WeakMap(); // a font's tables → the pairs it came with, read once
 const ownIsSmall = (raw) => (raw?.GPOS?.byteLength || 0) + (raw?.kern?.byteLength || 0) < 40000;
@@ -313,7 +313,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
           <p className="text-[11px] text-gray-500 dark:text-gray-400">{Object.keys(kerning).length < LEARN_LEAST ? `Kern ten to thirty pairs by eye first (${Object.keys(kerning).length} so far, ${LEARN_LEAST} at least): the others are then proposed the way you kern.` : 'The other pairs, the way you kerned yours: as strongly, and like the pairs of yours they look like.'}</p>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Nothing is changed yet: you see each letter’s pairs as they are and as proposed, and take or leave them.</p>
         </div>
-        {!groupRows.length && <p className="text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
+        {!groupRows.length && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Glyphs with the same shape on one side kern alike. Put them in a group from the inspector (Kern group fields), and kerning one kerns them all.</p>}
         <ul className="space-y-2">
           {groupRows.map(([name, members]) => (
             <li key={name} className="text-xs">
@@ -331,17 +331,14 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
 
 /** The page. Its frame is drawn at once; the list and the pair come in right after, in pieces that leave the page free. */
 const KerningTab = (props) => {
-  const later = useLater(); const [view, setView] = useState(() => kept.get('view') || 'pairs'); const pick = (id) => { kept.set('view', id); setView(id); };
+  const later = useLater(); const view = VIEWS.some(v => v[0] === props.tab?.page) ? props.tab.page : 'pairs'; const pick = (page) => props.setTab({ page });
   const [start, setStart] = useState({ q: '', n: 0 }); // a pair asked for from another view
   const kernPair = (names) => { setStart(s => ({ q: names.join(' '), n: s.n + 1 })); pick('pairs'); };
   const wait = <div className="p-6 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{VIEWS.find(v => v[0] === view)?.[1]}…</div>;
   return (
     <div className="touch-40 h-full min-h-0 flex flex-col">
-      <div className="shrink-0 flex items-center gap-1 px-3 pt-2 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar"><div role="tablist" aria-label="Spacing views" className="flex items-center gap-1">
-        {VIEWS.map(([id, name, hint]) => <button key={id} type="button" role="tab" aria-selected={view === id} title={hint} onClick={() => pick(id)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 -mb-px border-b-2 text-xs font-medium whitespace-nowrap', view === id ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{name}</button>)}
-      </div><PageWhat page="kerning" side="right" className="ml-auto shrink-0 mb-1" /></div>
       <div className="flex-1 min-h-0">
-        {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'whole' ? <Suspense fallback={wait}><RhythmPage project={props.project} apply={props.apply} compiled={props.compiled} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
+        {!later ? wait : view === 'sides' ? <Suspense fallback={wait}><SidesPage project={props.project} apply={props.apply} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'whole' ? <Suspense fallback={wait}><RhythmPage project={props.project} apply={props.apply} compiled={props.compiled} onOpenGlyph={props.onOpenGlyph} /></Suspense> : view === 'hits' ? <Suspense fallback={wait}><CollisionsPage project={props.project} buffer={props.compiled?.buffer || null} texts={props.texts} onKernPair={kernPair} onShowText={props.onShowPair} /></Suspense> : view === 'proof' ? <Suspense fallback={wait}><div className="h-full overflow-y-auto custom-scrollbar p-4"><div className="max-w-4xl 2xl:max-w-6xl"><ProofPage project={props.project} family={props.compiled?.family} /></div></div></Suspense> : <PairsView key={start.n} start={start.q} {...props} />}
       </div>
     </div>
   );
