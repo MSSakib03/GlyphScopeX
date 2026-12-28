@@ -64,6 +64,11 @@ export const SOURCE_KINDS = {
  * are reachable from characters through GSUB substitutions.
  */
 export const buildGlyphSources = (font) => {
+  if (!font || !kept.has(font)) { const made = findSources(font); if (!font) return made; kept.set(font, made); }
+  return kept.get(font);
+};
+const kept = new WeakMap(); // (a font that was read does not change)
+const findSources = (font) => {
   const result = new Map();
   const gsub = font?.tables?.gsub;
   if (!gsub?.lookups?.length) return result;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, startTransition, lazy, Suspense } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown, MonitorDown,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import GlyphInspector from './components/GlyphInspector';
 import { colorNote } from './utils/typeTester';
 import { watchPacking } from './utils/woff2';
 import FontOverview from './components/FontOverview';
+import { useStages } from './studio/useWorked';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 import ViewErrorBoundary from './components/ViewErrorBoundary';
@@ -357,7 +358,8 @@ export default function GlyphScopeX() {
   // Rendering many glyphs at a new instance is expensive: let slider updates stay responsive
   // The deferred value names its font: right after a font switch it can still be the old
   // font's instance, which must never be applied to the new font
-  const wholePage = useDeferredValue(activeFont?.id ?? null, null) === (activeFont?.id ?? null); // a font that opens shows its first glyphs, then the whole page of them
+  // The first font brings the page around it, then its first glyphs; the rest of a page of glyphs comes after those, also on coming back from another page
+  const stage = useStages(activeFont ? 2 : 0); const listed = viewMode === 'all' ? activeFont?.id ?? null : null; const wholePage = useDeferredValue(listed, null) === listed && stage > 1;
   const deferredInstance = useDeferredValue(`${activeFont?.id ?? ''}\n${activeCoordsKey}`);
   const [deferredFontId, deferredKey] = deferredInstance.split('\n');
   const renderCoordsKey = deferredFontId === String(activeFont?.id ?? '') ? deferredKey : activeCoordsKey;
@@ -2160,7 +2162,7 @@ ${samples}
   }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
     if (!isToolView && TOOL_VIEWS.includes(mode)) focusBeforeToolRef.current = document.activeElement;
-    setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
+    closeSidebarOnPhone(); startTransition(() => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); });
   };
 
   // Keyboard focus follows the view: into a tool view, the inspector or the phone sidebar when it
@@ -2256,7 +2258,7 @@ ${samples}
   };
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
-  const showAll = () => { setActiveBlockName(null); goToView('all'); };
+  const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
   // Searching from a tool view (overview, kerning…) goes back to the glyphs, where the results are
   // In the Clipping view, which ignores the search, typing goes back to all glyphs so the results show
   const handleSearchChange = (e) => { setSearchInput(e.target.value); setCurrentPage(1); setFocusedGlyphIndex(null); if (isToolView || (viewMode === 'errors' && e.target.value.trim())) showAll(); };
@@ -2997,7 +2999,7 @@ ${samples}
                       <BlockSection
                         key={collapseKey}
                         first={nth === 0}
-                        most={wholePage ? Infinity : 36}
+                        most={wholePage ? Infinity : stage ? 36 : 0}
                         block={block}
                         fullBlock={blocksByName.get(block.blockName)}
                         isCollapsed={collapsedBlocks.has(collapseKey)}
