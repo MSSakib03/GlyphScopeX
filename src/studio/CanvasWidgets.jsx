@@ -108,8 +108,10 @@ export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing,
       </span>}
       <span className="shrink-0 text-[14px] leading-none text-gray-900 dark:text-white"><Stand>{st.char}</Stand></span>
       <span className="min-w-0 truncate"><span className="font-medium text-gray-800 dark:text-gray-200">{st.title}</span><span className="max-[1180px]:hidden"> · {t(st.sub)}</span></span>
-      {st.fields.map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...inLine} />)}
-      <SidesNote note={note} />
+      <span data-steps-aside="narrow" className="contents">{/* (on a tablet they make room for a message, except while a number is written) */}
+        {st.fields.map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...inLine} />)}
+        <SidesNote note={note} />
+      </span>
       {st.ink && <span className="shrink-0 max-2xl:hidden" title={t('The size of the ink: width × height')}>{t('ink')} {st.ink}</span>}
       {!(!left && upNext) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={step}>›</button>}
       {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-5 px-2 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium whitespace-nowrap">{t('Next')} <span className="text-[13px] leading-none">{upNext.ch}</span><ArrowRight size={11} /></button>}
