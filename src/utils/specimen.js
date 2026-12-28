@@ -50,9 +50,9 @@ const base64Cache = new WeakMap();
 const toBase64 = (buffer) => {
   if (base64Cache.has(buffer)) return base64Cache.get(buffer);
   const bytes = new Uint8Array(buffer);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const out = btoa(s);
+  let out;
+  if (bytes.toBase64) out = bytes.toBase64(); // (newer browsers: many times quicker)
+  else { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); out = btoa(s); }
   base64Cache.set(buffer, out);
   return out;
 };
