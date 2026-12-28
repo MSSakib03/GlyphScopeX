@@ -30,6 +30,7 @@ import { Grid3x3 } from 'lucide-react';
 import PageWhat from './PageWhat';
 import { useWorked } from './useWorked';
 
+const LATER = '[content-visibility:auto] [contain-intrinsic-size:auto_8rem]'; // (laid out when it comes in view: names and letters of many scripts take long)
 const NO_LANGUAGES = { supported: [], toDraw: [], near: [] }; // (until they are counted)
 
 const Bar = ({ done, total }) => (
@@ -245,7 +246,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
               ))}
             </div>
           ) : <p className="text-sm text-gray-500 dark:text-gray-400">Pick what the font should cover; the Studio then shows what is missing.</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className={cn('mt-3 flex flex-wrap gap-2', LATER)}>
             {TARGET_SETS.map(t => {
               const on = aimed(t.id);
               return <button key={t.id} type="button" onClick={() => toggleSet(t.id)} aria-pressed={on} className={cn('px-2.5 py-1 rounded-full border text-xs', on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{on ? '✓ ' : '+ '}{t.label}</button>;
@@ -258,19 +259,19 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
             <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{counted || coverage !== NO_LANGUAGES ? coverage.supported.length : '…'}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
             {byScript.map(([sc, langs]) => (
-              <div key={sc}>
+              <div key={sc} className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{scriptName(sc)} · {langs.length}</div>
                 <div className="flex flex-wrap gap-1">{langs.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-[11px] text-emerald-800 dark:text-emerald-300" title={l.code}>{l.name}</span>)}{langs.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{langs.length - 60}</span>}</div>
               </div>
             ))}
             {coverage.toDraw.length > 0 && (
-              <div>
+              <div className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">To draw · {coverage.toDraw.length}</div>
                 <div className="flex flex-wrap gap-1">{coverage.toDraw.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px] text-gray-700 dark:text-gray-300" title={l.code}>{l.name}</span>)}{coverage.toDraw.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{coverage.toDraw.length - 60}</span>}</div>
               </div>
             )}
             {coverage.near.length > 0 && (
-              <div>
+              <div className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Nearly there</div>
                 <ul className="grid sm:grid-cols-2 gap-1.5">
                   {coverage.near.slice(0, 24).map(l => (
@@ -297,7 +298,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">{tr('Steps')}</h2>
-          <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+          <ol className={cn('rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800', LATER)}>
             {steps.map((st, i) => (
               <li key={st.id}>
                 <button type="button" onClick={st.go} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">

@@ -49,8 +49,8 @@ const breather = () => { let from = performance.now(); return () => (performance
 /** What the editor asks for first of a font (its letters in order, its groups), worked out before it is shown, one thing at a time: it is kept, so the editor opens at once. */
 const readied = async (project, original) => {
   try {
-    const [{ drawGroups }, { letterOrder }] = await Promise.all([import('./drawingOrder'), import('./glyphSets')]); const p = asOpened(project, original);
-    await breath(); drawGroups(p); await breath(); letterOrder(p); await breath();
+    const [{ drawGroups }, { letterOrder }, { presetsFor }] = await Promise.all([import('./drawingOrder'), import('./glyphSets'), import('../editor/textLine')]); const p = asOpened(project, original);
+    await breath(); drawGroups(p); await breath(); letterOrder(p); await breath(); presetsFor(p); await breath();
   } catch { /* the editor works it out itself */ }
 };
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
