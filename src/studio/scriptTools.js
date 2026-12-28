@@ -4,7 +4,7 @@
 import { ask } from './ask';
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
-import { CLUSTER_FORM, conjunctGlyph, testConjuncts } from '../fontlab/engine/conjuncts';
+import { CLUSTER_FORM, conjunctGlyph, formsWaiting, testConjuncts } from '../fontlab/engine/conjuncts';
 import { compileProject } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { sameOutline } from './commands';
@@ -54,7 +54,10 @@ export const LIGATURES = {
 export const conjunctsToMake = async (p, texts) => {
   const { getHarfBuzz } = await import('../utils/hb');
   await readyForFont(p);
-  const shaped = new Map(testConjuncts(await getHarfBuzz(), compileProject(p), p, texts).map(x => [x.text, x]));
+  // forms that still wait for their drawing (an empty reph) count as there: they come before a glyph for the pair
+  const waits = new Set(formsWaiting(p).map(f => f.gid)); const block = [[[0, 0], [0, 100], [100, 100], [100, 0]].map(([x, y]) => ({ x, y, on: true }))];
+  const q = waits.size ? { ...p, glyphs: p.glyphs.map((g, i) => (waits.has(i) && !g.components?.length ? { ...g, contours: block } : g)) } : p;
+  const shaped = new Map(testConjuncts(await getHarfBuzz(), compileProject(q), q, texts).map(x => [x.text, x]));
   return { shaped, texts: texts.filter((x) => { const s = shaped.get(x); return conjunctGlyph(p, x) >= 0 || !(s?.joined && s.glyphs.length > 1); }) };
 };
 

@@ -2,8 +2,9 @@
 
 import { openProject, familyName } from '../fontlab/engine/project';
 import { clearGlyphs } from '../fontlab/engine/edits';
-import { copiedForms } from '../fontlab/engine/conjuncts';
+import { formsWaiting } from '../fontlab/engine/conjuncts';
 import { needsDrawing } from '../fontlab/engine/drawn';
+import { blankDots } from '../fontlab/engine/rules';
 import { shapeMark } from '../fontlab/engine/counts';
 import { sameOutline } from './commands';
 
@@ -15,14 +16,18 @@ export const undrawnChars = (p) => p.glyphs.flatMap((g, i) => (i && g.unicodes.l
  */
 export const emptySlots = (p) => p.glyphs.flatMap((g, i) => (i && !g.unicodes.length && needsDrawing(g, p) ? [i] : []));
 /** The font without the characters nobody drew, so that apps take them from another font, and without the empty places. */
-export const withoutUndrawn = (p) => { const gone = [...undrawnChars(p), ...emptySlots(p)]; return gone.length ? clearGlyphs(p, gone) : p; };
+export const withoutUndrawn = (p) => {
+  const dots = blankDots(p); const gone = [...undrawnChars(p), ...emptySlots(p)].filter(i => !dots.has(p.glyphs[i].name)); const q = gone.length ? clearGlyphs(p, gone) : p;
+  // (ড় typed as ড and its dot: the dot stays as a blank of no width, else the drawn letter would not come)
+  return dots.size ? { ...q, glyphs: q.glyphs.map(g => (dots.has(g.name) && g.advance ? { ...g, advance: 0 } : g)) } : q;
+};
 /** The font without the empty places only: the characters without a drawing stay, as blank spaces. */
 export const withoutEmptySlots = (p) => { const gone = emptySlots(p); return gone.length ? clearGlyphs(p, gone) : p; };
 
 const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the letter', pre: 'form before the letter', half: 'half form', kinzi: 'kinzi', right: 'form on the right', tall: 'tall form' };
 const BANGLA = { '2480 reph': 'reph', '2480 below': 'ra-phala', '2479 post': 'ya-phala' };
-/** Forms that are still the shrunken copy of their letter: { gid, label: 'র: reph' }. */
-export const formsToDraw = (p) => copiedForms(p).map(f => ({ ...f, label: `${String.fromCodePoint(f.cp)}: ${BANGLA[`${f.cp} ${f.suffix}`] || FORM_NAMES[f.suffix]}` }));
+/** Forms that are empty or still the shrunken copy of their letter, once it is drawn: { gid, label: 'র: reph' }. */
+export const formsToDraw = (p) => formsWaiting(p).map(f => ({ ...f, label: `${String.fromCodePoint(f.cp)}: ${BANGLA[`${f.cp} ${f.suffix}`] || FORM_NAMES[f.suffix]}` }));
 
 const BEGUN_FORMS = /\.(init|medi|fina|less)$/;
 /** Forms of a letter that were begun for the font maker and are still as they were made: joining forms, Thai letters without the foot. [{ gid, name }] */

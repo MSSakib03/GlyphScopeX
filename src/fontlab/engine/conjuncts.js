@@ -4,7 +4,7 @@
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, EVERYDAY_CLUSTERS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
 import { planLigatures, makeLigatures, nameFor, ruleFor, conjunctHalves } from './ligature';
-import { showsNothing } from './drawn';
+import { hasDrawing, needsDrawing, showsNothing } from './drawn';
 import { addParts } from './edits';
 import { hasInk, inkBounds } from './project';
 
@@ -241,6 +241,14 @@ const LETTER_FORMS = {
 /** The virama as typed inside a cluster: with a joiner after it where the script asks for one. */
 export const joinerOf = (script) => { const v = SCRIPT_BY_ID[script]?.virama; return v ? String.fromCodePoint(...(LETTER_FORMS[script]?.zwj ? [v, ZWJ] : [v])) : ''; };
 
+// The letters whose form below is the letter itself made smaller, as fonts of the script draw it (measured: below form laid over the
+// letter, in two to four fonts each). Every other form below has a shape of its own. A script that is not here was not measured.
+const SAME_BELOW = {
+  Telu: 'ఖఙజఞణఱఴౙౚ', Knda: 'ಙಜಞಣಱೞ', Orya: 'ଖଗଘଙଚଛଝଟଠଡଣଦଧପଫଭଶଷସହ', Mymr: 'ကခဂဃငစဆဇဎဏတထဒဓပဖဗဘမယလဝသဟအ', Khmr: '',
+};
+/** Whether the form a letter takes in a cluster can begin as a copy of it. A reph, a kinzi, a form before or after and most forms below are signs of their own: those begin empty, over their pale letter. */
+export const beginsAsCopy = (script, cp, suffix) => (suffix === 'below' ? !(LETTER_FORMS[script]?.under || []).includes(cp) && (SAME_BELOW[script]?.includes(String.fromCodePoint(cp)) ?? !(script === 'Mlym' && cp === 0x0D32)) : !['reph', 'kinzi', 'pre', 'post'].includes(suffix) && !(suffix === 'half' && LETTER_FORMS[script]?.reph?.includes(cp))); // (ra's half form, the "eyelash", is a sign too)
+
 /** How a glyph stands: 'drawn', put together from 'parts', a 'copy' of one letter waiting to be redrawn, or 'empty'. */
 export const formState = (p, gid) => {
   const g = p.glyphs[gid]; if (!g || g.removed || !hasInk(p, g)) return 'empty';
@@ -248,16 +256,16 @@ export const formState = (p, gid) => {
   return g.meta?.built || g.components.length > 1 || !g.name.startsWith(`${p.glyphs[g.components[0].glyph]?.name}.`) ? 'parts' : 'copy';
 };
 /**
- * The forms letters take in clusters that are still the untouched copy of their letter: a small র
- * where the reph should be, a squeezed য for the ya-phala.
+ * The forms letters take in clusters that wait for their drawing though the letter is drawn: empty ones, and those
+ * that are still the untouched copy of their letter (a small র where the reph should be, in a font begun earlier).
  * @returns {{ gid: number, name: string, suffix: 'reph'|'below'|'post'|'pre'|'half'|'kinzi'|'right'|'tall', cp: number }[]}  `cp`: the letter
  */
-export const copiedForms = (p) => p.glyphs.flatMap((g, gid) => {
+export const formsWaiting = (p) => { const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); }); return p.glyphs.flatMap((g, gid) => {
   const suffix = !g.removed && !g.unicodes.length && /\.(reph|below|post|pre|half|kinzi|right|tall)$/.exec(g.name)?.[1];
-  if (!suffix || formState(p, gid) !== 'copy') return [];
-  const base = p.glyphs[g.components[0].glyph]; const cp = base?.unicodes[0];
-  return cp !== undefined && g.name.startsWith(`${base.name}.`) ? [{ gid, name: g.name, suffix, cp }] : [];
-});
+  const state = suffix && formState(p, gid); if (!suffix || !(state === 'copy' || (state === 'empty' && needsDrawing(g, p)))) return [];
+  const base = p.glyphs[state === 'copy' ? g.components[0].glyph : byName.get(g.name.slice(0, -suffix.length - 1))]; const cp = base?.unicodes[0];
+  return cp !== undefined && hasDrawing(p, base) && g.name.startsWith(`${base.name}.`) ? [{ gid, name: g.name, suffix, cp }] : [];
+}); };
 
 /** Whether half forms are left out of the forms a script needs most (it draws whole conjuncts instead). */
 export const leavesHalves = (script) => ['Beng', 'Guru'].includes(script);
@@ -294,7 +302,7 @@ export const formsInFont = (hb, buffer, project, script) => {
  * virama → consonant.half) or below forms (virama + consonant → consonant.below) for every
  * consonant of a script in the font, and the forms particular letters have (reph, ra-phala,
  * ya-phala, Khmer's coeng ro, Myanmar's kinzi and tall u), and the half forms of its conjuncts. With them, every pair of consonants shapes without
- * a glyph of its own. The new glyphs are copies of the letter, ready to redraw.
+ * a glyph of its own. A new glyph is a copy of the letter where the form is the letter made smaller, and else empty (beginsAsCopy).
  * `essential` leaves out half forms where a font normally draws whole conjuncts (Bangla, Gurmukhi);
  * `inFont` (from formsInFont) are forms the font has already.
  * @returns {{ project, added: number, rules: number, kind: 'half'|'below'|'own' }}
@@ -322,7 +330,7 @@ export const makeClusterForms = (p, script, { essential = false, inFont = null }
     const gid = byCp.get(cp); const base = p.glyphs[gid]; const name = had || `${base.name}.${suffix}`;
     if (!byName.has(name)) {
       const [a, d, x, y, w] = lay;
-      const made = addNamed(q, { name, advance: Math.round(base.advance * w), components: [{ glyph: gid, a, b: 0, c: 0, d, dx: Math.round(base.advance * x), dy: Math.round(u * y) }] });
+      const made = addNamed(q, { name, advance: Math.round(base.advance * w), components: !beginsAsCopy(script, cp, suffix) ? [] : [{ glyph: gid, a, b: 0, c: 0, d, dx: Math.round(base.advance * x), dy: Math.round(u * y) }] });
       q = made.project; byName.set(name, made.gid); added++;
     }
     if (had) return;

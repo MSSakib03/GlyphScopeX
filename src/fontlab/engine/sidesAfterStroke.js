@@ -130,6 +130,21 @@ const joinReach = (p, gid, side) => {
   return 0;
 };
 
+/**
+ * The sides of a vowel sign whose arch above the headline reaches over the letter beside it (ि ी ি ী): where the arch reaches
+ * further than the stem and its piece of the headline, the side is set there, and the arch lies outside the width.
+ * { left, right } with a side bearing (below 0), or null for a side that is no such arch.
+ */
+export const archedSides = (p, gid) => {
+  const none = { left: null, right: null }; const g = p.glyphs[gid]; const cp = g?.unicodes?.[0]; if (cp === undefined || !LINED.has(scriptOf(cp)) || !/\p{Mc}/u.test(String.fromCodePoint(cp))) return none;
+  const band = headlineBand(p); const set = sourceOf(p).settings?.headline; const thick = band?.thick || Math.max(8, p.upm * 0.05); const hi = band ? band.hi : set; if (!hi) return none; const lo = band ? band.lo : set - thick;
+  const b = inkBounds(p, gid); const cs = resolveContours(p, gid); if (!b || b.yMax < hi + p.upm * 0.05) return none; const step = Math.max(1, p.upm / 125); let from = Infinity; let to = -Infinity;
+  for (let y = lo * 0.25; y < lo - thick / 2; y += step) inkSpans(cs, 'x', y).forEach(([x0, x1]) => { from = Math.min(from, x0); to = Math.max(to, x1); });
+  if (!(to > from)) return none; const stem = [from, to];
+  for (let y = lo - thick / 2; y <= hi; y += step) inkSpans(cs, 'x', y).filter(s => s[1] >= stem[0] && s[0] <= stem[1]).forEach(([x0, x1]) => { from = Math.min(from, x0); to = Math.max(to, x1); });
+  const least = p.upm * 0.05; return { left: from - b.xMin > least ? -r(from - b.xMin) : null, right: b.xMax - to > least ? -r(b.xMax - to) : null };
+};
+
 /** A curve wants about two thirds of the white a stem wants: near its edge it is thin, and the corners above and below give white of their own. */
 export const ROUND_SHARE = 2 / 3;
 /**
@@ -151,7 +166,7 @@ export const proposeSides = (p, gid) => {
   // (a form that stands before its letter and reaches under it, the Khmer r, keeps the width it was drawn in)
   const g = p.glyphs[gid]; if (!g || g.removed || sidesSetByHand(g) || keepsSquare(g) || /\.pre$/.test(g.name)) return null;
   const b = inkBounds(p, gid); if (!b) return null;
-  const cp = g.unicodes?.[0]; const joined = joinedSides(p, g);
+  const cp = g.unicodes?.[0]; const joined = joinedSides(p, g); const arch = archedSides(p, gid);
   if (joined?.left && joined.right) { const lsb = joinReach(p, gid, 'left'); const rsb = joinReach(p, gid, 'right'); return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: 'joins', right: 'joins' }, ref: -1, settled: true }; }
   // by the shape, where there is a letter to measure against (marks and the like are not spaced: nothing is proposed for them)
   const { ref } = spacingRef(p, gid); let shape = null;
@@ -164,13 +179,14 @@ export const proposeSides = (p, gid) => {
     // meet, so that it comes to stand by its consonant and not where the pale sign stood. An arch keeps its reach. It is
     // measured once a letter is there.
     if (cp === undefined || g.advance <= 0 || !/\p{Mc}/u.test(String.fromCodePoint(cp))) return null;
-    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const ends = headlineEnds(p, gid); const head = ends && { left: ends.left.joins, right: ends.right.joins }; const lsb = head?.left ? under(ends.left.in) : r(white - (e.left - b.xMin)); const rsb = head?.right ? under(ends.right.in) : r(white - (b.xMax - e.right));
-    return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: head?.left ? 'headline' : 'usual', right: head?.right ? 'headline' : 'usual' }, ref, settled: !!(head?.left && head?.right) };
+    const e = sideEdges(p, gid, spacingZone(p)); const white = r(p.upm * 0.06); const ends = headlineEnds(p, gid); const head = ends && { left: ends.left.joins, right: ends.right.joins }; const lsb = arch.left ?? (head?.left ? under(ends.left.in) : r(white - (e.left - b.xMin))); const rsb = arch.right ?? (head?.right ? under(ends.right.in) : r(white - (b.xMax - e.right)));
+    const [onLeft, onRight] = [arch.left !== null || head?.left, arch.right !== null || head?.right]; return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: onLeft ? 'headline' : 'usual', right: onRight ? 'headline' : 'usual' }, ref, settled: !!(onLeft && onRight) };
   }
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
   const head = headlineEnds(p, gid); const why = {}; const unsure = []; let curved = false; const side = (key, at) => {
     if (joined?.[at]) { why[at] = 'joins'; return joinReach(p, gid, at); }
+    if (arch[at] !== null) { why[at] = 'headline'; return arch[at]; }
     if (head?.[at].joins) { why[at] = 'headline'; return under(head[at].in); }
     if (head?.[at].unsure) unsure.push(at);
     // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
