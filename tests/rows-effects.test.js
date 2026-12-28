@@ -8,7 +8,7 @@ import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
 import { roundOff } from '../src/fontlab/engine/roundOff.js';
 import { JOBS } from '../src/fontlab/engine/shapeJobs.js';
-import { anyEffect, effectView, keepEffects, setEffects } from '../src/fontlab/engine/layerEffects.js';
+import { anyEffect, effectLists, effectView, keepEffects, knowEffects, setEffects } from '../src/fontlab/engine/layerEffects.js';
 import { addLayer, duplicateLayer, layersOf, mergeLayers, onGlyph } from '../src/fontlab/engine/layers.js';
 import { livePieces, addPiece } from '../src/fontlab/engine/live.js';
 import { asleepCount } from '../src/fontlab/engine/asleep.js';
@@ -62,5 +62,13 @@ describe('in a letter with another master', () => {
     const bold = curved.map(p => ({ ...p, x: p.x * 1.3 })); const g = { ...p0.glyphs[gid], contours: [curved], meta: { masters: { Bold: { contours: [bold], advance: 500 } } } };
     const made = setEffects(g, 'i1', { weight: 12 }); expect(made).toBeTruthy(); expect(made.contours[0]).toHaveLength(6); expect(made.meta.masters.Bold.contours[0]).toHaveLength(6); expect(width(made)).toBeGreaterThan(218); expect(setEffects(g, 'i1', { weight: -12 })).toBeTruthy();
     expect(setEffects({ ...g, contours: [box(0, 0, 40, 300)], meta: { masters: { Bold: { contours: [box(0, 0, 60, 300)], advance: 500 } } } }, 'i1', { weight: -30 })).toBeNull();
+  });
+});
+describe('effects the worker has worked out already', () => {
+  it('make the very same letter as when the page does it, and only for the shapes they are of', () => {
+    const g = p0.glyphs[gid]; const id = layersOf(g).find(l => l.kind === 'ink').id; const fx = { weight: 0, round: 30, slant: 12 }; const plain = setEffects(g, id, fx); const lists = effectLists(g, id); expect(lists).toHaveLength(1);
+    lists.forEach(cs => knowEffects(cs, fx, false, JOBS.effects.run({ contours: cs, fx }))); expect(setEffects(g, id, fx)).toEqual(plain);
+    const other = setOutline(p0, gid, { contours: [box(100, 0, 130, 700)] }).glyphs[gid]; const oid = layersOf(other).find(l => l.kind === 'ink').id; const b = boundsOfContours(setEffects(other, oid, { round: 30 }).contours); expect(b.xMax - b.xMin).toBe(130);
+    knowEffects(lists[0], { round: 9 }, false, [box(0, 0, 7, 7)]); expect(width(setEffects(g, id, { round: 9 }))).toBe(7); expect(width(setEffects(g, id, { round: 10 }))).toBe(100); // (it is the known one that is taken)
   });
 });

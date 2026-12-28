@@ -7,6 +7,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { useNow } from './useNow';
 import { liveStore, perFrame, useLive } from './liveStore';
 import { draftPainter } from './draft';
+import { strokesAway } from './wholeStroke';
 import DraftLayer from './DraftLayer';
 import { gestureBegan, gestureEnded, gesturePulse } from '../fontlab/gesture';
 import { useNarrow } from './useDismiss';
@@ -319,7 +320,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const [kernDraft, setKernDraft, kernDraftNow] = useNow(null); // { idx, d }
   // What only shows a gesture while it lasts is no state: it is painted on the draft (draft.js), and what the lift
   // needs of it is kept here. A move then draws the draft again and not the canvas of the letter
-  const [ink] = useState(() => draftPainter());
+  const [ink] = useState(() => draftPainter({ away: strokesAway() }));
   const heard = useRef({}); // (the newest of what listeners and the draft call, set after each drawing)
   const marqueeNow = useRef(null); // screen rect
   const setMarquee = useCallback((next) => { marqueeNow.current = typeof next === 'function' ? next(marqueeNow.current) : next; ink.set({ marquee: marqueeNow.current }); }, [ink]);
