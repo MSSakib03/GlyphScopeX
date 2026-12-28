@@ -93,14 +93,21 @@ const letter = (g) => !g.removed && g.unicodes.length && /[\p{L}\p{M}\p{N}]/u.te
  * @returns {{ script, title, part?: [number, number], glyphs: { gid, ch, drawn }[], done: number }[]}
  */
 export const drawGroups = (p, most = 40) => groupsOf(p, most, p.design?.settings?.scripts, JSON.stringify(handsOf(p)));
+/** The same worked out in pieces, before `drawGroups` is asked. */
+export const readyGroups = (p, most = 40) => groupsOf.ahead(p, most, p.design?.settings?.scripts, JSON.stringify(handsOf(p)));
 // a letter that came empty in an opened font is not one to draw
 const hasDrawnIt = (g, p) => hasDrawing(p, g) || (!!p.opened && !needsDrawing(g, p));
-const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needsDrawing], (p, most, _scripts, types) => {
+const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needsDrawing], function* (p, most, _scripts, types) {
   const typed = types ? JSON.parse(types) : {};
   const byChar = new Map();
   p.glyphs.forEach((g, gid) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byChar.has(cp)) byChar.set(cp, gid); }); });
-  const count = new Map();
-  p.glyphs.forEach(g => { if (letter(g)) { const s = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[s]) count.set(s, (count.get(s) || 0) + 1); } });
+  yield;
+  // the letters with their script, asked once
+  const letters = []; const count = new Map();
+  for (let gid = 0; gid < p.glyphs.length; gid++) {
+    const g = p.glyphs[gid]; if (gid % 64 === 63) yield;
+    if (letter(g)) { const script = scriptOf(g.unicodes[0]); letters.push({ gid, script, digit: isDigit(g) }); if (SCRIPT_BY_ID[script]) count.set(script, (count.get(script) || 0) + 1); }
+  }
   const main = mainScriptOf(p);
   const sorted = [...count.keys()].sort((a, b) => (b === main) - (a === main) || count.get(b) - count.get(a));
   const scripts = sorted.includes('Hani') && sorted.some(beforeHan) ? [...BEFORE_HAN.filter(id => sorted.includes(id)), ...sorted.filter(id => !beforeHan(id))] : sorted;
@@ -111,22 +118,25 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
     if (glyphs.length) out.push({ script, title, glyphs, done: glyphs.filter(x => x.drawn).length });
   };
   const figures = (script, gids) => { const ten = gids.filter(gid => isDigit(p.glyphs[gid])); for (let i = 0; i < ten.length; i += 10) add(script, 'Figures', ten.slice(i, i + 10)); };
-  scripts.forEach((script) => {
+  for (const script of scripts) {
+    yield;
     // (the sign conjuncts are typed with is among the first: without it none of them forms)
     const table = [[KEY_TITLE[script] || 'Key letters', `${controlLetters(script, typed[typeScript(script)]).join('')}${signOf(script)?.char || ''}`], ...orderOf(script, typed[typeScript(script)]), ...(script === 'Hani' && japanese ? Array.from({ length: Math.ceil([...FIRST_KANJI].length / SIZE) }, (_, i) => ['Kanji of the first school year', [...FIRST_KANJI].slice(i * SIZE, i * SIZE + SIZE).join('')]) : [])];
     table.forEach(([title, chars]) => add(script, title, [...chars].map(ch => byChar.get(ch.codePointAt(0)))));
-    const left = p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && scriptOf(p.glyphs[gid].unicodes[0]) === script);
-    const rest = left.filter(gid => !isDigit(p.glyphs[gid]));
+    const mine = letters.filter(x => x.script === script && !used.has(x.gid)); const left = mine.map(x => x.gid);
+    const kinds = new Map(REST.map(kind => [kind, []])); let n = 0;
+    for (const x of mine) { if (++n % 64 === 0) yield; if (!x.digit) kinds.get(kindOfChar(p.glyphs[x.gid].unicodes[0])).push(x.gid); }
     const kana = script === 'Hira' || script === 'Kana';
-    REST.forEach((kind) => {
-      const of = rest.filter(gid => kindOfChar(p.glyphs[gid].unicodes[0]) === kind);
+    for (const kind of REST) {
+      const of = kinds.get(kind);
       const title = (kind === 'mark' && MARKS_TITLE[script]) || REST_TITLE[kind] || LETTERS_TITLE[script] || 'More letters';
       const sets = kana && kind === 'letter' ? ['voiced', 'small', 'plain'].map(k => [KANA_TITLE[k] || title, of.filter(gid => kanaKind(p.glyphs[gid].unicodes[0]) === k)]) : [[title, of]];
-      sets.forEach(([name, gids]) => { for (let i = 0; i < gids.length; i += SIZE) add(script, name, gids.slice(i, i + SIZE)); });
-    });
+      for (const [name, gids] of sets) for (let i = 0; i < gids.length; i += SIZE) { add(script, name, gids.slice(i, i + SIZE)); if (i % 128 === 0) yield; }
+    }
     figures(script, left);
-  });
-  figures(main, p.glyphs.map((g, gid) => gid).filter(gid => letter(p.glyphs[gid]) && !used.has(gid) && !SCRIPT_BY_ID[scriptOf(p.glyphs[gid].unicodes[0])]));
+  }
+  figures(main, letters.filter(x => !used.has(x.gid) && !SCRIPT_BY_ID[x.script]).map(x => x.gid));
+  yield;
   // punctuation, symbols and the like that still wait for a drawing
   const signs = p.glyphs.map((g, gid) => gid).filter(gid => gid > 0 && !used.has(gid) && p.glyphs[gid].unicodes.length && needsDrawing(p.glyphs[gid], p));
   // the script's own signs (৳) apart from those every script uses: a full stop is no Bangla letter, and is not listed as one

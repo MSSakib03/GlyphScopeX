@@ -44,7 +44,9 @@ const COMMON = [
 export const OTHER_SECTION = { id: 'unencoded', label: 'Other glyphs (conjuncts, ligatures, alternates)' };
 
 /** The section a character goes in: 'Deva:consonants', 'Latn:upper', or a shared one ('punct'). */
-export const sectionOfCp = (cp) => {
+export const sectionOfCp = (cp) => { let id = sections.get(cp); if (id === undefined) { id = findSection(cp); sections.set(cp, id); } return id; };
+const sections = new Map();
+const findSection = (cp) => {
   const sc = scriptOfCp(cp);
   if (SCRIPT_BY_ID[sc] && sc !== 'Zsym') {
     const ch = String.fromCodePoint(cp);
@@ -83,18 +85,19 @@ export const sectionInfo = (id, main = null) => {
  * The glyphs in reading order, for the grids: the main script's letters, signs and digits, then the
  * other scripts, figures and punctuation; glyphs without a character (conjuncts first) at the end.
  */
+export const readyOrder = (p) => orderOf.ahead(p, p.design?.settings?.scripts); // worked out in pieces before it is asked for
 export const letterOrder = (p) => orderOf(p, p.design?.settings?.scripts); // (the scripts chosen for the font decide which is the main one)
-const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.conjunct], (p) => {
-  const main = mainScriptOf(p);
+const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.conjunct], function* (p) {
+  const main = mainScriptOf(p); const orders = new Map(); // each section's place, asked once
   const key = (g, gid) => {
-    const id = sectionOf(g); const { order } = sectionInfo(id, main);
+    const id = sectionOf(g); let order = orders.get(id); if (order === undefined) { ({ order } = sectionInfo(id, main)); orders.set(id, order); }
     if (gid === 0 && !g.unicodes?.length) return 200000; // .notdef
     if (id === OTHER_SECTION.id) return g.meta?.conjunct ? order : order + 1;
     return order;
   };
-  return p.glyphs.map((g, gid) => ({ g, gid })).filter(x => !x.g.removed)
-    .map(x => ({ gid: x.gid, k: key(x.g, x.gid), cp: x.g.unicodes?.[0] ?? 0 }))
-    .sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
+  const list = [];
+  for (let gid = 0; gid < p.glyphs.length; gid++) { const g = p.glyphs[gid]; if (!g.removed) list.push({ gid, k: key(g, gid), cp: g.unicodes?.[0] ?? 0 }); if (gid % 256 === 255) yield; }
+  return list.sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
 });
 
 export { needsDrawing, isBlank };

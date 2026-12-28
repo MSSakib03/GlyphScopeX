@@ -10,6 +10,9 @@ export const breath = () => new Promise((go) => {
   callers.push(go); port.postMessage(0);
 });
 
+/** For work that is not a generator (openProject): called often, lets the page breathe when it has worked for a while. */
+export const breather = (piece = 12) => { let from = now(); return () => (now() - from < piece ? undefined : breath().then(() => { from = now(); })); };
+
 /** A generator's result, all at once. */
 export const inOneGo = (gen) => { for (;;) { const r = gen.next(); if (r.done) return r.value; } };
 

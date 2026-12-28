@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
-import { breath, inOneGo, inPieces } from '../fontlab/engine/pieces';
+import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
@@ -44,13 +44,11 @@ export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
 const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
-/** For openProject: called often, lets the page breathe when it has worked for a while. */
-const breather = () => { let from = performance.now(); return () => (performance.now() - from < 12 ? undefined : breath().then(() => { from = performance.now(); })); };
 /** What the editor asks for first of a font (its letters in order, its groups), worked out before it is shown, one thing at a time: it is kept, so the editor opens at once. */
 const readied = async (project, original) => {
   try {
-    const [{ drawGroups }, { letterOrder }, { presetsFor }] = await Promise.all([import('./drawingOrder'), import('./glyphSets'), import('../editor/textLine')]); const p = asOpened(project, original);
-    await breath(); drawGroups(p); await breath(); letterOrder(p); await breath(); presetsFor(p); await breath();
+    const [{ readyGroups }, { readyOrder }, { presetsFor }] = await Promise.all([import('./drawingOrder'), import('./glyphSets'), import('../editor/textLine')]); const p = asOpened(project, original);
+    await breath(); await readyGroups(p); await readyOrder(p); await breath(); presetsFor(p); await breath();
   } catch { /* the editor works it out itself */ }
 };
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
@@ -385,7 +383,7 @@ export default function useProjectDoc() {
     const d = docRef.current;
     if (!d?.original) return;
     try {
-      const [original] = sound(await openProject(d.original, { parseCff }));
+      const [original] = sound(await openProject(d.original, { parseCff, pause: breather() }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
       apply(() => asOpened(original, d.original), 'Back to the original font');
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
