@@ -18,7 +18,7 @@ import { still } from './still';
  *
  * `refuse`: (number) → true for one that makes no sense here (a size of 0): the old value stays, as it does for letters.
  */
-const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, refuse = null, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
+const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, round = true, relative = false, refuse = null, disabled = false, allowLink = false, link = '', onLink, linkHint = null, title, className, inputClassName, ariaLabel, suffix }) => {
   const tr = useT();
   const shown = allowLink && link ? link : (value === null || value === undefined || Number.isNaN(value) ? '' : String(round ? Math.round(value) : +(+value).toFixed(2)));
   const [text, setText] = useState(shown);
@@ -99,4 +99,8 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
   );
 };
 
-export default still(NumberField); // (drawn again only when its number or its words change)
+/** (drawn again only when its number or its words change) */
+const Still = still(Field);
+const NumberField = (props) => <Still {...props} />;
+
+export default NumberField;
