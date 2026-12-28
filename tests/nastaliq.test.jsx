@@ -46,6 +46,13 @@ describe('where a letter is entered and left', () => {
   it('dots written in one go above a letter are no place to enter it', () => {
     const i = gidOf(p, 'uni0639.medi'); const was = p.glyphs[i].meta.curs; const q = followAll(p, inkOf(p, i, [[[40, 480], [180, 500]]])); expect(q.glyphs[i].contours.length).toBeGreaterThan(p.glyphs[i].contours.length); expect(q.glyphs[i].meta.curs.entry).toEqual(was.entry); expect(q.glyphs[i].meta.curs.exit).toEqual(was.exit);
   });
+  it('two dots written in one go may be bigger than the tooth they stand over, or under', () => {
+    const alone = (name) => { const i = gidOf(p, name); const g = { ...p.glyphs[i], components: [], contours: [], meta: { ...p.glyphs[i].meta, built: undefined, live: undefined, curs: undefined } }; return [i, { ...p, glyphs: p.glyphs.map((q, k) => (k === i ? g : q)) }]; };
+    [['uni062A.medi', 300], ['uni06CC.medi', -170]].forEach(([name, y]) => {
+      const [i, empty] = alone(name); const tooth = followAll(empty, inkOf(empty, i, [[[224, 160], [170, 60], [102, 30]]])); const was = tooth.glyphs[i].meta.curs; expect(was.entry[0]).toBeGreaterThan(was.exit[0]);
+      const dotted = followAll(tooth, inkOf(tooth, i, [[[0, y], [130, y + 8], [260, y + 16]]])); expect(dotted.glyphs[i].contours.length).toBeGreaterThan(tooth.glyphs[i].contours.length); expect(dotted.glyphs[i].meta.curs).toEqual(was);
+    });
+  });
   it('strokes run on where they join: no tip and no turned pen is left there', async () => { const raw = await nastaliqFont(); expect(tipsToOpen(raw)).toBeGreaterThan(20); expect(tipsToOpen(p)).toBe(0); }, 60000);
   it('goes when the font becomes another type', () => { const q = followAll(p, setType(p, 'Arab', 'naskh')); expect(q.glyphs.some(g => g.meta?.curs)).toBe(false); expect(withNastaliq(q)).toBe(q); });
 });

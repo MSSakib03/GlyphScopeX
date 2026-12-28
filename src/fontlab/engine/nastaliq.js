@@ -13,7 +13,7 @@ import { hasInk, inkBounds, partsFirst, resolveContours, uniName } from './proje
 import { setMeta } from './source';
 import { lineHits } from './contourOps';
 import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
-import { MARKS, ensureMark, layoutBuilt, recipeOf, splitLetter } from './families';
+import { MARKS, ensureMark, layoutBuilt, recipeOf, splitLetter, touching } from './families';
 import { IGNORE_MARKS, addNamed, joiningType } from './joining';
 import { changePieces, strokesOf } from './live';
 import { inkSpans } from './stems';
@@ -63,8 +63,16 @@ export const joiningEnds = (p) => formsIn(p).filter(f => p.glyphs[f.gid].meta?.c
 
 const LOW_ENTRY = new Set([0x06A9, 0x06AF, 0x0643]); // the arm of these reaches further right, and higher, than the stroke that comes in
 const RIGHT_TAIL = new Set([0x06D2, 0x062D, 0x0639]); // the tail of these runs back to the right, below the stroke that comes in
-/** The letter itself, without the dots: its largest piece. */
-const bodyOf = (contours) => splitLetter(contours)?.shape || contours;
+/** The letter itself, without its dots: loose pieces on the side where they stand, however big (two dots written in one go are as big as a tooth), and small loose pieces. */
+const bodyOf = (contours, cp, form) => {
+  const how = recipeOf(cp); const at = how && ((form === 'init' || form === 'medi') && how.narrow ? how.narrow : how).at; let rest = contours;
+  if ((at === 'above' || at === 'below') && !how.also) {
+    const up = at === 'above' ? 1 : -1; const parts = touching(contours.filter(c => c.length > 2)).map((cs) => { const b = exactBounds(cs); return { cs, mid: (b.yMin + b.yMax) / 2, edge: up > 0 ? b.yMax : b.yMin, area: Math.abs(cs.reduce((s, c) => s + signedArea(c), 0)) }; });
+    const most = Math.max(...parts.map(q => q.area)); const body = parts.filter(q => q.area >= most * 0.1).reduce((a, q) => (!a || (q.mid - a.mid) * up < 0 ? q : a), null);
+    if (body && parts.length > 1) rest = parts.filter(q => q === body || (q.mid - body.edge) * up <= 0).flatMap(q => q.cs);
+  }
+  return splitLetter(rest)?.shape || rest;
+};
 /** Whether a place is in the ink: strokes lie over each other, and a hole turns the other way. */
 const pointInAny = (cs, x, y) => cs.reduce((n, c) => n + (pointInPolygon(x, y, asLines(c)) ? Math.sign(signedArea(c)) : 0), 0) !== 0;
 /** How thick the ink is across a stroke at a place, or 0. */
@@ -109,7 +117,7 @@ export const proposeEnds = (p, gid, { form, cp }) => {
   const g = p.glyphs[gid]; const built = g.meta?.built && g.components?.length; const base = built && p.glyphs[g.components[0].glyph]; const by = base && nearName(base.name) && base.meta?.curs;
   // a letter put together from a shape joins where the shape does
   if (by) { const { dx, dy } = g.components[0]; return Object.fromEntries(['entry', 'exit'].flatMap(k => (by[k] ? [[k, [r(by[k][0] + dx), r(by[k][1] + dy)]]] : []))); }
-  const body = bodyOf(resolveContours(p, gid)); const shape = shapeOf(cp, form); const out = {};
+  const body = bodyOf(resolveContours(p, gid), cp, form); const shape = shapeOf(cp, form); const out = {};
   const find = (role) => { const e = byStroke(g, body, role, shape); if (!e) return byInk(body, role, shape, p.upm); const runs = runningOn(e.item.brush, e.end) === e.item.brush; const q = runs ? { x: e.x, y: e.y } : fullPlace(body, e.line, e.size); return [r(q.x), r(q.y)]; }; // (two pens held alike lie on each other there; a tip is laid into the neighbour as far as it is thin)
   if (form !== 'init') { const q = find('entry'); if (q) out.entry = q; } if (form !== 'fina') { const q = find('exit'); if (q) out.exit = q; }
   return out;
@@ -151,7 +159,7 @@ const runningOn = (brush, end) => {
 };
 /** The ends at which joining forms should run on and do not yet: [{ gid, id, end }]. */
 const tipsAtJoins = (p) => formsIn(p).flatMap(({ gid, form, cp }) => {
-  const g = p.glyphs[gid]; if (!g.meta?.live?.length) return []; const body = bodyOf(resolveContours(p, gid)); const shape = shapeOf(cp, form);
+  const g = p.glyphs[gid]; if (!g.meta?.live?.length) return []; const body = bodyOf(resolveContours(p, gid), cp, form); const shape = shapeOf(cp, form);
   return [form !== 'init' && 'entry', form !== 'fina' && 'exit'].filter(Boolean).flatMap((role) => { const e = byStroke(g, body, role, shape); return e && runningOn(e.item.brush, e.end) !== e.item.brush ? [{ gid, id: e.item.id, end: e.end }] : []; });
 });
 export const tipsToOpen = (p) => new Set(tipsAtJoins(p).map(x => x.gid)).size;
