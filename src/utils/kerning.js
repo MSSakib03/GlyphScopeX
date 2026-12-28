@@ -21,6 +21,7 @@ import { kernAsGposFile, readKernPairs, readLayout } from '../fontlab/engine/lay
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { scriptOf } from './scriptRuns';
 import { mainCode } from './codepoints';
+import { inOneGo } from '../fontlab/engine/pieces';
 
 // OpenType script tags tried for each script, newest first (as HarfBuzz does)
 const OT_SCRIPT_TAGS = {
@@ -77,7 +78,7 @@ const readClassDef = (v, off) => {
 const xAdvanceAt = (fmt) => (fmt & 0x0004 ? popcount(fmt & 0x0003) * 2 : -1);
 
 /** Reads the pairs; returns the numbers of the lookups that gave some, or null when GPOS has no 'kern' feature. */
-const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
+const readGposPairs = function* (buffer, encodedSet, textOf, addPair) {
   const t = findTable(buffer, 'GPOS');
   if (!t) return null;
   const used = new Set();
@@ -140,7 +141,7 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
 
   if (!kernLookups.size) return null;
 
-  [...kernLookups].sort((a, b) => a - b).forEach(li => {
+  for (const li of [...kernLookups].sort((a, b) => a - b)) {
     const add = (l, r, val) => { if (pairLookups(l, r)?.has(li)) { if (val) used.add(li); addPair(l, r, val); } };
     // Within one lookup only the first subtable that applies to a pair counts; separate
     // lookups add up (as when the text is shaped). A class subtable (format 2) applies to
@@ -168,8 +169,9 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
       // ends the lookup for its pairs: they count as 0
       const xa = xAdvanceAt(vf1);
       if (format === 1) {
-        firsts.forEach((left, ci) => {
-          if (!encodedSet.has(left) || leftDone.has(left)) return;
+        for (const [ci, left] of firsts.entries()) {
+          yield;
+          if (!encodedSet.has(left) || leftDone.has(left)) continue;
           const ps = so + v.getUint16(so + 10 + ci * 2);
           const n = v.getUint16(ps);
           const rec = 2 + size1 + size2;
@@ -182,7 +184,7 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
             pairDone.add(key);
             if (xa >= 0) add(left, right, v.getInt16(r + 2 + xa));
           }
-        });
+        }
       } else if (format === 2) {
         const cd1 = readClassDef(v, so + v.getUint16(so + 8));
         const cd2 = readClassDef(v, so + v.getUint16(so + 10));
@@ -194,12 +196,13 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
           if (!byClass2.has(c)) byClass2.set(c, []);
           byClass2.get(c).push(g);
         });
-        firsts.forEach(left => {
-          if (!encodedSet.has(left) || leftDone.has(left)) return;
+        for (const left of firsts) {
+          yield;
+          if (!encodedSet.has(left) || leftDone.has(left)) continue;
           leftDone.add(left);
-          if (xa < 0) return;
+          if (xa < 0) continue;
           const c1 = cd1.get(left) || 0;
-          if (c1 >= c1n) return;
+          if (c1 >= c1n) continue;
           for (let c2 = 0; c2 < c2n; c2++) {
             const val = v.getInt16(so + 16 + (c1 * c2n + c2) * rec + xa);
             // A zero adds nothing (class 0 holds every other glyph, usually with zero)
@@ -209,10 +212,10 @@ const readGposPairs = (buffer, encodedSet, textOf, addPair) => {
               add(left, right, val);
             });
           }
-        });
+        }
       }
     }
-  });
+  }
   return used;
 };
 
@@ -233,7 +236,9 @@ const withOldTable = (buffer) => {
  * given: then every glyph is, and textOf(glyph) says which characters make one without a value of its own
  * (undefined when that isn't known).
  */
-export const extractKerningPairs = (font, buffer, textOf = null) => {
+export const extractKerningPairs = (font, buffer, textOf = null) => inOneGo(findingKerningPairs(font, buffer, textOf));
+/** The same as a generator (`inPieces`): a font can have hundreds of thousands of pairs. */
+export const findingKerningPairs = function* (font, buffer, textOf = null) {
   const encodedSet = new Set();
   for (let i = 1; i < font.glyphs.length; i++) {
     if (textOf || font.glyphs.get(i).unicode !== undefined) encodedSet.add(i);
@@ -253,8 +258,8 @@ export const extractKerningPairs = (font, buffer, textOf = null) => {
   let source = '';
   let partial = false;
   try {
-    const { kerned, old } = buffer ? withOldTable(buffer) : {};
-    const used = buffer && readGposPairs(kerned, encodedSet, letterOf, add);
+    const { kerned, old } = buffer ? withOldTable(buffer) : {}; yield;
+    const used = buffer && (yield* readGposPairs(kerned, encodedSet, letterOf, add));
     if (used) source = !used.has(old) ? 'GPOS' : used.size > 1 ? `GPOS and the ${OLD_TABLE}` : OLD_TABLE;
   } catch (e) {
     console.warn('GPOS kerning read failed', e);
@@ -268,7 +273,7 @@ export const extractKerningPairs = (font, buffer, textOf = null) => {
     if (old.size) source = OLD_TABLE;
   }
 
-  const pairs = [];
-  seen.forEach((value, key) => value && pairs.push({ left: Math.floor(key / 65536), right: key % 65536, value }));
+  const pairs = []; let n = 0;
+  for (const [key, value] of seen) { if (value) pairs.push({ left: Math.floor(key / 65536), right: key % 65536, value }); if (++n % 1024 === 0) yield; }
   return { pairs, source, truncated, partial };
 };

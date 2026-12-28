@@ -3,7 +3,10 @@ import { Printer, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { fontVersion, getFontName, getNamedInstances, isVariableFont, sanitizeFileName } from '../utils/utils';
 import { buildSpecimenHtml } from '../utils/specimen';
+import { afterPaint } from '../studio/useWorked';
 import StyleChip from './StyleChip';
+
+const CELLS = 300; // characters of the sheet laid out at a time
 
 let ownText = ''; // kept while the app is open, so several fonts can be seen with one sentence
 
@@ -46,6 +49,9 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the font, its style or the (debounced) text changes
   const html = useMemo(() => buildHtml(previewText), [fontEntry, font, coords, previewText]);
+  // Shown here, the sheet is laid out once its font is there, and its characters some at a time: thousands at once hold the page up
+  const preview = useMemo(() => html.replace('</head>', '<style id="by-parts">body{display:none}</style></head>'), [html]);
+  const whole = useRef(false);
 
   // Printing right after typing waits for the preview to show the new text first
   const printWhenLoaded = useRef(false);
@@ -57,8 +63,8 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   };
   const print = () => {
     // The page only reloads when its HTML changes (spaces alone add nothing), so print at once otherwise
-    if (previewText !== customText && buildHtml(customText) !== html) { printWhenLoaded.current = true; setPreviewText(customText); return; }
-    printNow();
+    if (previewText !== customText && buildHtml(customText) !== html) { whole.current = false; printWhenLoaded.current = true; setPreviewText(customText); return; }
+    if (whole.current) printNow(); else printWhenLoaded.current = true;
   };
   // The preview grows to its full length, so the page scrolls once instead of a box inside a box
   const [frameHeight, setFrameHeight] = useState(null);
@@ -68,19 +74,26 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
     const body = frameRef.current?.contentDocument?.body;
     if (body) setFrameHeight(Math.ceil(body.scrollHeight));
   };
-  const onFrameLoad = () => {
-    fitFrame();
-    const doc = frameRef.current?.contentDocument;
+  const onFrameLoad = async () => {
+    const doc = frameRef.current?.contentDocument; const gone = () => !doc?.defaultView || frameRef.current?.contentDocument !== doc;
+    whole.current = false;
     frameObserver.current?.disconnect();
     if (doc?.body && typeof ResizeObserver !== 'undefined') {
       frameObserver.current = new ResizeObserver(fitFrame);
       frameObserver.current.observe(doc.body);
     }
-    doc?.fonts?.ready?.then(fitFrame);
+    try { await Promise.allSettled([...doc?.fonts || []].map(f => f.load())); } catch { /* shown without it */ }
+    const parts = gone() ? null : doc.getElementById('by-parts');
+    if (parts) {
+      const most = Math.max(0, ...[...doc.querySelectorAll('.chars')].map(e => e.childElementCount));
+      for (let n = 1; n <= most; n += CELLS) { parts.textContent = `.chars > :nth-child(n+${n}) { display: none }`; fitFrame(); await afterPaint(); if (gone()) return; }
+      parts.remove();
+    }
+    if (gone()) return;
+    fitFrame(); whole.current = true;
     if (!printWhenLoaded.current) return;
     printWhenLoaded.current = false;
-    // the embedded font may still be loading when the page itself is ready
-    if (doc?.fonts?.ready) doc.fonts.ready.then(printNow); else printNow();
+    printNow();
   };
 
   return (
@@ -105,7 +118,7 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-white shadow-sm">
-        <iframe ref={frameRef} onLoad={onFrameLoad} title="Specimen preview" srcDoc={html} className="w-full bg-white" scrolling="no" style={{ height: frameHeight ? `${frameHeight}px` : '75vh' }} />
+        <iframe ref={frameRef} onLoad={onFrameLoad} title="Specimen preview" srcDoc={preview} className="w-full bg-white" scrolling="no" style={{ height: frameHeight ? `${frameHeight}px` : '75vh' }} />
       </div>
     </div>
   );

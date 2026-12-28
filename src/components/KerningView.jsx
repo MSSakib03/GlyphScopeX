@@ -3,9 +3,10 @@ import { Columns2, Download, Search } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { cn, getVariedGlyph, pathToD, plural, toHex, sanitizeFileName } from '../utils/utils';
 import StyleChip from './StyleChip';
-import { extractKerningPairs, MAX_PAIRS } from '../utils/kerning';
+import { findingKerningPairs, MAX_PAIRS } from '../utils/kerning';
 import { mainCode } from '../utils/codepoints';
 import { scriptOf } from '../utils/scriptRuns';
+import { useWorked } from '../studio/useWorked';
 
 const PAGE = 240;
 // Right-to-left only between letters: Arabic-Indic digits still run left to right
@@ -37,12 +38,19 @@ const PairPreview = ({ font, coords, left, right, value, showGhost, rtl = false 
 /** A pair as text; a space keeps a glyph name apart from what is beside it. */
 const pairLabel = (p) => (p.aName || p.bName ? `${p.a} ${p.b}` : `${p.a}${p.b}`);
 
+/** The list by a number of each pair, the smallest first; those of the same number stay as they were. (Quicker than comparing pair with pair.) */
+const inOrderOf = (list, key) => {
+  const by = new Map(); list.forEach((p) => { const k = key(p); if (by.has(k)) by.get(k).push(p); else by.set(k, [p]); });
+  return [...by.keys()].sort((a, b) => a - b).flatMap(k => by.get(k));
+};
+
+const NONE = { pairs: [], waiting: true };
 const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   const font = fontEntry.fontObj;
-  const data = useMemo(() => {
+  const [found] = useWorked(function* () {
     // The text of each glyph: its character, or the characters that make a ligature or conjunct
     const seqOf = new Map([...fontEntry.glyphs, ...(fontEntry.removed || [])].filter(g => g.seq).map(g => [g.index, g.seq]));
-    const res = extractKerningPairs(font, fontEntry.buffer, (g) => seqOf.get(g));
+    const res = yield* findingKerningPairs(font, fontEntry.buffer, (g) => seqOf.get(g));
     const labels = new Map();
     const labelOf = (gid) => {
       if (!labels.has(gid)) {
@@ -53,21 +61,23 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
       return labels.get(gid);
     };
     // Worked out once: fonts can have hundreds of thousands of pairs
-    let unencoded = 0;
-    res.pairs.forEach((p) => {
+    let unencoded = 0; let n = 0;
+    for (const p of res.pairs) {
       const a = labelOf(p.left), b = labelOf(p.right);
       p.a = a.text; p.b = b.text; p.aName = a.isName; p.bName = b.isName;
       if (!a.encoded || !b.encoded) unencoded++;
-    });
-    return { ...res, unencoded };
+      if (++n % 512 === 0) yield;
+    }
+    return { ...res, unencoded, texts: [...labels.values()].map(x => x.text) };
   }, [font, fontEntry]);
+  const data = found || NONE; const [filter, setFilter] = useState('');
+  const [sort, setSort] = useState('strongest');
   // Alphabetical order: each character's place, worked out once, as comparing the pairs' text takes far longer
   const places = useMemo(() => {
+    if (sort !== 'alpha' || !data.texts) return null;
     const { compare } = new Intl.Collator();
-    return new Map([...new Set(data.pairs.flatMap(p => [p.a, p.b]))].sort(compare).map((c, i) => [c, i]));
-  }, [data]);
-  const [filter, setFilter] = useState('');
-  const [sort, setSort] = useState('strongest');
+    return new Map([...new Set(data.texts)].sort(compare).map((c, i) => [c, i]));
+  }, [data, sort]);
   const [showGhost, setShowGhost] = useState(true);
   const [limit, setLimit] = useState(PAGE);
 
@@ -85,12 +95,10 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
       const whole = typed.length > 1 ? data.pairs.filter(p => p.a === text || p.b === text) : [];
       list = whole.length ? whole : list.filter(p => chars.has(p.a) || chars.has(p.b));
     }
-    const sorted = [...list];
-    if (sort === 'strongest') sorted.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-    else if (sort === 'tightest') sorted.sort((a, b) => a.value - b.value);
-    else if (sort === 'loosest') sorted.sort((a, b) => b.value - a.value);
-    else sorted.sort((a, b) => places.get(a.a) - places.get(b.a) || places.get(a.b) - places.get(b.b));
-    return sorted;
+    if (sort === 'strongest') return inOrderOf(list, p => -Math.abs(p.value));
+    if (sort === 'tightest') return inOrderOf(list, p => p.value);
+    if (sort === 'loosest') return inOrderOf(list, p => -p.value);
+    return places ? inOrderOf(list, p => places.get(p.a) * places.size + places.get(p.b)) : list;
   }, [data, places, filter, sort]);
 
   const exportCsv = () => {
@@ -111,7 +119,7 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 flex items-center gap-1.5"><Columns2 size={14} /> Kerning</div>
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1 flex items-center flex-wrap gap-2">{fontEntry.name}<StyleChip label={styleLabel} /></h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}{data.unencoded ? `, ${plural(data.unencoded, 'pair')} of them with a glyph that has no character of its own` : ''}. Values are in font units ({font.unitsPerEm} per em).{data.partial ? ' The table is damaged and could not be read in full, so pairs may be missing.' : ''}{styleLabel ? ` They are those of the font’s default style; the letters are drawn in ${styleLabel}.` : ''}</> : 'This font has no kerning.'}
+            {data.pairs.length ? <>{data.pairs.length.toLocaleString()} pair{data.pairs.length === 1 ? '' : 's'} from {data.source}{data.truncated ? ` (the first ${MAX_PAIRS.toLocaleString()})` : ''}{data.unencoded ? `, ${plural(data.unencoded, 'pair')} of them with a glyph that has no character of its own` : ''}. Values are in font units ({font.unitsPerEm} per em).{data.partial ? ' The table is damaged and could not be read in full, so pairs may be missing.' : ''}{styleLabel ? ` They are those of the font’s default style; the letters are drawn in ${styleLabel}.` : ''}</> : data.waiting ? 'Reading the kerning…' : 'This font has no kerning.'}
           </p>
         </div>
       </div>
