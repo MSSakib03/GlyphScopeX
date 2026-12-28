@@ -202,7 +202,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       const { project: p, notes } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types });
       if (picks.length) setPref(LAST_PICKS, picks);
       await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start: start || (quick && begin === 'empty' ? 'draw' : null) });
-      toast.success(`${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`);
+      toast.success(window.innerWidth < 640 ? `${fam} is ready.` : `${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`); // (on a phone it lies over the tools: a word is enough)
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };

@@ -147,6 +147,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
             <p className="md:hidden col-span-2 px-2.5 pb-1 text-xs text-gray-600 dark:text-gray-400">{PRESETS.find(p => p.id === preset).text}</p>
           </div>
           <div className="p-4 space-y-4">
+            {blank && <div data-blank className="flex gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>Nothing is drawn yet, so the font would have no letters. Draw one or more first{onDraw && first > 0 ? <>: <button type="button" className="underline font-medium" onClick={() => onDraw(first)}>Draw a letter</button></> : '.'}</span></div>}
             {masters.length > 0 && (
               <div>
                 <label className="block"><span className={labelCls}>Master</span>
@@ -167,10 +168,9 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                 {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
             )}
-            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
+            {!blank && <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
               <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">Before you download</div>
-              {blank ? <div data-blank className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>Nothing is drawn yet, so the font would have no letters. Draw one or more first{onDraw && first > 0 ? <>: <button type="button" className="underline font-medium" onClick={() => onDraw(first)}>Draw a letter</button></> : '.'}</span></div> : <>
-              {errors.length ? (
+                            {errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
               ) : !gaps.length && <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {gaps.map(g => (
@@ -193,8 +193,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
               {doc.original && project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
-              </>}
-            </div>
+            </div>}
           </div>
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
