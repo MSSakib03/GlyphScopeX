@@ -8,8 +8,8 @@ import { LEAST, cornerMarks, resizeCorner } from '../fontlab/engine/cornerMarks'
 
 const NEAR = 20; // px: a grip is never closer to its corner, so the points there can still be taken
 
-/** `X`, `Y`: font units → px; `scale`: px in one unit; `apply`: changes the project. */
-const CornerGhosts = ({ glyph, gid, apply, X, Y, scale, size }) => {
+/** `X`, `Y`: font units → px; `scale`: px in one unit; `apply`: changes the project; `way`: a move of the pointer as the page has it (viewTurn.js). */
+const CornerGhosts = ({ glyph, gid, apply, X, Y, scale, size, way = (x, y) => ({ x, y }) }) => {
   const t = useT(); const marks = useMemo(() => cornerMarks(glyph), [glyph]); const drag = useRef(null); const frame = useRef(0);
   if (!marks.length || marks.length > 60) return null;
   const set = (m, v, first) => apply(p => resizeCorner(p, gid, m.id, m.i, v), 'Changed a corner', { merge: !first });
@@ -18,7 +18,7 @@ const CornerGhosts = ({ glyph, gid, apply, X, Y, scale, size }) => {
     drag.current = { m, x: e.clientX, y: e.clientY, size: Math.min(m.size, m.far), sent: m.size, first: true };
   };
   const move = (e) => {
-    const d = drag.current; if (!d) return; e.stopPropagation(); const { m } = d; const along = ((e.clientX - d.x) * m.dir.x - (e.clientY - d.y) * m.dir.y) / scale;
+    const d = drag.current; if (!d) return; e.stopPropagation(); const { m } = d; const by = way(e.clientX - d.x, e.clientY - d.y); const along = (by.x * m.dir.x - by.y * m.dir.y) / scale;
     d.want = Math.round(Math.max(0, Math.min(m.far, d.size + (along * 100) / m.unit))); if (frame.current) return;
     frame.current = requestAnimationFrame(() => { frame.current = 0; const now = drag.current; if (!now) return; const v = Math.max(LEAST, now.want); if (v !== now.sent) { set(now.m, v, now.first); now.sent = v; now.first = false; } }); // (it goes only when it is let go: a pull back brings it back)
   };

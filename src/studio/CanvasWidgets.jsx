@@ -11,6 +11,8 @@ import { contoursToPath } from '../fontlab/engine/outline';
 import { mastersOf, interpolateGlyph } from '../fontlab/engine/masters';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
+import Stand from './Stand';
+import { useStands } from './uprightText';
 import { useCharName } from './useCharName';
 import { dialogOpen, useTakesFocus } from './tools';
 import { useLive } from './liveStore';
@@ -38,12 +40,12 @@ export const GlyphWidget = ({ note = null, g, advance, inkBox = null, onSpacing,
   return (
     <div className={cn(box, 'touch-40 transition-opacity duration-150', away && 'opacity-0 pointer-events-none', low ? 'absolute bottom-1 right-1 z-10 flex items-center gap-1 px-1 h-8' : 'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center px-1.5 h-10 [@media(pointer:coarse)]:h-11 max-w-[calc(100%-1rem)]', !low && (tight ? 'gap-1.5' : 'gap-3'))} role="group" aria-label={t('Glyph')} data-glyph-bar="float">
       {!(left && upNext && !low) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={cn(step, '-mr-1.5', !low && big)}>‹</button>}
-      <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}>{st.char}</span>
+      <span className={cn('text-xl leading-none text-gray-900 dark:text-white', tight && 'min-w-0 max-w-[3.5rem] whitespace-nowrap overflow-hidden leading-[2rem]')}><Stand>{st.char}</Stand></span>
       <span className={cn('min-w-0 leading-tight max-sm:hidden', (low || room < 620) && 'hidden')}><span className="block truncate max-w-[11rem] text-xs font-semibold text-gray-800 dark:text-gray-100">{st.title}</span><span className="block truncate max-w-[11rem] text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{t(st.sub)}</span></span>
       {!low && st.fields.filter(f => f.key === 'advance' || sides).map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...field} />)}
       {!low && !tight && <SidesNote note={note} />}
       {!(!left && upNext && !low) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
-      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none">{upNext.ch}</span><ArrowRight size={12} /></button>}
+      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none"><Stand>{upNext.ch}</Stand></span><ArrowRight size={12} /></button>}
     </div>
   );
 };
@@ -95,16 +97,16 @@ const inLine = { className: 'flex items-center gap-1 shrink-0', inputClassName: 
 export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing, onStep, upNext, onOpenGlyph, path = '', frame = null }) => {
   const t = useT(); const left = goesLeft(g);
   const st = glyphStatus(g, { advance, inkBox, charName: useCharName(g.unicodes[0]) }); const lsb = st.fields.find(f => f.key === 'lsb')?.value ?? null; const rsb = st.fields.find(f => f.key === 'rsb')?.value ?? null;
-  const h = frame ? frame.top - frame.bottom : 1000; const w = Math.max(g.advance, h * 0.7); const view = frame ? `${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}` : '0 0 1 1';
+  const h = frame ? frame.top - frame.bottom : 1000; const w = Math.max(g.advance, h * 0.7); const stands = useStands('', g); const view = !frame ? '0 0 1 1' : stands ? `${frame.bottom} ${g.advance / 2 - w / 2} ${h} ${w}` : `${g.advance / 2 - w / 2} ${-frame.top} ${w} ${h}`; const lie = `${stands ? 'rotate(90) ' : ''}scale(1,-1)`;
   const step = 'shrink-0 w-5 h-5 rounded text-[13px] leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white';
   return (
     <span className="flex items-center gap-2 min-w-0" role="group" aria-label={t('Glyph')} data-glyph-bar="status">
       {!(left && upNext) && <button type="button" onClick={() => onStep(left ? 1 : -1)} title={left ? `${t(NEXT)} (.)` : `${t(PREV)} (,)`} aria-label={t(left ? 'Next glyph' : 'Previous glyph')} className={step}>‹</button>}
       {inkBox && frame && <span className="group/thumb relative shrink-0 flex items-center" aria-hidden="true">
-        <svg viewBox={view} className="w-5 h-5 rounded-sm bg-gray-100 dark:bg-gray-800 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg>
-        <span className={cn(box, 'hidden group-hover/thumb:block absolute bottom-7 left-0 z-40 w-28 p-1 pointer-events-none')}><svg viewBox={view} className="w-full h-20 text-gray-950 dark:text-white"><path d={path} transform="scale(1,-1)" fill="currentColor" /></svg><span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{st.ink}</span></span>
+        <svg viewBox={view} className="w-5 h-5 rounded-sm bg-gray-100 dark:bg-gray-800 text-gray-950 dark:text-white"><path d={path} transform={lie} fill="currentColor" /></svg>
+        <span className={cn(box, 'hidden group-hover/thumb:block absolute bottom-7 left-0 z-40 w-28 p-1 pointer-events-none')}><svg viewBox={view} className="w-full h-20 text-gray-950 dark:text-white"><path d={path} transform={lie} fill="currentColor" /></svg><span className="block text-center text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{st.ink}</span></span>
       </span>}
-      <span className="shrink-0 text-[14px] leading-none text-gray-900 dark:text-white">{st.char}</span>
+      <span className="shrink-0 text-[14px] leading-none text-gray-900 dark:text-white"><Stand>{st.char}</Stand></span>
       <span className="min-w-0 truncate"><span className="font-medium text-gray-800 dark:text-gray-200">{st.title}</span><span className="max-[1180px]:hidden"> · {t(st.sub)}</span></span>
       {st.fields.map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...inLine} />)}
       <SidesNote note={note} />

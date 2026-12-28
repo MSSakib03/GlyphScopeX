@@ -70,6 +70,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
 /**
  * The painter of the draft. `attach` gives it its canvases, `set` what to show, `paint` draws at once
  * (inside a frame), `ask` in the next frame.
+ * `away` (wholeStroke.js): works out long strokes that are painted whole without holding up the page.
  * What it shows, all optional (null: nothing):
  *   place    { x, y, s }: where the letter's origin is on screen and how many pixels a unit is
  *   stroke   { id, kind: 'brush'|'pencil'|'eraser', pts, ahead?, lines?, grow, size, brush?, steadyBy?, shapeOf?, rub? } (`rub`: a nib that rubs out: painted in the eraser's red)
@@ -81,13 +82,14 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *   dots     [{ x, y }] in units: corners the hand planted by resting
  *   line     { a, b, knife: boolean, hits?: [{ x, y }], beside?: [{ a, b }], gap?: number } in units; `beside`: every cut the knife makes, `gap`: how much ink goes along each
  */
-export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
+export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D, away = null } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
-  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null, dots: null, print: null }; // print: the tip where a finger came down, for a moment (as `ring`)
+  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, box: null, guide: null, line: null, mark: null, dots: null, print: null, turn: 0 }; // turn: how far the page is turned (its writing stays upright); print: the tip where a finger came down, for a moment (as `ring`)
   let cur = null; // the stroke under way: { id, kind, whole (what is kept of it, a path), grower, n, at }
   let kept = []; // strokes let go, shown until their outline is: [{ kind, path, tint, width }]
   let tailBox = null; let overBox = null; let asked = null; let keepTimer = null; let stale = true; let ringTip = null;
 
+  const drawn = new WeakMap(); // what `away` gave, as a path on screen: made once
   const ctxOf = (c) => c?.getContext('2d');
   const X = (x) => S.place.x + x * S.place.s; const Y = (y) => S.place.y - y * S.place.s;
   const grow = (box, x, y, pad = 0) => { if (!box) return { x0: x - pad, y0: y - pad, x1: x + pad, y1: y + pad }; box.x0 = Math.min(box.x0, x - pad); box.y0 = Math.min(box.y0, y - pad); box.x1 = Math.max(box.x1, x + pad); box.y1 = Math.max(box.y1, y + pad); return box; };
@@ -129,6 +131,13 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
         (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
+      } else if (away) {
+        (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l, i) => {
+          const got = away.cover(st.id, i, l, st, ask); let made = drawn.get(got.whole);
+          if (!made || !sameAt(made.at, S.place)) { made = { path: new Path(), box: null, at: { ...S.place } }; made.box = polys(made.path, got.whole, null); drawn.set(got.whole, made); }
+          tail.addPath(made.path); if (made.box) tailBox = grow(grow(tailBox, made.box.x0, made.box.y0), made.box.x1, made.box.y1);
+          tailBox = polys(tail, got.tail, tailBox);
+        });
       } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
     } else if (cur.grow) {
       // a trail: every part but the newest is kept as it was painted, each part once (painted twice, its edge would be heavier)
@@ -147,7 +156,10 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       if (S.guide.x !== null && S.guide.x !== undefined) { const x = X(S.guide.x); g.moveTo(x, 0); g.lineTo(x, h); overBox = grow(grow(overBox, x, 0, 1), x, h, 1); }
       if (S.guide.y !== null && S.guide.y !== undefined) { const y = Y(S.guide.y); g.moveTo(0, y); g.lineTo(w, y); overBox = grow(grow(overBox, 0, y, 1), w, y, 1); }
       g.stroke();
-      if (S.guide.at) { g.font = '600 11px "IBM Plex Sans", sans-serif'; g.fillStyle = c.guide; [[S.guide.ny, S.guide.y != null ? X(S.guide.at.x) + 16 : 0, Y(S.guide.y ?? 0) - 5], [S.guide.nx, X(S.guide.x ?? 0) + 5, Y(S.guide.at.y) + 30]].forEach(([say, x, y]) => { if (!say) return; const wide = g.measureText(say).width; const at = Math.min(x, w - wide - 6); g.fillText(say, at, y); overBox = grow(grow(overBox, at, y - 12, 2), at + wide, y + 4, 2); }); }
+      if (S.guide.at) { g.font = '600 11px "IBM Plex Sans", sans-serif'; g.fillStyle = c.guide; if (S.turn) {
+        // (on a page that is turned both names stand upright beside the pointer: viewTurn.js)
+        const px = X(S.guide.at.x); const py = Y(S.guide.at.y); g.save(); g.translate(px, py); g.rotate(-S.turn * Math.PI / 180); [[S.guide.ny, -12], [S.guide.nx, 30]].forEach(([say, y]) => { if (!say) return; g.fillText(say, 16, y); overBox = grow(overBox, px, py, 16 + g.measureText(say).width + 34); }); g.restore();
+      } else [[S.guide.ny, S.guide.y != null ? X(S.guide.at.x) + 16 : 0, Y(S.guide.y ?? 0) - 5], [S.guide.nx, X(S.guide.x ?? 0) + 5, Y(S.guide.at.y) + 30]].forEach(([say, x, y]) => { if (!say) return; const wide = g.measureText(say).width; const at = Math.min(x, w - wide - 6); g.fillText(say, at, y); overBox = grow(grow(overBox, at, y - 12, 2), at + wide, y + 4, 2); }); }
     }
     if (S.lasso?.length) {
       g.beginPath(); S.lasso.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); overBox = grow(overBox, q.x, q.y, 1); }); g.closePath();
@@ -173,6 +185,9 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } // (near a ruler that will take the line)
       } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
       g.stroke();
+    }
+    if (S.box) { // the same box on a page that is turned: it stands upright in the window
+      g.beginPath(); S.box.forEach((p, i) => { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); overBox = grow(overBox, p.x, p.y, 1); }); g.closePath(); g.fillStyle = c.pick; g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 1; g.strokeStyle = c.pick; g.lineWidth = 1; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
     }
     if (S.marquee) {
       const m = S.marquee; const x = Math.min(m.x0, m.x1); const y = Math.min(m.y0, m.y1); const mw = Math.abs(m.x1 - m.x0); const mh = Math.abs(m.y1 - m.y0);

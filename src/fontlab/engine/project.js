@@ -325,7 +325,7 @@ const alike = new WeakMap(); // a font's GPOS → the same with forms in it, and
 const withForms = (p) => {
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
   const of = new Map(); const put = (form, letter) => { if (form !== letter && at.has(form) && at.has(letter) && !of.has(form)) of.set(form, letter); };
-  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, of.get(c.from[i]) || c.from[i]))); });
+  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, of.get((c.of || c.from)[i]) || (c.of || c.from)[i]))); });
   const twins = new Map(); p.glyphs.forEach((g, i) => { const l = !g.removed && g.meta?.like; if (l && at.get(g.name) === i && at.has(l.glyph) && at.get(l.glyph) !== i && !of.has(g.name)) twins.set(i, { of: at.get(l.glyph), x: l.x, y: l.y }); });
   if (!of.size && !twins.size) return p;
   const like = new Map([...of].map(([form, letter]) => [at.get(form), at.get(letter)]));

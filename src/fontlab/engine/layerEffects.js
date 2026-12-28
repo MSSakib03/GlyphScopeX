@@ -52,10 +52,17 @@ export const setEffects = (g, id, settings) => {
   const fx = cleanEffects(settings); const off = !!settings?.off; if (l.fx && !!l.fx.off === off && EFFECTS.every(({ key }) => l.fx[key] === fx[key])) return g;
   return dressLayer(plainLayer(g, id), id, fx, off);
 };
+/** The plain contours of a layer in every master (the drawn one first): what its effects are worked out from. */
+export const effectLists = (g, id) => { const plain = plainLayer(g, id); const l = layerIn(plain, id); return l ? Object.values(listsOf(plain)).map(list => list.slice(l.start, l.end)) : []; };
+const ready = []; // the newest answers of the worker: { contours, fx, same, made }
+const alike = (a, b) => a.length === b.length && a.every((c, i) => c === b[i] || (c.length === b[i].length && c.every((p, k) => { const q = b[i][k]; return p.x === q.x && p.y === q.y && !!p.on === !!q.on && !!p.cubic === !!q.cubic && !!p.smooth === !!q.smooth; })));
+/** What the worker made of these contours, so that `setEffects` need not make it again. */
+export const knowEffects = (contours, fx, same, made) => { ready.unshift({ contours, fx: cleanEffects(fx), same, made }); ready.length = Math.min(ready.length, 12); };
+const effectsOf = (contours, fx, { same }) => { const got = ready.find(q => q.same === same && EFFECTS.every(({ key }) => q.fx[key] === fx[key]) && alike(q.contours, contours)); return got ? got.made : withEffects(contours, fx, { same }); };
 const dressLayer = (plain, id, fx, off = false) => {
   if (!anyEffect(fx)) return plain; const work = layerWork(plain); const w = work.find(x => x.id === id); if (off || !w.run.length) { w.fx = { ...fx, off: true }; return putLayers(plain, work); }
   if (needsShapes(fx) && !pathOpsReady()) return null;
-  const { start, end } = layerIn(plain, id); const lists = listsOf(plain); let made; try { made = madeIn(plain, list => withEffects(list.slice(start, end), fx, { same: Object.keys(lists).length > 1 }), layerOps().match); } catch { return null; }
+  const { start, end } = layerIn(plain, id); const lists = listsOf(plain); let made; try { made = madeIn(plain, list => effectsOf(list.slice(start, end), fx, { same: Object.keys(lists).length > 1 }), layerOps().match); } catch { return null; }
   if (!made?.length || made.some(e => e.c.length < 3)) return null;
   const live = livePieces(plain).filter(x => x.idx.every(i => i >= start && i < end)).map(x => x.item);
   w.run = made; w.fx = { ...fx, from: Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, list.slice(start, end).map(packContour)])), ...(live.length && { live }) };

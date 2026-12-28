@@ -6,6 +6,7 @@ import { ScanEye, ChevronDown, Contrast, Eye, PenTool, Pencil } from 'lucide-rea
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { holdSolid } from './holdSolid';
+import { columnSize, useStands } from './uprightText';
 import { IconBtn, Popover } from './ui';
 import { paleLine } from './ghost';
 import { useModels } from '../fontlab/models';
@@ -26,13 +27,13 @@ const TINY = [32, 24, 18, 14, 12, 10, 8];
  * The line as letters: the one in hand stands out, a click on any of them opens it. A click beside the letters, or Enter, types in the line.
  * (Every letter is a span of the same font and size: the browser still joins and shapes them as one text.)
  */
-const LetterLine = ({ line, project, gid, onOpen, onType, style, className }) => {
-  const t = useT(); const g = project.glyphs[gid]; const parts = useMemo(() => lettersOf(line), [line]);
-  const open = (e) => { const i = e.target.closest?.('[data-at]')?.dataset.at; const to = i === undefined ? -1 : glyphOf(project, parts[i]); if (to > 0 && to !== gid) onOpen(to); else if (i === undefined) onType(); };
+const LetterLine = ({ line, project, gid, onOpen, onType, style, className, columns = false }) => {
+  const t = useT(); const g = project?.glyphs[gid]; const parts = useMemo(() => lettersOf(line), [line]);
+  const open = (e) => { const i = e.target.closest?.('[data-at]')?.dataset.at; const to = i === undefined || !onOpen ? -1 : glyphOf(project, parts[i]); if (to > 0 && to !== gid) onOpen(to); else if (i === undefined || !onOpen) onType(); };
   return (
     <div role="button" tabIndex={0} aria-label={`${t('Preview text')}: ${line}. ${t('Click a letter to open it, or beside the letters to type')}`} data-letter-line dir="auto" onClick={open} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onType(); } }}
-      className={cn('w-full h-full flex items-center cursor-text whitespace-pre focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500', className)} style={style}>
-      <span className="opacity-90">{parts.map((c, i) => { const now = showsGlyph(g, c); return <span key={i} data-at={/\S/.test(c) ? i : undefined} data-now={now || undefined} title={/\S/.test(c) && !now ? t('Open {c}', { c }) : undefined} className={cn(/\S/.test(c) && 'cursor-pointer', now ? 'text-blue-600 dark:text-blue-300' : /\S/.test(c) && 'hover:text-blue-500')}>{c}</span>; })}</span>
+      data-columns={columns || undefined} className={cn('h-full cursor-text', columns ? 'min-w-full overflow-y-auto no-scrollbar [writing-mode:vertical-lr]' : 'w-full flex items-center whitespace-pre', 'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500', className)} style={style}>
+      <span className="opacity-90">{parts.map((c, i) => { const now = showsGlyph(g, c); return <span key={i} data-at={/\S/.test(c) ? i : undefined} data-now={now || undefined} title={/\S/.test(c) && !now && onOpen ? t('Open {c}', { c }) : undefined} className={cn(/\S/.test(c) && 'cursor-pointer', now ? 'text-blue-600 dark:text-blue-300' : /\S/.test(c) && 'hover:text-blue-500')}>{c}</span>; })}</span>
     </div>
   );
 };
@@ -64,16 +65,16 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
   const held = project && gid !== null ? project.glyphs[gid] : null; const ch = held?.unicodes?.length && /[\p{L}\p{M}\p{N}]/u.test(String.fromCodePoint(held.unicodes[0])) ? String.fromCodePoint(held.unicodes[0]) : '';
   useModels(); const said = blank && pale && project ? paleLine(project, pale) : null; // (in the font of the type that was chosen)
   const words = useMemo(() => (ch ? wordsHolding(project, ch) : null), [project, ch]); const found = !!words && (words.start.length + words.middle.length + words.end.length) > 0;
-  const [typing, setTyping] = useState(false); const field = useRef(null); const letters = !!held && !!onOpen && !typing;
+  const [typing, setTyping] = useState(false); const field = useRef(null);
   const fallback = (found && lineFor(project, ch)) || usual;
-  const line = text || fallback; const type = { fontFamily: family ? `"${family}"` : undefined }; const many = has('sizes') || has('page');
+  const line = text || fallback; const stands = useStands(line); const letters = ((!!held && !!onOpen) || stands) && !typing; const paleStands = useStands(pale); /* (a script written downwards: its words as columns, as tall as the strip has room) */ const down = stands ? { writingMode: 'vertical-lr' } : null; const tall = !stands ? size : ownSize ?? columnSize(project, line, found ? 72 : 104, 56); const type = { fontFamily: family ? `"${family}"` : undefined }; const many = has('sizes') || has('page');
   const look = { filter: has('blur') ? 'blur(3px)' : undefined, transform: `${has('down') ? 'rotate(180deg) ' : ''}${has('mirror') ? 'scaleX(-1)' : ''}` || undefined };
   // nothing to show before the first letter is drawn: one line that says so
   // beside the canvas it keeps its height, so the first stroke doesn't move the letter being drawn
   if (blank) {
     return (
       <section className={cn('shrink-0 flex items-center gap-2', pale ? ROOM : 'h-9', 'pl-3 pr-1 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-500 dark:text-gray-400')} aria-label={t('Preview')}>
-        <span className="flex-1 min-w-0 truncate">{pale && <span className="block truncate pb-1 text-4xl leading-normal text-gray-300 dark:text-gray-700" style={{ fontFamily: said?.family || undefined, visibility: said?.state === 'coming' ? 'hidden' : undefined }} lang={said?.lang || undefined} dir="auto" aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
+        <span className={cn('flex-1 min-w-0 truncate', paleStands && 'flex items-center gap-4 h-full')}>{pale && <span data-columns={paleStands || undefined} className={cn('block text-gray-300 dark:text-gray-700', paleStands ? 'shrink-0 py-1 leading-normal whitespace-normal [writing-mode:vertical-lr]' : 'truncate pb-1 text-4xl leading-normal')} style={{ ...(paleStands && { height: 116, fontSize: columnSize(null, pale, 100, 36) }), fontFamily: said?.family || undefined, visibility: said?.state === 'coming' ? 'hidden' : undefined }} lang={said?.lang || undefined} dir="auto" aria-hidden="true">{pale}</span>}<span className="font-medium text-gray-700 dark:text-gray-200">{t('Preview')}</span> · {t('Your font shows here as soon as a letter is drawn.')}</span>
         {next && <button type="button" onClick={() => onDraw(next.gid)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-brand-700 dark:text-brand-300 font-medium hover:bg-brand-50 dark:hover:bg-gray-800"><PenTool size={13} /> {t('Draw {n}', { n: next.ch })}</button>}
         <IconBtn icon={ChevronDown} label="Hide the preview" onClick={onClose} className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10" size={14} />
       </section>
@@ -88,11 +89,11 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
       <div className="flex-1 min-w-0 flex flex-col">
       {found && <WordChips project={project} ch={ch} words={words} line={line} own={text !== undefined && text !== null} onText={onText} />}
       <div className={cn('flex-1 min-h-0 min-w-0', many ? 'px-4' : 'px-1', many ? 'flex flex-col overflow-hidden' : 'flex items-center overflow-x-auto overflow-y-hidden no-scrollbar', dark ? 'bg-gray-950 text-white' : 'bg-white dark:bg-gray-950 text-gray-950 dark:text-gray-50')}>
-        {letters ? <LetterLine line={line} project={project} gid={gid} onOpen={onOpen} onType={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className={many ? '!h-14 shrink-0' : undefined} style={{ ...type, ...look, fontSize: many ? 28 : size, lineHeight: 1.5, paddingInline: many ? undefined : Math.max(12, Math.round(size * 0.35)) }} /> :
+        {letters ? <LetterLine columns={stands} line={line} project={project} gid={gid} onOpen={onOpen} onType={() => { setTyping(true); requestAnimationFrame(() => field.current?.focus()); }} className={many ? cn(stands ? '!h-24' : '!h-14', 'shrink-0') : undefined} style={{ ...type, ...look, fontSize: stands ? Math.min(many ? 28 : 96, tall) : many ? 28 : size, lineHeight: 1.5, ...(stands ? { paddingLeft: many ? undefined : 12, paddingBlock: undefined } : { paddingInline: many ? undefined : Math.max(12, Math.round(size * 0.35)) }) }} /> :
         <input ref={field} onBlur={() => setTyping(false)} onKeyDown={(e) => { if (typing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); } }} dir="auto" value={text ?? fallback} onChange={(e) => onText(e.target.value)} placeholder={t('Type to preview')} aria-label={t('Preview text')} spellCheck={false}
           className={cn('w-full bg-transparent', many ? 'shrink-0' : '', ' border-0 focus:outline-none focus:ring-0 p-0 placeholder:text-gray-300 dark:placeholder:text-gray-700')} style={{ ...type, ...look, fontSize: many ? 28 : size, height: 'auto', lineHeight: deep ? 2.8 : 2 /* (a field with a height of its own cuts its letters off at the ascender: tall capitals, stacked marks) */, textIndent: many ? undefined : Math.max(12, Math.round(size * 0.35)) /* a field cuts its text at the edge: room for ink that stands outside the first letter's width */ }} />}
-        {many && <div dir="auto" className="flex-1 min-h-0 overflow-auto custom-scrollbar pb-3"><div style={{ ...type, ...look }}>
-          {has('sizes') ? TINY.map(px => <p key={px} style={{ fontSize: px, lineHeight: 1.6 }} className="whitespace-nowrap"><span className="inline-block w-9 text-[11px] text-gray-500 dark:text-gray-400 font-sans" dir="ltr">{px}</span>{line}</p>) : <div className="columns-2 lg:columns-3 gap-6 text-justify" style={{ fontSize: Math.max(10, Math.min(24, size / 4)), lineHeight: 1.6 }}>{Array.from({ length: Math.max(6, Math.ceil(1500 / (line.length + 1))) }, () => line).join(' ')}</div>}
+        {many && <div dir="auto" className="flex-1 min-h-0 overflow-auto custom-scrollbar pb-3"><div style={{ ...type, ...look, ...down, ...(stands && { height: '100%' }) }}>
+          {has('sizes') ? TINY.map(px => <p key={px} style={{ fontSize: px, lineHeight: 1.6 }} className="whitespace-nowrap"><span className="inline-block w-9 text-[11px] text-gray-500 dark:text-gray-400 font-sans" dir="ltr">{px}</span>{line}</p>) : <div className={stands ? 'h-full' : 'columns-2 lg:columns-3 gap-6 text-justify'} style={{ fontSize: Math.max(10, Math.min(24, size / 4)), lineHeight: 1.6 }}>{Array.from({ length: Math.max(6, Math.ceil(1500 / (line.length + 1))) }, () => line).join(' ')}</div>}
         </div></div>}
       </div>
       </div>
@@ -103,7 +104,7 @@ const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = 
         </Popover>
         {held && onOpen && <button type="button" aria-label={t('Hold to see the letter as it prints')} title={t('Hold: as it prints')} data-hold-eye onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); holdSolid(true); }} onPointerUp={() => holdSolid(false)} onPointerCancel={() => holdSolid(false)} onLostPointerCapture={() => holdSolid(false)} onContextMenu={e => e.preventDefault()} className="hidden [@media(pointer:coarse)]:inline-flex w-10 h-10 items-center justify-center rounded-md text-gray-600 dark:text-gray-300 active:bg-gray-900 active:text-white touch-none select-none"><ScanEye size={14} /></button>}
         <IconBtn icon={Contrast} label="Light on dark" active={dark} onClick={() => setDark(d => !d)} className="w-7 h-6" size={14} />
-        <input type="range" min={20} max={96} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${size} px`} className="size-upright accent-brand-600 h-9 w-4 shrink-0 [@media(pointer:coarse)]:col-span-2 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-full" />
+        <input type="range" min={20} max={96} value={tall} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Size')} title={`${tall} px`} className="size-upright accent-brand-600 h-9 w-4 shrink-0 [@media(pointer:coarse)]:col-span-2 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-full" />
       </div>
     </section>
   );

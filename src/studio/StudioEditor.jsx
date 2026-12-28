@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
@@ -78,6 +78,8 @@ import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
+import Stand from './Stand';
+import { Upright } from './uprightText';
 import KeysDialog from './KeysDialog';
 import { ask } from './ask';
 import PhoneWords from './PhoneWords';
@@ -326,7 +328,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // anything else (kerning, groups) go to the project as usual
   const masterInfo = useMemo(() => mastersOf(project), [project]);
   const master = masterInfo.masters.some(m => m.name === ui.master) ? ui.master : null;
-  const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
+  const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]); const readShown = useDeferredValue(shown); // (what is only read, the font map and the words, follows in a piece of work of its own: the letter in hand comes first)
   const masterCompiled = useCompiledFont(master ? shown : null); // compiled only when a master is shown
   const shownCompiled = master ? masterCompiled : compiled;
   const applyShown = useCallback((fn, label, opts) => {
@@ -854,6 +856,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'zoom-in', label: 'Zoom in', keys: ['Ctrl+=', 'Ctrl++'], when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setZoomTo({ z: (zoomNow.current || 0.25) * 1.25 }), noRepeat: true },
       { id: 'zoom-out', label: 'Zoom out', keys: 'Ctrl+-', when: () => (tab.type === 'text' ? true : 'Works in a text tab'), run: () => setZoomTo({ z: (zoomNow.current || 0.25) / 1.25 }), noRepeat: true },
       { id: 'key-pointer', label: 'Draw with the keyboard', hint: 'A cross moved by the arrows: Shift goes far, Alt one unit; Space puts the tool down and lifts it, Enter clicks, Esc ends', keys: 'C', when: () => (tab.type === 'text' && (tab.mode || 'draw') === 'draw' ? true : 'Works while drawing a letter'), run: () => canvasDo.current?.keys(), noRepeat: true },
+      { id: 'turn-right', label: 'Turn the canvas to the right', hint: 'By 15°. Or hold 4 and drag, or turn two fingers; only the view turns', when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => canvasDo.current?.turn(1) },
+      { id: 'turn-left', label: 'Turn the canvas to the left', hint: 'By 15°', when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => canvasDo.current?.turn(-1) },
+      { id: 'turn-back', label: 'Turn the canvas back', when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => canvasDo.current?.turn(0), noRepeat: true },
       { id: 'full', label: 'Full canvas: hide everything but the tools', keys: 'F', checked: full, when: () => (tab.type === 'text' ? true : 'Works while drawing a letter'), run: () => patchUi(u => ({ full: !u.full })), noRepeat: true },
       '-',
       { id: 'tool-names', label: 'Names under the tools', checked: ui.toolNames !== false, run: () => patchUi(u => ({ toolNames: u.toolNames === false })), noRepeat: true },
@@ -1048,7 +1053,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     zoom: (z) => setZoomTo({ z }), search: () => setPalette(true), full: () => patchUi(u => ({ full: !u.full })), panel: togglePanel,
     // the font map: a click shows the letter (in the tab in front when that is only a look), a double click, Ctrl or middle click gives it a tab of its own
     pick: (gid) => (!isGlyphTab(tab) && (tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid)),
-    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph,
+    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
     previewText: (previewText) => patchUi({ previewText }), previewClose: () => patchUi({ preview: false }),
     marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, photo: () => openPictures([], current), guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
   });
@@ -1068,6 +1073,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
   return (
+    <Upright value={ui.display.upright !== false}>
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
@@ -1117,7 +1123,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               onAuxClick={(e) => { if (e.button === 1 && !fixedTab) { e.preventDefault(); closeTab(t.id); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); /* (no scrolling by the middle button) */ }}
               onContextMenu={(e) => { if (!isGlyphTab(t)) return; e.preventDefault(); setTabMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}>
               <button type="button" role="tab" aria-selected={on} aria-controls="studio-view" tabIndex={on ? 0 : -1} onClick={(e) => { if (on && onlyClicked(e.currentTarget)) focusStage(); else showTab(t.id); }} onDoubleClick={() => { if (look) patchUi(u => pin(u, t.id)); }} title={look ? tr('Only a look: the next letter you open takes this tab. Draw in it, or double-click here, to keep it.') : undefined} className="flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 max-w-[11rem]">
-                <Icon size={13} className="shrink-0" /><span className={cn('truncate', look && 'italic')}>{tabLabel(t)}</span>
+                <Icon size={13} className="shrink-0" /><span className={cn('truncate', look && 'italic')}>{t.glyphWindow ? <Stand className="leading-none">{tabLabel(t)}</Stand> : tabLabel(t)}</span>
               </button>
               {!FIXED_TABS.some(f => f.id === t.id) && <button type="button" aria-label={`Close ${tabLabel(t)}`} onClick={() => closeTab(t.id)} className="mr-0.5 w-6 h-6 shrink-0 flex items-center justify-center rounded opacity-50 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-800"><X size={12} /></button>}
             </div>
@@ -1127,14 +1133,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
-        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
+        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? body : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
             head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}>{body}</AreaShell>}</div></main>
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel key={`${tab.type}${panelsOn.inspector}`} phone={phone} project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1178,14 +1184,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...(area === 'draw' ? [] : [{ id: 'draw', label: 'The letter', icon: PenTool }]), ...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText, on: tab.id === f.id })), ...AREAS.filter(a => a.id !== 'draw').map(a => ({ id: a.id, label: a.name, icon: a.icon, on: area === a.id }))]}
         onPage={(id) => (FIXED_TABS.some(f => f.id === id) ? showTab(id) : id === area ? null : goArea(id))} />}
-      {statusLine && <div data-status-line className={cn('flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'touch-40 min-h-7' : 'h-6')}>
+      {statusLine && <div data-status-line className={cn('[&:has([data-message])_[data-steps-aside]]:hidden flex items-center gap-3 px-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[11px] text-gray-500 dark:text-gray-400 tabular-nums', deskBar ? 'touch-40 min-h-7' : 'h-6')}>
         {deskBar && g ? <span ref={setStatusSlot} className="flex items-center min-w-0" /> : tab.type === 'conjunct' ? <span className="truncate">{conjunctShown}</span> : !['font', 'text'].includes(tab.type) ? null : g ? <span className="truncate"><span className="text-gray-800 dark:text-gray-200">{charOf(g) ? `${charOf(g)}  ` : ''}{g.name}</span>{g.unicodes[0] !== undefined && ` · U+${g.unicodes[0].toString(16).toUpperCase().padStart(4, '0')}`} · width {shownAdvance(seen, seen.glyphs[current])}</span> : <span>No glyph open</span>}
         {pointSel.size > 0 && tab.type === 'text' && <span className="max-lg:hidden shrink-0 whitespace-nowrap">{plural(pointSel.size, 'point')} selected</span>}
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />
         {!phone && <StatusMessage on={!dialog} />}
-        {drawing && desk && deskBar && <HeldHint tool={ui.tool} />}
-        {tab.type === 'text' && desk && <Coords at={coords} />}
+        <span data-steps-aside className="contents">{drawing && desk && deskBar && <HeldHint tool={ui.tool} />}{tab.type === 'text' && desk && <Coords at={coords} />}</span>{/* (they make room for a message) */}
         {masterInfo.masters.length > 0 && (
           <select value={master || ''} onChange={(e) => patchUi({ master: e.target.value || null })} aria-label="Master shown in text tabs" title="The master you draw in text tabs"
             className="h-5 text-[11px] rounded border-0 bg-transparent text-brand-700 dark:text-brand-300 font-medium focus:ring-1 focus:ring-brand-400 py-0 pl-1 pr-5">
@@ -1193,7 +1198,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             {masterInfo.masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
           </select>
         )}
-        <span className={cn('hidden sm:inline shrink-0 whitespace-nowrap', deskBar && 'max-lg:!hidden')}>{tally}</span>
+        <span data-steps-aside className={cn('hidden sm:inline shrink-0 whitespace-nowrap', deskBar && 'max-lg:!hidden')}>{tally}</span>
       </div>}
 
       {tabMenu && ui.tabs.some(t => t.id === tabMenu.id) && <TabMenu at={tabMenu} kept={!!ui.tabs.find(t => t.id === tabMenu.id).pinned} others={ui.tabs.filter(isGlyphTab).length > 1} onKeep={() => patchUi(u => pin(u, tabMenu.id))} onClose={() => closeTab(tabMenu.id)} onOthers={() => patchUi(u => closeOthers(u, tabMenu.id))} onDone={() => setTabMenu(null)} />}
@@ -1216,6 +1221,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
       {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
+    </Upright>
   );
 };
 

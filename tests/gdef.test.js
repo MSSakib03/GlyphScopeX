@@ -67,8 +67,17 @@ describe('drawing helpers', () => {
     expect(meshWarp(cs, null, box, meshNodes(box))).toEqual(cs);
     const nodes = meshNodes(box); nodes[8] = { x: 120, y: 100 };
     const out = meshWarp(cs, null, box, nodes);
-    expect(out[0][1].x).toBe(120);
-    expect(out[0][0].x).toBe(0);
-    expect(out[0][2].x).toBe(50);
+    const pts = out[0].filter(p => p.on); expect(pts[1].x).toBe(120);
+    expect(pts[0].x).toBe(0);
+    expect(pts[2].x).toBe(50);
+  });
+  it('mesh warp bends a straight edge between its points, and the chosen points stay the same ones', async () => {
+    const { keysAfterWarp, meshWarp, meshNodes } = await import('../src/fontlab/engine/drawTools.js');
+    const box = { x0: 0, y0: 0, x1: 300, y1: 60 }; const bar = [[{ x: 0, y: 0, on: true }, { x: 300, y: 0, on: true }, { x: 300, y: 60, on: true }, { x: 0, y: 60, on: true }]];
+    const nodes = meshNodes(box); nodes[1] = { x: 150, y: -50 }; const [c] = meshWarp(bar, null, box, nodes);
+    expect(c.map(p => (p.on ? 'o' : 'h')).join('')).toBe('ohhooo'); expect(c.slice(1, 3).every(p => p.cubic && p.y < -30)).toBe(true); expect(c[3]).toMatchObject({ x: 300, y: 0 });
+    expect([...keysAfterWarp(bar, [c], new Set(['0:1', '0:3']))]).toEqual(['0:3', '0:5']);
+    expect(meshWarp(bar, new Set(['0:2', '0:3']), box, nodes)[0]).toHaveLength(4); // the lower edge is not among the chosen
+    nodes[1] = { x: 180, y: 0 }; expect(meshWarp(bar, null, box, nodes)[0]).toHaveLength(4); // drawn along itself an edge stays straight
   });
 });

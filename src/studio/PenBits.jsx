@@ -7,6 +7,7 @@ import { Check, CornerDownLeft, Undo2, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { useLive } from './liveStore';
+import { Beside } from './PointAids';
 import { easyNext } from './easyPenTool';
 
 /**
@@ -32,7 +33,7 @@ export const EasyPreview = ({ at, knots, lines, busy, toUnits, toScreen, transfo
       <g transform={transform}><path d={d} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1.5} strokeDasharray={closing ? undefined : '5 4'} className={closing ? 'stroke-green-600 dark:stroke-green-400' : 'stroke-brand-500 dark:stroke-brand-400'} /></g>
       {closing
         ? <><circle cx={first[0]} cy={first[1]} r={11} className="fill-green-500/40 stroke-green-600" strokeWidth={2.5} />
-          <text x={first[0] + 16} y={first[1] - 12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Close the shape')}</text></>
+          <Beside x={first[0]} y={first[1]}><text x={16} y={-12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Close the shape')}</text></Beside></>
         : (lines !== !!c.alt
           ? <rect x={end[0] - 3.5} y={end[1] - 3.5} width={7} height={7} className="fill-white dark:fill-gray-950 stroke-brand-500" strokeWidth={1.5} />
           : <circle cx={end[0]} cy={end[1]} r={4} className="fill-white dark:fill-gray-950 stroke-brand-500" strokeWidth={1.5} />)}
@@ -98,7 +99,7 @@ export const CloseSign = ({ at }) => {
   return (
     <g className="pointer-events-none" data-close-sign>
       <circle cx={c.x} cy={c.y} r={11} className="fill-green-500/30 stroke-green-600" strokeWidth={2.5} />
-      <text x={c.x + 16} y={c.y - 12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Closes here')}</text>
+      <Beside x={c.x} y={c.y}><text x={16} y={-12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Closes here')}</text></Beside>
     </g>
   );
 };

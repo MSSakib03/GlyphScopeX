@@ -272,7 +272,8 @@ export const cornerPoints = (contours, keys, radius, mode = 'round') => contours
 
 /**
  * Mesh warp (FontLab's Mesh transformation): a 3×3 grid of nodes over `box`; moving nodes bends
- * the points inside the box with them (bilinear within each of the four cells).
+ * the points inside the box with them (bilinear within each of the four cells). A straight edge the mesh
+ * bends between its two points gets two handles there, so that it follows as well.
  * @param {object[][]} contours
  * @param {Set<string>|null} keys  'ci:pi' points to move; null for every point
  * @param {{x0:number,y0:number,x1:number,y1:number}} box
@@ -291,11 +292,24 @@ export const meshWarp = (contours, keys, box, nodes) => {
       y: (1 - s) * (1 - t) * a.y + s * (1 - t) * b.y + (1 - s) * t * c.y + s * t * d.y,
     };
   };
-  return contours.map((c, ci) => c.map((p, pi) => {
-    if (keys && !keys.has(`${ci}:${pi}`)) return p;
-    const q = map(p.x, p.y);
-    return { ...p, x: Math.round(q.x), y: Math.round(q.y) };
+  const goes = (ci, pi) => !keys || keys.has(`${ci}:${pi}`);
+  return contours.map((c, ci) => c.flatMap((p, pi) => {
+    if (!goes(ci, pi)) return [p];
+    const q = map(p.x, p.y); const to = { ...p, x: Math.round(q.x), y: Math.round(q.y) };
+    const n = c[(pi + 1) % c.length]; if (!p.on || !n.on || c.length < 2 || !goes(ci, (pi + 1) % c.length)) return [to];
+    // where the thirds of the edge come to lie, and how far that is from a straight line
+    const e = map(n.x, n.y); const [a, b] = [1, 2].map(k => map(p.x + ((n.x - p.x) * k) / 3, p.y + ((n.y - p.y) * k) / 3)); const len = Math.hypot(e.x - q.x, e.y - q.y) || 1;
+    if (Math.max(...[a, b].map(m => Math.abs((m.x - q.x) * (e.y - q.y) - (m.y - q.y) * (e.x - q.x)) / len)) < 1) return [to];
+    const h = (z) => [(-5 * q[z] + 18 * a[z] - 9 * b[z] + 2 * e[z]) / 6, (2 * q[z] - 9 * a[z] + 18 * b[z] - 5 * e[z]) / 6]; const x = h('x'); const y = h('y');
+    return [to, ...[0, 1].map(k => ({ x: Math.round(x[k]), y: Math.round(y[k]), on: false, cubic: true }))];
   }));
+};
+
+/** Chosen points ('ci:pi') as they are numbered after `meshWarp` gave straight edges handles. */
+export const keysAfterWarp = (before, after, keys) => {
+  const out = new Set();
+  after.forEach((c, ci) => { let i = 0; const was = before[ci] || []; c.forEach((p, pi) => { if (!p.on && was[i - 1]?.on && (was[i % was.length]?.on)) return; if (keys.has(`${ci}:${i}`)) out.add(`${ci}:${pi}`); i++; }); });
+  return out;
 };
 
 /** The 3×3 nodes of an unbent mesh over a box. */
