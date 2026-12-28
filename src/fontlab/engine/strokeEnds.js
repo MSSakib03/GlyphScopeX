@@ -66,7 +66,7 @@ const arcFit = (xs, ys, ws, from, towards, flat, fine) => {
 const calmStart = (pts, reach, slack) => {
   const n = pts.length; const s = [0]; for (let i = 1; i < n; i++) s.push(s[i - 1] + dist(pts[i], pts[i - 1]));
   // the end is what lies within a reach of the first sample; the body begins where the line leaves that circle for good
-  let e = n; let i0 = n - 1; while (i0 > 0 && s[i0] > reach * 4) i0--; for (let i = i0; i >= 0 && dist(pts[i], pts[0]) > reach; i--) e = i; if (e === n && i0 < n - 1) e = i0 + 1; // (a line that comes back to its own end much later, as an e does, has no hook there)
+  let e = n; for (let i = n - 1; i >= 0 && dist(pts[i], pts[0]) > reach; i--) e = i;
   if (e >= n || e < 1 || s[n - 1] - s[e] < reach * 5) return pts;
   const u = pts.map((p, i) => s[i] - s[e]);
   // the body that is read: three reaches, never past its middle, and short of a real corner
