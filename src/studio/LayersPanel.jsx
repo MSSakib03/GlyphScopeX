@@ -23,6 +23,7 @@ import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } f
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
+import useSwipe from './useSwipe';
 import LayerEffects from './LayerEffects';
 import { closeSketch, linesOf } from '../fontlab/engine/closeLines';
 
@@ -58,6 +59,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const [effects, setEffectsOf] = useState(null); // the layer whose effects are listed under it
   const [shape, setShape] = useState(null); // { id, k, at, above }: the shape of a layer that is being dragged, and the row it is over
   const [drag, setDrag] = useState(null); const [drop, setDrop] = useState(null); const dragged = useRef(null);
+  const [swiped, setSwiped] = useState(null); const swipe = useSwipe(swiped, setSwiped); // the row a finger drew aside: its Copy and Delete stand open
   const stepName = (label) => (master ? `${label} (${master})` : label);
   // (the guides of the letter are a row when it has some, or when they are hidden or locked)
   const shownRows = layers.filter(l => l.kind !== 'guides' || l.hide || l.lock || g.meta?.guides?.length > 0).slice().reverse();
@@ -149,9 +151,9 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
           const place = (from, to) => { if (to < 0 || to >= own.length || to === from) return; if (editShapes(l, (cs) => { const n = cs.slice(); n.splice(to, 0, ...n.splice(from, 1)); return n; }, t('Changed the order of shapes'))) setPointSel(new Set()); };
           const eye = () => { const was = pointSel; if (change(x => hideShapes(x, l.id, [k], !off), off ? t('Showed a shape') : t('Hid a shape')) && !off && at >= 0) { const keys = keysOfContours(g.contours, [i]); setPointSel(new Set([...was].filter(q => !keys.has(q)))); } };
           const bolt = () => { const was = pointSel; if (change(x => lockShapes(x, l.id, [k], !fast), fast ? t('Unlocked a shape') : t('Locked a shape')) && !fast && at >= 0) { const keys = keysOfContours(g.contours, [i]); setPointSel(new Set([...was].filter(q => !keys.has(q)))); } };
-          const extra = cn('hidden group-hover:flex group-focus-within:flex', on ? '[@media(pointer:coarse)]:flex' : '[@media(pointer:coarse)]:hidden'); const small = 'w-6 h-6 [@media(pointer:coarse)]:w-9 [@media(pointer:coarse)]:h-9';
+          const extra = cn('hidden group-hover:flex group-focus-within:flex', on || swiped === `${l.id}/${k}` ? '[@media(pointer:coarse)]:flex' : '[@media(pointer:coarse)]:hidden'); const small = 'w-6 h-6 [@media(pointer:coarse)]:w-9 [@media(pointer:coarse)]:h-9';
           return (
-            <li key={k} data-shape={k} data-off={off ? '' : undefined} draggable={own.length > 1 && !l.lock && !l.hide} onDragStart={(e) => { e.stopPropagation(); setShape({ id: l.id, k, at: k, above: true }); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', what); } catch { /* some browsers */ } }} onDragEnd={() => setShape(null)}
+            <li key={k} data-shape={k} data-off={off ? '' : undefined} {...swipe(`${l.id}/${k}`)} draggable={own.length > 1 && !l.lock && !l.hide} onDragStart={(e) => { e.stopPropagation(); setShape({ id: l.id, k, at: k, above: true }); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', what); } catch { /* some browsers */ } }} onDragEnd={() => setShape(null)}
               onDragOver={shape?.id === l.id ? (e) => { e.preventDefault(); e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); const above = e.clientY < b.top + b.height / 2; if (shape.at !== k || shape.above !== above) setShape({ ...shape, at: k, above }); } : undefined}
               onDrop={shape?.id === l.id ? (e) => { e.preventDefault(); e.stopPropagation(); const { k: from, above } = shape; setShape(null); const to = above ? k : k + 1; place(from, to > from ? to - 1 : to); } : undefined}
               className={cn('group relative flex items-center rounded-md ml-5', shape?.id === l.id && shape.k === k && 'opacity-50', on ? 'bg-brand-100 dark:bg-brand-900' : 'hover:bg-gray-100 dark:hover:bg-gray-800')}>
@@ -233,7 +235,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
             <li key={l.id} data-layer={l.id} data-kind={l.kind} data-shapes={count} className="relative" onDragOver={drag && l.kind !== 'guides' ? e => dropOn(l, e) : undefined} onDrop={drag ? dropped : undefined}>
               {drop?.id === l.id && drag !== l.id && <span aria-hidden="true" className={cn('absolute inset-x-1 h-0.5 rounded bg-brand-500 pointer-events-none z-10', drop.above ? '-top-px' : '-bottom-px')} />}
               <div
-                data-row draggable={l.kind !== 'guides' && naming !== l.id && shownRows.length > 1} onDragStart={(e) => { dragged.current = l.id; setDrag(l.id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', l.name); } catch { /* some browsers */ } }} onDragEnd={() => { dragged.current = null; setDrag(null); setDrop(null); }}
+                data-row {...swipe(l.kind === 'guides' ? null : l.id)} draggable={l.kind !== 'guides' && naming !== l.id && shownRows.length > 1} onDragStart={(e) => { dragged.current = l.id; setDrag(l.id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', l.name); } catch { /* some browsers */ } }} onDragEnd={() => { dragged.current = null; setDrag(null); setDrop(null); }}
                 className={cn('group/row flex items-center rounded-md pr-0.5', ROW, mine ? 'bg-brand-50 dark:bg-brand-900/40 ring-1 ring-inset ring-brand-200 dark:ring-brand-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800', drag === l.id && 'opacity-50')}>
                 {l.kind === 'ink'
                   ? <button type="button" onClick={() => fold(l)} aria-expanded={open} aria-label={t(open ? 'Hide the shapes of {name}' : 'Show the shapes of {name}', { name: l.name })} title={t(open ? 'Hide its shapes' : 'Show its shapes')} className={`shrink-0 w-5 self-stretch inline-flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 [@media(pointer:coarse)]:w-7`}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button>
@@ -259,6 +261,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                     {count > 0 && l.kind !== 'picture' && !(l.kind === 'ink' && (l.mode !== 'add' || !l.out)) && <span title={plural(count, 'shape')} className="ml-auto shrink-0 pr-0.5 text-[10px] tabular-nums text-gray-600 dark:text-gray-300">{count}</span>}
                   </button>
                 )}
+                {swiped === l.id && <><IconBtn icon={Copy} label={t('Duplicate {name}', { name: l.name })} data-swiped="copy" onClick={() => { setSwiped(null); change(x => duplicateLayer(x, l.id), t('Duplicated a layer'), { pick: true }); }} className={BTN} size={14} /><IconBtn icon={Trash2} label={t('Delete {name}', { name: l.name })} data-swiped="delete" onClick={() => { setSwiped(null); remove(l); }} className={cn(BTN, 'text-red-600 dark:text-red-400')} size={14} /></>}
                 {l.kind === 'ink' && l.fx && <button type="button" data-effects-mark onClick={() => setEffectsOf(effects === l.id ? null : l.id)} aria-expanded={effects === l.id} title={t(l.fx.off ? 'This layer has effects, switched off now' : 'This layer has effects')} className={cn('shrink-0 self-stretch px-1.5 text-[10px] font-semibold', l.fx.off ? 'text-gray-500 dark:text-gray-400 line-through' : 'text-brand-700 dark:text-brand-300')}>{t('Effects')}</button>}
                 <IconBtn icon={l.hide ? EyeOff : Eye} label={t(l.hide ? 'Show {name}' : 'Hide {name}', { name: l.name })} onClick={() => { set(l, { hide: !l.hide }, l.hide ? t('Showed a layer') : t('Hid a layer')); if (!l.hide) setPointSel(new Set()); }} className={cn(BTN, !l.hide && 'text-gray-400 dark:text-gray-500')} size={14} />
                 <IconBtn icon={l.lock ? Lock : Unlock} label={t(l.lock ? 'Unlock {name}' : 'Lock {name}', { name: l.name })} active={l.lock} onClick={() => { set(l, { lock: !l.lock }, l.lock ? t('Unlocked a layer') : t('Locked a layer')); if (!l.lock) setPointSel(new Set()); }} className={cn(BTN, !l.lock && 'text-gray-400 dark:text-gray-500')} size={14} />

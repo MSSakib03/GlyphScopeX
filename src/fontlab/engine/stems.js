@@ -277,3 +277,6 @@ export const strokeWeight = (contours) => {
   contours.forEach((c) => c.forEach((p, i) => { const q = c[(i + 1) % c.length]; area += p.x * q.y - q.x * p.y; around += Math.hypot(q.x - p.x, q.y - p.y); }));
   return around ? Math.abs(area) / around : 0;
 };
+
+/** The thickness of a letter's straight stems and bars, each once: { x: [upright ones], y: [level ones] }. */
+export const evenStemWidths = (contours, upm) => { const s = glyphStems(contours, upm); return { x: [...s.x], y: [...s.y] }; };
