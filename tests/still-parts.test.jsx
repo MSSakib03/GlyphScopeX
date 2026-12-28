@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server';
 import { saysSame, still } from '../src/studio/still.jsx';
 import { AidsParts } from '../src/studio/AidsPanel.jsx';
 import { BrushGroups } from '../src/studio/BrushPanel.jsx';
+import { nextFrame } from '../src/studio/liveStore.js';
 import { BRUSHES } from '../src/fontlab/engine/brushes.js';
 import { AIDS } from '../src/fontlab/engine/aids.js';
 
@@ -30,5 +31,13 @@ describe('parts kept still while a letter is drawn (V7p)', () => {
     const html = renderToString(<BrushGroups brush={brush} onChange={none} shapeOf={none} glyphNames={['A']} size={80} onSize={none} upm={1000} project={null} />);
     expect(html).toContain('type="range"');
     expect(renderToString(<AidsParts panels tool="brush" aids={AIDS} onAids={none} axis={null} middle={() => ({ x: 1, y: 2 })} onAxis={none} rulers={0} lays={[]} onRulerTool={none} onUsual={none} onAgain={none} canAgain />)).toContain('data-panel="tool-font"');
+  });
+});
+
+describe('large changes, each in a frame of its own (T40)', () => {
+  it('goes on after the next frame, and on a hidden page after a moment', async () => {
+    let draw = null; let done = false; const p = nextFrame({ frame: (f) => { draw = f; return 1; }, unframe: () => {}, late: 5000 }).then(() => { done = true; });
+    await Promise.resolve(); expect(done).toBe(false); draw(); await p; expect(done).toBe(true);
+    await nextFrame({ frame: null, late: 5 });
   });
 });
