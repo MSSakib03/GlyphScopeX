@@ -83,7 +83,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
-  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, guide: null, line: null, mark: null, dots: null, print: null }; // print: the tip where a finger came down, for a moment (as `ring`)
+  const S = { place: null, stroke: null, ring: null, marquee: null, lasso: null, box: null, guide: null, line: null, mark: null, dots: null, print: null, turn: 0 }; // turn: how far the page is turned (its writing stays upright); print: the tip where a finger came down, for a moment (as `ring`)
   let cur = null; // the stroke under way: { id, kind, whole (what is kept of it, a path), grower, n, at }
   let kept = []; // strokes let go, shown until their outline is: [{ kind, path, tint, width }]
   let tailBox = null; let overBox = null; let asked = null; let keepTimer = null; let stale = true; let ringTip = null;
@@ -147,7 +147,10 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       if (S.guide.x !== null && S.guide.x !== undefined) { const x = X(S.guide.x); g.moveTo(x, 0); g.lineTo(x, h); overBox = grow(grow(overBox, x, 0, 1), x, h, 1); }
       if (S.guide.y !== null && S.guide.y !== undefined) { const y = Y(S.guide.y); g.moveTo(0, y); g.lineTo(w, y); overBox = grow(grow(overBox, 0, y, 1), w, y, 1); }
       g.stroke();
-      if (S.guide.at) { g.font = '600 11px "IBM Plex Sans", sans-serif'; g.fillStyle = c.guide; [[S.guide.ny, S.guide.y != null ? X(S.guide.at.x) + 16 : 0, Y(S.guide.y ?? 0) - 5], [S.guide.nx, X(S.guide.x ?? 0) + 5, Y(S.guide.at.y) + 30]].forEach(([say, x, y]) => { if (!say) return; const wide = g.measureText(say).width; const at = Math.min(x, w - wide - 6); g.fillText(say, at, y); overBox = grow(grow(overBox, at, y - 12, 2), at + wide, y + 4, 2); }); }
+      if (S.guide.at) { g.font = '600 11px "IBM Plex Sans", sans-serif'; g.fillStyle = c.guide; if (S.turn) {
+        // (on a page that is turned both names stand upright beside the pointer: viewTurn.js)
+        const px = X(S.guide.at.x); const py = Y(S.guide.at.y); g.save(); g.translate(px, py); g.rotate(-S.turn * Math.PI / 180); [[S.guide.ny, -12], [S.guide.nx, 30]].forEach(([say, y]) => { if (!say) return; g.fillText(say, 16, y); overBox = grow(overBox, px, py, 16 + g.measureText(say).width + 34); }); g.restore();
+      } else [[S.guide.ny, S.guide.y != null ? X(S.guide.at.x) + 16 : 0, Y(S.guide.y ?? 0) - 5], [S.guide.nx, X(S.guide.x ?? 0) + 5, Y(S.guide.at.y) + 30]].forEach(([say, x, y]) => { if (!say) return; const wide = g.measureText(say).width; const at = Math.min(x, w - wide - 6); g.fillText(say, at, y); overBox = grow(grow(overBox, at, y - 12, 2), at + wide, y + 4, 2); }); }
     }
     if (S.lasso?.length) {
       g.beginPath(); S.lasso.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); overBox = grow(overBox, q.x, q.y, 1); }); g.closePath();
@@ -173,6 +176,9 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } // (near a ruler that will take the line)
       } else { const rad = Math.max(2, (Math.max(4, r.size) * S.place.s) / 2); g.arc(r.sx, r.sy, rad, 0, Math.PI * 2); g.strokeStyle = c.eraser; if (r.held) { g.strokeStyle = HELD; g.lineWidth = 2; } overBox = grow(grow(overBox, r.sx - rad, r.sy - rad, 1), r.sx + rad, r.sy + rad, 1); }
       g.stroke();
+    }
+    if (S.box) { // the same box on a page that is turned: it stands upright in the window
+      g.beginPath(); S.box.forEach((p, i) => { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); overBox = grow(overBox, p.x, p.y, 1); }); g.closePath(); g.fillStyle = c.pick; g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 1; g.strokeStyle = c.pick; g.lineWidth = 1; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
     }
     if (S.marquee) {
       const m = S.marquee; const x = Math.min(m.x0, m.x1); const y = Math.min(m.y0, m.y1); const mw = Math.abs(m.x1 - m.x0); const mh = Math.abs(m.y1 - m.y0);

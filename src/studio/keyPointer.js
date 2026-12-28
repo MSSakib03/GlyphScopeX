@@ -1,5 +1,7 @@
 // A pointer moved by the keys, for every tool of the canvas: the arrows move a cross, Space puts the tool down and lifts it,
-// Enter is a click. It speaks to the canvas as a mouse does, so whatever a tool can do with a mouse it does with the keys.
+// Enter is a click. The arrows go by the screen, however the page is turned. It speaks to the canvas as a mouse does, so whatever a tool can do with a mouse it does with the keys.
+
+import { arrowOn } from './viewTurn';
 
 /** How far one press goes, in units of the font: 10, with Shift 50, with Alt 1. */
 export const stepOf = (e) => (e.altKey ? 1 : e.shiftKey ? 50 : 10);
@@ -9,8 +11,8 @@ export const KEYED = 9001; // the number of this pointer
  * What a key means to it: { x, y } a new place, { down } the tool down or up, { click: 1 }, { off: 1 }, or null when the key is
  * not its own. `at`: { x, y, down } in units of the letter.
  */
-export const keyPointerDoes = (e, at) => {
-  if (e.ctrlKey || e.metaKey) return null; const way = WAYS[e.key];
+export const keyPointerDoes = (e, at, turned = 0) => {
+  if (e.ctrlKey || e.metaKey) return null; const way = WAYS[e.key] && arrowOn(WAYS[e.key], turned);
   if (way) { const k = stepOf(e); return { x: at.x + way[0] * k, y: at.y + way[1] * k }; }
   if (e.key === ' ') return e.repeat ? {} : { down: !at.down };
   if (e.key === 'Enter') return e.repeat ? {} : at.down ? { down: false } : { click: 1 };
