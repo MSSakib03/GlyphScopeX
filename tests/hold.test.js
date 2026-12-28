@@ -31,6 +31,10 @@ describe('holding still at the end of a line', () => {
     const looks = [{ at: end + 320, n: 60 }, { at: end + 400, n: 60 }, { at: end + 480, n: 61 }, { at: end + 560, n: 61 }];
     expect(restsAt(more, looks)).toBe(false);
   });
+  it('is no hold while the screen is slow and the page is not: the moves wait for a frame', () => {
+    const pts = moving(60); const end = pts[pts.length - 1].t; const looks = (f) => [400, 480, 560, 640].map((x, i) => ({ at: end + x, n: 60, f: f(i) }));
+    expect(restsAt(pts, looks(() => 7))).toBe(false); expect(restsAt(pts, looks(i => 7 + (i > 2 ? 1 : 0)))).toBe(false); expect(restsAt(pts, looks(i => 7 + i))).toBe(true);
+  });
   it('is no hold when one look in the listening time came late', () => {
     const pts = moving(60); const end = pts[pts.length - 1].t; const n = pts.length;
     expect(restsAt(pts, [{ at: end + 100, n }, { at: end + 380, n }, { at: end + 460, n }, { at: end + 540, n }])).toBe(false); // listened for 160 ms only since it was held up

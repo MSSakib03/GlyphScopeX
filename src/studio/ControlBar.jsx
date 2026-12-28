@@ -454,13 +454,16 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <Hint>{t(ERASER_MODES.find(m => m[0] === mode)[2])}</Hint>
       </>
     );
-    if (docked) main = <>
-        <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} />
+    const rubWidth = docked && <>
         {!eraser?.fixed && <Num label={t('Width')} value={tab.eraser || 40} min={4} max={most} onChange={v => set({ eraser: v })} />}
         {eraser?.fixed ? <BarSlider fat={fat} label={t('Width')} name={t('Eraser width on the screen')} min={8} max={96} value={eraser.px} says={`${eraser.px} px`} onChange={v => set({ eraserPx: v })} title={t('As wide on the screen at every zoom')} /> : <WidthSlider fat={fat} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} />}
+    </>;
+    if (docked) main = <>
+        <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} />
+        {!small && rubWidth}
         <Hint>{t(ERASER_MODES.find(m => m[0] === mode)[2])}</Hint>
     </>;
-    if (show) groups = <><Panel id="tool-eraser" title="Tip">{wrap(<>
+    if (show) groups = <><Panel id="tool-eraser" title="Tip">{wrap(<>{small && rubWidth}
         <Choice label="The eraser’s tip" value={tab.eraserTip === 'nib' ? 'nib' : 'round'} options={[['round', 'Round', 'A round tip'], ['nib', 'Nib', 'The nib of the brush in hand, at its angle and as wide as the eraser']]} onChange={(v) => set({ eraserTip: v })} />
         <label data-eraser-fixed className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('The eraser stays as wide on the screen when you zoom: close up it rubs out less')}><input type="checkbox" checked={!!eraser?.fixed} onChange={(e) => set({ eraserFixed: e.target.checked })} className="accent-brand-600" />{t('Same size at any zoom')}</label>
       </>)}</Panel>{aidGroups}</>;

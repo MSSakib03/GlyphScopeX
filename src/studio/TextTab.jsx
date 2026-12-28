@@ -940,15 +940,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   useEffect(() => { if (active && mode === 'draw' && (tool === 'brush' || tool === 'pencil' || tool === 'eraser')) shapes.warm(); }, [active, mode, tool]);
 
   // Held still at its end, a line becomes a tidy shape; the hand then sizes and turns it until it is lifted
-  const holdBeat = useRef(0); const stopHold = () => { clearInterval(holdBeat.current); holdBeat.current = 0; };
+  const holdBeat = useRef(0); const holdFrame = useRef(0); const stopHold = () => { clearInterval(holdBeat.current); holdBeat.current = 0; cancelAnimationFrame(holdFrame.current); };
   useEffect(() => stopHold, []);
   const watchHold = (d) => {
     const rests = d.kind === 'brush' ? aids.pause !== false : d.kind === 'pencil' && tab.pencilPause !== false;
     stopHold(); if (!aids.hold && !rests) return;
     const looks = []; // when this looked and how many places the line had: a hand is not at rest because the page was slow to hear of it (assist.js)
+    let frames = 0; const tick = () => { frames++; holdFrame.current = requestAnimationFrame(tick); }; holdFrame.current = requestAnimationFrame(tick);
     holdBeat.current = setInterval(() => {
       if (drag.current !== d || d.held) { stopHold(); return; }
-      looks.push({ at: performance.now(), n: d.pts.length }); if (looks.length > 12) looks.shift();
+      looks.push({ at: performance.now(), n: d.pts.length, f: frames }); if (looks.length > 12) looks.shift();
       if (rests && !d.shift && !d.on && d.rested !== d.pts.length && d.pts.length > 3 && restsAt(d.pts, looks, { scale: s, beat: 80, ms: 300, px: 4 })) { d.rested = d.pts.length; const z = d.pts[d.pts.length - 1]; if (Math.hypot(z.x - d.pts[0].x, z.y - d.pts[0].y) * s > 12) { d.dots = [...(d.dots || []), { x: z.x, y: z.y }]; ink.set({ dots: d.dots }); ink.paint(); navigator.vibrate?.(6); } }
       if (!aids.hold || d.shift || d.on || d.tried === d.pts.length || !restsAt(d.pts, looks, { scale: s, beat: 80, ms: rests && d.kind === 'brush' ? 700 : 500 })) return; // (a shorter rest is a corner)
       d.tried = d.pts.length; const width = d.kind === 'brush' ? brushWidth : 0;
