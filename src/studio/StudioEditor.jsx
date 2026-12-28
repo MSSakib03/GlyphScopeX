@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
@@ -18,7 +18,7 @@ import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../f
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
 import { correctDirections, reverseContour } from '../fontlab/engine/outline';
 import { setMeta } from '../fontlab/engine/source';
-import { checkProject, measureAhead } from '../fontlab/engine/health';
+import { checking, measureAhead } from '../fontlab/engine/health';
 import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
 import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
@@ -44,7 +44,9 @@ import { middleOfInk } from '../fontlab/engine/mirror';
 import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
-import { afterGesture } from '../fontlab/gesture';
+import { afterPaint, useStages } from './useWorked';
+import { afterGesture, calmBreath } from '../fontlab/gesture';
+import { inPieces } from '../fontlab/engine/pieces';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
@@ -71,6 +73,7 @@ import OneMessage from './OneMessage';
 import StatusMessage from './StatusMessage';
 import SideDock from './SideDock';
 import { openPanel } from './folded';
+import Held from './Held';
 import AreaShell, { AreaSwitch, ScriptPick } from './AreaShell';
 import { AREAS, PAGE_TYPES, TYPES_IN, areaOf, drawTab, isPage, movedPage, settleAreas } from './areas';
 import HeldHint from './HeldHint';
@@ -250,6 +253,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useEffect(() => () => { if (keepTabs.current !== null) { clearTimeout(keepTabs.current); const now = uiRef.current; const p = docRef?.current?.project; if (now && p && docRef.current.seat === seat) setPref(TABS_PREF, keepIn(getPref(TABS_PREF, null), docKey, packTabs(now, p.glyphs))); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [palette, setPalette] = useState(false);
   const [problemsAt, setProblemsOpen] = useState(false); // false; true: just opened; then the id of the tab it was opened over
+  const stage = useStages(2); // 0 the frame, 1 the page, 2 the panels and the preview: each is on screen before the next is made
   const [dialog, setDialog] = useState(startWith === 'sheet' ? 'trace-sheet' : null); // 'add' | 'export' | 'trace-sheet'
   const tracing = false; // (a picture is traced in its dialog now)
   const [pictures, setPictures] = useState(() => (startWith === 'pictures' ? { files: [], gid: null } : null)); // the Letters from pictures dialog
@@ -361,13 +365,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [checked, setChecked] = useState({ project: null, issues: [] }); const checkMs = useRef(0);
   const exporting = dialog === 'export';
   useEffect(() => {
-    if (checked.project === project || exporting) return undefined;
-    let stop = null;
-    const look = (at) => { stop = afterGesture(() => { stop = whenIdle(() => { const next = measureAhead(project, at); if (next >= 0) { look(next); return; } const from = performance.now(); const found = checkProject(project, { madeHere }); checkMs.current = performance.now() - from; setChecked({ project, issues: found }); }); }); };
+    if (checked.project === project) return undefined;
+    let stop = null; let off = false;
+    const check = async () => { const from = performance.now(); const found = await inPieces(checking(project, { madeHere }), { between: exporting ? undefined : calmBreath, stop: () => off }); if (!found) return; checkMs.current = performance.now() - from; setChecked({ project, issues: found }); };
+    if (exporting) { afterPaint().then(() => { if (!off) check(); }); return () => { off = true; }; } // (asked for now)
+    const look = (at) => { stop = afterGesture(() => { stop = whenIdle(() => { const next = measureAhead(project, at); if (next >= 0) { look(next); return; } check(); }); }); };
     const t = setTimeout(() => look(0), checked.project ? Math.min(4000, Math.max(350, checkMs.current * 3)) : 0);
-    return () => { clearTimeout(t); stop?.(); };
+    return () => { off = true; clearTimeout(t); stop?.(); };
   }, [project, madeHere, checked.project, exporting]);
-  const issues = useMemo(() => (exporting && checked.project !== project ? checkProject(project, { madeHere }) : checked.issues), [exporting, checked, project, madeHere]);
+  const { issues } = checked;
   // counted and named as in the list that opens
   const grave = issues.filter(i => i.severity === 'error').length; const warnings = issues.filter(i => i.severity === 'warning').length; const problemCount = grave || warnings;
   const problemText = [grave && plural(grave, 'problem'), warnings && plural(warnings, 'warning')].filter(Boolean).join(', ') || (checked.project ? 'No problems' : 'Checking…');
@@ -375,7 +381,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // the tab that opens comes into sight in the strip
   const dragged = useRef(null); const [dragOver, setDragOver] = useState(null); const [tabMenu, setTabMenu] = useState(null); // a tab being dragged to another place; the menu of a letter's tab
   const strip = useRef(null);
-  useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [tab.id]);
+  useEffect(() => { let off = false; afterPaint().then(() => { if (!off) strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }); return () => { off = true; }; }, [tab.id]); // (once it is laid out: asked before, the page would be laid out twice)
   // scripts and the tools that make glyphs work on the font itself, whichever master is shown
   const sayMain = () => { if (master) toast(`This changes ${masterInfo.mainName}, not ${master}.`, { id: 'main-master', duration: 5000 }); };
 
@@ -585,7 +591,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     add('file', [
       { id: 'home', label: 'All projects', run: onHome },
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : 'Open a letter first'), run: () => setDialog('import-drawing') },
-      { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => setDialog('export') },
+      { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
@@ -993,6 +999,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const deskBar = (desk || !phone) && statusLine && tab.type === 'text'; // (a tablet has it too, 40 px high for a finger: only a phone keeps the bar on the canvas)
   // what is drawn in a tab keeps the tab: it is no longer a look that the next letter takes over
   const drawn = (way) => (!isGlyphTab(tab) || tab.pinned ? way : (fn, label, opts) => { const done = way(fn, label, opts); if (done && opts?.record !== false) patchUi(u => pin(u, tab.id)); return done; });
+  // (from one letter to another there is no waiting: the canvas is there already; an editor that opens shows its frame first)
+  const drawsIn = tab.type === 'text' && (tab.mode || 'draw') === 'draw'; const spot = drawsIn ? 'canvas' : `${tab.type}:${tab.id}:${tab.page || ''}:${tab.mode || ''}`; const spotShown = useDeferredValue(spot); const live = stage > 0 && spotShown === spot;
+  const follows = useDeferredValue(current) === current; // another letter is on the canvas first; the panels at the side and the words under it come after it, in small pieces
   let body = null;
   if (tab.type === 'font') {
     body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={(gid) => openGlyph(gid, true)} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
@@ -1099,7 +1108,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}{problemCount > 0 && <span className="min-[1700px]:hidden">{problemCount}</span>}<span className="hidden min-[1700px]:inline whitespace-nowrap">{problemText}</span>
         </button>
         <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden min-[1100px]:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium whitespace-nowrap text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> <span className="max-[1560px]:hidden">{tr('Type Tester')}</span></button>
-        <button type="button" onClick={() => setDialog('export')} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
+        <button type="button" onClick={() => startTransition(() => setDialog('export'))} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
         <Popover align="right" button={({ toggle, aria }) => <IconBtn icon={MoreMenuIcon} name="Menu" label="Menu" {...aria} onClick={toggle} className="min-[1360px]:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
           {({ close }) => <FoldedMenus menuItems={menuItems} ctx={ctx} onRun={run} onDone={close} />}
         </Popover>
@@ -1137,13 +1146,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
         {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? body : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
-            head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}>{body}</AreaShell>}</div></main>
+          <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? <Held live={live}>{body}</Held> : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
+            head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}><Held live={live}>{body}</Held></AreaShell>}</div></main>
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
-            fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <Held live={follows}><PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+            fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} /></Held>}
         </div>
         {ui.help && <HelpPanel key={`${tab.type}${panelsOn.inspector}`} phone={phone} project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
         {/* the panels are a layer of their own, as the map is: else the browser paints them again with every move of the brush */}
@@ -1159,8 +1168,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               </button>
               <IconBtn icon={X} label="Close the panels" onClick={() => patchUi({ inspector: false })} className="w-10 h-10" size={18} />
             </div>}
-            <div className="flex-1 min-h-0"><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
-              panels={sidePanels} /></div>
+            <div className="flex-1 min-h-0">{stage > 1 && <Held live={follows}><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
+              panels={sidePanels} /></Held>}</div>
           </aside>
         )}
       </div>
@@ -1222,7 +1231,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
       )}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
+      {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
     </Upright>
   );

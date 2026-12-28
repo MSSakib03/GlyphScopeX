@@ -6,6 +6,7 @@ import { formsWaiting } from '../fontlab/engine/conjuncts';
 import { needsDrawing } from '../fontlab/engine/drawn';
 import { blankDots } from '../fontlab/engine/rules';
 import { shapeMark } from '../fontlab/engine/counts';
+import { breather } from '../fontlab/engine/pieces';
 import { sameOutline } from './commands';
 
 /** Characters the font has a glyph for and no drawing: text set in it would show a gap there. */
@@ -37,9 +38,14 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /** Whether an opened font was changed and still has the name it came with. `original` is the file it came from. */
 export const changedUnderOldName = async (doc, parseCff) => {
   if (!doc.original) return false;
-  const p = doc.project; const was = await openProject(doc.original, { parseCff });
+  const p = doc.project; const pause = breather();
+  const was = await openProject(doc.original, { parseCff, pause });
   if (familyName(was).toLowerCase() !== familyName(p).toLowerCase()) return false;
   if (doc.past?.length || p.glyphs.length !== was.glyphs.length || p.rules?.length || p.anchors?.length) return true;
-  return !same(p.names, was.names) || !same(p.os2, was.os2) || !same(p.hhea, was.hhea) || !same(p.design?.kerning ?? {}, was.design?.kerning ?? {})
-    || p.glyphs.some((g, i) => { const o = was.glyphs[i]; return !!g.removed !== !!o.removed || g.advance !== o.advance || !sameOutline(g.contours, o.contours) || !same(g.components, o.components) || !same(g.unicodes, o.unicodes); });
+  if (!same(p.names, was.names) || !same(p.os2, was.os2) || !same(p.hhea, was.hhea) || !same(p.design?.kerning ?? {}, was.design?.kerning ?? {})) return true;
+  for (let i = 0; i < p.glyphs.length; i++) {
+    const g = p.glyphs[i]; const o = was.glyphs[i]; if (i % 32 === 31) await pause();
+    if (!!g.removed !== !!o.removed || g.advance !== o.advance || !sameOutline(g.contours, o.contours) || !same(g.components, o.components) || !same(g.unicodes, o.unicodes)) return true;
+  }
+  return false;
 };

@@ -102,6 +102,8 @@
     gap: 0.875rem;
     grid-template-columns: repeat(auto-fill, minmax(max(40px, calc(var(--card-min, 96px) * var(--card-scale, 1))), 1fr));
   }
+  /* A card far from what is on screen: only its place (nearView.js gives it the height of a filled one) */
+  .card-place { height: 9.5rem; }
   /* Small cards: drop the character name and tighten the hover buttons so the glyph stays visible */
   .cards-compact .glyph-grid { gap: 0.5rem; }
   .cards-compact .glyph-card-name { display: none; }

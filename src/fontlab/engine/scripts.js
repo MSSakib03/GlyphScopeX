@@ -5,6 +5,7 @@
 
 import { UNICODE_BLOCKS } from '../../blocks';
 import { MORE_SCRIPTS } from './moreScripts';
+import { perFont } from './perFont';
 
 // Shaping models (what the shaper does and what the font must supply):
 //  simple  – letters and marks; ccmp, locl, kern, mark/mkmk, liga
@@ -114,12 +115,15 @@ const CHECK_ORDER = SCRIPTS.filter(s => s.id !== 'Zsym').map(s => s.id);
 const EVERYDAY = SCRIPTS.filter(s => s.id !== 'Zsym' && !s.rare).map(s => s.id);
 const scriptCache = new Map();
 
+let lastScript = 'Latn'; const SHARED = /^[\p{Script=Zyyy}\p{Script=Zinh}]$/u;
 /** The script of a code point as an ISO 15924 id from the table ('Zyyy' common, 'Zinh' inherited, 'Zzzz' unknown). */
 export const scriptOf = (cp) => {
   if (scriptCache.has(cp)) return scriptCache.get(cp);
   const ch = String.fromCodePoint(cp);
   let id = 'Zzzz';
-  for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; break; } }
+  // (a character is of one script only, and the next one asked about is mostly of the same: that one is tried first; what all scripts share is of none)
+  if (tester(lastScript)?.test(ch)) id = lastScript;
+  else if (!SHARED.test(ch)) for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; lastScript = sid; break; } }
   if (id === 'Zzzz') {
     // Marks and signs shared by one or two scripts (Arabic harakat, the Bengali script’s
     // digits) go with the first of them; those many scripts share (dandas, Latin accents) stay common
@@ -257,18 +261,22 @@ export const metricsForScripts = (ids, heights = {}) => {
   };
 };
 
+const mostLetters = perFont((p) => {
+  const n = new Map();
+  p.glyphs.forEach(g => { if (!g.removed && g.unicodes.length) { const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + (id === 'Latn' ? 0.5 : 1)); } });
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Latn';
+});
 /** The main script of a project: the one it was made for, else the one most of its letters are in. */
 export const mainScriptOf = (p) => {
   // the first chosen script that isn't Latin (Latin is usually the companion), else Latin
   const chosen = (p.design?.settings?.scripts || []).filter(id => SCRIPT_BY_ID[id]);
   if (chosen.length) return chosen.find(id => id !== 'Latn') || chosen[0];
-  const n = new Map();
-  p.glyphs.forEach(g => { if (!g.removed && g.unicodes.length) { const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + (id === 'Latn' ? 0.5 : 1)); } });
-  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Latn';
+  return mostLetters(p);
 };
 
 /** A first line to draw in: the current glyph between the script's straight and round letters, or others the project has where it lacks those. */
-export const spacingText = (main, p = null) => {
+export const spacingText = (main, p = null) => (p ? firstLine(p, main) : lineOf(main, null));
+const lineOf = (main, p) => {
   // a font with kana begins with kana (they are the first letters to draw): its first line is theirs, not the kanji's
   const kana = main === 'Hani' && p ? ['Hira', 'Kana'].find(k => p.glyphs.some(g => !g.removed && g.unicodes.some(cp => scriptOf(cp) === k && /\p{L}/u.test(String.fromCodePoint(cp))))) : null;
   const id = kana || main;
@@ -285,6 +293,7 @@ export const spacingText = (main, p = null) => {
   if (sp.length >= 2) return `${sp[0]}${sp[0]}/?${sp[0]}${sp[0]} ${sp[1]}${sp[1]}/?${sp[1]}${sp[1]}`;
   return '/?';
 };
+const firstLine = perFont((p, main) => lineOf(main, p));
 
 // Letters that reach highest and lowest in each script: what a line-height check needs to see
 const EXTREMES = {

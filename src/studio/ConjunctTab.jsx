@@ -9,12 +9,14 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { featureGaps } from '../fontlab/engine/gaps';
+import { inPieces } from '../fontlab/engine/pieces';
+import { afterPaint } from './useWorked';
 import { charOf, verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
-import { PRESETS, buildConjunct, composeConjunct, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
 import { CONJUNCT_STYLES, setConjunctStyle, showsSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
@@ -27,6 +29,9 @@ const colorOf = (i) => COLORS[i % COLORS.length];
 const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
 const HANDLES = [['nw', 0, 1], ['n', 0.5, 1], ['ne', 1, 1], ['e', 1, 0.5], ['se', 1, 0], ['s', 0.5, 0], ['sw', 0, 0], ['w', 0, 0.5]];
 const r = Math.round;
+/** A conjunct in each of the usual shapes, for the pictures to choose from. */
+const waysOf = (conj) => PRESETS.map(pr => ({ ...conj, auto: true, preset: pr.id, join: false }));
+const NOTHING = { outlines: [], made: null };
 const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 
 const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFiles }) => {
@@ -81,8 +86,19 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   // drawn by hand, or came with the font: shown as it is until the user asks to build it
   const byHand = !!g && isDrawn(g) && (!saved || saved.live === false);
   const solved = useMemo(() => (conj ? resolveConjunct(project, conj) : { items: [], missing: [] }), [project, conj]);
-  const outlines = useMemo(() => (solved.missing.length ? [] : solved.items.map(partOutline)), [solved]);
-  const made = useMemo(() => (conj && !solved.missing.length ? composeConjunct(project, conj) : null), [project, conj, solved]);
+  // cutting and joining the letters takes a fifth of a second the first time: done in pieces when a conjunct is opened (what is
+  // worked out is kept with the letters), and at once from then on, as a part is dragged
+  const want = !!conj && !byHand && !solved.missing.length; const [readyFor, setReadyFor] = useState(null); const sure = readyFor === active; const wantRef = useRef(null);
+  useEffect(() => { wantRef.current = want ? { conj, solved } : null; });
+  useEffect(() => {
+    if (sure || !want) return undefined; let off = false;
+    afterPaint().then(() => (off || !wantRef.current ? null : inPieces(composing(project, [wantRef.current.conj, ...waysOf(wantRef.current.conj)], wantRef.current.solved.items), { stop: () => off }))).then(() => { if (!off) setReadyFor(active); });
+    return () => { off = true; };
+  }, [sure, want, active, project]);
+  const now = useMemo(() => (sure && want ? { outlines: solved.items.map(it => partOutline(it)), made: composeConjunct(project, conj) } : null), [sure, want, project, conj, solved]);
+  const [last, setLast] = useState(null); if (now && now !== last) setLast(now);
+  const ways = useMemo(() => (sure && want ? waysOf(conj).map(x => composeConjunct(project, x)) : []), [sure, want, project, conj]);
+  const { outlines, made } = now || (want && last) || NOTHING; // (until the new one is ready the one before it stays)
   const at = Math.min(picked, Math.max(0, solved.items.length - 1));
   const part = solved.items[at]?.part || null;
   useEffect(() => { setPicked(0); setDraft(null); }, [active]);
@@ -108,7 +124,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   const handIn = Object.entries(saved?.masters || {}).filter(([, m]) => m.hand).map(([n]) => n);
   const relink = () => patchAll({ masters: Object.fromEntries(Object.entries(conj.masters).filter(([, m]) => !m.hand)) }, `Built ${active} from its letters in ${handIn.join(', ')}`);
 
-  const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made the conjuncts in the list', (res) => {
+  const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } const o = { shaped: need.shaped }; const made = await inPieces(makingConjuncts(project, need.texts, o)); runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
     toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
   }); };
@@ -142,7 +158,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   const toFont = (e) => { const m = svgRef.current.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return { x: q.x, y: -q.y }; };
 
   const begin = (e, kind, i, handle) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !now) return;
     e.stopPropagation(); e.preventDefault();
     svgRef.current.setPointerCapture?.(e.pointerId);
     svgRef.current.focus?.();
@@ -338,14 +354,14 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             )}
             <Panel id="cj-shape" title="Shape">
               <div className="grid grid-cols-3 gap-1.5">
-                {PRESETS.map((pr) => {
+                {PRESETS.map((pr, k) => {
                   const on = conj.auto !== false && conj.preset === pr.id;
-                  const res = composeConjunct(project, { ...conj, auto: true, preset: pr.id, join: false });
+                  const res = ways[k];
                   const b = res && exactBounds(res.contours);
                   return (
                     <button key={pr.id} type="button" onClick={() => patchAll({ auto: true, preset: pr.id }, `Shape: ${pr.label}`)} aria-pressed={on} title={t(pr.label)}
                       className={cn('rounded-lg border p-1 text-gray-800 dark:text-gray-100', on ? 'border-brand-500 ring-2 ring-brand-500/25' : 'border-gray-200 dark:border-gray-700 hover:border-brand-300')}>
-                      {b && <svg viewBox={`${b.xMin} ${-b.yMax} ${Math.max(1, b.xMax - b.xMin)} ${Math.max(1, b.yMax - b.yMin)}`} className="w-full h-11"><path d={contoursToPath(res.contours, 0)} transform="scale(1,-1)" fill="currentColor" /></svg>}
+                      {b && <svg viewBox={`${b.xMin} ${-b.yMax} ${Math.max(1, b.xMax - b.xMin)} ${Math.max(1, b.yMax - b.yMin)}`} className="w-full h-11"><path d={contoursToPath(res.contours, 0)} transform="scale(1,-1)" fill="currentColor" /></svg>}{!b && !sure && <span className="block h-11" />}
                       <span className="block mt-0.5 text-[11px] leading-tight text-gray-500 dark:text-gray-400">{t(pr.label)}</span>
                     </button>
                   );

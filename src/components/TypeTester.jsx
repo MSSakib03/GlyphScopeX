@@ -6,6 +6,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
 import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor, axisStep, axisValue, getVariedGlyph, readColorFont, splitHexAlpha } from '../utils/utils';
+import { breath } from '../fontlab/engine/pieces';
 import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
 import { isRtlParagraph } from '../utils/scriptRuns';
@@ -387,12 +388,16 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   useEffect(() => {
     if (shaperApi) return undefined;
     let cancelled = false;
-    loadShaper().then((api) => { if (!cancelled) setShaper(api); }).catch((e) => {
+    loadShaper().then(async (api) => {
+      // each font is made ready by itself: all at once they would hold the page up
+      for (const f of fontList) { await breath(); if (cancelled) return; try { api.mod.fontFeatures(api.hb, f.buffer); } catch { /* said below */ } }
+      await breath(); if (!cancelled) setShaper(api);
+    }).catch((e) => {
       console.warn('HarfBuzz could not load; the Type Tester uses the browser to draw text', e);
       if (!cancelled) setShaperFailed(true);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- (a font opened later is read when it is shown)
   const isReady = isFontsReady && (!!shaper || shaperFailed);
   // Colour fonts are drawn by the browser, which shows their colours
   const colorFonts = useMemo(() => new Set(fontList.filter(f => isColorFont(f.buffer)).map(f => f.id)), [fontList]);

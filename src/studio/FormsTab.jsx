@@ -17,7 +17,8 @@ import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engi
 import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
 import { joinFor } from '../fontlab/engine/joins';
-import { makeConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { makeConjuncts, makingConjuncts } from '../fontlab/engine/conjunctBuilder';
+import { inPieces } from '../fontlab/engine/pieces';
 import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
@@ -225,7 +226,8 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   const go = (essential) => runTool(apply, p => forms(p, essential), 'Made conjunct forms', r => say(r.added ? `${plural(r.added, 'form')} added with their rules${inFont?.size ? '; those the font makes itself were left out' : ''}` : 'Every form is there already'));
   const common = async () => {
     let need; try { need = await conjunctsToMake(project, everyday); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.'), { id: 'forms' }); return; }
-    runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
+    const o = { shaped: need.shaped }; const made = await inPieces(makingConjuncts(project, need.texts, o));
+    runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
   };
   return (
     <>

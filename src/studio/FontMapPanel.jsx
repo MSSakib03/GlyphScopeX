@@ -9,6 +9,7 @@ import { verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { matches } from '../editor/glyphSearch';
 import { useT } from '../fontlab/i18n';
 import { scriptOf } from './glyphSets';
+import { afterPaint } from './useWorked';
 import { needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnState, drawnText } from '../fontlab/engine/counts';
 import { GlyphThumb } from './FontTab';
@@ -55,10 +56,11 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
   }, []);
   // keep the current glyph in sight as it changes elsewhere
   useEffect(() => {
-    const at = items.indexOf(current); const el = ref.current;
-    if (at < 0 || !el) return;
-    const top = Math.floor(at / COLS) * ROW;
-    if (top < el.scrollTop) el.scrollTop = top; else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
+    const at = items.indexOf(current); if (at < 0) return undefined;
+    const top = Math.floor(at / COLS) * ROW; let off = false;
+    // (once the new letter is on screen: asked before that, the page would be laid out twice)
+    afterPaint().then(() => { const el = ref.current; if (off || !el) return; if (top < el.scrollTop) el.scrollTop = top; else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight; });
+    return () => { off = true; };
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = Math.ceil(items.length / COLS);
   const first = Math.max(0, Math.floor(box.top / ROW) - 2); const last = Math.min(rows, Math.ceil((box.top + box.h) / ROW) + 2);

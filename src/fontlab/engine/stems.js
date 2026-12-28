@@ -6,6 +6,7 @@
 import { explicitImplied, movingSet, nearestSegment, keyOf } from '../editorOps';
 import { toSegments } from './contourOps';
 import { exactBounds } from './outline';
+import { perFont } from './perFont';
 
 const r = Math.round;
 const other = (axis) => (axis === 'x' ? 'y' : 'x');
@@ -161,7 +162,9 @@ const glyphStems = (contours, upm) => {
 };
 
 /** The stem widths the font uses most: { x: [{ w, n }], y: [{ w, n }] }, most used first (n = glyphs). */
-export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => {
+export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => stemsKept(p, `${most} ${glyphs} ${p.upm}`);
+const stemsKept = perFont((p, key) => {
+  const [most, glyphs] = key.split(' ').map(Number);
   const count = { x: new Map(), y: new Map() };
   p.glyphs.filter(g => !g.removed && g.contours?.length).slice(0, glyphs).forEach((g) => {
     const s = glyphStems(g.contours, p.upm);
@@ -173,7 +176,7 @@ export const commonStems = (p, { most = 5, glyphs = 120 } = {}) => {
     return out.filter(q => q.n > 1).sort((a, b) => b.n - a.n).slice(0, most);
   };
   return { x: tidy(count.x), y: tidy(count.y) };
-};
+});
 
 /** The next thicker (dir 1) or thinner (-1) usual width; ten units on when there is none. */
 export const nextStem = (list, width, dir) => {
@@ -201,16 +204,17 @@ export const thicknessMap = (contours, step = 12) => {
     });
     return pts;
   });
-  const edges = lines.flatMap(pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]));
-  const inside = (x, y) => { let hit = false; edges.forEach(([a, b]) => { if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit; }); return hit; };
+  // (each edge as four numbers in a row: a whole font is looked at in this way)
+  const E = new Float64Array(4 * lines.reduce((n, pts) => n + pts.length, 0)); let at4 = 0; lines.forEach(pts => pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; E[at4++] = p.x; E[at4++] = p.y; E[at4++] = q.x; E[at4++] = q.y; }));
+  const inside = (x, y) => { let hit = false; for (let i = 0; i < E.length; i += 4) { const ay = E[i + 1]; const by = E[i + 3]; if ((ay > y) !== (by > y) && x < ((E[i + 2] - E[i]) * (y - ay)) / (by - ay) + E[i]) hit = !hit; } return hit; };
   const across = (x, y, nx, ny) => {
     let best = Infinity;
-    edges.forEach(([a, b]) => {
-      const ex = b.x - a.x; const ey = b.y - a.y; const d = nx * ey - ny * ex;
-      if (Math.abs(d) < 1e-9) return;
-      const t = ((a.x - x) * ey - (a.y - y) * ex) / d; const u = ((a.x - x) * ny - (a.y - y) * nx) / d;
-      if (t > 1 && u >= 0 && u <= 1 && t < best) best = t;
-    });
+    for (let i = 0; i < E.length; i += 4) {
+      const ax = E[i]; const ay = E[i + 1]; const ex = E[i + 2] - ax; const ey = E[i + 3] - ay; const d = nx * ey - ny * ex;
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((ax - x) * ny - (ay - y) * nx) / d; if (!(u >= 0 && u <= 1)) continue;
+      const t = ((ax - x) * ey - (ay - y) * ex) / d; if (t > 1 && t < best) best = t;
+    }
     return best;
   };
   let rays = [];

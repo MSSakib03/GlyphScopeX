@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes, Bold } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
-import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetProgress, readLanguages, languageName, largerSet } from './glyphSets';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { featureGaps } from '../fontlab/engine/gaps';
@@ -28,6 +28,10 @@ import { formsToDraw, undrawnChars } from './exportTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
 import PageWhat from './PageWhat';
+import { useWorked } from './useWorked';
+
+const LATER = '[content-visibility:auto] [contain-intrinsic-size:auto_8rem]'; // (laid out when it comes in view: names and letters of many scripts take long)
+const NO_LANGUAGES = { supported: [], toDraw: [], near: [] }; // (until they are counted)
 
 const Bar = ({ done, total }) => (
   <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -90,7 +94,7 @@ const Copies = ({ project, forms, onGo }) => {
     <section>
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Forms still to draw</h2>
       <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">Each is empty or only a small copy of its letter for now, and most have a shape of their own. They are used in very many words, so draw them soon after their letters.</p>
-      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2 [content-visibility:auto] [contain-intrinsic-size:auto_20rem]">
         {forms.slice(0, 60).map(f => (
           <button key={f.gid} type="button" onClick={() => onGo('text', f.gid)} title={`Draw ${f.name}`} className="w-24 p-1 rounded-lg border border-dashed border-amber-300 dark:border-amber-700 text-gray-900 dark:text-white hover:border-brand-400">
             {project.glyphs[f.gid].components?.length ? <GlyphThumb project={project} gid={f.gid} frame={frame} className="w-full h-12 opacity-40" /> : <span className="flex h-12 items-center justify-center text-2xl text-gray-300 dark:text-gray-600">{String.fromCodePoint(f.cp)}</span>}<span className="block truncate text-[11px] text-gray-600 dark:text-gray-300">{f.label}</span>
@@ -109,7 +113,7 @@ const Drafts = ({ project, list, onGo }) => {
     <section>
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={15} /> Conjuncts better drawn by hand</h2>
       <p className="mt-0.5 mb-2 text-xs text-gray-500 dark:text-gray-400">These are drafts: the Studio put them together from their letters, but readers know them by a shape of their own. The font works with them as they are.</p>
-      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2">
+      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 flex flex-wrap gap-2 [content-visibility:auto] [contain-intrinsic-size:auto_20rem]">
         {list.slice(0, 60).map(({ gid, text }) => (
           <button key={gid} type="button" onClick={() => onGo('conjunct', text)} title={`Open ${text}`} className="w-20 p-1 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white hover:border-brand-400">
             <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-12" /><span className="block text-[11px] text-gray-600 dark:text-gray-300">{text}</span>
@@ -177,7 +181,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const sign = letter && (/\p{M}/u.test(letter.ch) ? `◌${letter.ch}` : letter.ch);
   const next = letter ? { id: 'letter', icon: PenTool, title: tr('Draw {n}', { n: sign }), text: empty === 1 ? tr('The last one left to draw.') : tr(unitWord(groups.map(q => q.script)) === 'characters' ? '{n} characters and signs left. Those in one group share their shapes, so each makes the next one easier.' : '{n} letters and signs left. Those in one group share their shapes, so each makes the next one easier.', { n: empty.toLocaleString() }), action: tr('Draw {n}', { n: sign }), go: () => onGo('text', letter.gid) } : steps.find(s => !s.done && s.id !== 'pictures' && !visited.get(doc.id)?.has(s.id)) || steps[steps.length - 1];
 
-  const coverage = useMemo(() => languageCoverage(project), [project]);
+  const [coverage = NO_LANGUAGES, counted] = useWorked(() => readLanguages(project), [project]);
   const byScript = useMemo(() => {
     const m = new Map();
     coverage.supported.forEach(l => (m.get(l.script) || m.set(l.script, []).get(l.script)).push(l));
@@ -242,7 +246,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
               ))}
             </div>
           ) : <p className="text-sm text-gray-500 dark:text-gray-400">Pick what the font should cover; the Studio then shows what is missing.</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className={cn('mt-3 flex flex-wrap gap-2', LATER)}>
             {TARGET_SETS.map(t => {
               const on = aimed(t.id);
               return <button key={t.id} type="button" onClick={() => toggleSet(t.id)} aria-pressed={on} className={cn('px-2.5 py-1 rounded-full border text-xs', on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{on ? '✓ ' : '+ '}{t.label}</button>;
@@ -253,21 +257,21 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Languages size={15} /> Languages the font writes</h2>
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{coverage.supported.length}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
+            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{counted || coverage !== NO_LANGUAGES ? coverage.supported.length : '…'}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
             {byScript.map(([sc, langs]) => (
-              <div key={sc}>
+              <div key={sc} className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{scriptName(sc)} · {langs.length}</div>
                 <div className="flex flex-wrap gap-1">{langs.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-[11px] text-emerald-800 dark:text-emerald-300" title={l.code}>{l.name}</span>)}{langs.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{langs.length - 60}</span>}</div>
               </div>
             ))}
             {coverage.toDraw.length > 0 && (
-              <div>
+              <div className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">To draw · {coverage.toDraw.length}</div>
                 <div className="flex flex-wrap gap-1">{coverage.toDraw.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px] text-gray-700 dark:text-gray-300" title={l.code}>{l.name}</span>)}{coverage.toDraw.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{coverage.toDraw.length - 60}</span>}</div>
               </div>
             )}
             {coverage.near.length > 0 && (
-              <div>
+              <div className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Nearly there</div>
                 <ul className="grid sm:grid-cols-2 gap-1.5">
                   {coverage.near.slice(0, 24).map(l => (
@@ -294,7 +298,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">{tr('Steps')}</h2>
-          <ol className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+          <ol className={cn('rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800', LATER)}>
             {steps.map((st, i) => (
               <li key={st.id}>
                 <button type="button" onClick={st.go} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">

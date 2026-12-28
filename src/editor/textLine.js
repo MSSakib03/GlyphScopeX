@@ -4,6 +4,7 @@
 
 import { rightToLeftPairs } from '../fontlab/engine/layoutMerge';
 import { SCRIPT_BY_ID, EVERYDAY_CLUSTERS, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { perFont } from '../fontlab/engine/perFont';
 import { shownBesides } from '../fontlab/engine/nastaliq';
 import { controlLetters, profileOf } from '../fontlab/engine/scriptProfiles';
 import { charName } from './charNames';
@@ -133,9 +134,9 @@ const BANGLA_WORDS = TEXT_PRESETS.find(x => x.label === 'Bangla words').text;
 const shortName = (name) => name.replace(/\s*\(.*\)$/, '');
 const between = (a, b) => `${a}${a}/?${a}${a} ${b}${b}/?${b}${b}`;
 /** The scripts a font has letters of: the one it is made for first, then by how many letters. */
-const scriptsWithLetters = (p) => {
+const scriptsWithLetters = (p, main) => {
   const n = new Map(); p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length || !/\p{L}/u.test(String.fromCodePoint(g.unicodes[0]))) return; const id = scriptOf(g.unicodes[0]); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + 1); });
-  const main = mainScriptOf(p); const ids = [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
+  const ids = [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
   // (kana and Hangul before the Chinese characters they are written with, as they are drawn first)
   const early = ['Hira', 'Kana', 'Hang']; return ids.includes('Hani') ? [...early.filter(id => ids.includes(id)), ...ids.filter(id => !early.includes(id))] : ids;
 };
@@ -145,9 +146,10 @@ const scriptsWithLetters = (p) => {
  * in a line to read (scriptProfiles.js). A Tamil font is not offered a Bangla line.
  * @returns {{ label: string, text: string, script: string }[]}
  */
-export const presetsFor = (p) => {
+export const presetsFor = (p) => presetsKept(p, mainScriptOf(p));
+const presetsKept = perFont((p, main) => {
   const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); const there = (ch) => has.has(ch.codePointAt(0));
-  const ids = scriptsWithLetters(p).slice(0, 4); const alone = ids.length === 1 && ids[0] === 'Latn';
+  const ids = scriptsWithLetters(p, main).slice(0, 4); const alone = ids.length === 1 && ids[0] === 'Latn';
   const out = []; const put = (script, label, text) => { if (text && !out.some(x => x.text === text)) out.push({ label, text, script }); };
   ids.forEach((id) => {
     const prof = profileOf(id); const name = shortName(prof.name); const say = (what) => (id === 'Latn' && alone ? what[0].toUpperCase() + what.slice(1) : `${name}: ${what}`);
@@ -168,4 +170,4 @@ export const presetsFor = (p) => {
     }
   });
   return out.length ? out : TEXT_PRESETS.filter(x => x.script === 'latn');
-};
+});

@@ -10,7 +10,9 @@ import { setOS2 } from '../fontlab/engine/edits';
 import { openProject, familyName } from '../fontlab/engine/project';
 import { sourceOf, setSource } from '../fontlab/engine/source';
 import { SCRIPT_BY_ID } from '../fontlab/engine/scripts';
-import { besideLatin, inUnits, measureFont } from '../fontlab/engine/measureFont';
+import { besideLatin, inUnits, measuring } from '../fontlab/engine/measureFont';
+import { inPieces } from '../fontlab/engine/pieces';
+import { useWorked } from './useWorked';
 import { BRUSHES, rememberBrush, saveOwnBrush } from '../fontlab/engine/brushes';
 import { parseCff } from './useProjectDoc';
 import { Card } from './pageBits';
@@ -23,9 +25,9 @@ const ROWS = [
 ];
 
 const MeasurePage = ({ project, apply }) => {
-  const mine = useMemo(() => measureFont(project), [project]); const [other, setOther] = useState(null); const [busy, setBusy] = useState(false); const file = useRef(null);
-  const theirs = useMemo(() => (other ? inUnits(other.m, project.upm) : null), [other, project.upm]); const beside = useMemo(() => besideLatin(project, mine), [project, mine]);
-  const load = async (f) => { if (!f) return; setBusy(true); await new Promise((ok) => { setTimeout(ok, 30); }); try { const p = await openProject(await f.arrayBuffer(), { parseCff }); setOther({ name: familyName(p) || f.name, m: measureFont(p) }); } catch (err) { console.error(err); toast.error(`${f.name} could not be read as a font.`); } finally { setBusy(false); } };
+  const [mine = null] = useWorked(() => measuring(project), [project]); const [other, setOther] = useState(null); const [busy, setBusy] = useState(false); const file = useRef(null);
+  const theirs = useMemo(() => (other ? inUnits(other.m, project.upm) : null), [other, project.upm]); const beside = useMemo(() => (mine ? besideLatin(project, mine) : null), [project, mine]);
+  const load = async (f) => { if (!f) return; setBusy(true); await new Promise((ok) => { setTimeout(ok, 30); }); try { const p = await openProject(await f.arrayBuffer(), { parseCff }); setOther({ name: familyName(p) || f.name, m: await inPieces(measuring(p)) }); } catch (err) { console.error(err); toast.error(`${f.name} could not be read as a font.`); } finally { setBusy(false); } };
   const settings = (p, patch) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), ...patch } });
   const take = { x: v => apply(p => setOS2(p, { sxHeight: v }), `x-height ${v}`), cap: v => apply(p => setOS2(p, { sCapHeight: v }), `Capital height ${v}`), head: v => apply(p => settings(p, { headline: v }), `Headline at ${v}`), thick: v => apply(p => settings(p, { headThick: v }), `Headline ${v} thick`),
     pen: () => { const made = saveOwnBrush(`Pen of ${other.name}`, { ...BRUSHES.find(b => b.id === 'broad'), thin: Math.max(4, Math.round((theirs.pen.thin / theirs.pen.wide) * 100)), angle: theirs.pen.angle > 90 ? theirs.pen.angle - 180 : theirs.pen.angle }); if (!made) { toast.error('The brush could not be kept in this browser.'); return; } rememberBrush(made, theirs.pen.wide, project.upm); toast.success(`“${made.name}” is among your own brushes, ${theirs.pen.wide} units wide.`); } };
@@ -34,10 +36,10 @@ const MeasurePage = ({ project, apply }) => {
     <div className="space-y-4">
       <Card title="Measured from the drawings" text="What the letters really keep to, whatever the font’s numbers say. Open another font beside yours and take over what you like: heights become your guides, the pen becomes a brush of yours. The other font’s letters are not copied.">
         <input ref={file} type="file" accept=".ttf,.otf,.woff,.woff2,font/*" className="hidden" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
-        <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={() => file.current?.click()} disabled={busy} className={finger}><Upload size={14} /> {busy ? 'Measuring…' : other ? 'Measure another font' : 'Measure a font beside it'}</Button>{!mine.looked && <span className="text-xs text-gray-600 dark:text-gray-300">Nothing is drawn in your font yet: the other font’s heights are a good start.</span>}</div>
+        <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={() => file.current?.click()} disabled={busy} className={finger}><Upload size={14} /> {busy ? 'Measuring…' : other ? 'Measure another font' : 'Measure a font beside it'}</Button>{mine && !mine.looked && <span className="text-xs text-gray-600 dark:text-gray-300">Nothing is drawn in your font yet: the other font’s heights are a good start.</span>}</div>
         <div className="overflow-x-auto"><table className="w-full text-left" aria-label="Measures">
           <thead><tr className="text-[11px] text-gray-500 dark:text-gray-400"><th className="px-2 py-1 font-medium" /><th className="px-2 py-1 font-medium">Yours</th>{theirs && <th className="px-2 py-1 font-medium">{other.name}</th>}{theirs && <th className="w-24" />}</tr></thead>
-          <tbody>{ROWS.map(([name, f, key]) => { const a = mine.looked ? f(mine) : null; const b = theirs ? f(theirs) : null; if (a === null && b === null) return null; const can = theirs && key && b !== null && (key === 'pen' ? !!theirs.pen : a !== b); return (
+          <tbody>{ROWS.map(([name, f, key]) => { const a = mine ? (mine.looked ? f(mine) : null) : '…'; const b = theirs ? f(theirs) : null; if (a === null && b === null) return null; const can = theirs && key && b !== null && (key === 'pen' ? !!theirs.pen : a !== b); return (
             <tr key={name} className="border-t border-gray-100 dark:border-gray-800"><th scope="row" className="px-2 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">{name}</th><td className={cell}>{a ?? '–'}</td>{theirs && <td className={cell}>{b ?? '–'}</td>}
               {theirs && <td className="px-2 py-1 text-right">{can && <Button size="xs" variant="outline" onClick={() => take[key](b)} aria-label={`Take over: ${name}`} className={cn('ml-auto', finger)}>{key === 'pen' ? 'Keep as a brush' : 'Take over'}</Button>}</td>}</tr>
           ); })}</tbody>

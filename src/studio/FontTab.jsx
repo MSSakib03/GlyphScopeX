@@ -2,7 +2,7 @@
 // counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
 
 import { ask } from './ask';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal, ListChecks } from 'lucide-react';
 import { useGridPinch } from './gridPinch';
 import { cn, plural } from '../utils/utils';
@@ -24,6 +24,7 @@ import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/u
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
+import { useLater } from './windowed';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 import PageWhat from './PageWhat';
@@ -77,14 +78,14 @@ const useToTidy = (glyphs) => {
   useEffect(() => {
     let i = 0; let stop = null; const out = new Set();
     const look = () => {
-      const end = performance.now() + 25;
+      const end = performance.now() + 10;
       for (; i < glyphs.length; i++) {
         if (performance.now() > end) { stop = whenIdle(look); return; }
         const g = glyphs[i]; if (!g.removed && g.contours?.length && glyphOutlineProblems(g).length) out.add(i);
       }
       setFound(was => (was?.size === out.size && [...out].every(x => was.has(x)) ? was : out));
     };
-    look();
+    stop = whenIdle(look);
     return () => stop?.();
   }, [glyphs]);
   return found;
@@ -96,7 +97,7 @@ const scrolled = new Map();
 const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
   const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
-  const q = tab.query || '';
+  const typed = tab.query || ''; const q = useDeferredValue(typed); // the letter typed shows first, then what it finds
   const group = tab.group || 'all';
   const cell = tab.cell || 72;
   const caption = tab.caption || 'char';
@@ -126,8 +127,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const groups = useMemo(() => {
     const main = mainScriptOf(project);
     const live = info.filter(Boolean);
-    const count = (f) => live.filter(f).length;
-    const scripts = [...new Set(live.map(i => i.script))].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
+    const count = (f) => live.filter(f).length; const tally = (key) => { const n = new Map(); live.forEach((i) => { const k = key(i); n.set(k, (n.get(k) || 0) + 1); }); return n; };
+    const byScript = tally(i => i.script); const bySection = tally(i => i.section); const byFlag = tally(i => project.glyphs[i.gid].meta?.flag);
+    const scripts = [...byScript.keys()].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
     const tags = [...new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.meta?.tags || [])))].sort();
     return {
       main: [
@@ -139,10 +141,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
         { id: 'problems', label: 'Outlines to tidy', count: tidy?.size },
       ],
-      scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
-      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
+      scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: byScript.get(s) })),
+      sections: [...bySection.keys()].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: bySection.get(id) })).sort((x, y) => x.order - y.order),
       tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
-      flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
+      flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: byFlag.get(f.value) || 0 })).filter(f => f.count),
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
   }, [info, project, tidy, ghosts, blocks, madeHere]);
@@ -222,7 +224,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const rowH = view === 'grid' ? cellH + gap : 30;
   const rowCount = view === 'grid' ? Math.ceil(items.length / cols) : items.length;
   const first = Math.max(0, Math.floor(box.top / rowH) - 2);
-  const last = Math.min(rowCount, Math.ceil((box.top + box.h) / rowH) + 2);
+  const later = useLater(); // (the first rows, then all that are in view: a page that opens is on screen sooner)
+  const last = Math.min(rowCount, Math.ceil((box.top + box.h) / rowH) + 2, later ? rowCount : first + (view === 'grid' ? 3 : 8));
 
   const anchor = useRef(null); // the glyph a range starts from (its place in the list changes with the order and the search)
   const click = (e, idx) => {
@@ -269,7 +272,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // a typed character jumps to its glyph, wherever on the page the focus is: before the tools, which are letters too
   const jump = useRef(null);
   const jumpTo = useRef(null); // a glyph to show once all are listed
-  useEffect(() => { const gid = jumpTo.current; if (gid === null) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const gid = jumpTo.current; if (gid === null || q !== typed) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     jump.current = (e) => {
       if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
@@ -337,10 +340,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
+            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
-            {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
+            {typed && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
           <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
@@ -375,7 +378,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               const g = it.ghost ? null : project.glyphs[it.gid];
               const selected = !it.ghost && sel.has(it.gid);
               const meta = g?.meta || {};
-              const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH };
+              const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH, contain: 'strict' };
               return (
                 <button key={it.key} type="button" {...optionOf(it, selected)} style={style}
                   onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}

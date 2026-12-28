@@ -6,10 +6,11 @@
 // fonts well by themselves.
 
 import { readSfnt, writeSfnt } from './sfnt';
-import { compileProject, resolveContours, safeName } from './project';
+import { compileProject, compiling, resolveContours, safeName } from './project';
 import { explicitImplied, segmentsOf } from '../editorOps';
 import { getName, psName } from './tables/name';
 import { familyName, styleName } from './project';
+import { inOneGo, inPieces } from './pieces';
 
 const TT_ONLY = ['glyf', 'loca', 'cvt ', 'fpgm', 'prep', 'hdmx', 'LTSH', 'VDMX', 'gvar', 'cvar', 'DSIG'];
 
@@ -49,32 +50,52 @@ const maxp05 = (numGlyphs) => { const b = new Uint8Array(6); const v = new DataV
  * @returns {ArrayBuffer}
  */
 export const buildOtf = (p, opentype) => {
-  if (p.raw.fvar) throw new Error('Variable fonts can be downloaded as TTF or WOFF2 only.');
-  const ttf = compileProject(p, { dropHinting: true });
-  const { tables } = readSfnt(ttf);
-  const cache = new Map();
-  const glyphs = p.glyphs.map((g, i) => new opentype.Glyph({
-    name: i === 0 ? '.notdef' : safeName(g.name, i),
-    unicode: undefined,
-    advanceWidth: g.advance,
-    path: g.removed ? new opentype.Path() : pathOf(opentype, resolveContours(p, i, 0, cache)),
-  }));
+  noVariable(p); const ttf = compileProject(p, { dropHinting: true });
+  return withCff(p, ttf, cffTable(inOneGo(cffAsk(p)), opentype));
+};
+/** The same without holding the page up. `write(args)`: does what `cffTable` does, away from the page (the job 'cff'). */
+export const buildOtfBy = async (p, write) => {
+  noVariable(p); const ttf = await inPieces(compiling(p, { dropHinting: true }));
+  return withCff(p, ttf, await write(await inPieces(cffAsk(p))));
+};
+const noVariable = (p) => { if (p.raw.fvar) throw new Error('Variable fonts can be downloaded as TTF or WOFF2 only.'); };
+
+/** What the CFF table is written from, as plain data: `contours` of all glyphs in a row, `counts` how many each has. */
+export const cffAsk = function* (p) {
+  const cache = new Map(); const glyphs = []; const contours = []; const counts = [];
+  for (let i = 0; i < p.glyphs.length; i++) {
+    const g = p.glyphs[i]; const own = g.removed ? [] : resolveContours(p, i, 0, cache);
+    for (const c of own) contours.push(c.map(q => ({ x: q.x, y: q.y, on: q.on, ...(q.cubic ? { cubic: true } : {}) })));
+    counts.push(own.length); glyphs.push([i === 0 ? '.notdef' : safeName(g.name, i), g.advance]); yield;
+  }
+  return { glyphs, contours, counts, upm: p.upm, ascender: p.hhea.ascender, descender: p.hhea.descender, names: { family: getName(p.names, 1) || familyName(p) || 'Untitled', style: getName(p.names, 2) || styleName(p) || 'Regular', ps: getName(p.names, 6) } };
+};
+
+/** The CFF table. */
+export const cffTable = ({ glyphs: list, contours, counts, upm, ascender, descender, names }, opentype) => {
+  let at = 0;
+  const glyphs = list.map(([name, advanceWidth], i) => { const own = contours.slice(at, at + counts[i]); at += counts[i]; return new opentype.Glyph({ name, unicode: undefined, advanceWidth, path: pathOf(opentype, own) }); });
   // glyph names must be unique in CFF
   const seen = new Set();
   glyphs.forEach((g, i) => { let n = g.name; let k = 1; while (seen.has(n)) n = `${g.name}.${k++}`; seen.add(n); glyphs[i].name = n; });
   // CFF holds plain ASCII names only; the full ones are in the name table. The line metrics are in
   // hhea and OS/2: these are only here because opentype.js refuses to go without
-  const family = getName(p.names, 1) || familyName(p) || 'Untitled'; const style = getName(p.names, 2) || styleName(p) || 'Regular';
+  const { family, style } = names;
   const ascii = (s) => (/^[\x20-\x7E]+$/.test(s) ? s : psName(s));
   const font = new opentype.Font({
     familyName: ascii(family), styleName: ascii(style),
-    unitsPerEm: p.upm, ascender: Math.max(1, p.hhea.ascender), descender: Math.min(-1, p.hhea.descender), glyphs,
-    postScriptName: ascii(getName(p.names, 6) || psName(family, style)),
+    unitsPerEm: upm, ascender: Math.max(1, ascender), descender: Math.min(-1, descender), glyphs,
+    postScriptName: ascii(names.ps || psName(family, style)),
   });
   const cffFont = readSfnt(font.toArrayBuffer());
   const cff = cffFont.tables.get('CFF ');
   if (!cff) throw new Error('The PostScript outlines could not be written.');
-  const out = new Map();
+  return cff.slice();
+};
+
+/** The compiled font with its outlines swapped for the CFF table. */
+const withCff = (p, ttf, cff) => {
+  const { tables } = readSfnt(ttf); const out = new Map();
   tables.forEach((data, tag) => { if (!TT_ONLY.includes(tag)) out.set(tag, data); });
   out.set('CFF ', cff);
   out.set('maxp', maxp05(p.glyphs.length));

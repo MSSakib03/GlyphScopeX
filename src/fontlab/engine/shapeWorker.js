@@ -55,7 +55,7 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
     paging = true;
     while (page.length) {
       const j = page.shift(); if (!jobs.has(j.id)) continue;
-      try { if (toolsFor(j.job, j.args)) await load(); if (jobs.has(j.id)) j.done(JOBS[j.job].run(j.args)); } catch (err) { j.fail(err); }
+      try { if (toolsFor(j.job, j.args)) await load(); if (jobs.has(j.id)) j.done(await JOBS[j.job].run(j.args)); } catch (err) { j.fail(err); }
       if (page.length) await breath(); // the page may paint between two of them
     }
     paging = false;

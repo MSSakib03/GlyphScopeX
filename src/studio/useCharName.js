@@ -1,9 +1,10 @@
 // The plain name of a character ("Bengali letter ka"), from the Unicode names, which load on first use.
 
 import { useEffect, useState } from 'react';
+import { inPieces } from '../fontlab/engine/pieces';
 
 let lookup = null;
-const load = async () => { if (!lookup) lookup = import('../unicodeNames').then(m => m.createNameLookup()).catch((err) => { lookup = null; throw err; }); return lookup; }; // a failed try is made again next time
+const load = async () => { if (!lookup) lookup = import('../unicodeNames').then(m => inPieces(m.readNames())).catch((err) => { lookup = null; throw err; }); return lookup; }; // a failed try is made again next time
 
 /** "Bengali Letter Ka" → "Bengali letter ka"; the script's name keeps its capital. */
 export const plainName = (name) => (name ? name[0] + name.slice(1).toLowerCase() : '');

@@ -6,7 +6,8 @@ import { cn } from '../utils/utils';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { resolveContours } from '../fontlab/engine/project';
-import { designMaker, designsOn, noteDesign } from '../fontlab/engine/designs';
+import { designMaker, designsOn, noteDesign, putBy } from '../fontlab/engine/designs';
+import { shapes } from '../fontlab/engine/shapeWorker';
 import { shapeWords } from '../fontlab/engine/collisions';
 import { shownFont } from '../fontlab/labUtils';
 
@@ -19,9 +20,9 @@ const DesignLine = ({ project, buffer = null, ready, trial, text, className }) =
   useEffect(() => {
     if (!ready || !gids.length) return undefined;
     // a letter or two at a time: the slider that is being pulled stays free
-    let on = true; const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const got = new Map(); const parts = gids.flatMap((g) => { const c = project.glyphs[g].components; return c?.length ? [g, ...c.map(x => x.glyph)] : [g]; }); const list = [...new Set(parts)];
-    const go = (i) => { if (!on) return; const from = performance.now(); let k = i; while (k < list.length && performance.now() - from < 14) { put([list[k]]).forEach(([id, g]) => got.set(id, g)); k++; } if (k < list.length) setTimeout(() => go(k), 0); else { const glyphs = next.glyphs.slice(); got.forEach((g, id) => { glyphs[id] = g; }); const q = { ...next, glyphs }; setMade({ of: project, key, by: new Map(gids.map(id => [id, { d: contoursToPath(resolveContours(q, id), 1), advance: q.glyphs[id].advance }])) }); } };
-    const wait = setTimeout(() => go(0), 90); return () => { on = false; clearTimeout(wait); };
+    const halt = new AbortController(); const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const parts = gids.flatMap((g) => { const c = project.glyphs[g].components; return c?.length ? [g, ...c.map(x => x.glyph)] : [g]; }); const list = [...new Set(parts)];
+    const go = async () => { const got = await putBy(shapes.run, put, list, { signal: halt.signal, key: 'designs' }); if (!got || halt.signal.aborted) return; const glyphs = next.glyphs.slice(); got.forEach((g, id) => { if (g) glyphs[id] = g; }); const q = { ...next, glyphs }; setMade({ of: project, key, by: new Map(gids.map(id => [id, { d: contoursToPath(resolveContours(q, id), 1), advance: q.glyphs[id].advance }])) }); };
+    const wait = setTimeout(go, 90); return () => { halt.abort(); clearTimeout(wait); };
   }, [ready, gids, key, project]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!word || !made) return <div className={cn('h-28 rounded-md bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800', className)} aria-busy="true" />;
   // the room a design took or gave goes along the line with the letters

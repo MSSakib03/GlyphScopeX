@@ -171,9 +171,15 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
 
 export const setGlyphProps = (p, gid, patch) => replaceGlyphs(p, new Map([[gid, { ...p.glyphs[gid], ...patch }]]));
 
+const namesIn = new WeakMap();
+/** The names in use in a list of glyphs, and the place of each deleted one. Kept with the list: a tool that adds hundreds of glyphs asks at each. */
+const namesOf = (glyphs) => {
+  if (!namesIn.has(glyphs)) { const live = new Set(); const gone = new Map(); glyphs.forEach((g, i) => { if (!g.removed) live.add(g.name); else if (!gone.has(g.name)) gone.set(g.name, i); }); namesIn.set(glyphs, { live, gone }); }
+  return namesIn.get(glyphs);
+};
 /** The glyphs, with a deleted one of this name called something else. */
 const withoutName = (glyphs, name) => {
-  const old = glyphs.findIndex(g => g.removed && g.name === name);
+  const old = namesOf(glyphs).gone.get(name) ?? -1;
   if (old < 0) return glyphs;
   const every = new Set(glyphs.map(g => g.name)); let free = `${name}.old`;
   for (let i = 2; every.has(free); i++) free = `${name}.old${i}`;
@@ -221,9 +227,9 @@ export const setUnicodes = (p, gid, unicodes) => {
  */
 export const putGlyph = (p, spec = {}) => {
   const { unicodes = [], ...rest } = spec;
-  const live = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
-  let at = spec.name && !live.has(spec.name) ? p.glyphs.findIndex(g => g.removed && g.name === spec.name) : -1;
-  if (at < 0 && unicodes.length && (!spec.name || spec.name === uniName(unicodes[0]))) at = p.glyphs.findIndex(g => g.removed && g.had?.includes(unicodes[0]) && !live.has(g.name));
+  const { live, gone } = namesOf(p.glyphs);
+  let at = spec.name && !live.has(spec.name) ? gone.get(spec.name) ?? -1 : -1;
+  if (at < 0 && gone.size && unicodes.length && (!spec.name || spec.name === uniName(unicodes[0]))) at = p.glyphs.findIndex(g => g.removed && g.had?.includes(unicodes[0]) && !live.has(g.name));
   if (at < 0) { const project = addGlyph(p, spec); return { project, gid: project.glyphs.length - 1 }; }
   const { vorg } = p.glyphs[at];
   const g = { advance: Math.round(p.upm / 2), contours: [], components: [], ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)), name: p.glyphs[at].name, unicodes: [], overlap: false, instructions: null, vars: null, edited: true, ...(vorg !== undefined && { vorg }) };
@@ -233,12 +239,13 @@ export const putGlyph = (p, spec = {}) => {
 
 /** Add a glyph at the end. A deleted glyph gives its name up: rules and kerning kept for it are for the new one. */
 export const addGlyph = (p, { name, unicodes = [], advance = Math.round(p.upm / 2), contours = [], components = [] } = {}) => {
-  const taken = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));
+  const names = namesOf(p.glyphs); const taken = names.live;
   let base = name || (unicodes.length ? uniName(unicodes[0]) : `glyph${p.glyphs.length}`);
   let n = base; let k = 1;
   while (taken.has(n)) n = `${base}.${k++}`;
   const g = { name: n, unicodes: [], advance, contours, components, overlap: false, instructions: null, vars: null, edited: true };
-  const q = { ...p, glyphs: [...withoutName(p.glyphs, n), g] };
+  const before = withoutName(p.glyphs, n); const q = { ...p, glyphs: [...before, g] };
+  if (before === p.glyphs) { namesIn.delete(before); taken.add(n); namesIn.set(q.glyphs, names); } // (the list goes on with the longer one)
   return unicodes.length ? setUnicodes(q, q.glyphs.length - 1, unicodes) : q;
 };
 

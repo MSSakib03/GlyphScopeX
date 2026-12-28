@@ -143,16 +143,19 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
   );
 };
 
+const lastRoom = { w: 0 }; // the width the row had last: the first guess when it is made again
 /** The tools in the open, fitted to the room they have. On its own, so that a change of zoom or of the flag draws none of it again. */
 const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onText, onConjuncts, display, onDisplay }) => {
   const t = useT();
   // the room the tools have, measured; a level found too wide once measured is left for the next (until the width changes)
-  const centre = useRef(null); const [room, setRoom] = useState(0); const [tight, setTight] = useState({ room: 0, at: 0 });
+  const centre = useRef(null); const [room, setRoom] = useState(() => (typeof ResizeObserver === 'function' ? lastRoom.w : 0)); const [tight, setTight] = useState({ room: 0, at: 0 });
   useLayoutEffect(() => {
-    const el = centre.current; if (!el) return undefined; setRoom(el.clientWidth);
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver(() => setRoom(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
+    const el = centre.current; if (!el) return undefined;
+    if (typeof ResizeObserver !== 'function') { setRoom(el.clientWidth); return undefined; }
+    // (told by the browser once it has laid the page out: asking for the width here would lay the whole page out twice)
+    const ro = new ResizeObserver(() => { lastRoom.w = el.clientWidth; setRoom(el.clientWidth); }); ro.observe(el); return () => ro.disconnect();
   }, []);
+  const known = room > 0 || typeof ResizeObserver !== 'function'; // (until the width is known the row is empty, not drawn wrong and then again)
   const groups = groupsOf(!!onConjuncts);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches; // (there a button is 40 px wide: .touch-40)
   const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0, ...(coarse ? { icon: 42 } : {}) });
@@ -173,7 +176,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   );
   return (
       <div ref={centre} data-tools-room data-level={fit.at} className="flex-1 min-w-0 flex lg:justify-center items-center gap-0.5 overflow-hidden">
-        {open.map((g, i) => (
+        {known && open.map((g, i) => (
           <React.Fragment key={g.id}>
             {i > 0 && divider}
             <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
@@ -181,7 +184,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
             </div>
           </React.Fragment>
         ))}
-        {folded.length > 0 && <>
+        {known && folded.length > 0 && <>
           {divider}
           <Popover free align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
             <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>

@@ -12,6 +12,7 @@ import { commonStems, thicknessMap } from './stems';
 import { headlineBand } from './headline';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
+import { inOneGo } from './pieces';
 
 const r = Math.round;
 const median = (l) => { if (!l.length) return null; const s = l.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -37,16 +38,18 @@ export const penFrom = (seen) => {
  *   heights are of the ink (null where the font has no such letters); headline: its top; body: from the baseline to the top of the letters
  *   of the main script; stem, bar: the usual upright and level stroke; contrast: thick against thin
  */
-export const measureFont = (p, { most = 40 } = {}) => {
+export const measureFont = (p, opts) => inOneGo(measuring(p, opts));
+/** The same letter by letter, for `inPieces`. */
+export const measuring = function* (p, { most = 40 } = {}) {
   const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); });
   const box = (gid) => exactBounds(resolveContours(p, gid)); const of = (chars, side) => median([...chars].flatMap((c) => { const i = by.get(c.codePointAt(0)); const b = i === undefined ? null : box(i); return b ? [r(b[side])] : []; }));
   const script = mainScriptOf(p); const band = headlineBand(p);
   const letters = p.glyphs.flatMap((g, i) => { const cp = g.unicodes.find(c => /\p{L}/u.test(String.fromCodePoint(c))); return !g.removed && cp !== undefined ? [{ i, id: scriptOf(cp) }] : []; }).sort((a, b) => (b.id === script) - (a.id === script)).slice(0, most);
   const seen = []; const tops = []; let looked = 0; const step = Math.max(10, p.upm / 70);
-  letters.forEach(({ i, id }) => {
-    const cs = resolveContours(p, i); const b = exactBounds(cs); if (!b) return; looked++; if (id === script) tops.push(r(b.yMax));
+  for (const { i, id } of letters) {
+    yield looked; const cs = resolveContours(p, i); const b = exactBounds(cs); if (!b) continue; looked++; if (id === script) tops.push(r(b.yMax));
     thicknessMap(cs, step).rays.forEach((q) => { if (q.w > p.upm * 0.3 || (band && q.y > band.lo - band.thick * 0.6 && q.y < band.hi + band.thick * 0.6)) return; seen.push({ dir: (Math.atan2(q.nx, -q.ny) * 180) / Math.PI, w: q.w }); });
-  });
+  }
   const stems = commonStems(p, { glyphs: 80 }); const pen = penFrom(seen); const ws = seen.map(q => q.w).sort((a, b) => a - b); const at = (k) => ws[Math.floor(ws.length * k)];
   return {
     upm: p.upm, script, xHeight: of(FLAT.x, 'yMax'), capHeight: of(FLAT.cap, 'yMax'), ascender: of(FLAT.asc, 'yMax'), descender: of(FLAT.desc, 'yMin'),

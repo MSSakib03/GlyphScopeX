@@ -4,6 +4,7 @@
 // lines up in the new one. It is a starting point a designer can correct, like FontForge's
 // "Change Weight" and "Italic", but for the whole font at once.
 
+import { breath } from './pieces';
 import { penGlyph, penPlan } from './penWeight';
 import { boundsOfContours, exactBounds, transformContours } from './outline';
 import { combine, joinedOutline, offsetOutline } from './pathops';
@@ -315,9 +316,9 @@ export const makeStyle = async (p, style, { gids = null, onProgress = null, stop
     const res = styleGlyph(src, list[i], plan);
     glyphs[list[i]] = res.glyph;
     if (res.eased) eased.push(list[i]);
-    if (Date.now() - since > 40) {
+    if (Date.now() - since > 12) {
       onProgress?.((i + 1) / list.length);
-      await new Promise((ok) => { setTimeout(ok, 0); });
+      await breath();
       if (stop?.()) return null;
       since = Date.now();
     }

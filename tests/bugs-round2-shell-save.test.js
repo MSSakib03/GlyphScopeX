@@ -8,7 +8,7 @@ vi.mock('react', () => {
   const useState = (v) => { const c = cell(() => { const s = { v: typeof v === 'function' ? v() : v }; s.set = (n) => { s.v = typeof n === 'function' ? n(s.v) : n; }; return s; }); return [c.v, c.set]; };
   const useCallback = (f, deps) => { const c = cell(() => ({})); if (!same(c.deps, deps)) { c.f = f; c.deps = deps; } return c.f; };
   const useEffect = (f, deps) => { const c = cell(() => ({ fx: true })); if (!same(c.deps, deps)) { c.deps = deps; h.effects.push(() => { c.off?.(); c.off = f() || null; }); } };
-  return { useRef: (v) => cell(() => ({ current: v })), useState, useCallback, useEffect, default: {} };
+  return { startTransition: (f) => f(), useRef: (v) => cell(() => ({ current: v })), useState, useCallback, useEffect, default: {} };
 });
 const store = vi.hoisted(() => ({ recs: new Map(), fail: false, time: 1, tries: 0 }));
 vi.mock('../src/fontlab/projectStore', () => ({
@@ -20,7 +20,7 @@ vi.mock('../src/fontlab/projectStore', () => ({
   },
   keepLabSession: (s) => { h.kept = s; }, takeLabSession: () => { const s = h.kept; h.kept = null; return s; },
 }));
-vi.mock('../src/fontlab/engine/project', () => ({ openProject: async (b) => ({ glyphs: [], text: b.text ?? '' }), compileProject: (p) => ({ text: p.text }), familyName: () => 'F', styleName: () => 'Regular', newProjectId: () => `p${store.time++}` }));
+vi.mock('../src/fontlab/engine/project', () => ({ openProject: async (b) => ({ glyphs: [], text: b.text ?? '' }), compileProject: (p) => ({ text: p.text }), compiling: function* (p) { return ({ text: p.text }); }, familyName: () => 'F', styleName: () => 'Regular', newProjectId: () => `p${store.time++}` }));
 vi.mock('../src/fontlab/engine/live', () => ({ followLive: (a, b) => b }));
 vi.mock('../src/fontlab/engine/conjunctBuilder', () => ({ followConjuncts: (a, b) => b, linkAgain: (a, b) => b }));
 vi.mock('../src/fontlab/engine/families', () => ({ followBuilt: (a, b) => b }));
