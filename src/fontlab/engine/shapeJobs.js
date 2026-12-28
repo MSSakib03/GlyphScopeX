@@ -3,7 +3,7 @@
 // it can be done away from the page (shapes.worker.js) or on it, by the same functions with the same
 // answers. shapeWorker.js sends the jobs and brings the answers back in order.
 
-import { paintStroke } from './brushes';
+import { paintStroke, strokeCover } from './brushes';
 import { combine, loadPathOps, removeOverlaps } from './pathops';
 import { fitLine, fitLoop, refit } from './curveFit';
 import { fitFreehand } from './drawTools';
@@ -26,6 +26,8 @@ export const JOBS = {
    * `paintStroke` takes → patch { changed, order, made, joined, inside, stroke }, put in with eraser.js `applyErasePatch`. `stroke` in the answer: the stroke's own outline.
    */
   paintAdd: { tools: true, packs: ['contours', 'stroke'], gives: 'patch', run: ({ contours, stroke = null, ...args }) => { const own = stroke || JOBS.paintStroke.run(args); return { ...paintAddPatch(contours, own), stroke: own }; } },
+  /** What a brush covers so far, for the stroke under way (wholeStroke.js). args: { points, size, brush, raw, steadyBy } → polygons */
+  cover: { run: ({ points, size, brush, raw, steadyBy = 0 }) => strokeCover(points, size, brush, { raw, steadyBy }) },
   /** args: { contours } → contours */
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
   /** The lasting effects of a layer. args: { contours, fx, same? } → contours */

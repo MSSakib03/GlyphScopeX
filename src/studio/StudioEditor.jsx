@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
@@ -328,7 +328,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // anything else (kerning, groups) go to the project as usual
   const masterInfo = useMemo(() => mastersOf(project), [project]);
   const master = masterInfo.masters.some(m => m.name === ui.master) ? ui.master : null;
-  const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
+  const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]); const readShown = useDeferredValue(shown); // (what is only read, the font map and the words, follows in a piece of work of its own: the letter in hand comes first)
   const masterCompiled = useCompiledFont(master ? shown : null); // compiled only when a master is shown
   const shownCompiled = master ? masterCompiled : compiled;
   const applyShown = useCallback((fn, label, opts) => {
@@ -1053,7 +1053,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     zoom: (z) => setZoomTo({ z }), search: () => setPalette(true), full: () => patchUi(u => ({ full: !u.full })), panel: togglePanel,
     // the font map: a click shows the letter (in the tab in front when that is only a look), a double click, Ctrl or middle click gives it a tab of its own
     pick: (gid) => (!isGlyphTab(tab) && (tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid)),
-    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph,
+    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
     previewText: (previewText) => patchUi({ previewText }), previewClose: () => patchUi({ preview: false }),
     marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, photo: () => openPictures([], current), guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
   });
@@ -1133,14 +1133,14 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
-        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={(gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); }} project={shown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
+        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? body : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
             head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}>{body}</AreaShell>}</div></main>
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? shown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} />}
         </div>
         {ui.help && <HelpPanel key={`${tab.type}${panelsOn.inspector}`} phone={phone} project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}

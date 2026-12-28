@@ -7,7 +7,7 @@ import { useT } from '../fontlab/i18n';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { inkDraft } from './inkDraft';
-import { EFFECTS, anyEffect, cleanEffects, effectView, keepEffects, needsShapes, setEffects } from '../fontlab/engine/layerEffects';
+import { EFFECTS, anyEffect, cleanEffects, effectLists, effectView, keepEffects, knowEffects, needsShapes, setEffects } from '../fontlab/engine/layerEffects';
 import NumberField from './NumberField';
 
 const HINTS = { weight: 'Units added on every side; to the left takes away', round: 'How far every corner is rounded, in units', slant: 'Degrees, to the right; to the left leans back' };
@@ -31,8 +31,18 @@ const LayerEffects = ({ g, layer, change, onClose, onNewPoints }) => {
     const got = anyEffect(next) ? shapes.run('effects', { contours: q.view.plain, fx: next, same: q.view.same }, { key: 'effects' }) : Promise.resolve(q.view.plain);
     got.then((made) => { q.busy = false; q.made = next; if (q.next && made.length) draft.show(q.view.of(made)); look(); }, () => { q.busy = false; q.made = next; look(); });
   };
+  const waits = useRef(null); // let go, and the worker still at it: { now } does it at once
   const slide = (key, v) => { if (layer.lock) { toast(t('This layer is locked.'), { id: 'layer-closed' }); return; } const q = now.current; if (!q.next) { q.view = effectView(g, layer.id); q.made = null; } q.next = { ...(q.next || fx), [key]: v }; setHand(q.next); look(); };
-  const letGo = () => { const q = now.current; const { next } = q; if (!next) return; q.next = null; q.view = null; draft.back(); put(next, t('Effects of a layer')); setHand(null); }; // (both before the screen is painted again)
+  // let go: the worker works out the outline of every master, then the letter is changed. Anything the hand does meanwhile has it changed first
+  const letGo = () => {
+    const q = now.current; const { next } = q; if (!next) return; q.next = null; q.view = null;
+    const stops = ['pointerdown', 'keydown']; let done = false;
+    const finish = () => { if (done) return; done = true; waits.current = null; stops.forEach(n => window.removeEventListener(n, finish, true)); draft.back(); putNow.current(next, t('Effects of a layer')); setHand(null); }; // (both before the screen is painted again)
+    const lists = anyEffect(next) ? effectLists(g, layer.id) : []; if (!lists.length) { finish(); return; }
+    waits.current = finish; stops.forEach(n => window.addEventListener(n, finish, true)); const same = lists.length > 1;
+    Promise.all(lists.map(contours => shapes.run('effects', { contours, fx: next, same }, { key: 'effects' }).then(made => knowEffects(contours, next, same, made)))).then(finish, finish);
+  };
+  const putNow = useRef(put); useEffect(() => { putNow.current = put; }); useEffect(() => () => waits.current?.(), []);
   // (the browser says "change" when a slider is let go or a key moved it; React's onChange is every step of it)
   const box = useRef(null); const end = useRef(letGo); useEffect(() => { end.current = letGo; });
   useEffect(() => { const el = box.current; const on = (e) => { if (e.target.matches?.('[data-effect]')) end.current(); }; const says = ['change', 'pointerup', 'pointercancel', 'focusout']; says.forEach(n => el?.addEventListener(n, on)); return () => says.forEach(n => el?.removeEventListener(n, on)); }, []);
