@@ -86,7 +86,9 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
     const parts = gone() ? null : doc.getElementById('by-parts');
     if (parts) {
       const most = Math.max(0, ...[...doc.querySelectorAll('.chars')].map(e => e.childElementCount));
-      for (let n = 1; n <= most; n += CELLS) { parts.textContent = `.chars > :nth-child(n+${n}) { display: none }`; fitFrame(); await afterPaint(); if (gone()) return; }
+      const parted = doc.querySelectorAll('section').length;
+      for (let k = 1; k <= parted; k++) { parts.textContent = `section:nth-of-type(n+${k + 1}), .chars > * { display: none }`; fitFrame(); await afterPaint(); if (gone()) return; }
+      for (let n = CELLS + 1; n <= most; n += CELLS) { parts.textContent = `.chars > :nth-child(n+${n}) { display: none }`; fitFrame(); await afterPaint(); if (gone()) return; }
       parts.remove();
     }
     if (gone()) return;

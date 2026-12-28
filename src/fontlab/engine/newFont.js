@@ -9,6 +9,7 @@ import { setOS2, setHead, setPost, setNames, setVerticalMetrics, setGlyphProps, 
 import { dottedCircle, notdefBox } from './shapes';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { FS } from './tables/os2';
+import { breath, breather } from './pieces';
 
 /** Starting metrics for a script (units per em of 1000; scaled for other sizes). */
 export const METRIC_PRESETS = {
@@ -71,7 +72,8 @@ export const createFont = async ({ family, style: typed = 'Regular', upm = 1000,
     glyphs.push(new opentype.Glyph({ name, unicode: cp, advanceWidth: mark ? 0 : space ? Math.round(upm * 0.25) : widthOf(cp), path: new opentype.Path() }));
   });
   const font = new opentype.Font({ familyName: family, styleName: style, unitsPerEm: upm, ascender: m.ascender, descender: m.descender, glyphs });
-  let p = await openProject(font.toArrayBuffer(), { parseCff });
+  await breath(); const bytes = font.toArrayBuffer(); await breath();
+  let p = await openProject(bytes, { parseCff, pause: breather() });
 
   // Windows clips at its own lines: start them a little outside the ascender and descender
   m.winAscent ??= Math.round(Math.max(m.ascender, (m.headline || 0) + 300 * k) + 50 * k);
