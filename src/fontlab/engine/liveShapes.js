@@ -11,7 +11,8 @@
 //   thickness   how thick a ring is
 //   turn        degrees, anticlockwise, about the middle of the box
 //   sides       corners of a polygon, tips of a star
-//   inner       how far in a star's inner corners lie, as a share of the way out (0…1)
+//   inner       how far in a star's inner corners lie, as a share of the way out (0…1); of an arrow and a cross: how
+//               thick the shaft or the arms are, as a share of the height or of the shorter side
 //
 // Also here: what a shape should snap to. The stem widths the font already uses (`stemsUsed`), and how far a round
 // shape goes past a line it stands on (`overshootFor`, `snapShape`).
@@ -24,7 +25,9 @@ const CIRCLE = 0.5523;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
 
-export const SHAPE_KINDS = ['rect', 'ellipse', 'ring', 'polygon', 'star'];
+export const SHAPE_KINDS = ['rect', 'ellipse', 'ring', 'polygon', 'star', 'half', 'drop', 'arrow', 'cross'];
+/** The shapes drawn from corner to corner of their box with the Polygon tool. */
+export const BOXED = ['half', 'drop', 'arrow', 'cross'];
 
 /** A recipe with every number it needs, each within what the shape can take (a box drawn backwards is turned round). */
 export const shapeRecipe = (given = {}) => {
@@ -32,11 +35,12 @@ export const shapeRecipe = (given = {}) => {
   let x = num(given.x, 0); let y = num(given.y, 0); let w = num(given.w, 100); let h = num(given.h, 100);
   if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
   const least = Math.min(w, h); const out = { kind, x, y, w, h };
-  if (kind === 'rect' || kind === 'polygon' || kind === 'star') out.r = clamp(num(given.r, 0), 0, least / 2);
-  if (kind === 'rect' || kind === 'ellipse' || kind === 'ring') out.tension = clamp(num(given.tension, CIRCLE), 0.3, 1);
+  if (['rect', 'polygon', 'star', 'arrow', 'cross'].includes(kind)) out.r = clamp(num(given.r, 0), 0, least / 2);
+  if (['rect', 'ellipse', 'ring', 'half'].includes(kind)) out.tension = clamp(num(given.tension, CIRCLE), 0.3, 1);
   if (kind === 'ring') out.thickness = clamp(num(given.thickness, least / 5), Math.min(1, least / 4), Math.max(Math.min(1, least / 4), least / 2 - 1));
   if (kind === 'polygon' || kind === 'star') out.sides = clamp(Math.round(num(given.sides, kind === 'star' ? 5 : 6)), 3, 64);
   if (kind === 'star') out.inner = clamp(num(given.inner, 0.5), 0.05, 0.95);
+  if (kind === 'arrow' || kind === 'cross') out.inner = clamp(num(given.inner, 0.3), 0.05, 0.95);
   out.turn = ((num(given.turn, 0) % 360) + 360) % 360;
   return out;
 };
@@ -50,6 +54,23 @@ const ellipse = (cx, cy, rx, ry, t) => {
     P(cx, cy - ry), C(cx - rx * t, cy - ry), C(cx - rx, cy - ry * t),
     P(cx - rx, cy), C(cx - rx, cy + ry * t), C(cx - rx * t, cy + ry),
   ];
+};
+/** The upper half of an ellipse, on its flat side. */
+const halfRound = (s) => {
+  const t = s.tension; const cx = s.x + s.w / 2; const rx = s.w / 2; const top = s.y + s.h; const C = (x, y) => ({ x, y, on: false, cubic: true });
+  return [{ x: s.x, y: s.y, on: true }, C(s.x, s.y + s.h * t), C(cx - rx * t, top), { x: cx, y: top, on: true, smooth: true }, C(cx + rx * t, top), C(s.x + s.w, s.y + s.h * t), { x: s.x + s.w, y: s.y, on: true }];
+};
+/** A drop with its tip at the top and its round end below. */
+const drop = (s) => {
+  const cx = s.x + s.w / 2; const rx = s.w / 2; const ry = Math.min(rx, s.h * 0.45); const mid = s.y + ry; const up = s.h - ry; const t = CIRCLE; const C = (x, y) => ({ x, y, on: false, cubic: true }); const P = (x, y) => ({ x, y, on: true, smooth: true });
+  return [{ x: cx, y: s.y + s.h, on: true }, C(cx + rx * 0.2, s.y + s.h - up * 0.4), C(s.x + s.w, mid + up * 0.42), P(s.x + s.w, mid), C(s.x + s.w, mid - ry * t), C(cx + rx * t, s.y), P(cx, s.y), C(cx - rx * t, s.y), C(s.x, mid - ry * t), P(s.x, mid), C(s.x, mid + up * 0.42), C(cx - rx * 0.2, s.y + s.h - up * 0.4)];
+};
+/** The corners of an arrow to the right, and of an upright cross: clockwise. */
+const boxedCorners = (s) => {
+  const cx = s.x + s.w / 2; const cy = s.y + s.h / 2; const x1 = s.x + s.w; const y1 = s.y + s.h; const at = ([x, y]) => ({ x, y });
+  if (s.kind === 'arrow') { const k = (s.h * s.inner) / 2; const hx = x1 - Math.min(s.w, s.h) * 0.6; return [[s.x, cy - k], [s.x, cy + k], [hx, cy + k], [hx, y1], [x1, cy], [hx, s.y], [hx, cy - k]].map(at); }
+  const k = (Math.min(s.w, s.h) * s.inner) / 2;
+  return [[cx - k, s.y], [cx - k, cy - k], [s.x, cy - k], [s.x, cy + k], [cx - k, cy + k], [cx - k, y1], [cx + k, y1], [cx + k, cy + k], [x1, cy + k], [x1, cy - k], [cx + k, cy - k], [cx + k, s.y]].map(at);
 };
 /** The same contour run the other way, begun at the same point. */
 const backwards = (c) => [c[0], ...c.slice(1).reverse()];
@@ -81,9 +102,11 @@ export const shapeContours = (recipe, { round = true, extremes = true } = {}) =>
   const s = shapeRecipe(recipe); const cx = s.x + s.w / 2; const cy = s.y + s.h / 2; let made;
   if (s.w <= 0 || s.h <= 0) return [];
   if (s.kind === 'ellipse') made = [ellipse(cx, cy, s.w / 2, s.h / 2, s.tension)];
+  else if (s.kind === 'half') made = [halfRound(s)];
+  else if (s.kind === 'drop') made = [drop(s)];
   else if (s.kind === 'ring') made = [ellipse(cx, cy, s.w / 2, s.h / 2, s.tension), backwards(ellipse(cx, cy, s.w / 2 - s.thickness, s.h / 2 - s.thickness, s.tension))];
   else {
-    const pts = s.kind === 'rect' ? [{ x: s.x, y: s.y }, { x: s.x, y: s.y + s.h }, { x: s.x + s.w, y: s.y + s.h }, { x: s.x + s.w, y: s.y }] : cornersOf(s);
+    const pts = s.kind === 'rect' ? [{ x: s.x, y: s.y }, { x: s.x, y: s.y + s.h }, { x: s.x + s.w, y: s.y + s.h }, { x: s.x + s.w, y: s.y }] : BOXED.includes(s.kind) ? boxedCorners(s) : cornersOf(s);
     made = [s.r > 0 ? rapidRound(pts, { radius: s.r, tension: s.kind === 'rect' ? s.tension : null, round: false }) : pts.map(p => ({ x: p.x, y: p.y, on: true }))];
   }
   const c = { x: cx, y: cy };
@@ -132,6 +155,8 @@ export const shapeHandles = (recipe, { reach = 0 } = {}) => {
   if (s.kind === 'rect') out.push({ id: 'radius', x: s.x + s.r, y: top });
   if (s.kind === 'polygon' || s.kind === 'star') out.push({ id: 'radius', x: c.x, y: top - s.r });
   if (s.kind === 'ring') out.push({ id: 'thickness', x: c.x, y: top - s.thickness });
+  if (s.kind === 'arrow') out.push({ id: 'inner', x: s.x, y: c.y + (s.h * s.inner) / 2 });
+  if (s.kind === 'cross') out.push({ id: 'inner', x: c.x + (Math.min(s.w, s.h) * s.inner) / 2, y: s.y });
   if (s.kind === 'star') { const a = Math.PI / 2 - Math.PI / s.sides; out.push({ id: 'inner', x: c.x + (s.w / 2) * s.inner * Math.cos(a), y: c.y + (s.h / 2) * s.inner * Math.sin(a) }); }
   if (reach > 0) out.push({ id: 'turn', x: c.x, y: top + reach });
   return out.map(p => turned(p, c, s.turn));
@@ -144,6 +169,8 @@ export const moveShapeHandle = (recipe, id, to, { square = false, step = 0 } = {
   const s = shapeRecipe(recipe); const c = middle(s); const p = turned(to, c, -s.turn); const least = Math.min(s.w, s.h);
   if (id === 'radius') return shapeRecipe({ ...s, r: s.kind === 'rect' ? p.x - s.x : s.y + s.h - p.y });
   if (id === 'thickness') return shapeRecipe({ ...s, thickness: clamp(s.y + s.h - p.y, 1, Math.max(1, least / 2 - 1)) });
+  if (id === 'inner' && s.kind === 'arrow') return shapeRecipe({ ...s, inner: (Math.abs(p.y - c.y) * 2) / s.h });
+  if (id === 'inner' && s.kind === 'cross') return shapeRecipe({ ...s, inner: (Math.abs(p.x - c.x) * 2) / least });
   if (id === 'inner') return shapeRecipe({ ...s, inner: Math.hypot((p.x - c.x) / (s.w / 2 || 1), (p.y - c.y) / (s.h / 2 || 1)) });
   if (id === 'turn') { const a = (Math.atan2(to.y - c.y, to.x - c.x) * 180) / Math.PI - 90; return shapeRecipe({ ...s, turn: step > 0 ? Math.round(a / step) * step : a }); }
   if (id !== 'size') return s;

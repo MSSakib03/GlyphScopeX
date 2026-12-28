@@ -18,7 +18,10 @@ import { ERASER_MODES, TOOLS, eraserMode, radioKeys } from './tools';
 import RubOptions from './RubOptions';
 import { rubShows } from './rubAway';
 import { PEN_MODES } from './easyPenTool';
-import { SHAPE_BOOLS } from './shapeLive';
+import { FORMS, SHAPE_BOOLS, formOf, squareness, squarerOf } from './shapeLive';
+import { MoreGroups, Pick } from './ToolMore';
+import { toolMore } from './toolParts';
+import { aboutOf } from '../fontlab/engine/toolMore';
 import { chosenOpacity, pictureShown } from './imageLayer';
 import { widthSpan } from './strokeWidth';
 import { penScript } from './brushList';
@@ -122,7 +125,7 @@ AidStrip.displayName = 'AidStrip';
 /**
  * @param onEdit (fn: contours → contours | null, label, { pathOps? }) → void   edits the current glyph
  */
-const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, layer = null, onSketch = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, leftHand = false, room = 800, readings = {}, docked = false, rowWide = 1000, rowSlot = null, toolSlot = null, onToolPanel = null }) => {
+const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPointSel, onEdit, picture = null, onPicture = () => {}, display, onDisplay, onPlaceImage, onTrace, tracing, stem, onTool, pen, pencil, eraser = null, lastLine = null, layer = null, onSketch = null, shape, rapid, strokes, onBottom, phone = false, low = false, aids, onAids, axis, middle, onAxis, rulers, onUsual, onAgain, canAgain, onWays = null, leftHand = false, room = 800, readings = {}, docked = false, rowWide = 1000, rowSlot = null, toolSlot = null, onToolPanel = null, extras = {} }) => {
   const t = useT();
   // the bar has as many rows as it needs: what floats under it is told where it ends
   const barRef = useRef(null); const toDisplay = useRef(onDisplay); useEffect(() => { toDisplay.current = onDisplay; });
@@ -154,6 +157,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   // what else only a held key would do
   const tick = (key, label, title) => <label data-tick={key} className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={title}><input type="checkbox" checked={!!tab[key]} onChange={(e) => setTab({ [key]: e.target.checked })} className="accent-brand-600" />{label}</label>;
   const fromMiddle = tick('fromMiddle', t('From the centre'), t('The drag begins at the middle of the shape, as with Alt held')); const smoothRapid = tick('rapidSmooth', t('Smooth points'), t('A click sets a smooth point, as with Alt held; Alt then sets a corner'));
+  const squarer = (v, onChange) => <BarSlider data-squarer fat={fat || oneRow} label={t('Squarer')} name={t('Squarer round sides')} title={t('0: round as a circle. Higher: the round sides come nearer to the corners, as in a square letter')} min={0} max={100} value={v} says={v ? String(v) : t('Off')} onChange={onChange} />;
+  const rapidRadius = <Num label={t('Corner radius')} value={tab.rapidRadius || 0} min={0} max={1000} onChange={v => setTab({ rapidRadius: v })} title={t('The corners between straight sides are rounded when the shape is closed')} />;
   // a sketch to draw into, and back: nothing of it goes into the font
   const intoSketch = onSketch && <label data-into-sketch className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('What you draw goes into a sketch layer: to look at and draw over, never in the font')}><input type="checkbox" checked={layer?.kind === 'sketch'} onChange={onSketch} className="accent-brand-600" />{t('Sketch')}</label>;
   const setBrushOpen = (v) => { if (docked) { onToolPanel?.(v === 'settings' ? 'nib' : 'brush'); return; } openBrush(v); setAidsOpen(false); setSheetFor(null); };
@@ -165,7 +170,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   if (!g) return null;
   const set = (patch) => setTab(patch);
   const { brush, size } = brushOf(tab, project.upm); const { most } = widthRange(project.upm);
-  const origin = tab.origin || 'bl';
+  // (the Rotate and the Scale tool keep a place of their own: the numbers and the drag go about the same one)
+  const turns = tool === 'rotate' || tool === 'scale'; const origin = turns ? aboutOf(tab) : tab.origin || 'bl'; const setOrigin = (v) => setTab(turns ? { turnAt: v } : { origin: v });
   const sel = pointSel.size ? pointSel : null;
   const box = sel ? boundsOfKeys(contours, sel) : null;
   const picked = sel ? pickedContours(sel) : [];
@@ -225,6 +231,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const aidGroups = show && aids && rulers ? <AidsParts panels tool={tool} aids={aids} onAids={onAids} axis={axis} middle={middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay} onRulerTool={() => onTool('ruler')} onUsual={onUsual} onAgain={onAgain} canAgain={canAgain} /> : null;
   const check = (on, onChange, label, title, data = {}) => <label {...data} title={title} className="flex items-start gap-2 text-[11px] leading-snug text-gray-700 dark:text-gray-200"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-px accent-brand-600" /><span>{label}</span></label>;
   const evenNeat = aids && <>{check(!!aids.even, even => onAids({ even }), t('Keep curves even'), t('After each change by hand the curve bends alike on both sides of a smooth point'), { 'data-aid-even': '' })}{check(!!aids.neat, neat => onAids({ neat }), t('Keep the outline tidy'), t('After each change by hand needless points and tiny stretches go, and extremes get points; one Undo takes back both'), { 'data-aid-neat': '' })}</>;
+  // the settings of the smaller tools (ToolMore.jsx): some in the row, the rest in the Tool tab, or in the sheet of a phone
+  const extra = toolMore({ tool, tab, set, t, more: extras, narrow: oneRow, sheet: all, fat: fat || oneRow, chosen: !!box, where: <div className="flex items-center gap-3"><OriginPicker value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The place marked on the canvas stays where it is.')}</span></div> });
+  const extraGroups = extra?.groups.length ? <MoreGroups list={extra.groups} panels={docked} wrap={docked ? wrap : null} /> : null; const under = !docked && extraGroups;
   if (['select', 'points', 'rotate', 'scale'].includes(tool) && onePoint && onePoint.p.on) {
     left = (
       <>
@@ -271,7 +280,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={SquaresSubtract} label="Cut the front shape out (subtract)" disabled={picked.length < 2} onClick={() => pathfinder('difference', t('Cut a shape out'))} className="w-7 h-7" size={15} />
         <IconBtn icon={SquaresIntersect} label="Keep where they overlap (intersect)" disabled={picked.length < 2} onClick={() => pathfinder('intersect', t('Kept the overlap'))} className="w-7 h-7" size={15} />
         <IconBtn icon={SquaresExclude} label="Keep where they don’t overlap (exclude)" disabled={picked.length < 2} onClick={() => pathfinder('xor', t('Kept what doesn’t overlap'))} className="w-7 h-7" size={15} />
-        {all && <OriginPicker value={origin} onChange={(v) => set({ origin: v })} />}
+        {turns && <><Sep />{extra?.row}{under}</>}
+        {all && <OriginPicker value={origin} onChange={setOrigin} />}
       </>
     );
     if (docked) main = <>
@@ -288,7 +298,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} /></>}
       </>;
     if (show) groups = <>
-      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker value={origin} onChange={(v) => set({ origin: v })} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
+      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
         {tight && <div className="mt-2">{wrap(<><IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-8 h-8" size={15} /><IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-8 h-8" size={15} /></>)}</div>}</Panel>
       <Panel id="tool-align" title="Align">{wrap(<>
         <IconBtn icon={AlignHorizontalJustifyStart} label="Align left" onClick={() => align('left')} className="w-7 h-7" size={15} />
@@ -308,6 +318,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={SquaresIntersect} label="Keep where they overlap (intersect)" disabled={picked.length < 2} onClick={() => pathfinder('intersect', t('Kept the overlap'))} className="w-7 h-7" size={15} />
         <IconBtn icon={SquaresExclude} label="Keep where they don’t overlap (exclude)" disabled={picked.length < 2} onClick={() => pathfinder('xor', t('Kept what doesn’t overlap'))} className="w-7 h-7" size={15} />
       </>)}</Panel>
+      {turns && extra?.row && <Panel id="tool-turn" title="Turn">{wrap(extra.row)}</Panel>}{turns && extraGroups}
       {tool === 'points' && evenNeat && <Panel id="tool-keep-so" title="After each change">{list(evenNeat)}</Panel>}
     </>;
   } else if (tool === 'stem') {
@@ -316,8 +327,10 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {stem?.pick ? <Num label={t('Thickness')} value={Math.round(stem.pick.width)} min={1} max={2000} onChange={stem.onWidth} /> : <Hint>{t('Click a stroke to change its thickness or move it.')}</Hint>}
         {stem?.pick && stem.usual.length > 0 && <><span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0">{t('Used in the font')}</span>{stem.usual.map(q => <button key={q.w} type="button" onClick={() => stem.onWidth(q.w)} title={t(q.n === 1 ? 'In 1 glyph' : 'In {n} glyphs', { n: q.n })} className={cn('h-6 px-2 rounded-full border text-[11px] tabular-nums shrink-0', Math.abs(q.w - stem.pick.width) < 0.6 ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{q.w}</button>)}</>}
         <label className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('The width of the letter follows, so the white beside it stays')}><input type="checkbox" checked={tab.stemKeep !== false} onChange={(e) => set({ stemKeep: e.target.checked })} className="accent-brand-600" />{t('Keep the space beside it')}</label>
+        {under}
       </>
     );
+    if (show) groups = extraGroups;
   } else if (tool === 'pen') {
     // the way of the pen stands first and stays in sight while a shape is drawn; what ends the shape stands by the shape itself (PenBits.jsx)
     left = (
@@ -330,7 +343,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     );
     if (show && !pen.drawing && pen.canGoOn) groups = <Panel id="tool-pen" title="The last shape"><TextBtn icon={Pencil} onClick={pen.onGoOn} className="-ml-2" title={t('Take up the last shape where the pen left it')}>{t('Go on with the last shape')}</TextBtn></Panel>;
   }
-  else if (tool === 'rapid') left = rapid?.points ? <Drawing more={smoothRapid} phone={phone} n={rapid.points} {...rapid} hint={phone ? 'Tap: corner · Tap the same point again: smooth' : 'Click: corner · Alt-click: smooth point'} /> : <>{smoothRapid}<Hint>{t(phone ? 'Tap corners; a second tap on a point makes it smooth.' : 'Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint></>;
+  else if (tool === 'rapid') left = rapid?.points ? <Drawing more={smoothRapid} phone={phone} n={rapid.points} {...rapid} hint={phone ? 'Tap: corner · Tap the same point again: smooth' : 'Click: corner · Alt-click: smooth point'} /> : <>{smoothRapid}{rapidRadius}<Hint>{t(phone ? 'Tap corners; a second tap on a point makes it smooth.' : 'Click corners, Alt-click smooth points; the curves are worked out for you.')}</Hint></>;
   else if (tool === 'ruler') { left = rulers && <RulerBar key={rulers.pick || 'none'} {...rulers} upm={project.upm} aids={aids} onAids={onAids} phone={oneRow} />; if (docked && rulers) main = <RulerBar key={`b${rulers.pick || 'none'}`} brief {...rulers} upm={project.upm} aids={aids} onAids={onAids} />; if (show && rulers?.pick) groups = <Panel id="tool-ruler" title="The ruler in hand">{wrap(<RulerBar key={`r${rulers.pick}`} rest {...rulers} upm={project.upm} aids={aids} onAids={onAids} />)}</Panel>; }
   else if (tool === 'pencil') {
     const line = tab.pencilWay === 'line';
@@ -456,15 +469,18 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   }
   else if ((tool === 'rect' || tool === 'ellipse' || tool === 'polygon') && shape?.picked) {
     // the shape in hand: its numbers, what it makes with the rest of the drawing, and the way out of being a shape
-    const it = shape.picked; const names = { rect: it.r ? 'Rounded rectangle' : 'Rectangle', ellipse: 'Ellipse', ring: 'Ring', polygon: 'Polygon', star: 'Star' };
+    const it = shape.picked; const names = { rect: it.r ? 'Rounded rectangle' : 'Rectangle', ellipse: 'Ellipse', ring: 'Ring', polygon: 'Polygon', star: 'Star', ...Object.fromEntries(FORMS.slice(1)) };
+    const thickOf = (it.kind === 'arrow' || it.kind === 'cross') && <Num label={t('Thick')} value={Math.round(it.inner * 100)} min={5} max={95} suffix="%" onChange={v => shape.onChange({ inner: v / 100 })} />; const roundOf = (['ellipse', 'ring', 'half'].includes(it.kind) || (it.kind === 'rect' && it.r > 0)) && squarer(squarerOf(it.tension), (v) => shape.onChange({ tension: squareness(v) })); const hasRadius = ['rect', 'polygon', 'star', 'arrow', 'cross'].includes(it.kind);
+    // (the next shape is chosen here too; the one in hand is let go then)
+    const nextForm = tool === 'polygon' && <Pick t={t} label="The shape that is drawn next" value={formOf({ form: it.kind })} options={FORMS} onChange={(v) => { set({ form: v }); shape.onLeave?.(); }} narrow />;
     const boolIcons = { union: SquaresUnite, difference: SquaresSubtract, intersect: SquaresIntersect };
     left = (
       <>
-        <span data-shape-name className="text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0">{t(names[it.kind] || 'Shape')}</span>
+        {nextForm}<span data-shape-name className={nextForm ? 'sr-only' : 'text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0'}>{t(names[it.kind] || 'Shape')}</span>
         <Num label={t('W')} value={Math.round(it.w)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
         <Num label={t('H')} value={Math.round(it.h)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
         {it.kind === 'ring' && <Num label={t('Thickness')} value={Math.round(it.thickness)} min={1} max={Math.max(1, Math.floor(Math.min(it.w, it.h) / 2) - 1)} onChange={v => shape.onChange({ thickness: v })} />}
-        {it.kind !== 'ellipse' && it.kind !== 'ring' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
+        {hasRadius && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}{thickOf}{roundOf}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
         <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
@@ -475,7 +491,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
       </>
     );
     if (docked) main = <>
-        <span data-shape-name className="text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0">{t(names[it.kind] || 'Shape')}</span>
+        {nextForm}<span data-shape-name className={nextForm ? 'sr-only' : 'text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0'}>{t(names[it.kind] || 'Shape')}</span>
         <Num label={t('W')} value={Math.round(it.w)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
         <Num label={t('H')} value={Math.round(it.h)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
         <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
@@ -483,9 +499,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className="sr-only">{t(label)}</span></TextBtn>)}
       </>;
     if (show) groups = <>
-      {it.kind !== 'ellipse' && <Panel id="tool-shape" title={names[it.kind] || 'Shape'}>{wrap(<>
+      {it.kind !== 'drop' && <Panel id="tool-shape" title={names[it.kind] || 'Shape'}>{wrap(<>
         {it.kind === 'ring' && <Num label={t('Thickness')} value={Math.round(it.thickness)} min={1} max={Math.max(1, Math.floor(Math.min(it.w, it.h) / 2) - 1)} onChange={v => shape.onChange({ thickness: v })} />}
-        {it.kind !== 'ellipse' && it.kind !== 'ring' && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}
+        {hasRadius && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}{thickOf}{roundOf}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
       </>)}</Panel>}
@@ -493,24 +509,27 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <TextBtn icon={Spline} data-shape-plain onClick={shape.onPlain} title={t('The shape becomes ordinary points; its numbers here go')}>{t('Make it plain points')}</TextBtn>
       </div></Panel>
     </>;
-  } else if (tool === 'rect') left = <>{fromMiddle}<Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} /><Hint>{t(shape?.live ? 'Drag a rectangle; Shift for a square, Alt from the centre. Click a shape to change it again.' : 'Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
+  } else if (tool === 'rect') left = <>{fromMiddle}<Num label={t('Corner radius')} value={tab.radius || 0} min={0} max={2000} onChange={v => set({ radius: v })} title={t('A radius larger than half the shape gives a pill')} />{(tab.radius || 0) > 0 && squarer(tab.squarer || 0, (v) => set({ squarer: v }))}<Hint>{t(shape?.live ? 'Drag a rectangle; Shift for a square, Alt from the centre. Click a shape to change it again.' : 'Drag a rectangle; Shift for a square, Alt from the centre.')}</Hint></>;
   else if (tool === 'ellipse') left = <>{fromMiddle}<label data-ring className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 shrink-0" title={t('An ellipse with its hole, as an o has')}><input type="checkbox" checked={!!tab.ring} onChange={(e) => set({ ring: e.target.checked })} className="accent-brand-600" />{t('Ring')}</label>
-    {tab.ring && <Num label={t('Thickness')} value={shape?.ringWide} min={1} max={2000} title={t('A tenth more than the usual stem, unless you set it: a round side as thick as a stem looks thinner')} onChange={v => set({ ringWide: v })} />}<Hint>{t(shape?.live ? 'Drag an ellipse; Shift for a circle, Alt from the centre. Click a shape to change it again.' : 'Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint></>;
+    {tab.ring && <Num label={t('Thickness')} value={shape?.ringWide} min={1} max={2000} title={t('A tenth more than the usual stem, unless you set it: a round side as thick as a stem looks thinner')} onChange={v => set({ ringWide: v })} />}{squarer(tab.squarer || 0, (v) => set({ squarer: v }))}<Hint>{t(shape?.live ? 'Drag an ellipse; Shift for a circle, Alt from the centre. Click a shape to change it again.' : 'Drag an ellipse; Shift for a circle, Alt from the centre.')}</Hint></>;
   else if (tool === 'polygon') {
-    left = (
+    const form = formOf(tab); const forms = <Pick t={t} label="The shape that is drawn" value={form} options={FORMS} onChange={(v) => set({ form: v })} narrow={oneRow && !all} wraps={oneRow} />;
+    if (form !== 'polygon') left = <>{forms}{(form === 'arrow' || form === 'cross') && <><Num label={t('Thick')} value={tab.formThick || 30} min={5} max={95} suffix="%" onChange={v => set({ formThick: v })} title={t(form === 'arrow' ? 'The shaft, as a part of the height' : 'The arms, as a part of the shorter side')} /><Num label={t('Corner radius')} value={tab.polyRadius || 0} min={0} max={2000} onChange={v => set({ polyRadius: v })} /></>}{form === 'half' && squarer(tab.squarer || 0, (v) => set({ squarer: v }))}{fromMiddle}<Hint>{t(FORMS.find(f => f[0] === form)[2])}</Hint></>;
+    else left = (
       <>
+        {forms}
         <Num label={t('Sides')} value={tab.sides || 6} min={3} max={64} onChange={v => set({ sides: v })} />
         <Num label={t('Star')} value={tab.star || 0} min={0} max={95} suffix="%" title={t('Inner points, as a part of the size (0 for a polygon)')} onChange={v => set({ star: v })} />
         <Num label={t('Corner radius')} value={tab.polyRadius || 0} min={0} max={2000} onChange={v => set({ polyRadius: v })} />
         <Hint>{t(shape?.live ? 'Drag from the centre; Shift keeps it upright. Click a shape to change it again.' : 'Drag from the centre; Shift keeps it upright.')}</Hint>
       </>
     );
-  } else if (tool === 'knife') left = <Hint>{t('Drag a line across the outline to cut it; Shift for 45° steps.')}</Hint>;
-  else if (tool === 'measure') left = <Hint>{t('Drag across stems to measure them.')}</Hint>;
-  else if (tool === 'warp') left = <Hint>{t('Drag the mesh nodes; select points first to bend only them')}</Hint>;
-  else if (tool === 'rotate') left = <Hint>{t('Select points, then drag around their centre to turn them; Shift for 15° steps.')}</Hint>;
-  else if (tool === 'scale') left = <>{keepPen}<IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-7 h-7" size={14} /><Hint>{t(tab.lockRatio === false ? 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift keeps its proportions.' : 'Nothing is selected: a drag away from the centre sizes the whole letter. Shift lets width and height go their own ways.')}</Hint></>;
-  else if (tool === 'anchor') left = <Hint>{t('Click to add an anchor (a place for marks); drag one to move it.')}</Hint>;
+  } else if (tool === 'knife') { left = <>{extra.row}{under}<Hint>{t('Drag a line across the outline to cut it; Shift for 45° steps.')}</Hint></>; if (show) groups = extraGroups; }
+  else if (tool === 'measure') { left = <>{extra.row}{under}<Hint>{t('Drag across stems to measure them.')}</Hint></>; if (show) groups = extraGroups; }
+  else if (tool === 'warp') { left = <>{extra.row}{under}<Hint>{t('Drag the mesh nodes; select points first to bend only them')}</Hint></>; if (show) groups = extraGroups; }
+  else if (tool === 'rotate') { left = <>{extra.row}{under}<Hint>{t('Drag around the marked place to turn the letter, or what you chose; Shift for 15° steps.')}</Hint></>; if (show) groups = extraGroups; }
+  else if (tool === 'scale') { left = <>{keepPen}<IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-7 h-7" size={14} /><Hint>{t(tab.lockRatio === false ? 'Nothing is selected: a drag away from the marked place sizes the whole letter. Shift keeps its proportions.' : 'Nothing is selected: a drag away from the marked place sizes the whole letter. Shift lets width and height go their own ways.')}</Hint>{under}</>; if (show) groups = extraGroups; }
+  else if (tool === 'anchor') left = <>{extra.row}<Hint>{t('Click to add an anchor (a place for marks); drag one to move it.')}</Hint></>;
   else if (tool === 'image' || (img && !sel)) {
     left = img ? (
       <>

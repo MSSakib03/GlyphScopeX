@@ -77,7 +77,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *   guide    { x, y } in units, either may be null; nx, ny: the names of the lines, said beside the pointer (`at`, in units)
  *   mark     { x, y, on } in units: the end of a stroke that can be gone on with (`on`: the pointer is near enough)
  *   dots     [{ x, y }] in units: corners the hand planted by resting
- *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
+ *   line     { a, b, knife: boolean, hits?: [{ x, y }], beside?: [{ a, b }], gap?: number } in units; `beside`: every cut the knife makes, `gap`: how much ink goes along each
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
@@ -152,9 +152,10 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       g.fillStyle = c.pick; g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 1; g.strokeStyle = c.pick; g.lineWidth = 1; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
     }
     if (S.line && S.place) {
-      const a = [X(S.line.a.x), Y(S.line.a.y)]; const e = [X(S.line.b.x), Y(S.line.b.y)];
-      g.strokeStyle = S.line.knife ? c.eraser : c.guide; g.lineWidth = 1.5; g.setLineDash(S.line.knife ? [6, 3] : []); g.beginPath(); g.moveTo(...a); g.lineTo(...e); g.stroke(); g.setLineDash([]);
-      overBox = grow(grow(overBox, ...a, 2), ...e, 2);
+      g.strokeStyle = S.line.knife ? c.eraser : c.guide; const cuts = (S.line.beside || [S.line]).map(l => [[X(l.a.x), Y(l.a.y)], [X(l.b.x), Y(l.b.y)]]); const wide = S.line.gap ? Math.abs(X(S.line.gap) - X(0)) : 0;
+      if (wide) { g.globalAlpha = 0.25; g.lineWidth = wide; g.beginPath(); cuts.forEach(([p, q]) => { g.moveTo(...p); g.lineTo(...q); }); g.stroke(); g.globalAlpha = 1; }
+      g.lineWidth = 1.5; g.setLineDash(S.line.knife ? [6, 3] : []); g.beginPath(); cuts.forEach(([p, q]) => { g.moveTo(...p); g.lineTo(...q); }); g.stroke(); g.setLineDash([]);
+      cuts.forEach(([p, q]) => { overBox = grow(grow(overBox, ...p, 2 + wide), ...q, 2 + wide); });
       (S.line.hits || []).forEach((q) => { const x = X(q.x); const y = Y(q.y); g.fillStyle = c.guide; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); overBox = grow(overBox, x, y, 5); });
     }
     if (S.dots?.length && S.place && S.stroke) S.dots.forEach((q) => { const x = X(q.x); const y = Y(q.y); g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fillStyle = CORNER; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke(); overBox = grow(overBox, x, y, 8); });
