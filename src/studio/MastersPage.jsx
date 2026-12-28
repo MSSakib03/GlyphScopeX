@@ -21,6 +21,7 @@ import { openProject, familyName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
+import { breath } from '../fontlab/engine/pieces';
 
 const parseCff = (b) => opentype.parse(b);
 const AXES = Object.entries(AXIS_NAMES);
@@ -110,7 +111,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     try {
       // a few at a time, so that the page goes on (many conjuncts take a few seconds)
       let done = project; let from = performance.now();
-      for (let i = 0; i < list.length; i++) { done = one(done, list[i]); if (performance.now() - from > 60) { say(i + 1); await new Promise((ok) => { setTimeout(ok); }); if (!live.current) { toast.dismiss(id); return; } from = performance.now(); } }
+      for (let i = 0; i < list.length; i++) { done = one(done, list[i]); if (performance.now() - from > 12) { say(i + 1); await breath(); if (!live.current) { toast.dismiss(id); return; } from = performance.now(); } }
       apply((p) => { if (p === project) return done; fixed = 0; made.length = 0; Object.keys(why).forEach(k => delete why[k]); return list.reduce(one, p); }, `Matched the points of ${m}`); // (changed meanwhile: from what it is now)
       setLeft(Object.keys(why).length ? { m, why } : null);
     } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id }); return; } finally { setBusy(false); }

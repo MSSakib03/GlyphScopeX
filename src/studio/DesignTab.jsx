@@ -14,6 +14,8 @@ import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
 import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
+import { breath, growing } from '../fontlab/engine/pieces';
+import { useWorked } from './useWorked';
 import PracticePage from './PracticePage';
 import DrawTwice from './DrawTwice';
 import CellsPage from './CellsPage';
@@ -44,10 +46,18 @@ import { designPages } from './areas';
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
+const styledOf = new WeakMap();
+/** A letter with a headline style, made once; null when it stays as drawn. */
+const styled = (g, band, id, a) => {
+  if (id === 'plain') return null; const by = styledOf.get(g.contours) || new Map(); styledOf.set(g.contours, by); const key = JSON.stringify([id, a, g.advance, band]);
+  if (!by.has(key)) { if (by.size > 40) by.clear(); let cs = null; try { cs = restyleHeadline(g.contours, g.advance, band, id, a); } catch { /* shown as drawn */ } by.set(key, cs); } return by.get(key);
+};
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
   const drawn = useMemo(() => drawnOf(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
-  const tiles = useMemo(() => (!ready || !band ? [] : HEADLINE_STYLES.map((s) => { const a = amounts[s.id] ?? s.amount?.[1]; return { ...s, items: some.map((g) => { let cs = null; if (s.id !== 'plain') try { cs = restyleHeadline(g.contours, g.advance, { ...band, upm: project.upm }, s.id, a); } catch { /* shown as drawn */ } return { advance: g.advance, contours: cs || g.contours }; }) }; })), [ready, band, some, amounts, project.upm]);
+  // the letters as they are drawn at once, then each style on them, a letter at a time
+  const [made] = useWorked(() => (ready && band ? growing(HEADLINE_STYLES.flatMap(s => some.map(g => [s, g])), ([s, g]) => styled(g, { ...band, upm: project.upm }, s.id, amounts[s.id] ?? s.amount?.[1])) : null), [ready, band, some, amounts, project.upm], { part: true });
+  const tiles = band ? HEADLINE_STYLES.map((s, k) => ({ ...s, items: some.map((g, i) => ({ advance: g.advance, contours: made?.[k * some.length + i] || g.contours })) })) : [];
   const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const go = async () => { // a few letters at a time, so that the page never stops
     setBusy(0); await new Promise(ok => setTimeout(ok, 30));
@@ -55,8 +65,8 @@ const Headline = ({ project, apply, ready, sample, family }) => {
       const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); const put = headlineMaker(project, { style, amount }); const glyphs = project.glyphs.slice(); const done = new Set();
       for (let i = 0, step = 4; i < ids.length;) {
         const from = Date.now(); const part = ids.slice(i, i + step); const got = put(part); got.forEach(([k, g]) => { glyphs[k] = g; done.add(k); }); i += part.length; placesAhead({ ...project, glyphs }, got.map(x => x[0]));
-        const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 20 ? 2 : took > 60 ? 0.5 : 1))));
-        setBusy(i / ids.length); await new Promise(ok => setTimeout(ok)); if (!live.current) return;
+        const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 6 ? 2 : took > 16 ? 0.5 : 1))));
+        setBusy(i / ids.length); await breath(); if (!live.current) return;
       }
       setBusy(1); await new Promise(ok => setTimeout(ok, 30)); if (!live.current) return;
       // letters changed meanwhile are done from what they are now
@@ -173,7 +183,7 @@ const LookOver = ({ project, apply, onOpen, gridNames, onShow }) => {
     setBusy(0);
     try {
       const rows = opticalCheck(project, { only: new Set(gids), parts: ['shape'] }).rows; let last = Date.now();
-      for (let i = 0; i < gids.length; i++) { rows.push(...opticalCheck(project, { only: new Set([gids[i]]), parts: ['strokes'] }).rows); if (Date.now() - last > 60) { setBusy(i / gids.length); await new Promise(r => setTimeout(r)); last = Date.now(); if (!live.current) return; } }
+      for (let i = 0; i < gids.length; i++) { rows.push(...opticalCheck(project, { only: new Set([gids[i]]), parts: ['strokes'] }).rows); if (Date.now() - last > 12) { setBusy(i / gids.length); await breath(); last = Date.now(); if (!live.current) return; } }
       setRes({ rows, at: project, n: gids.length });
     } catch (err) { toast.error(err.message, { id: 'design' }); } finally { if (live.current) setBusy(null); }
   };
