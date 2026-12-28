@@ -389,6 +389,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   } else if (tool === 'stroke') {
     const it = strokes?.picked; const smoothStep = project.upm * 0.006; const doing = tab.strokeDo === 'thick' || tab.strokeDo === 'thin' ? tab.strokeDo : 'bend';
     const what = <Choice label="What a drag on a stroke does" value={doing} onChange={v => set({ strokeDo: v })} options={[['bend', 'Bend', 'Drag a stroke to move it, a dot to bend it'], ['thick', 'Thicken', 'Rub along a stroke to make it thicker there. Hold Alt to make it thinner.'], ['thin', 'Thin', 'Rub along a stroke to make it thinner there. Hold Alt to make it thicker.']]} />;
+    const showWhat = it && strokes.handles && <div data-stroke-show className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('Show')}<Choice label="What stands on the stroke" value={tab.strokeShow || 'both'} onChange={v => set({ strokeShow: v })} options={[['both', 'Both'], ['dots', 'Dots', 'Only the dots that bend the stroke'], ['nib', 'Nib', 'Only the bars that make it thicker or thinner']]} /></div>;
+    const dotNibs = it && strokes.node && <div role="group" aria-label={t('The nib at this dot')} className="flex flex-wrap gap-1 -ml-2">{DOT_NIBS.map(([id, name, about]) => <TextBtn key={id} data-dot-nib={id} onClick={() => strokes.onDotNib(id)} title={t(about)}>{t(name)}</TextBtn>)}</div>;
     left = it ? (
       <>
         {what}
@@ -402,8 +404,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0 mr-1">{t('Ends')}</span>
           {TAPERS.map(p => <button key={p.id} type="button" data-taper={p.id} aria-pressed={taperOf(it.brush) === p.id} title={t(p.about)} onClick={() => strokes.onChange({ brush: taperedBrush(it.brush, p.id) })} className={cn('h-7 max-md:h-10 px-1.5 rounded-md text-[11px] font-medium shrink-0 whitespace-nowrap', taperOf(it.brush) === p.id ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>{t(p.name)}</button>)}
         </span>
+        {!docked && dotNibs}{!docked && showWhat}
         {strokes.handles && !strokes.node && tick('oneSide', t('One side'), t('A bar’s end moves its own side only, as with Alt held'))}
-        {strokes.node && <span data-stroke-node role="group" aria-label={t('At the chosen dot')} className="-order-1 flex items-center gap-1.5 shrink-0 pl-1.5 border-l border-gray-200 dark:border-gray-700"><span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">{t('At this dot')}</span>
+        {strokes.node && <span data-stroke-node role="group" aria-label={t('At the chosen dot')} className="-order-1 flex items-center gap-1.5 shrink-0 max-md:shrink max-md:min-w-0 max-md:flex-wrap pl-1.5 border-l border-gray-200 dark:border-gray-700"><span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">{t('At this dot')}</span>
           <Num label={t('Width')} value={strokes.node.size} min={1} max={most} onChange={v => strokes.onNode({ size: v })} />
           <Num label="∠" ariaLabel={t('Angle of the nib here')} title={t('Angle of the nib here')} suffix="°" value={strokes.node.angle} min={-180} max={360} onChange={v => strokes.onNode({ angle: v })} />
           <Num label={t('Nib thickness')} suffix="%" value={strokes.node.thinness * 100} min={2} max={100} onChange={v => strokes.onNode({ thinness: v / 100 })} /></span>}
@@ -426,9 +429,9 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
           <Num label="∠" ariaLabel={t('Angle of the nib here')} title={t('Angle of the nib here')} suffix="°" value={strokes.node.angle} min={-180} max={360} onChange={v => strokes.onNode({ angle: v })} />
           <Num label={t('Nib thickness')} suffix="%" value={strokes.node.thinness * 100} min={2} max={100} onChange={v => strokes.onNode({ thinness: v / 100 })} /></span> : <><BrushButtons brush={it.brush} shapeOf={shapeOf} open={null} onOpen={setBrushOpen} /><Num label={t('Width')} value={it.size} min={2} max={Math.max(most, it.size)} onChange={v => strokes.onChange({ size: v })} />{widthSpan(it).mixed && <span data-width-span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400 shrink-0" title={t('The stroke’s thinnest and thickest place: its width was set by hand along the line')}>{widthSpan(it).text}</span>}<WidthSlider fat={fat} value={it.size} upm={project.upm} name={t('Stroke width')} onChange={v => strokes.onChange({ size: v })} /></>}{bin}</>;
       if (show) groups = <>
-        {strokes.node && <Panel id="tool-dot" title="The nib at this dot"><div role="group" aria-label={t('The nib at this dot')} className="flex flex-wrap gap-1 -ml-2">{DOT_NIBS.map(([id, name, about]) => <TextBtn key={id} data-dot-nib={id} onClick={() => strokes.onDotNib(id)} title={t(about)}>{t(name)}</TextBtn>)}</div></Panel>}
+        {strokes.node && <Panel id="tool-dot" title="The nib at this dot">{dotNibs}</Panel>}
         <Panel id="tool-stroke" title="This stroke">{list(<>
-        {strokes.handles && <div data-stroke-show className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">{t('Show')}<Choice label="What stands on the stroke" value={tab.strokeShow || 'both'} onChange={v => set({ strokeShow: v })} options={[['both', 'Both'], ['dots', 'Dots', 'Only the dots that bend the stroke'], ['nib', 'Nib', 'Only the bars that make it thicker or thinner']]} /></div>}
+        {showWhat}
         <label data-stroke-smooth className={cn(strokes.node && !oneRow && 'hidden' /* (a dot in hand: its own fields stand here, and the bar stays low) */, 'flex items-center gap-1.5 shrink-0 text-[11px] text-gray-500 dark:text-gray-400')} title={t('How much of the hand’s shake is taken out of this stroke. At 0 it is as the hand drew it, and you can always come back to that.')}>{t('Smooth')}
           <input type="range" min={0} max={20} value={Math.min(20, Math.round((it.steady || 0) / smoothStep))} onChange={(e) => strokes.onChange({ steady: Number(e.target.value) * smoothStep })} className="w-20 accent-brand-600" /></label>
         <span data-stroke-ends role="group" aria-label={t('Ends')} className="flex flex-wrap items-center">
