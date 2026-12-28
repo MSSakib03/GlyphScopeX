@@ -1,7 +1,7 @@
 // What a brush of the second engine has beside its nib, as plain changes of its record (brushSet.js): the shape of its two
 // ends, what pressure and pace do to it; a chance variation of it; a brush as a small file to give to somebody else.
 
-import { cleanBrush, isNewBrush } from '../fontlab/engine/brushes';
+import { cleanBrush, isNewBrush, paintStroke } from '../fontlab/engine/brushes';
 import { END_KINDS } from '../fontlab/engine/brushSet';
 
 /** The shapes of an end, in the order to show them: [kind, name]. */
@@ -38,3 +38,10 @@ export const brushFromFile = (text) => { try { const o = JSON.parse(text); if (o
 
 /** The places along a stroke the width graph shows, as shares of its length. */
 export const GRAPH_AT = [0, 0.25, 0.5, 0.75, 1];
+
+// an arch and a stem, as high as a small letter: what the points of a brush are counted on
+const TRIAL = Array.from({ length: 49 }, (_, i) => { const u = i / 48; return u < 0.5 ? { x: 0, y: 1 - 2 * u } : { x: 0.35 - 0.35 * Math.cos((u - 0.5) * 2 * Math.PI), y: 0.5 * Math.sin((u - 0.5) * 2 * Math.PI) }; });
+/** How many points a stroke of this brush gets, counted on a stroke as high as a small letter. PathKit must have loaded. */
+export const pointsOf = (brush, size, upm) => paintStroke(TRIAL.map(p => ({ x: p.x * upm * 0.5, y: p.y * upm * 0.5 })), size, brush, { tolerance: 1.5 }).reduce((n, c) => n + c.length, 0);
+/** From here on it is said: a plain brush makes some thirty. */
+export const MANY_POINTS = 70;
