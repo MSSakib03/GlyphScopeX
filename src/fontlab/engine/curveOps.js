@@ -8,6 +8,7 @@
 // lines cross: 0.55 is a circle's arc, 0.60–0.63 a grotesque's round, 0.70–0.77 squarish.
 
 import { angleBetween, at, crossing, cutAtExtremes, dist, extremesOf, farFrom, fitCubic, lerp, nearestT, piecesOf, sub, unit, wayAt } from './curveMath';
+import { pointedTops, roundTop } from './extremeFaults';
 import { contourFrom, deletePoint, setPointKind } from './penOps';
 
 export const TENSIONS = { circle: 0.5523, grotesque: 0.61, squarish: 0.74 };
@@ -170,13 +171,13 @@ export const tidy = (contour, { tolerance = 1.5, snap = 3, corner = 8, extremes 
   return { contour: made, before, after: made.filter(p => p.on).length, moved, removed, added, snapped };
 };
 
-const LABELS = { loop: 'Handle too long (loop)', kink: 'Kink', close: 'Points too close', extreme: 'Extreme missing', straight: 'Almost straight' };
-const ORDER = ['loop', 'kink', 'close', 'extreme', 'straight'];
+const LABELS = { loop: 'Handle too long (loop)', kink: 'Kink', close: 'Points too close', extreme: 'Extreme missing', straight: 'Almost straight', pointed: 'Pointed top' };
+const ORDER = ['loop', 'kink', 'close', 'extreme', 'straight', 'pointed'];
 /**
  * What is wrong with a contour's curves, the worst first, three at most:
  *   [{ kind, label, at: { x, y }, i, fix }]
  * `label` is for the user ("Kink", "Handle too long (loop)", "Points too close", "Extreme missing", "Almost
- * straight"), `at` where to show the tag, `i` the place in the contour it is about and `fix` the name of the function
+ * straight", "Pointed top"), `at` where to show the tag, `i` the place in the contour it is about and `fix` the name of the function
  * in FIXES that mends it: `fixProblem(contour, problem)`.
  */
 export const curveProblems = (contour, { closed = true, most = 3, upm = 1000 } = {}) => {
@@ -210,6 +211,7 @@ export const curveProblems = (contour, { closed = true, most = 3, upm = 1000 } =
     const h1 = s.line ? s.P[0] : s.P[2]; const h2 = t.P[1]; const offLine = Math.abs(lineFar(p, h1, h2));
     if (turn > 3 && offLine > 1.25 && (p.smooth || turn < 20)) add('kink', p, t.i, 'fixKink'); // (whole units alone bend a short handle by a degree or two)
   });
+  if (closed) pointedTops(contour).forEach(q => add('pointed', q, q.i, 'roundTop'));
   return found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).slice(0, most);
 };
 
@@ -228,6 +230,8 @@ export const FIXES = {
     const pieces = piecesOf(contour, closed); const next = pieces.flatMap(s => (i === null || s.i === i ? cutAtExtremes([s], 0.02, 0.5) : [s]));
     return next.length === pieces.length ? contour : contourFrom(contour, next, closed, round).contour;
   },
+  /** The extreme at `i`, where a round curve comes to a point, made round. */
+  roundTop: (contour, i) => roundTop(contour, i),
   /** The curve that begins at `i` made a straight line. */
   makeStraight: (contour, i, { closed = true, round = true } = {}) => {
     const [pieces, k] = piece(contour, i, closed); if (k < 0 || pieces[k].line) return contour;

@@ -25,6 +25,8 @@ import { ENDS, putEnds } from './stemEnds';
 import { chorded, squared } from './capEnds';
 import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
+import { modelled } from './modelLine';
+import { REST } from './inkPool';
 
 const r = Math.round;
 let seq = 0;
@@ -70,22 +72,23 @@ export const pieceNow = ({ item, dx, dy }) => {
 // --- strokes -----------------------------------------------------------------------------------------
 
 const one = (v) => Math.round(v * 10) / 10;
-/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner]. `corner` (1) only where the hand planted one (pauseCorners.js). */
+/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner]. `corner` (1) only where the hand planted one (pauseCorners.js); 2 on the first place: the line is steadied by its course (modelLine.js). */
 export const packLine = (pts, tol = 0.6) => {
   // pressure counts as a third direction, so a place where it changes is kept
   const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
   if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
   pts.forEach((p, i) => { if (p.corner === true) keep.add(i); });
+  pts.forEach((p, i) => { if (i && (p.t || 0) - (pts[i - 1].t || 0) > REST) { keep.add(i - 1); keep.add(i); } }); // (a rest of the hand: ink may pool there)
   const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
   // only what is unknown is left off the end: a pressure or turn of 0 is said
-  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
+  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : p.way === 2 ? 2 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
 };
-export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner ? { corner: true } : {}) }));
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner === 2 ? { way: 2 } : corner ? { corner: true } : {}) }));
 
 /** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. `exact`: a line made by a ruler or a true shape, kept to a tenth of a unit. */
 export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5, exact = false }) => {
-  const L = packLine(line, exact ? 0.1 : 0.4); const straight = line.length === 2;
+  const L = packLine(line.length > 2 ? modelled(line) : line, exact ? 0.1 : 0.4); const straight = line.length === 2;
   return { id: newId(), kind: 'stroke', line: L, ...(straight && raw?.length > 2 ? { raw: packLine(raw) } : {}), size: r(size), brush, ...(steadyBy ? { steady: one(steadyBy) } : {}), tol: one(tolerance) };
 };
 

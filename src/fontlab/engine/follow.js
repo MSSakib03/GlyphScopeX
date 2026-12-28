@@ -3,6 +3,8 @@
 // the drawing layers of every glyph whose outline is another one now.
 
 import { followLive } from './live';
+import { keepAsleep } from './asleep';
+import { followEffects } from './layerEffects';
 import { followConjuncts, linkAgain } from './conjunctBuilder';
 import { dress, drawnOf, followHeadline, followStyle } from './headStyle';
 import { followBuilt } from './families';
@@ -22,6 +24,8 @@ export const followAll = (prev, next) => {
   if (!prev || !next || next === prev || onlyRenamed(prev, next)) return next;
   // each step looks at what changed since it last ran, and one can give another more to do: a letter
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
+  next = followEffects(prev, next); // (a layer with lasting effects: what was drawn into it gets them too)
+  next = keepAsleep(prev, next); // (a stroke whose outline was changed by hand keeps what it was made from)
   next = followPen(prev, next); // (a master written with a thicker pen has the strokes of the main one)
   next = followHeld(prev, next); // (a side with a padlock keeps its white when the letter gets another shape)
   next = followBars(prev, next); // (a headline laid by the Studio reaches from edge to edge of its letter, whatever its width is now)
