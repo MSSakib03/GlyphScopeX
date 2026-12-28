@@ -8,11 +8,12 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { ENDS, findEnds, putEnds } from '../fontlab/engine/stemEnds';
 import { slidersOf } from '../fontlab/engine/partSliders';
-import { CORNERS, findCorners } from '../fontlab/engine/corners';
+import { CORNERS, findCorners, findCrotches } from '../fontlab/engine/corners';
 import { addPiece, changePieces, livePieces, partPiece, pieceNow, removePiece, setEnds } from '../fontlab/engine/live';
 import { commonStems } from '../fontlab/engine/stems';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { guidesOf } from '../fontlab/engine/writingGuides';
+import { cornerMarks, resizeCorner } from '../fontlab/engine/cornerMarks';
 import { Panel, IconBtn } from './ui';
 import NumberField from './NumberField';
 import { fieldCls } from './styles';
@@ -27,21 +28,25 @@ const preview = (id, shapeOf) => { try { const [[, i] = []] = findEnds([STEM]).f
 const endsOf = (g, widest) => findEnds(g.contours, { widest });
 
 const SQUARE = [P(20, 0), P(20, 80), P(100, 80), P(100, 0)];
-const cornerPreview = (id) => contoursToPath([putEnds(SQUARE, [{ i: 1, end: id, corner: true, unit: 40 }])]);
-/** One shape set at the corners of a letter, or of every letter: cut, rounded, scooped, a step, a spur, or a glyph of one's own. */
+const ANGLE = [P(0, -10), P(0, 100), P(45, 100), P(45, 35), P(110, 35), P(110, -10)]; // (an ink trap sits where two strokes meet)
+const cornerPreview = (id) => contoursToPath([id === 'trap' ? putEnds(ANGLE, [{ i: 3, end: id, corner: true, unit: 46 }]) : putEnds(SQUARE, [{ i: 1, end: id, corner: true, unit: 40 }])]);
+/** One shape set at the corners of a letter, or of every letter: cut, rounded, scooped, a step, a spur, an ink trap, or a glyph of one's own. */
 const Corners = ({ project, apply, current, pointSel, gridSel, onFontTab, widest, names }) => {
   const t = useT(); const g = project.glyphs[current]; const [kind, setKind] = useState('round'); const [size, setSize] = useState(100); const [own, setOwn] = useState(''); const unit = Math.max(4, Math.round(widest / 1.6 / 2));
-  const mine = (x) => { if (x.components?.length) return []; const live = new Set(livePieces(x).filter(q => q.item.kind !== 'ends').flatMap(q => q.idx)); return findCorners(x.contours, { least: unit * 0.6 }).filter(([c]) => !live.has(c)); }; /* (a stroke has the ends its brush gives it) */ const spots = onFontTab ? [] : mine(g); const picked = spots.filter(([c, i]) => pointSel.has(`${c}:${i}`)); const unknown = !!own.trim() && !names.has(own.trim());
+  const trap = !own.trim() && kind === 'trap'; const marks = onFontTab ? [] : cornerMarks(g);
+  const mine = (x) => { if (x.components?.length) return []; const live = new Set(livePieces(x).filter(q => q.item.kind !== 'ends').flatMap(q => q.idx)); return (trap ? findCrotches : findCorners)(x.contours, { least: unit * 0.6 }).filter(([c]) => !live.has(c)); }; /* (a stroke has the ends its brush gives it) */ const spots = onFontTab ? [] : mine(g); const picked = (!onFontTab && !trap && ['round', 'cut'].includes(kind) && !own.trim() ? [...spots, ...findCrotches(g.contours, { least: unit * 0.6 }).filter(([c, i]) => !spots.some(s => s[0] === c && s[1] === i) && !livePieces(g).some(q => q.item.kind !== 'ends' && q.idx.includes(c)))] : spots).filter(([c, i]) => pointSel.has(`${c}:${i}`)); /* (chosen by hand, a corner that turns inwards may be rounded too) */ const unknown = !!own.trim() && !names.has(own.trim());
   const how = { end: own.trim() ? `glyph:${own.trim()}` : kind, size, corner: true, unit }; const has = livePieces(g).filter(x => x.item.kind === 'ends' && x.item.ends.some(e => e.corner));
   const put = (list) => apply(p => setEnds(p, current, list, how), 'Set the corners');
   const putAll = () => { const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : [])); let n = 0; apply(p => gids.reduce((q, i) => { const list = mine(q.glyphs[i]); if (!list.length) return q; n++; return setEnds(q, i, list, how); }, p), 'Set the corners of every letter'); setTimeout(() => toast(n ? `${plural(n, 'glyph')} changed` : t('No corners were found.'), { id: 'ends' }), 0); };
-  const resize = (v) => { setSize(v); if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' && it.ends.some(e => e.corner) ? { ...it, ends: it.ends.map(e => (e.corner ? { ...e, size: v } : e)) } : it)), 'Changed the corners', { merge: true }); };
+  // the corners whose points are chosen, or else all of them, take the size
+  const chosen = marks.filter(m => m.points.some(k => pointSel.has(k)));
+  const resize = (v) => { setSize(v); if (chosen.length) apply(p => chosen.reduce((q, m) => resizeCorner(q, current, m.id, m.i, v), p), 'Changed the corners', { merge: true }); else if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' && it.ends.some(e => e.corner) ? { ...it, ends: it.ends.map(e => (e.corner ? { ...e, size: v } : e)) } : it)), 'Changed the corners', { merge: true }); };
   const off = () => apply(p => has.reduce((q, x) => { const it = livePieces(q.glyphs[current]).find(y => y.item.id === x.item.id); return it ? setEnds(q, current, it.item.ends.filter(e => e.corner).map(e => [it.idx[0], e.i, true]), { end: null }) : q; }, p), 'Took the corners off');
   const tall = `${btn} [@media(pointer:coarse)]:min-h-10 max-md:min-h-10`;
   return (
     <div className="mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2" data-corners>
       <p className="text-[11px] font-medium text-gray-700 dark:text-gray-200">{t('Corners')}</p>
-      <div className="grid grid-cols-5 gap-1">{CORNERS.map(c => <button key={c.id} type="button" title={t(c.name)} aria-label={t(c.name)} aria-pressed={!own && kind === c.id} onClick={() => { setKind(c.id); setOwn(''); }} className={cn('h-12 rounded-md border', !own && kind === c.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -120 130 130" className="w-full h-full" aria-hidden="true"><path d={cornerPreview(c.id)} transform="scale(1,-1)" className="fill-gray-700 dark:fill-gray-200" /></svg></button>)}</div>
+      <div className="grid grid-cols-6 gap-1">{CORNERS.map(c => <button key={c.id} type="button" title={t(c.name)} aria-label={t(c.name)} aria-pressed={!own && kind === c.id} onClick={() => { setKind(c.id); setOwn(''); }} className={cn('h-12 rounded-md border', !own && kind === c.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -120 130 130" className="w-full h-full" aria-hidden="true"><path d={cornerPreview(c.id)} transform="scale(1,-1)" className="fill-gray-700 dark:fill-gray-200" /></svg></button>)}</div>
       <input value={own} onChange={e => setOwn(e.target.value)} placeholder={t('Or a glyph you drew as a corner')} aria-label={t('Glyph used as a corner')} title={t('Draw it with the corner at 0,0: one edge along the base line to the right, the other straight up')} aria-invalid={unknown || undefined} className={cn(fieldCls, 'max-md:h-10 [@media(pointer:coarse)]:h-10', unknown && 'border-amber-400')} />
       <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400"><span>{t('Size')}</span><input type="range" min={20} max={250} value={size} onChange={e => resize(Number(e.target.value))} aria-label={t('Size of the corners')} className="flex-1 accent-brand-600" /><span className="w-9 tabular-nums">{size}%</span></div>
       {!onFontTab && !spots.length && livePieces(g).some(x => x.item.kind !== 'ends') && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('These are strokes of a brush: their ends are the brush’s. Corners are for shapes and outlines.')}</p>}

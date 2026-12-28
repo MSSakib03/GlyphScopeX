@@ -7,6 +7,7 @@
 import { drawPiece, livePieces, pieceNow, placedPiece } from './live';
 import { setOutline } from './edits';
 import { metaOf, setMeta } from './source';
+import { restingLive } from './layerEffects';
 
 const MOST = 60; // sleeping strokes kept in one letter
 const KINDS = ['stroke', 'join'];
@@ -24,7 +25,7 @@ export const keepAsleep = (prev, next) => {
   next.glyphs.forEach((g, gid) => {
     const was = prev.glyphs[gid]; if (!was || g === was || g.removed || g.name !== was.name || g.contours === was.contours || !(was.meta?.live?.length || was.meta?.asleep?.length)) return;
     if (!g.contours?.length) { if (g.meta?.asleep) q = setMeta(q, [gid], { asleep: undefined }); return; } // (emptied: nothing is left to put a stroke in the place of)
-    const now = livePieces(g); const covered = new Set(now.flatMap(x => x.idx)); const awake = new Set((metaOf(g).live || []).filter(it => now.some(x => x.item === it)).flatMap(it => [it.id, ...(it.items || []).map(o => o.id)]));
+    const now = livePieces(g); const covered = new Set(now.flatMap(x => x.idx)); const awake = new Set((metaOf(g).live || []).filter(it => now.some(x => x.item === it)).flatMap(it => [it.id, ...(it.items || []).map(o => o.id)])); restingLive(g).forEach(id => awake.add(id));
     const kept = asleepIn(g); const ids = new Set(kept.map(x => x.item.id)); const taken = new Set(kept.flatMap(x => x.idx)); const more = [];
     // the same number of contours: the changed one stands where the stroke's was
     if (g.contours.length === was.contours.length) [...livePieces(was), ...asleepIn(was)].forEach((x) => {
