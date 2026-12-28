@@ -5,14 +5,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '../fontlab/i18n';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
-import { EFFECTS, anyEffect, cleanEffects, keepEffects, needsShapes, setEffects } from '../fontlab/engine/layerEffects';
+import { shapes } from '../fontlab/engine/shapeWorker';
+import { inkDraft } from './inkDraft';
+import { EFFECTS, anyEffect, cleanEffects, effectView, keepEffects, needsShapes, setEffects } from '../fontlab/engine/layerEffects';
 import NumberField from './NumberField';
 
 const HINTS = { weight: 'Units added on every side; to the left takes away', round: 'How far every corner is rounded, in units', slant: 'Degrees, to the right; to the left leans back' };
 const btn = 'h-7 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-[11px] font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40';
 
-/** `layer`: from layersOf; `change(fn, label, { merge })`: changes the letter (LayersPanel); `onNewPoints`: the outline has other points now, so none is chosen. */
-const LayerEffects = ({ layer, change, onClose, onNewPoints }) => {
+/** `g`: the letter as it is shown; `layer`: from layersOf; `change(fn, label, { merge })`: changes the letter (LayersPanel); `onNewPoints`: the outline has other points now, so none is chosen. */
+const LayerEffects = ({ g, layer, change, onClose, onNewPoints }) => {
   const t = useT(); const fx = cleanEffects(layer.fx); const off = !!layer.fx?.off; const marked = layer.hid.length > 0 || layer.fix.length > 0;
   const [ready, setReady] = useState(pathOpsReady()); // (a slider must answer at once: the shape tools are fetched when the panel opens)
   useEffect(() => { if (ready) return undefined; let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error(t('The shape tools could not load.'))); return () => { on = false; }; }, [ready, t]);
@@ -22,19 +24,25 @@ const LayerEffects = ({ layer, change, onClose, onNewPoints }) => {
     let no = false; change((x) => { const made = setEffects(x, layer.id, next); no = !made; return made || x; }, label, opts); if (!no) onNewPoints?.();
     if (no) toast(t(next.weight < 0 ? 'Not possible here: the strokes are too thin for that, or the masters would no longer fit each other.' : 'Not possible here: the masters would no longer fit each other.'), { id: 'layer-effects' });
   };
-  // the slider goes with the hand at once; the outline, which is more work, takes the newest place when it is ready for one
-  const [hand, setHand] = useState(null); const newest = useRef(null); const timer = useRef(0);
-  const slide = (key, v) => {
-    const next = { ...(newest.current || fx), [key]: v }; newest.current = next; setHand(next); if (timer.current) return;
-    timer.current = setTimeout(() => { const to = newest.current; timer.current = 0; newest.current = null; put(to, t('Effects of a layer'), { merge: true }); setHand(null); }, 50);
+  // while a slider moves the canvas shows what the worker makes of its newest place; the letter is changed once, when it is let go
+  const [hand, setHand] = useState(null); const now = useRef({ next: null, view: null, busy: false, made: null }); const [draft] = useState(inkDraft); useEffect(() => () => draft.back(), [draft]);
+  const look = () => {
+    const q = now.current; if (q.busy || !q.next || !q.view || q.made === q.next) return; const next = q.next; q.busy = true;
+    const got = anyEffect(next) ? shapes.run('effects', { contours: q.view.plain, fx: next, same: q.view.same }, { key: 'effects' }) : Promise.resolve(q.view.plain);
+    got.then((made) => { q.busy = false; q.made = next; if (q.next && made.length) draft.show(q.view.of(made)); look(); }, () => { q.busy = false; q.made = next; look(); });
   };
+  const slide = (key, v) => { if (layer.lock) { toast(t('This layer is locked.'), { id: 'layer-closed' }); return; } const q = now.current; if (!q.next) { q.view = effectView(g, layer.id); q.made = null; } q.next = { ...(q.next || fx), [key]: v }; setHand(q.next); look(); };
+  const letGo = () => { const q = now.current; const { next } = q; if (!next) return; q.next = null; q.view = null; draft.back(); put(next, t('Effects of a layer')); setHand(null); }; // (both before the screen is painted again)
+  // (the browser says "change" when a slider is let go or a key moved it; React's onChange is every step of it)
+  const box = useRef(null); const end = useRef(letGo); useEffect(() => { end.current = letGo; });
+  useEffect(() => { const el = box.current; const on = (e) => { if (e.target.matches?.('[data-effect]')) end.current(); }; const says = ['change', 'pointerup', 'pointercancel', 'focusout']; says.forEach(n => el?.addEventListener(n, on)); return () => says.forEach(n => el?.removeEventListener(n, on)); }, []);
   return (
-    <div data-layer-effects={layer.id} className="pl-6 pr-1 py-1.5 space-y-1.5">
+    <div ref={box} data-layer-effects={layer.id} className="pl-6 pr-1 py-1.5 space-y-1.5">
       {marked ? <p className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('Some shapes of this layer are hidden or locked one by one. Show and unlock them first.')}</p> : EFFECTS.map(({ key, name, least, most }) => (
         <div key={key} className="flex items-center gap-2" title={t(HINTS[key])}>
           <span className="w-[5.5rem] shrink-0 text-[11px] text-gray-600 dark:text-gray-300">{t(name)}</span>
           <input type="range" data-effect={key} aria-label={t(name)} min={least} max={most} value={(hand || fx)[key]} disabled={!ready} onChange={e => slide(key, Number(e.target.value))} className="flex-1 min-w-0 h-7 [@media(pointer:coarse)]:h-10 accent-brand-600" />
-          <NumberField value={fx[key]} min={least} max={most} disabled={!ready} ariaLabel={t(name)} onChange={v => put({ ...fx, [key]: v }, t('Effects of a layer'))} className="w-12 shrink-0" />
+          <NumberField value={(hand || fx)[key]} min={least} max={most} disabled={!ready} ariaLabel={t(name)} onChange={v => put({ ...fx, [key]: v }, t('Effects of a layer'))} className="w-12 shrink-0" />
         </div>
       ))}
       {!marked && anyEffect(fx) && (

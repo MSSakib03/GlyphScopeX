@@ -25,6 +25,7 @@ import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibTh
 import { movesAlong, endMoves, endLengths } from './nibMoves';
 import { POOL_REACH, poolScale } from './inkPool';
 import { nibAt, cleanNibs } from './strokeWidths';
+import { isRing } from './closeRing';
 import { isModelled } from './modelLine';
 
 const RAD = Math.PI / 180; const TAU = Math.PI * 2;
@@ -66,6 +67,8 @@ export const fitSkeleton = (line, tolerance = 1.5, loose = tolerance) => {
   const given = line.filter((p, i) => i === 0 || dist(p, line[i - 1]) > 1e-6); if (given.length < 2) return [];
   const pts = densify(given, Math.max(4, tolerance * 4), false);
   const cuts = [0, ...cornersIn(pts, Math.max(6, tolerance * 5)), pts.length - 1]; const out = []; // (sharp turns, and places the hand marked as corners)
+  // (a ring: its seam is a place of the line like any other, so the line leaves it on the way it came)
+  const N = pts.length - 1; const far = Math.max(3, Math.min(6, N >> 3)); const seam = isRing(given) && !given[0].corner && !given[given.length - 1].corner && N > 12 ? unit(pts[far].x - pts[N - far].x, pts[far].y - pts[N - far].y) : null;
   for (let k = 0; k + 1 < cuts.length; k++) {
     const run = pts.slice(cuts[k], cuts[k + 1] + 1); const m = run.length - 1; if (m < 1) continue;
     if (straight(run, tolerance) || (loose > tolerance && straight(run, loose) && swaysAbout(run, tolerance * 0.5))) { out.push([run[0], run[m]]); continue; }
@@ -73,8 +76,8 @@ export const fitSkeleton = (line, tolerance = 1.5, loose = tolerance) => {
     const axis = (e, sign) => { const a = run[Math.max(0, e.i - 2)]; const b = run[Math.min(m, e.i + 2)]; return e.axis === 'x' ? { x: 0, y: sign * (Math.sign(b.y - a.y) || 1) } : { x: sign * (Math.sign(b.x - a.x) || 1), y: 0 }; };
     for (let j = 0; j + 1 < stops.length; j++) {
       const sub = run.slice(stops[j], stops[j + 1] + 1); const w = Math.min(loose > tolerance ? Math.max(3, Math.min(6, sub.length >> 2)) : 3, sub.length - 1); const z = sub.length - 1;
-      const t1 = j ? axis(ex[j - 1], 1) : unit(sub[w].x - sub[0].x, sub[w].y - sub[0].y);
-      const t2 = j + 2 < stops.length ? axis(ex[j], -1) : unit(sub[z - w].x - sub[z].x, sub[z - w].y - sub[z].y);
+      const t1 = j ? axis(ex[j - 1], 1) : seam && !k ? seam : unit(sub[w].x - sub[0].x, sub[w].y - sub[0].y);
+      const t2 = j + 2 < stops.length ? axis(ex[j], -1) : seam && k + 2 === cuts.length ? { x: -seam.x, y: -seam.y } : unit(sub[z - w].x - sub[z].x, sub[z - w].y - sub[z].y);
       fitRun(sub, t1, t2, loose).forEach(P => out.push(P));
     }
   }

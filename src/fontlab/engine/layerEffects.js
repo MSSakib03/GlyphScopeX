@@ -12,8 +12,8 @@ import { metaOf, openContour, packContour } from './source';
 import { livePieces } from './live';
 import { followLayersIn, layerWork, layersOf, listsOf, madeIn, onGlyph, putLayers } from './layers';
 import { layerOps } from './layerOps';
-import { offsetOutline, pathOpsReady } from './pathops';
-import { roundOff } from './roundOff';
+import { pathOpsReady } from './pathops';
+import { withEffects } from './effectShapes';
 
 export const EFFECTS = [
   { key: 'weight', name: 'Heavier', least: -40, most: 40 },
@@ -28,13 +28,6 @@ export const anyEffect = (fx) => !!fx && EFFECTS.some(({ key }) => !!fx[key]);
 export const effectsOn = (l) => anyEffect(l?.fx) && !l.fx.off;
 /** Whether these settings need the shape tools (`loadPathOps`). */
 export const needsShapes = (fx) => !!fx?.weight;
-
-/** Contours with the effects: first the weight, then the corners, last the slant (from the base line). */
-export const withEffects = (contours, fx) => {
-  let cs = contours; if (fx.weight) cs = offsetOutline(cs, fx.weight); if (fx.round) cs = roundOff(cs, fx.round);
-  if (fx.slant) { const k = Math.tan((fx.slant * Math.PI) / 180); cs = cs.map(c => c.map(p => ({ ...p, x: r(p.x + p.y * k) }))); }
-  return cs;
-};
 
 const range = (a, b) => Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i);
 const layerIn = (g, id) => layersOf(g).find(l => l.id === id && l.kind === 'ink') || null;
@@ -62,11 +55,20 @@ export const setEffects = (g, id, settings) => {
 const dressLayer = (plain, id, fx, off = false) => {
   if (!anyEffect(fx)) return plain; const work = layerWork(plain); const w = work.find(x => x.id === id); if (off || !w.run.length) { w.fx = { ...fx, off: true }; return putLayers(plain, work); }
   if (needsShapes(fx) && !pathOpsReady()) return null;
-  const { start, end } = layerIn(plain, id); const lists = listsOf(plain); let made; try { made = madeIn(plain, list => withEffects(list.slice(start, end), fx), layerOps().match); } catch { return null; }
+  const { start, end } = layerIn(plain, id); const lists = listsOf(plain); let made; try { made = madeIn(plain, list => withEffects(list.slice(start, end), fx, { same: Object.keys(lists).length > 1 }), layerOps().match); } catch { return null; }
   if (!made?.length || made.some(e => e.c.length < 3)) return null;
   const live = livePieces(plain).filter(x => x.idx.every(i => i >= start && i < end)).map(x => x.item);
   w.run = made; w.fx = { ...fx, from: Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, list.slice(start, end).map(packContour)])), ...(live.length && { live }) };
   return putLayers(plain, work, { meta: setLive(plain, new Set(live.map(it => it.id)), []) });
+};
+/**
+ * What there is to show while a slider moves: { plain, same, of(made) }: the layer's plain contours, whether the letter has other masters, and the letter's visible
+ * ones with `made` in their place. Null when the layer is not drawn as plain ink.
+ */
+export const effectView = (g, id) => {
+  const l = layerIn(g, id); if (!l || l.mode !== 'add' || !l.out || l.hide || !l.n || g.components?.length) return null;
+  const plain = l.fx && !l.fx.off && l.fx.from ? l.fx.from[''].map(openContour) : g.contours.slice(l.start, l.end); const seen = layersOf(g).filter(x => x.kind === 'ink' && !x.hide && x.out && x.mode === 'add');
+  return { plain, same: Object.keys(listsOf(g)).length > 1, of: made => seen.flatMap(x => (x.id === id ? made : g.contours.slice(x.start, x.end).filter((_, k) => !x.hid.includes(k)))) };
 };
 /** The effects become part of the shape: it stays as it looks. */
 export const keepEffects = (g, id) => { const work = layerWork(g); const w = work.find(x => x.id === id); if (!w?.fx) return g; w.fx = null; return putLayers(g, work); };

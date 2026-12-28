@@ -7,7 +7,8 @@ import { followAll } from '../src/fontlab/engine/follow.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
 import { roundOff } from '../src/fontlab/engine/roundOff.js';
-import { anyEffect, keepEffects, setEffects } from '../src/fontlab/engine/layerEffects.js';
+import { JOBS } from '../src/fontlab/engine/shapeJobs.js';
+import { anyEffect, effectView, keepEffects, setEffects } from '../src/fontlab/engine/layerEffects.js';
 import { addLayer, duplicateLayer, layersOf, mergeLayers, onGlyph } from '../src/fontlab/engine/layers.js';
 import { livePieces, addPiece } from '../src/fontlab/engine/live.js';
 import { asleepCount } from '../src/fontlab/engine/asleep.js';
@@ -48,4 +49,18 @@ describe('lasting effects on a layer (L25)', () => {
     const drawn = step(setOutline(p0, gid, { contours: [] }), p => addPiece(p, gid, { id: 'k1', kind: 'stroke', line: Array.from({ length: 30 }, (_, i) => [100 + i * 10, 300, 0.5]), brush: { width: 60 } })); expect(livePieces(drawn.glyphs[gid])).toHaveLength(1); const on = fx(drawn, { weight: 15 }); expect(livePieces(on.glyphs[gid])).toHaveLength(0); expect(asleepCount(on.glyphs[gid])).toBe(0); const back = fx(on, { weight: 15, off: true }); expect(livePieces(back.glyphs[gid])).toHaveLength(1); expect(back.glyphs[gid].contours).toEqual(drawn.glyphs[gid].contours);
   });
   it('are read back from a file only when they are whole', () => { const { layers } = fx(p0, { weight: 20 }).glyphs[gid].meta; expect(mendLayers(layers, 1)).toBe(layers); const bad = layers.map(l => (l.fx ? { ...l, fx: { ...l.fx, from: { '': [[1, 2]] } } } : l)); expect(mendLayers(bad, 1).some(l => l.fx)).toBe(false); });
+});
+describe('while a slider moves', () => {
+  it('there is the plain shape to work from, and the job makes what the letter gets', () => {
+    const on = fx(p0, { weight: 20, slant: 5 }); const more = onGlyph(on, gid, g => addLayer(g, 'ink')); const view = effectView(on.glyphs[gid], 'i1'); expect(view.plain.map(c => c.map(({ x, y }) => [x, y]))).toEqual(p0.glyphs[gid].contours.map(c => c.map(({ x, y }) => [x, y]))); expect(layersOf(more.glyphs[gid]).length).toBeGreaterThan(1);
+    const next = { weight: 8, round: 30, slant: -4 }; const made = JOBS.effects.run({ contours: view.plain, fx: next }); expect(view.of(made)).toEqual(made); expect(boundsOfContours(made)).toEqual(boundsOfContours(fx(on, next).glyphs[gid].contours));
+  });
+});
+describe('in a letter with another master', () => {
+  const curved = [{ x: 0, y: 0, on: true }, { x: 0, y: 300, on: true }, { x: 60, y: 380, on: false, cubic: true }, { x: 160, y: 380, on: false, cubic: true }, { x: 200, y: 300, on: true }, { x: 200, y: 0, on: true }];
+  it('weight keeps every point, so that the masters go on fitting each other', () => {
+    const bold = curved.map(p => ({ ...p, x: p.x * 1.3 })); const g = { ...p0.glyphs[gid], contours: [curved], meta: { masters: { Bold: { contours: [bold], advance: 500 } } } };
+    const made = setEffects(g, 'i1', { weight: 12 }); expect(made).toBeTruthy(); expect(made.contours[0]).toHaveLength(6); expect(made.meta.masters.Bold.contours[0]).toHaveLength(6); expect(width(made)).toBeGreaterThan(218); expect(setEffects(g, 'i1', { weight: -12 })).toBeTruthy();
+    expect(setEffects({ ...g, contours: [box(0, 0, 40, 300)], meta: { masters: { Bold: { contours: [box(0, 0, 60, 300)], advance: 500 } } } }, 'i1', { weight: -30 })).toBeNull();
+  });
 });

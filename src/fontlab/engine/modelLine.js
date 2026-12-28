@@ -18,6 +18,8 @@
 // A line says itself that it is to be read so: its first place carries `way: 2`, which is kept with a stroke
 // (live.js `packLine`). Strokes painted before this keep the average they were made with and never change by themselves.
 
+import { isRing } from './closeRing';
+
 const dist = (a, b) => { const x = a.x - b.x; const y = a.y - b.y; return Math.sqrt(x * x + y * y); };
 const WIDE = 2; // the window, in reaches: as calm as the average of one reach on an even line, and calmer on a slow shake
 
@@ -87,9 +89,13 @@ const readRun = (pts, h0) => {
   return out.map((p, i) => { if (i === 0 || i === n - 1) return pts[i]; const a = ease(s[i]); const b = ease(total - s[i]); return a || b ? { x: p.x + ends[0].x * a + ends[1].x * b, y: p.y + ends[0].y * a + ends[1].y * b } : p; });
 };
 
-/** A hand's open line without its shake. `reach`: as for `steady`. Its first and last place stay exactly where they were. */
+/**
+ * A hand's line without its shake. `reach`: as for `steady`. Its first and last place stay exactly where they were; those of a
+ * ring (closeRing.js) are one place of the line like any other, read with what lies on both sides of it.
+ */
 export const modelLine = (points, reach) => {
   const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6); if (pts.length < 3 || !(reach > 0)) return pts;
+  if (isRing(pts)) return modelRing(pts, reach);
   const line = filled(pts, Math.max(0.5, reach / 5)); const s = lengths(line); const h = reach * WIDE; const marked = []; for (let i = 1; i < line.length - 1; i++) if (line[i].corner === true) marked.push(i);
   const turns = cornersOf(line, s, reach).filter(q => !marked.some(m => Math.abs(s[m] - s[q.i]) < reach));
   // (such a corner stands where its two ways meet, not where one shaky sample was)
@@ -97,4 +103,15 @@ export const modelLine = (points, reach) => {
   const stops = [0, ...[...marked, ...turns.map(q => q.i)].sort((a, b) => a - b), line.length - 1]; const out = [];
   for (let k = 0; k + 1 < stops.length; k++) { const run = readRun(line.slice(stops[k], stops[k + 1] + 1), h); if (k) run.shift(); run.forEach(p => out.push(p)); }
   return out;
+};
+/** A ring: a stretch of its end is laid before its beginning and one of its beginning after its end, and both go again. */
+const modelRing = (pts, reach) => {
+  const s = lengths(pts); const n = pts.length; const more = Math.min(s[n - 1] * 0.45, modelReach(reach) * 1.2); let a = 1; while (a < n - 2 && s[a] < more) a++; let b = n - 2; while (b > 1 && s[n - 1] - s[b] < more) b--;
+  const seam = { ...pts[0], seam: true }; const line = [...pts.slice(b, n - 1), seam, ...pts.slice(1, n - 1), { ...pts[n - 1], seam: true }, ...pts.slice(1, a + 1)].map((p, i, l) => (i && i < l.length - 1 ? p : { ...p, corner: undefined }));
+  const step = Math.max(0.5, reach / 5); let k = 0; let at = 0; let len = 0; for (let i = 0; i < n - 1 - b; i++) len += dist(line[i], line[i + 1]);
+  // (the shake is read on the open line of all of it; where the seam lies in what comes back is told by how far along it is)
+  const out = modelLine(line, reach); const t = lengths(out); const full = lengths(line); const share = t[t.length - 1] / (full[full.length - 1] || 1); const from = len * share; const to = (len + s[n - 1]) * share;
+  while (k < out.length && t[k] < from) k++; at = k; while (at < out.length && t[at] < to) at++;
+  const got = out.slice(k, at); if (got.length < 6) return pts; const z = got[got.length - 1]; const first = got[0]; const gap = dist(first, z); const last = { x: first.x, y: first.y };
+  return gap < step * 0.5 ? [...got.slice(0, -1), last] : [...got, last];
 };
