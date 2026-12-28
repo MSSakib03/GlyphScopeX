@@ -15,10 +15,10 @@ import { SHAPES, layOwnRuler, listOwnRulers, newRuler, parallelTo, removeOwnRule
 const keys = radioKeys();
 const NAMES = { off: 'Off', gentle: 'Gentle', exact: 'Exact' };
 /** Choices side by side, one of them taken: rows of [id, name, what it does (a tooltip)]. */
-export const Choice = ({ label, value, options, onChange, wide = false }) => {
+export const Choice = ({ label, value, options, onChange, wide = false, wraps = false }) => {
   const t = useT();
   return (
-    <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 text-[11px]', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
+    <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[11px]', wraps ? 'flex-wrap max-w-full' : 'shrink-0', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
       {options.map(([id, text, about]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} title={about ? t(about) : undefined} className={cn('h-6 px-2 rounded whitespace-nowrap', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
     </div>
   );

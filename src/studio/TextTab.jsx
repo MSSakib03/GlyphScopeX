@@ -1502,7 +1502,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (letGo(e)) return;
     const kind = drag.current?.kind; if (kind === 'pan' && tappedTwice) { cancelDrag(); guard.current = { ...guard.current, tap: null }; fitNow(); return; }
     if (e.pointerType === 'touch' && known && mark && kind === 'brush' && hands.taps && history && !(phone && firstStrokes()) && !getPref('gsx-finger-taps-told', false)) { setPref('gsx-finger-taps-told', true); tip('finger-taps', tr('Tap with two fingers to undo, with three to redo.')); }
-    if (known && !mark && STROKES.includes(kind)) {
+    if (known && !mark && STROKES.includes(kind) && !(why === 'short' && kind === 'eraser' && (rub.way === 'gap' || rub.way === 'to-crossing'))) { // (a tap is the whole of these two)
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
       if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; tip('dot', tr('For a dot, hold a moment. Two taps fit the letter in the window.')); }

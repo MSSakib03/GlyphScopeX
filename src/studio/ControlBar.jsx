@@ -445,7 +445,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     }
   } else if (tool === 'eraser') {
     const mode = eraserMode(tab); const { wide } = rubShows(tab); const about = <Hint>{t(ERASER_MODES.find(m => m[0] === mode)[2])}</Hint>;
-    const what = <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} />;
+    const what = oneRow && !all ? <select data-eraser-what value={mode} onChange={(e) => set({ eraserMode: e.target.value })} aria-label={t('What the eraser takes away')} className="h-10 max-w-[9.5rem] shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 text-[12px] font-medium text-gray-800 dark:text-gray-100">{ERASER_MODES.map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select>
+      : <Choice label="What the eraser takes away" value={mode} options={ERASER_MODES} onChange={(v) => set({ eraserMode: v })} wraps={oneRow} />;
     const width = wide && (eraser?.fixed ? <BarSlider fat={fat} label={t('Width')} name={t('Eraser width on the screen')} min={8} max={96} value={eraser.px} says={`${eraser.px} px`} onChange={v => set({ eraserPx: v })} title={t('As wide on the screen at every zoom')} /> : <>
       {!oneRow && <Num label={t('Width')} value={tab.eraser || 40} min={4} max={most} onChange={v => set({ eraser: v })} />}
       <WidthSlider fat={fat} least={4} value={tab.eraser || 40} upm={project.upm} name={t('Eraser width')} title={t('Thinner or thicker: [ and ]')} onChange={v => set({ eraser: v })} /></>);
@@ -581,7 +582,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     </div>, rowSlot);
   const toolTab = show && createPortal(<>
     <div className="px-3 h-9 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 text-xs font-semibold text-gray-900 dark:text-white">{own && <own.icon size={15} aria-hidden="true" />}<span className="flex-1">{t(own?.name || '')}</span>{own?.keys && <kbd className="text-[11px] font-normal text-gray-500 dark:text-gray-400">{showKeys(own.keys)}</kbd>}</div>
-    {more && <Panel id="tool-options" title="Options">{wrap(main || left)}</Panel>}{groups}
+    {more && <Panel id="tool-options" title="Options"><div className="[&_[role=radiogroup]]:flex-wrap [&_[role=radiogroup]]:!shrink [&_[role=radiogroup]]:max-w-full">{wrap(main || left)}</div></Panel>}{groups}
     {onWays && !empty && <div className="px-3 py-2 border-b border-gray-200 dark:border-gray-800"><TextBtn icon={Shapes} data-ways onClick={onWays} className="-ml-2" title={t('Choose another way to draw this glyph')}>{t('Another way to draw this letter…')}</TextBtn></div>}
     {own && own.how.length > 0 && <Panel id="tool-how" title="How it works" defaultOpen={!groups}><p className="text-[11px] leading-snug text-gray-700 dark:text-gray-200">{keyText(t(own.about))}</p><dl className="mt-2 space-y-1.5">{own.how.map(([act, does]) => <div key={act} className="text-[11px] leading-snug"><dt className="inline font-semibold text-gray-800 dark:text-gray-100">{keyText(t(act))}</dt><dd className="inline text-gray-600 dark:text-gray-300">: {keyText(t(does))}</dd></div>)}</dl></Panel>}
   </>, toolSlot);
