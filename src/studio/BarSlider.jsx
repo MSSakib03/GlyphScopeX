@@ -15,7 +15,7 @@ const BarSlider = ({ label, value, min = 0, max = 100, step = 1, onChange, onEnd
     className={fat ? 'absolute inset-0 w-full h-full m-0 opacity-0 cursor-ew-resize touch-none' : cn(wide, 'shrink-0 accent-brand-600')} />;
   if (!fat) return <label className="flex items-center gap-1.5 shrink-0 text-[11px] text-gray-600 dark:text-gray-300" title={title}>{label && <span>{label}</span>}{input}{says && <span className="min-w-[2.6rem] text-gray-500 dark:text-gray-400 tabular-nums">{says}</span>}</label>;
   return (
-    <span data-fat-slider className={cn('relative shrink-0 h-10 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 text-[11px] font-medium text-gray-700 dark:text-gray-100 focus-within:ring-2 focus-within:ring-brand-500', long ? 'w-[9.5rem]' : 'w-[7.75rem]')} title={title}>
+    <span data-fat-slider className={cn('relative inline-block align-middle shrink-0 h-10 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 text-[11px] font-medium text-gray-700 dark:text-gray-100 focus-within:ring-2 focus-within:ring-brand-500', long ? 'w-[9.5rem]' : 'w-[7.75rem]')} title={title}>
       <span aria-hidden className="absolute inset-y-0 left-0 bg-brand-200 dark:bg-brand-700" style={{ width: `${(100 * (Math.max(min, Math.min(max, value)) - min)) / (max - min || 1)}%` }} />
       <span aria-hidden className="absolute inset-0 px-2.5 flex items-center justify-between gap-1 pointer-events-none"><span className="truncate">{label}</span><span className="tabular-nums shrink-0">{says}</span></span>
       {input}
@@ -24,9 +24,9 @@ const BarSlider = ({ label, value, min = 0, max = 100, step = 1, onChange, onEnd
 };
 
 /** How wide the brush or the eraser is: the slider goes from the least to the most the field takes, finely where it is thin. */
-export const WidthSlider = ({ value, upm, least = 2, onChange, fat = false, name, title }) => {
+export const WidthSlider = ({ value, upm, least = 2, onChange, fat = false, name, title, wide = undefined }) => {
   const t = useT(); const { most } = widthRange(upm);
-  return <BarSlider label={fat ? t('Width') : ''} name={name} title={title} fat={fat} min={0} max={200} value={atWidth(value, least, most)} says={fat ? String(Math.round(value)) : ''} spoken={String(Math.round(value))} onChange={(v) => onChange(toWidth(v, least, most))} />;
+  return <BarSlider label={fat ? t('Width') : ''} name={name} title={title} fat={fat} wide={wide} min={0} max={200} value={atWidth(value, least, most)} says={fat ? String(Math.round(value)) : ''} spoken={String(Math.round(value))} onChange={(v) => onChange(toWidth(v, least, most))} />;
 };
 
 export default BarSlider;

@@ -181,7 +181,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
     if (!family.trim()) setFamily(`${familyName(p)} New`);
   };
 
-  const cps = useMemo(() => charsFor({ picks, extra, kind, iconCount }), [picks, extra, kind, iconCount]);
+  const typesKey = JSON.stringify(types); const cps = useMemo(() => charsFor({ picks, extra, kind, iconCount, types: JSON.parse(typesKey) }), [picks, extra, kind, iconCount, typesKey]);
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const samples = scripts.map(id => ({ id, text: SCRIPT_BY_ID[id]?.sample.split(' ').slice(0, 2).join(' ') || '' }));

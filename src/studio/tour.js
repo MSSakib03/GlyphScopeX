@@ -1,15 +1,16 @@
 // The tour of the Studio: what it points at, in what order, and whether it was taken.
 
 const text = (label, among = '[role=tab]') => (root) => [...root.querySelectorAll(among)].filter(e => (e.innerText || e.textContent || '').trim().split('\n')[0] === label);
-const PAGES = 'button:not([data-menu]):not([role=tab])'; // (the menus have a Font and a Features of their own)
 const sel = (q) => (root) => [...root.querySelectorAll(q)];
 const all = (...finders) => (root) => finders.flatMap(f => f(root));
 /** The stops: each finds its real controls on the screen. One whose controls are not shown is left out. */
 export const TOUR = [
   { id: 'progress', find: text('Progress'), title: 'Progress: what to do next', text: 'The Studio proposes small groups of letters. Draw a few, space them, read them in words, then go on to the next group.' },
   { id: 'font', find: text('Font'), title: 'Font: every glyph', text: 'All the letters of the font. Double-click one to draw it. Pale letters are still waiting to be drawn.' },
-  { id: 'tools', find: all(sel('[data-tool]'), sel('button[aria-label="Tools"]')), title: 'The tools', text: 'Brush, Pencil and Pen draw. Contour and Element change what is drawn. Help explains the tool in hand, with what the mouse and the keys do with it.' },
-  { id: 'pages', find: all(...['Forms', 'Features', 'Kerning', 'Design', 'Styles', 'Info'].map(name => text(name, PAGES)), sel('button[aria-label^="Pages:"]')), title: 'Pages for the whole font', text: 'Forms and Features hold what the script needs beyond single letters, Kerning the space of pairs, Design and Styles the family, Info the names that go into the file.' },
+  { id: 'tools', find: all(sel('[data-tool]'), sel('button[aria-label="Tools"]')), title: 'The tools', text: 'Brush, Pencil and Pen draw. Contour and Element change what is drawn.' },
+  { id: 'options', find: sel('[data-options-row]'), title: 'The tool in hand', text: 'Its main options stand in this strip, at the same place for every tool.' },
+  { id: 'panel', find: sel('[data-side-tabs]'), title: 'Everything else about it', text: 'Tool has all its other settings. Beside it are the layers, the glyph, what changes its shape, and its history.' },
+  { id: 'pages', find: all(sel('[data-area]'), sel('button[aria-label^="Pages:"]')), title: 'Draw, and the work on the whole font', text: 'Space is for sides and kerning, Forms for what the script needs beyond single letters, Design and Styles for the family, Info for the names in the file. Draw brings you back to your letter.' },
   { id: 'find', find: sel('button[aria-label="Commands and glyphs"]'), title: 'Find anything', text: 'Every command and every glyph, by name. Choose “What does it do?” there to read what a command, a tool or a page is for.' },
   { id: 'help', find: sel('button[aria-label^="Help for this"]'), title: 'Help beside your work', text: 'Explains the tool in hand, or the page you are on, with what the mouse and the keys do there.' },
   { id: 'menu', find: sel('button[aria-label="Menu"]'), title: 'The menus', text: 'Every command of the Studio, by subject: File, Edit, Glyph and the rest. Help is the last of them.' },
@@ -36,11 +37,14 @@ export const cardPlace = (box, card, view, gap = 12, edge = 8) => {
 const KEY = 'gsx.studio.tour';
 const read = (store) => { try { return JSON.parse(store.getItem(KEY) || '{}') || {}; } catch { return {}; } };
 const write = (store, v) => { try { store.setItem(KEY, JSON.stringify(v)); } catch { /* a full or closed store: the tour is offered again */ } };
-/** Whether the tour is still to be offered: it was neither taken nor declined, and was not offered three times already. */
-export const tourOffered = (store) => { const s = read(store); return !s.done && (s.offers || 0) < 3; };
+/** Whether the tour is still to be offered: once, on the start page; never over a drawing. Help has it whenever it is wanted. */
+export const tourOffered = (store) => { const s = read(store); return !s.done && !s.offers; };
 export const noteOffer = (store) => { const s = read(store); write(store, { ...s, offers: (s.offers || 0) + 1 }); };
 /** The tour was taken to its end, or declined: it is not offered again (Help starts it whenever it is wanted). */
 export const noteDone = (store, how = 'taken') => write(store, { ...read(store), done: how });
+/** Asked for on the start page: it begins when a font is open, and is still wanted after the page was loaded anew, until it was seen. */
+export const tourLater = (store) => write(store, { ...read(store), wanted: true });
+export const tourWaits = (store) => { const s = read(store); return !!s.wanted && !s.done; };
 export const START_TOUR = 'gsx:tour';
 /** Starts the tour from anywhere. */
 export const startTour = () => window.dispatchEvent(new CustomEvent(START_TOUR));

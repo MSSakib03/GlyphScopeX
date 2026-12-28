@@ -63,7 +63,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
   const tally = useMemo(() => countDrawn(project), [project]); const left = tally.empty;
 
   return (
-    <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
+    <aside className="will-change-[opacity] hidden md:flex w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         <span className="flex-1">{t('Font map')}</span>
         {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={`${drawnText(tally)} · ${t('Letters not drawn yet')}: ${left.toLocaleString()}`}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}

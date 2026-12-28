@@ -40,7 +40,7 @@ export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
   }, t('Took over the font’s mark positions'));
   const idle = list.filter(({ c, role }) => !Object.keys(c[role === 'marks' ? 'bases' : 'marks'] || {}).length);
   const link = 'text-brand-700 dark:text-brand-300 hover:underline';
-  const where = onMarks ? <button type="button" onClick={onMarks} className={link}>{t('Features › Marks')}</button> : t('Features › Marks');
+  const where = onMarks ? <button type="button" onClick={onMarks} className={link}>{t('Forms › Marks')}</button> : t('Forms › Marks');
   return (
     <Panel id="anchors" title="Anchors" summary={list.length + own.length ? String(list.length + own.length) : ''} defaultOpen={list.length > 0}>
       {!list.length ? own.length === 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No anchors. Use the Anchor tool to place one where marks should attach.')}</p> : (

@@ -2,6 +2,7 @@
 // (PANOSE and the IBM family class), notes, and axes for a variable font.
 
 import React, { lazy, Suspense, useMemo, useState } from 'react';
+import { infoPages } from './areas';
 import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -11,12 +12,10 @@ import { openProject } from '../fontlab/engine/project';
 import { parseCff } from './useProjectDoc';
 import NumberField from './NumberField';
 import { guessPanose } from '../fontlab/engine/panose';
-import { useT } from '../fontlab/i18n';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine/scripts';
 import { fieldCls, labelCls } from './styles';
 import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
 import toast from 'react-hot-toast';
-import PageWhat from './PageWhat';
 
 const TypePage = lazy(() => import('./TypePage'));
 const InfoMode = lazy(() => import('../fontlab/InfoMode'));
@@ -234,23 +233,9 @@ const ColorsPage = ({ project, apply, family }) => {
   );
 };
 
-const PAGES = [
-  { id: 'names', label: 'Names and licence', hint: 'Family, style, credits' },
-  { id: 'type', label: 'Type of design', hint: 'Serif, Naskh, Mincho…; the pale letter' },
-  { id: 'scripts', label: 'Scripts and guides', hint: 'Main script, headline, lines' },
-  { id: 'metrics', label: 'Line spacing', hint: 'Ascender, descender, gaps' },
-  { id: 'measures', label: 'Measures', hint: 'Heights, strokes, another font’s' },
-  { id: 'class', label: 'Classification', hint: 'PANOSE, family class' },
-  { id: 'colors', label: 'Colours', hint: 'Palettes, colour glyphs' },
-  { id: 'masters', label: 'Masters', hint: 'Weights and widths' },
-  { id: 'notes', label: 'Notes', hint: 'Design notes, font log' },
-  { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
-];
-
-const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowGlyphs, onAddFont }) => {
-  const t = useT();
+const InfoTab = ({ project, apply, compiled, tab, onOpenProject, onShowGlyphs, onAddFont }) => {
   const variable = !!project.raw.fvar;
-  const pages = PAGES.filter(p => !p.variable || variable);
+  const pages = infoPages(project);
   const page = pages.some(p => p.id === tab.page) ? tab.page : 'names'; // the axes page goes when the font stops being variable
   const openBuilt = async (bytes, { name }) => {
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -262,21 +247,7 @@ const InfoTab = ({ project, apply, compiled, tab, setTab, onOpenProject, onShowG
   };
   return (
     <div className="touch-40 h-full flex min-h-0">
-      <nav aria-label="Font info pages" className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-800 p-2 space-y-0.5 overflow-y-auto bg-gray-50/60 dark:bg-gray-950/40 hidden sm:block">
-        <PageWhat page="info" className="mb-1" />
-        {pages.map(p => (
-          <button key={p.id} type="button" onClick={() => setTab({ page: p.id })} aria-current={page === p.id ? 'page' : undefined}
-            className={cn('w-full text-left px-2.5 py-1.5 rounded-md', page === p.id ? 'bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800' : 'hover:bg-white/70 dark:hover:bg-gray-900/60')}>
-            <span className={cn('block text-xs font-medium', page === p.id ? 'text-brand-700 dark:text-brand-300' : 'text-gray-800 dark:text-gray-200')}>{t(p.label)}</span>
-            <span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(p.hint)}</span>
-          </button>
-        ))}
-      </nav>
       <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
-        <PageWhat page="info" className="sm:hidden mb-1 -ml-2" />
-        <select value={page} onChange={(e) => setTab({ page: e.target.value })} aria-label="Font info page" className={cn(fieldCls, 'sm:hidden mb-3 h-10')}>
-          {pages.map(p => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
-        </select>
         <div className="max-w-4xl 2xl:max-w-6xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}

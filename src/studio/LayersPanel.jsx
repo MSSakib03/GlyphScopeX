@@ -309,12 +309,12 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         })}
       </ul>
       <div className="flex items-center gap-1 mt-1.5 -mx-0.5" role="group" aria-label={t('Add a layer')}>
-        {[['ink', 'Drawing', 'Drawing layer', PenLine], ['sketch', 'Sketch', 'Sketch layer', Pencil], ['picture', 'Photo', 'Photo', ImagePlus]].map(([kind, label, full, icon]) => { const Icon = icon; return (
+        {[['ink', 'Drawing', 'Drawing layer'], ['sketch', 'Sketch', 'Sketch layer'], ['picture', 'Photo', 'Photo']].map(([kind, label, full]) => (
           <button key={kind} type="button" onClick={() => add(kind)} aria-label={t('Add: {what}', { what: t(full) })} title={kind === 'ink' ? t('A new layer to draw in, above this one') : kind === 'sketch' ? t('A layer to sketch in: it is not in the font') : t('A photo or scan to trace')}
             className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1 h-7 [@media(pointer:coarse)]:h-10 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800`}>
-            <Plus size={11} className="shrink-0 text-gray-400" /><Icon size={12} className="shrink-0" /><span className="truncate">{t(label)}</span>
+            <Plus size={12} className="shrink-0 text-gray-400" /><span className="truncate">{t(label)}</span>
           </button>
-        ); })}
+        ))}
       </div>
     </Panel>
   );

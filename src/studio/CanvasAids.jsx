@@ -72,7 +72,7 @@ export const MirrorAxis = ({ axis, X, Y, size }) => (
 /** A word or a measure beside the pointer; above a finger, which covers what is under it. */
 export const Note = ({ at, text, size }) => {
   const w = text.length * 6.6 + 14; const x = Math.max(4, Math.min(size.w - w - 4, at.touch ? at.sx - w / 2 : at.sx + 16)); const y = Math.max(26, at.touch ? at.sy - 62 : at.sy + 24);
-  return <g className="pointer-events-none"><rect x={x} y={y - 14} width={w} height={20} rx={5} className="fill-gray-900/85 dark:fill-gray-100/90" /><text x={x + w / 2} y={y} textAnchor="middle" className="fill-white dark:fill-gray-900 text-[12px] font-semibold tabular-nums">{text}</text></g>;
+  return <g className="pointer-events-none"><rect x={x} y={y - 14} width={w} height={20} rx={5} className="fill-gray-900/85 dark:fill-gray-100/90" /><text x={x + w / 2} y={y} textAnchor="middle" className="fill-white dark:fill-gray-900 text-xs font-semibold tabular-nums">{text}</text></g>;
 };
 
 const R = 48; const BIG = 3;

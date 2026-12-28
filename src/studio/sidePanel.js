@@ -1,18 +1,19 @@
-// The panel at the right in four parts, each a tab at its top, so that everything in it is one press away and nothing
-// waits far down a list: the layers, the glyph itself, what changes its shape, and what was kept of it before.
+// The panel at the right in five parts, each a tab at its top, so that everything in it is one press away and nothing
+// waits far down a list: the tool in hand with all its settings, the layers, the glyph itself, what changes its shape, and what was kept of it before.
 
-import { Layers, SlidersHorizontal, Scaling, History } from 'lucide-react';
+import { Layers, SlidersHorizontal, Scaling, History, PenTool } from 'lucide-react';
 
 export const SIDE_TABS = [
+  { id: 'tool', name: 'Tool', icon: SlidersHorizontal, about: 'Everything the tool in hand can be told' },
   { id: 'layers', name: 'Layers', icon: Layers, about: 'Masters, layers and the shapes in them' },
-  { id: 'glyph', name: 'Glyph', icon: SlidersHorizontal, about: 'Sides, flag, name; anchors, guides, writing guides, colour' },
+  { id: 'glyph', name: 'Glyph', icon: PenTool, about: 'Sides, flag, name; anchors, guides, writing guides, colour' },
   { id: 'edit', name: 'Edit', icon: Scaling, about: 'Selected points, move, scale, rotate; stroke ends, stretching parts, parts library' },
   { id: 'history', name: 'History', icon: History, about: 'Kept versions of the letter, and every step to go back to' },
 ];
 const KEY = 'gsx-studio-side'; const SHOW = 'gsx:side';
 
-/** The tabs there are: no layers where no letter is being drawn. */
-export const sideTabs = (drawing) => SIDE_TABS.filter(x => drawing || x.id !== 'layers');
+/** The tabs there are: no tool and no layers where no letter is being drawn. */
+export const sideTabs = (drawing) => SIDE_TABS.filter(x => drawing || !['tool', 'layers'].includes(x.id));
 /** The tab to show: the one chosen last, or the first there is. */
 export const sideTab = (chosen, drawing) => { const all = sideTabs(drawing); return (all.find(x => x.id === chosen) || all[0]).id; };
 export const chosenSide = () => { try { return localStorage.getItem(KEY); } catch { return null; } };

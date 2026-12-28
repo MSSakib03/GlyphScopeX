@@ -19,10 +19,10 @@ const pickCls = 'flex-1 min-w-0 h-7 max-md:h-10 rounded-md border border-gray-20
 const btn = 'flex items-center gap-1.5 h-8 max-md:h-10 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800';
 
 /** The two ends and the side, always in sight: they are what one changes first. */
-export const EndsAndSide = ({ brush, onChange }) => {
+export const EndsAndSide = ({ brush, onChange, bare = false }) => {
   const t = useT();
   return (
-    <fieldset className="min-w-0 space-y-1.5"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{t('Ends')}</legend>
+    <fieldset className="min-w-0 space-y-1.5"><legend className={cn(bare && 'sr-only') || "text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1"}>{t('Ends')}</legend>
       {[['entry', 'Start'], ['exit', 'Finish']].map(([which, name]) => <label key={which} className={cn('flex items-center gap-2', text)}><span className="w-24 shrink-0">{t(name)}</span><select data-end={which} value={endOf(brush, which)} onChange={(e) => onChange(withEnd(brush, which, e.target.value))} className={pickCls}>{END_NAMES.map(([kind, label]) => <option key={kind} value={kind}>{t(label)}</option>)}</select></label>)}
       <label className={cn('flex items-center gap-2', text)} title={t('Which side of the drawn line the ink lies on: both, or all of it to one side, as along the edge of a shape')}><span className="w-24 shrink-0">{t('Ink lies')}</span><select data-side-of-line value={brush.side || 'both'} onChange={(e) => onChange({ ...brush, side: e.target.value })} className={pickCls}><option value="both">{t('On both sides of the line')}</option><option value="left">{t('Left of the line')}</option><option value="right">{t('Right of the line')}</option></select></label>
     </fieldset>
@@ -50,14 +50,14 @@ const NibShape = ({ nib, onChange }) => {
 };
 
 /** Everything else, folded. `onChange(brush)`. */
-export const BrushAdvanced = ({ brush, onChange }) => {
-  const t = useT(); const [open, setOpen] = useState(false); const [says, setSays] = useState(''); const file = useRef(null); const poly = brush.nib?.shape === 'poly';
+export const BrushAdvanced = ({ brush, onChange, flat = false }) => {
+  const t = useT(); const [asked, setOpen] = useState(false); const open = flat || asked; const [says, setSays] = useState(''); const file = useRef(null); const poly = brush.nib?.shape === 'poly';
   const pct = (v) => Math.round((v || 0) * 100);
   const load = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const b = brushFromFile(await f.text()); if (b) { onChange(b); setSays(t('Loaded “{n}”. Save it below to keep it with your brushes.', { n: b.name })); } else setSays(t('This file holds no brush.')); };
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1 -ml-2">
-        <button type="button" data-brush-advanced aria-expanded={open} onClick={() => setOpen(o => !o)} className={btn}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{t('More settings')}</button>
+        {!flat && <button type="button" data-brush-advanced aria-expanded={open} onClick={() => setOpen(o => !o)} className={btn}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{t('More settings')}</button>}
         <button type="button" data-brush-surprise onClick={() => onChange(surprise(brush))} title={t('A variation of this brush by chance. Put back, at the top, brings the brush as it was made.')} className={btn}><Dices size={13} />{t('Surprise me')}</button>
       </div>
       {open && <div className="space-y-2">

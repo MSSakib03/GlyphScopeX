@@ -2693,7 +2693,7 @@ ${samples}
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${navGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName="app-toasts" containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
+      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName={messagesAt === 'line' ? 'app-toasts !hidden' : 'app-toasts'} containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 

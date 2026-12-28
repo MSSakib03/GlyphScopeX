@@ -28,7 +28,7 @@ const ScriptHelp = ({ project, current = null }) => {
         {p.strokes.length > 0 && <div><dt className={dt}>The strokes it is made of</dt><dd className={dd}>{p.strokes.join(', ')}. Draw each well once, and use it again.</dd></div>}
         {n > 0 && <div><dt className={dt}>This letter</dt><dd className={dd}>You wrote it with {n} {n === 1 ? 'stroke' : 'strokes'}.</dd></div>}
         {p.care.length > 0 && <div><dt className={dt}>What needs care</dt>{p.care.map(c => <dd key={c.id} className={dd}>{c.text}</dd>)}</div>}
-        {note && <div data-language-note><dt className={dt}>For {languageName(lang)}</dt><dd className={dd}>{note.text}{note.unsure ? ' (To be checked by a reader of the language.)' : ''}</dd></div>}
+        {note && <div data-language-note><dt className={dt}>For {languageName(lang)}</dt><dd className={dd}>{note.text}</dd></div>}
         <div data-spacing-rule><dt className={dt}>Spacing</dt><dd className={dd}>{spacingRule(id).text}</dd></div>
         {line && <div><dt className={dt}>A line to try</dt><dd className="text-base leading-relaxed text-gray-900 dark:text-white" dir="auto" lang={lang || undefined}>{line}</dd></div>}
         {p.vertical && <div><dt className={dt}>Vertical lines</dt><dd className={dd}>{p.id === 'Mong' ? 'Written downwards, the columns from left to right. In the font the letters lie on their side: the program that sets the text turns the line.' : 'The same signs also run downwards, the columns from right to left. Font, Make vertical forms gives brackets, dashes and small kana the shapes and places they need there.'}</dd></div>}
