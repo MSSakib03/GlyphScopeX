@@ -1,19 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, MORE_BARE, PHONE_STRIP, SHAPES, fitToolbar, levels, named, namedAt, placeCard, stripButton, widthOf } from '../src/studio/toolbarFit.js';
+import { BENDS, DIVIDER, FOLD, ICON, LAYOUT, MAIN, MORE, MORE_BARE, PHONE_STRIP, SHAPES, fitToolbar, levels, named, namedAt, placeCard, stripButton, widthOf } from '../src/studio/toolbarFit.js';
 import { TOOLS, LINE_TOOLS } from '../src/studio/tools.js';
 import { VIEW_AIDS, aidOn, changedAids, stripAids, stripFit } from '../src/studio/viewAids.js';
 
 // The toolbar by its width: names go first, then groups fold into More; and what the canvas shows, by name.
 
-const NAMES = { ...Object.fromEntries([...TOOLS, ...LINE_TOOLS].map(x => [x.id, x.name])), text: 'Text', conjuncts: 'Conjuncts', show: 'View', shape: 'Shapes' };
+const NAMES = { ...Object.fromEntries([...TOOLS, ...LINE_TOOLS].map(x => [x.id, x.name])), text: 'Text', conjuncts: 'Conjuncts', show: 'View', shape: 'Shapes', bend: 'Bend' };
 const groups = LAYOUT.map(g => ({ id: g.id, items: g.items.map(id => ({ id, name: NAMES[id] })) }));
 const count = (fit) => groups.filter(g => !fit.more.includes(g.id)).reduce((n, g) => n + g.items.length, 0);
 
 describe('the toolbar by its width', () => {
   it('every tool has its place in the layout, once', () => {
     const ids = LAYOUT.flatMap(g => g.items); expect(new Set(ids).size).toBe(ids.length); expect(ids.every(id => NAMES[id])).toBe(true);
-    [...TOOLS, ...LINE_TOOLS].forEach(x => expect(SHAPES.includes(x.id) ? 'shape' : x.id, x.id).toBeOneOf(ids)); expect(ids).toHaveLength(25);
-    expect(SHAPES).toEqual(TOOLS.filter(x => x.group === 'shape' && x.id !== 'ruler').map(x => x.id)); // the three behind the one Shapes button
+    [...TOOLS, ...LINE_TOOLS].forEach(x => expect(SHAPES.includes(x.id) ? 'shape' : BENDS.includes(x.id) ? 'bend' : x.id, x.id).toBeOneOf(ids)); expect(ids).toHaveLength(25);
+    expect(SHAPES).toEqual(TOOLS.filter(x => x.group === 'shape' && x.id !== 'ruler').map(x => x.id)); // the ones behind the one Shapes button
     FOLD.forEach(id => expect(LAYOUT.some(g => g.id === id)).toBe(true)); ['paint', 'show'].forEach(id => expect(FOLD).not.toContain(id)); expect(MAIN).toContain('paint');
   });
   it('with room for all, every tool stands in the open with its name', () => {

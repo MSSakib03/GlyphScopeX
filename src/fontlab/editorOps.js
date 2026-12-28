@@ -20,7 +20,11 @@ export const movingSet = (contours, sel) => {
   return out;
 };
 
-export const movePoints = (contours, keys, dx, dy) => contours.map((c, ci) => c.map((p, pi) => (keys.has(keyOf(ci, pi)) ? { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) } : p)));
+export const movePoints = (contours, keys, dx, dy) => {
+  const moved = contours.slice(); const own = new Set(); // (a contour nothing moves in stays the same one)
+  keys.forEach((key) => { const [ci, pi] = parseKey(key); const p = contours[ci]?.[pi]; if (!p) return; if (!own.has(ci)) { own.add(ci); moved[ci] = contours[ci].slice(); } moved[ci][pi] = { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) }; });
+  return moved;
+};
 
 /**
  * Keep smooth points smooth while one handle is dragged: the handle on the point's other side stays

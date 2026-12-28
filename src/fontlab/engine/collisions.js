@@ -22,6 +22,7 @@
 import { asLines, exactBounds } from './outline';
 import { resolveContours } from './project';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
+import { shownBesides, shownProject } from './nastaliq';
 
 const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
 
@@ -61,7 +62,8 @@ export const windsAt = (shape, x, y) => windsRound(shape, x, y);
  * What the finder remembers of a project: each glyph's outline as stretches, and the pairs it has tested.
  * Make one for a project and hand it to every call; a changed project needs a new one.
  */
-export const collisionMemory = (project) => {
+export const collisionMemory = (own) => {
+  const project = shownProject(own); const nameOf = (gid) => (own.glyphs[gid] || own.glyphs[shownBesides(own, gid)?.of])?.name || `#${gid}`; // (a glyph made for the font only is called by what is drawn for it)
   const classes = readGlyphClasses(project.raw?.GDEF); const shapes = new Map(); const marks = new Map(); const pairs = new Map(); const parts = new Map();
   const shapeOf = (gid) => {
     if (shapes.has(gid)) return shapes.get(gid);
@@ -74,7 +76,7 @@ export const collisionMemory = (project) => {
     if (g) { const ch = g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : ''; is = g.meta?.gdef ? g.meta.gdef === 'mark' : classes.get(gid) === GLYPH_CLASS.MARK || g.advance <= 0 || /\p{M}/u.test(ch) || (!ch && /\.(reph|below|kinzi|above|post|pre)\b/.test(g.name || '')); }
     marks.set(gid, is); return is;
   };
-  return { project, shapeOf, isMark, pairs };
+  return { project, shapeOf, isMark, pairs, nameOf };
 };
 
 // --- 3. two outlines ---------------------------------------------------------------------------------------
@@ -133,7 +135,7 @@ export const shapesMeet = (A, B, dx, dy, gap = 0) => {
  *   a, b: which glyphs of the word; x, y: the place in the word's coordinates
  */
 export const wordCollisions = (memory, word, { gap = 0, own = false, bases = false } = {}) => {
-  const out = []; const gs = word.glyphs; const { shapeOf, isMark, pairs, project } = memory;
+  const out = []; const gs = word.glyphs; const { shapeOf, isMark, pairs, nameOf } = memory;
   for (let a = 0; a < gs.length; a++) {
     const A = shapeOf(gs[a].gid); if (!A) continue; const ma = isMark(gs[a].gid);
     for (let b = a + 1; b < gs.length; b++) {
@@ -146,7 +148,7 @@ export const wordCollisions = (memory, word, { gap = 0, own = false, bases = fal
       const key = `${gs[a].gid}|${gs[b].gid}|${Math.round(dx * 4)}|${Math.round(dy * 4)}|${gap}`; let hit = pairs.get(key);
       if (hit === undefined) { hit = shapesMeet(A, B, dx, dy, gap); if (pairs.size > 20000) pairs.clear(); pairs.set(key, hit); }
       if (!hit) continue;
-      out.push({ a, b, gids: [gs[a].gid, gs[b].gid], names: [project.glyphs[gs[a].gid]?.name || `#${gs[a].gid}`, project.glyphs[gs[b].gid]?.name || `#${gs[b].gid}`], distance: Math.round(hit.distance * 10) / 10, x: Math.round(hit.x + gs[a].x), y: Math.round(hit.y + gs[a].y), kind: hit.distance > 0 ? 'near' : 'overlap' });
+      out.push({ a, b, gids: [gs[a].gid, gs[b].gid], names: [nameOf(gs[a].gid), nameOf(gs[b].gid)], distance: Math.round(hit.distance * 10) / 10, x: Math.round(hit.x + gs[a].x), y: Math.round(hit.y + gs[a].y), kind: hit.distance > 0 ? 'near' : 'overlap' });
     }
   }
   return out;

@@ -3,14 +3,28 @@
 // it. The contour may have been moved as a whole, or turned round to cut a hole; once a point of it is moved by hand
 // it is an ordinary contour and the recipe is dropped the next time the list is written.
 
-import { overshootFor, shapeContours, shapeFromDrag, shapeRecipe, snapShape } from '../fontlab/engine/liveShapes';
+import { BOXED, overshootFor, shapeContours, shapeFromDrag, shapeRecipe, snapShape } from '../fontlab/engine/liveShapes';
 import { reverseContour } from '../fontlab/engine/outline';
 
+/** How long the handles of round sides are for "Squarer" 0…100: 0 a circle, 100 nearly a square; and back. */
+export const squareness = (v) => 0.5523 + (Math.max(0, Math.min(100, v || 0)) / 100) * 0.4;
+export const squarerOf = (tension) => Math.max(0, Math.round((((tension ?? 0.5523) - 0.5523) / 0.4) * 100));
+/** What the Polygon tool draws: [value, on the button, what it is for]. */
+export const FORMS = [
+  ['polygon', 'Polygon', 'Three sides and more, or a star'],
+  ['half', 'Half round', 'A flat side and a round one: brackets, bowls, ornaments'],
+  ['drop', 'Drop', 'A tip and a round end: ends of strokes, petals, commas'],
+  ['arrow', 'Arrow', 'An arrow to the right; turn it for the other ways'],
+  ['cross', 'Cross', 'A plus sign; turned by 45° a times sign'],
+];
+export const formOf = (tab) => (BOXED.includes(tab?.form) ? tab.form : 'polygon');
 /** The recipe of a shape as it is dragged out with a shape tool: `sh` { kind: 'rect'|'ellipse'|'polygon', a, b, upright? }, the tab's numbers for the rest. */
 const drawn = (sh, tab) => {
+  const tension = squareness(tab.squarer);
+  if (BOXED.includes(sh.kind)) return shapeFromDrag(sh.kind, sh.a, sh.b, { r: tab.polyRadius || 0, tension, ...(tab.formThick ? { inner: tab.formThick / 100 } : {}) });
   if (sh.kind === 'polygon') { const star = (tab.star || 0) > 0; return shapeFromDrag(star ? 'star' : 'polygon', sh.a, sh.b, { upright: !!sh.upright, sides: tab.sides || 6, r: tab.polyRadius || 0, ...(star ? { inner: tab.star / 100 } : {}) }); }
-  if (sh.kind === 'ellipse' && tab.ring) return shapeFromDrag('ring', sh.a, sh.b, { thickness: sh.thickness || 80 });
-  return shapeFromDrag(sh.kind === 'rect' ? 'rect' : 'ellipse', sh.a, sh.b, sh.kind === 'rect' ? { r: tab.radius || 0 } : {});
+  if (sh.kind === 'ellipse' && tab.ring) return shapeFromDrag('ring', sh.a, sh.b, { tension, thickness: sh.thickness || 80 });
+  return shapeFromDrag(sh.kind === 'rect' ? 'rect' : 'ellipse', sh.a, sh.b, sh.kind === 'rect' ? { r: tab.radius || 0, tension } : { tension });
 };
 /**
  * …and, with `lines` (the font), a round shape drawn from line to line goes a little past them, as round letters do:

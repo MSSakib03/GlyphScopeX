@@ -9,6 +9,7 @@
 // whole stroke or has a rough edge (the edge is read at the stops, and those lie elsewhere in a
 // piece), nor for a pattern: these are painted whole each frame, as they always were.
 
+import { modelReach, modelled } from '../fontlab/engine/modelLine';
 import { brushPreview, brushStops, cleanBrush, coverSteps, growthOf, strokeCover, tipRing } from '../fontlab/engine/brushes';
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -27,8 +28,9 @@ export const growable = (brush) => growthOf(brush, 1).pieces;
  */
 export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
   const { brush: b, inL, outL, reach, later } = growthOf(brush, size); // (`later`: only the line's own beginning tapers in)
-  const END = Math.max(steadyBy, outL / 0.9, size * 0.5, reach) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
-  const HEAD = steadyBy + size * 0.6 + reach + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
+  const seen = steadyBy ? modelReach(steadyBy) : 0; // (what a place becomes by steadying depends on the line this far round it)
+  const END = Math.max(seen, outL / 0.9, size * 0.5, reach) + size * 0.6 + 8 * unit; // this far back the end of the line still changes: the steadying, the taper, the tip growing and shrinking
+  const HEAD = seen + size * 0.6 + reach + 8 * unit; // a piece worked out by itself is not to be trusted this near its own beginning
   const CHUNK = Math.max(16 * unit, size * 0.25); // kept this much at a time
   const flatOf = (stops) => coverSteps(stops, b).flat();
   let from = 0; let edge = null;
@@ -36,7 +38,7 @@ export const strokeGrower = (size, brush, { steadyBy = 0, unit = 1 } = {}) => {
     from: () => from,
     step(pts, ahead = []) {
       if (!pts.length) return { settle: [], tail: [] };
-      const sub = from ? pts.slice(from) : pts; const win = ahead.length ? [...sub, ...ahead] : sub;
+      const sub = modelled(from ? pts.slice(from) : pts); const win = ahead.length ? [...sub, ...ahead] : sub;
       const stops = brushStops(win, size, from ? later : b, { raw: win, steadyBy });
       if (stops.length < 3) return { settle: [], tail: flatOf(stops) };
       const ds = [0]; for (let i = 1; i < stops.length; i++) ds.push(ds[i - 1] + far(stops[i], stops[i - 1]));
@@ -77,7 +79,7 @@ const INK = { brush: 0.6, pencil: 1, eraser: 0.4 }; // how strong the line under
  *   guide    { x, y } in units, either may be null; nx, ny: the names of the lines, said beside the pointer (`at`, in units)
  *   mark     { x, y, on } in units: the end of a stroke that can be gone on with (`on`: the pointer is near enough)
  *   dots     [{ x, y }] in units: corners the hand planted by resting
- *   line     { a, b, knife: boolean, hits?: [{ x, y }] } in units
+ *   line     { a, b, knife: boolean, hits?: [{ x, y }], beside?: [{ a, b }], gap?: number } in units; `beside`: every cut the knife makes, `gap`: how much ink goes along each
  */
 export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unframe = (id) => cancelAnimationFrame(id), Path = globalThis.Path2D } = {}) => {
   let els = null; let w = 0; let h = 0; let k = 1; let tint = null;
@@ -126,8 +128,8 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         if (got.settle.length) { const piece = new Path(); polys(piece, got.settle, null); cur.whole.addPath(piece); put(gk, 'brush', piece, 0, cur.rub); }
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
-        (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
-      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
+        (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
+      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
     } else if (cur.grow) {
       // a trail: every part but the newest is kept as it was painted, each part once (painted twice, its edge would be heavier)
       const upTo = st.pts.length - 2;
@@ -152,9 +154,10 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
       g.fillStyle = c.pick; g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 1; g.strokeStyle = c.pick; g.lineWidth = 1; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
     }
     if (S.line && S.place) {
-      const a = [X(S.line.a.x), Y(S.line.a.y)]; const e = [X(S.line.b.x), Y(S.line.b.y)];
-      g.strokeStyle = S.line.knife ? c.eraser : c.guide; g.lineWidth = 1.5; g.setLineDash(S.line.knife ? [6, 3] : []); g.beginPath(); g.moveTo(...a); g.lineTo(...e); g.stroke(); g.setLineDash([]);
-      overBox = grow(grow(overBox, ...a, 2), ...e, 2);
+      g.strokeStyle = S.line.knife ? c.eraser : c.guide; const cuts = (S.line.beside || [S.line]).map(l => [[X(l.a.x), Y(l.a.y)], [X(l.b.x), Y(l.b.y)]]); const wide = S.line.gap ? Math.abs(X(S.line.gap) - X(0)) : 0;
+      if (wide) { g.globalAlpha = 0.25; g.lineWidth = wide; g.beginPath(); cuts.forEach(([p, q]) => { g.moveTo(...p); g.lineTo(...q); }); g.stroke(); g.globalAlpha = 1; }
+      g.lineWidth = 1.5; g.setLineDash(S.line.knife ? [6, 3] : []); g.beginPath(); cuts.forEach(([p, q]) => { g.moveTo(...p); g.lineTo(...q); }); g.stroke(); g.setLineDash([]);
+      cuts.forEach(([p, q]) => { overBox = grow(grow(overBox, ...p, 2 + wide), ...q, 2 + wide); });
       (S.line.hits || []).forEach((q) => { const x = X(q.x); const y = Y(q.y); g.fillStyle = c.guide; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); overBox = grow(overBox, x, y, 5); });
     }
     if (S.dots?.length && S.place && S.stroke) S.dots.forEach((q) => { const x = X(q.x); const y = Y(q.y); g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fillStyle = CORNER; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke(); overBox = grow(overBox, x, y, 8); });

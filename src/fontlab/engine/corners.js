@@ -12,6 +12,7 @@ export const CORNERS = [
   { id: 'hollow', name: 'Scooped', path: [on(1, 0), off(1, 0.55), off(0.55, 1), on(0, 1)] },
   { id: 'step', name: 'Step', path: [on(1, 0), on(1, 1), on(0, 1)] },
   { id: 'spur', name: 'Spur', path: [on(1.2, 0), off(0.5, 0), on(-0.7, -0.35), off(0, 0.4), on(0, 1.1)] },
+  { id: 'trap', name: 'Ink trap', path: [on(0.4, 0), on(-0.32, -0.32), on(0, 0.4)] }, // (for corners where strokes meet: cut into the ink, so that they stay open when they are printed small)
 ];
 const TURN = 0.55; // the least turn of a corner, as the sine of its angle (about 33°)
 /** The corners of an outline: [[contour, point], …]. `inner`: also those that turn inwards. */
@@ -22,6 +23,18 @@ export const findCorners = (contours, { inner = false, least = 12 } = {}) => con
     const sin = ((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) / (A * B); return Math.abs(sin) < TURN || (!inner && Math.sign(sin) !== Math.sign(area)) ? [] : [[ci, i]];
   });
 });
+/**
+ * The corners where the white runs into the ink: the crotches of a shape and the corners of its holes, sharp ones too.
+ * They are filled with ink in print, and an ink trap keeps them open. [[contour, point], …]
+ */
+export const findCrotches = (contours, { least = 12 } = {}) => {
+  const area = (c) => c.reduce((s, q, i) => { const n = c[(i + 1) % c.length]; return s + q.x * n.y - n.x * q.y; }, 0); const areas = contours.map(area); const big = areas.reduce((m, a) => (Math.abs(a) > Math.abs(m) ? a : m), 0); // (the largest contour is ink: the others run its way, holes against it)
+  return contours.flatMap((c, ci) => (c.length < 3 ? [] : c.flatMap((q, i) => {
+    if (!q.on) return []; const a = c[(i - 1 + c.length) % c.length]; const b = c[(i + 1) % c.length]; const A = dist(a, q); const B = dist(q, b); if (A < least || B < least) return [];
+    const cross = (q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x); const dot = (q.x - a.x) * (b.x - q.x) + (q.y - a.y) * (b.y - q.y); const turn = (Math.atan2(cross, dot) * 180) / Math.PI;
+    return Math.abs(turn) < 40 || Math.abs(turn) > 177 || Math.sign(turn) === Math.sign(big) ? [] : [[ci, i]];
+  })));
+};
 /**
  * A glyph drawn as a corner: the corner of the letter is at 0,0, one edge along the base line to the right and the other
  * straight up. The outline from the one edge to the other is what is put there (not the way past the corner itself, if it was drawn).

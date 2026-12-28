@@ -9,16 +9,18 @@ export const LAYOUT = [
   { id: 'line', items: ['space', 'kern', 'text'] },
   { id: 'paint', items: ['brush', 'stroke', 'pencil', 'eraser'] },
   { id: 'pen', items: ['pen', 'rapid'] },
-  { id: 'shape', items: ['shape'] }, // one button for the three SHAPES: it shows the one used last and opens the list of them
+  { id: 'shape', items: ['shape'] }, // one button for the SHAPES: it shows the one used last and opens the list of them
   { id: 'rulers', items: ['ruler'] },
-  { id: 'change', items: ['scale', 'rotate', 'warp'] },
+  { id: 'change', items: ['scale', 'rotate', 'bend'] },
   { id: 'cut', items: ['knife', 'measure', 'anchor'] },
   { id: 'image', items: ['image', 'conjuncts'] },
   { id: 'view', items: ['hand', 'zoom'] },
   { id: 'show', items: ['show'] }, // the "View" button: what the canvas shows
 ];
 /** The shape tools behind the one "Shapes" button. */
-export const SHAPES = ['rect', 'ellipse', 'polygon'];
+export const SHAPES = ['rect', 'ellipse', 'polygon', 'arc', 'bricks'];
+/** The two behind the one "Bend" button. */
+export const BENDS = ['warp', 'push'];
 /** The order the groups fold into "More": the ones used least first. The brushes and "View" always stay. */
 export const FOLD = ['view', 'change', 'image', 'cut', 'shape', 'pen', 'line', 'rulers', 'pick'];
 

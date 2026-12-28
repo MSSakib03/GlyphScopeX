@@ -16,7 +16,9 @@ import { widthRange } from './sliderScale';
 import BrushPicker, { BrushSample } from './BrushPicker';
 import NibDial, { NibMark } from './NibDial';
 import { BrushAdvanced, EndsAndSide, WidthGraph } from './BrushExtras';
-import { PEN_WAYS, brushAsMade, hasFlatNib, nibAngle, penWay, withNib, withPenWay } from './brushList';
+import { brushAsMade, hasFlatNib, nibAngle, penWay, withNib } from './brushList';
+import { EarlierStrokes, TurningSlider } from './StrokeSets';
+import { turning } from './brushMore';
 
 export { BrushSample };
 
@@ -39,22 +41,6 @@ const Choice = ({ label, title, value, options, onChange }) => (
     </div>
   </div>
 );
-/** A few ways to choose from, one under the other, each with what it does. */
-const Ways = ({ label, value, options, onChange, short = false }) => {
-  const t = useT();
-  if (short) return <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" title={t(options.find(o => o[0] === value)?.[2] || '')}><span className="w-24 shrink-0">{label}</span><select data-pen-way value={value} onChange={(e) => onChange(e.target.value)} className="flex-1 min-w-0 h-7 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] py-0 pl-2 pr-6">{options.map(([id, text]) => <option key={id} value={id}>{t(text)}</option>)}</select></label>;
-  return (
-    <div role="radiogroup" aria-label={label} onKeyDown={choiceKeys} className="pt-1">
-      <span className="block mb-0.5 text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      {options.map(([id, text, about]) => (
-        <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} className={cn('w-full flex items-start gap-2 px-2 py-1 max-md:py-2 rounded-md text-left', value === id ? 'bg-brand-50 dark:bg-brand-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
-          <span aria-hidden="true" className={cn('mt-0.5 w-3 h-3 shrink-0 rounded-full border', value === id ? 'border-[3.5px] border-brand-600' : 'border-gray-400 dark:border-gray-500')} />
-          <span className="min-w-0"><span className={cn('block text-[11px] leading-tight', value === id ? 'font-semibold text-brand-800 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200')}>{t(text)}</span><span className="block text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(about)}</span></span>
-        </button>
-      ))}
-    </div>
-  );
-};
 const Group = ({ title, children }) => <fieldset className="min-w-0 space-y-1.5"><legend className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{title}</legend>{children}</fieldset>;
 
 const card = 'pointer-events-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl min-h-0 max-h-[34rem] overflow-y-auto'; // (as high as the canvas has room under the bar)
@@ -113,12 +99,13 @@ const Columns = ({ left, right, end, sheet }) => (
 );
 
 /** The settings of a brush of the second engine: the nib. `end`: what stands under them. */
-const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = null, onNibs = null, onAllJoins = null, panels = false }) => {
-  const t = useT(); const flat = hasFlatNib(brush); const way = penWay(brush); const says = stylusSays(brush);
+const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = null, onNibs = null, onAllJoins = null, project = null, gid = -1, onUpdate = null, panels = false }) => {
+  const t = useT(); const flat = hasFlatNib(brush); const says = stylusSays(brush);
   const { least, most } = widthRange(upm);
+  const earlier = onUpdate && project && <EarlierStrokes project={project} brush={brush} gid={gid} onUpdate={onUpdate} />;
   if (panels) return <>
     <Panel id="tool-nib" title="Nib" summary={flat ? `${nibAngle(brush)}°` : ''}><div className="space-y-2.5">
-      {flat && <NibDial size={104} angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
+      {flat && <NibDial size={104} angle={nibAngle(brush)} thinness={brush.nib.thinness} off={turning(brush) >= 1} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
       <div className="space-y-1.5">
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
@@ -126,16 +113,17 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
         {brush.stamp == null && onAllJoins && <button type="button" data-all-joins onClick={() => onAllJoins(Number(brush.thinJoins) || 0)} title={t('Every stroke of the font that can still be changed gets this much thinning at its joins, and so does what is painted from now on')} className="block text-left text-[11px] text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10">{t('Use this in the whole font')}</button>}
         {brush.stamp == null && <Slider label={t('Keep turns open')} title={t('In turns so tight that their inside would fill with ink the stroke gets thinner. 0 leaves them as drawn; a corner is never changed.')} value={Math.round((Number(brush.openTurns) || 0) * 100)} onChange={v => onChange({ ...brush, openTurns: v > 0 ? v / 100 : undefined })} />}
       </div>
-      {flat && <Ways short label={t('Held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
+      {flat && <TurningSlider brush={brush} onChange={onChange} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
+      {earlier}
     </div></Panel>
     {stroke && onNibs && <Panel id="tool-graph" title="Width along the stroke"><WidthGraph key={stroke.id} item={stroke} onChange={onNibs} /></Panel>}
     <Panel id="tool-ends" title="Ends and side" summary={t(endName(endOf(brush, 'exit')))} defaultOpen={false}><EndsAndSide bare brush={brush} onChange={onChange} /></Panel>
-    <Panel id="tool-moves" title="Pressure, pace, texture" defaultOpen={false}><BrushAdvanced flat brush={brush} onChange={onChange} /></Panel>
+    <Panel id="tool-moves" title="Pressure, pace, texture" defaultOpen={false}><BrushAdvanced flat brush={brush} onChange={onChange} size={size} upm={upm} /></Panel>
   </>;
   return (
     <Columns sheet={sheet} end={end} left={<>
-      {flat && <NibDial angle={nibAngle(brush)} thinness={brush.nib.thinness} off={way === 'line'} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
+      {flat && <NibDial angle={nibAngle(brush)} thinness={brush.nib.thinness} off={turning(brush) >= 1} onChange={v => onChange(withNib(brush, { angle: v }))} onThinness={brush.nib.shape === 'poly' ? null : v => onChange(withNib(brush, { thinness: v }))} />}
       <Group title={t('Nib')}>
         {onSize && <Slider label={t('Width')} title={t('How wide the nib is: the thickest a stroke gets. Also [ and ] while drawing')} value={Math.round(size)} min={least} max={Math.max(most, Math.round(size))} unit="" onChange={onSize} />}
         <Slider label={t('Nib thickness')} title={t('The nib’s short side as a share of its width: the thinnest a stroke gets. 100% is a tip as thick as it is wide')} value={Math.round(brush.nib.thinness * 100)} min={2} onChange={v => onChange(withNib(brush, { thinness: v / 100 }))} />
@@ -145,10 +133,11 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
       </Group>
       <EndsAndSide brush={brush} onChange={onChange} /></>}
     right={<>
+      {earlier}
       {stroke && onNibs && <WidthGraph key={stroke.id} item={stroke} onChange={onNibs} />}
-      {flat && <Ways label={t('How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
+      {flat && <TurningSlider brush={brush} onChange={onChange} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
-      <BrushAdvanced brush={brush} onChange={onChange} /></>} />
+      <BrushAdvanced brush={brush} onChange={onChange} size={size} upm={upm} /></>} />
   );
 };
 

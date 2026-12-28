@@ -3,11 +3,12 @@
 
 import { EVERYDAY_CLUSTERS, SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters } from '../fontlab/engine/scriptProfiles';
+import { followerOf, nearName } from '../fontlab/engine/nastaliq';
 
 const FORM = {
   init: 'at the start', medi: 'in the middle', fina: 'at the end', isol: 'alone',
   sc: 'as a small capital', smcp: 'as a small capital', half: 'as a half form', vert: 'for upright lines', alt: 'in its other shape',
-  below: 'written below', post: 'written after', pref: 'written before', tall: 'in its tall shape',
+  below: 'written below', post: 'written after', pref: 'written before', tall: 'in its tall shape', short: 'in its short shape',
 };
 const shownChar = (cp) => { const ch = String.fromCodePoint(cp); return /\p{M}/u.test(ch) ? `◌${ch}` : ch; };
 const visible = (cp) => /[\p{L}\p{M}\p{N}\p{P}\p{S}]/u.test(String.fromCodePoint(cp));
@@ -24,7 +25,7 @@ export const glyphWord = (p, g) => {
   if (!g) return '';
   if (g.unicodes?.length && visible(g.unicodes[0])) return shownChar(g.unicodes[0]);
   const dot = g.name.indexOf('.'); if (dot <= 0) return g.name;
-  const base = g.name.slice(0, dot); const form = FORM[g.name.slice(dot + 1)]; if (!form) return g.name;
+  const base = g.name.slice(0, dot); const near = nearName(g.name); const form = near?.group ? `${FORM[near.form]}, before ${followerOf(near.group)}` : FORM[g.name.slice(dot + 1)]; if (!form) return g.name;
   const of = p?.glyphs?.find(x => !x.removed && x.name === base && x.unicodes?.length); const cp = of ? of.unicodes[0] : cpOfName(base);
   return cp !== null && cp !== undefined && visible(cp) ? `${shownChar(cp)} ${form}` : g.name;
 };

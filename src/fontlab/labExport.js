@@ -3,6 +3,7 @@
 import { compileProject, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
+import { withNastaliq } from './engine/nastaliq';
 import { variableFamily } from './builtNames';
 import { nameInstance, variationInfo, styleForLocation } from './engine/variable';
 import { readSfnt, writeSfnt } from './engine/sfnt';
@@ -30,7 +31,7 @@ export const withoutHidden = (project) => {
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
   await readyForFont(project);
-  project = forFont(stylesFromMasters(project)); // (what the layers make together: one cut out of another, one left out)
+  project = withNastaliq(forFont(stylesFromMasters(project))); // (what the layers make together: one cut out of another, one left out)
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes

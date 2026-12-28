@@ -15,10 +15,10 @@ import { SHAPES, layOwnRuler, listOwnRulers, newRuler, parallelTo, removeOwnRule
 const keys = radioKeys();
 const NAMES = { off: 'Off', gentle: 'Gentle', exact: 'Exact' };
 /** Choices side by side, one of them taken: rows of [id, name, what it does (a tooltip)]. */
-export const Choice = ({ label, value, options, onChange, wide = false }) => {
+export const Choice = ({ label, value, options, onChange, wide = false, wraps = false }) => {
   const t = useT();
   return (
-    <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 text-[11px]', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
+    <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[11px]', wraps ? 'flex-wrap max-w-full' : 'shrink-0', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
       {options.map(([id, text, about]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} title={about ? t(about) : undefined} className={cn('h-6 px-2 rounded whitespace-nowrap', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
     </div>
   );
@@ -48,12 +48,13 @@ const Part = ({ title, id, now, open = false, children }) => (useContext(Folding
 const About = ({ children }) => <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{children}</p>;
 
 /** Every aid with what it does. `axis`: the letter's mirror { x, y } or null; `middle`: where a new one goes. */
-export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, narrowBar = false, panels = false }) => {
+export const AidsParts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = null, onRulerTool, tool, onUsual, onAgain, canAgain, raw = null, narrowBar = false, panels = false }) => {
   const t = useT();
   const way = !axis ? 'off' : axis.x !== null && axis.y !== null ? 'both' : axis.x !== null ? 'x' : 'y';
   const lay = (id) => onAxis(id === 'off' ? null : { x: id === 'y' ? null : axis?.x ?? middle.x, y: id === 'x' ? null : axis?.y ?? middle.y });
   const num = { className: 'flex items-center gap-1', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
   const handChecks = <>
+        {raw && <Check on={raw.on} onChange={raw.set} title={t('One switch for all of it: no steadying, straightening, tidying or corners at a pause. Switched off, your own settings come back.')}>{t('Leave my lines as I draw them')}</Check>}
         <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
         <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
   </>;

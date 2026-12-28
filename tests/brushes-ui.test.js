@@ -272,10 +272,10 @@ describe('The width of a live stroke, set by hand (strokeWidth.js)', () => {
   });
 });
 
-describe('The eraser’s three ways', () => {
+describe('The eraser’s ways', () => {
   it('are the modes of the engine, in plain words, each with what it does', () => {
-    expect(ERASER_MODES.map(m => m[0])).toEqual(['area', 'stroke', 'to-crossing']);
-    expect(ERASER_MODES.map(m => m[1])).toEqual(['Area', 'Whole shape', 'Up to the crossing']);
+    expect(ERASER_MODES.map(m => m[0])).toEqual(['area', 'stroke', 'to-crossing', 'points', 'gap', 'back']);
+    expect(ERASER_MODES.map(m => m[1])).toEqual(['Area', 'Whole shape', 'Up to the crossing', 'Points', 'Gap', 'Bring back']);
     ERASER_MODES.forEach((m) => { expect(m[2].length).toBeGreaterThan(20); });
     expect(eraserMode({})).toBe('area'); expect(eraserMode({ eraserMode: 'stroke' })).toBe('stroke'); expect(eraserMode({ eraserMode: 'nonsense' })).toBe('area'); expect(eraserMode(null)).toBe('area');
   });

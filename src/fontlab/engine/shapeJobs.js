@@ -9,6 +9,7 @@ import { fitLine, fitLoop, refit } from './curveFit';
 import { fitFreehand } from './drawTools';
 import { erasePatch } from './eraser';
 import { paintAddPatch } from './paintAdd';
+import { withEffects } from './effectShapes';
 
 // glyphs a pattern brush is made of come as data: { name: contours }
 const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
@@ -27,6 +28,8 @@ export const JOBS = {
   paintAdd: { tools: true, packs: ['contours', 'stroke'], gives: 'patch', run: ({ contours, stroke = null, ...args }) => { const own = stroke || JOBS.paintStroke.run(args); return { ...paintAddPatch(contours, own), stroke: own }; } },
   /** args: { contours } → contours */
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
+  /** The lasting effects of a layer. args: { contours, fx, same? } → contours */
+  effects: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours, fx, same = false }) => withEffects(contours, fx, { same }) },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */
   combine: { tools: true, packs: ['a', 'b'], gives: 'contours', run: ({ a, b, op }) => combine(a, b, op) },
   /** A line drawn by hand as few curves. args: { points, tolerance? } → [[p0, h1, h2, p3] | [p0, p3]] */
@@ -38,7 +41,7 @@ export const JOBS = {
   /** Contours of many points made again with few. args: { contours, tolerance?, always? } → contours */
   refit: { packs: ['contours'], gives: 'contours', run: ({ contours, tolerance = 1.5, always = false }) => refit(contours, tolerance, { always }) },
   /** The Eraser (eraser.js: `eraseAsk` makes the args). args: { contours, points, width, mode?, open?, tolerance? } → patch */
-  erase: { tools: true, packs: ['contours'], gives: 'patch', run: ({ contours, points, width, mode, open, tolerance }) => erasePatch(contours, points, width, { mode, open, tolerance }) },
+  erase: { tools: true, packs: ['contours'], gives: 'patch', run: ({ contours, points, width, mode, open, tolerance, band = null, soft = 0 }) => erasePatch(contours, points, width, { mode, open, tolerance, band, soft }) },
 };
 
 // --- contours as numbers ---------------------------------------------------------------------------------

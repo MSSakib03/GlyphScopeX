@@ -23,6 +23,8 @@ import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } f
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
+import LayerEffects from './LayerEffects';
+import { closeSketch, linesOf } from '../fontlab/engine/closeLines';
 
 // (a finger: rows and buttons at least 40 px high. The class names are written out in full, so that they are found when the styles are made)
 const ROW = `h-8 [@media(pointer:coarse)]:h-10`;
@@ -53,6 +55,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const [, redraw] = useState(0);
   const [naming, setNaming] = useState(null); // the layer whose name is being written
   const [sending, setSending] = useState(null); // { id, text, move }: the layer that is being copied to other letters
+  const [effects, setEffectsOf] = useState(null); // the layer whose effects are listed under it
   const [shape, setShape] = useState(null); // { id, k, at, above }: the shape of a layer that is being dragged, and the row it is over
   const [drag, setDrag] = useState(null); const [drop, setDrop] = useState(null); const dragged = useRef(null);
   const stepName = (label) => (master ? `${label} (${master})` : label);
@@ -182,8 +185,10 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
         {l.kind === 'ink' && <Item disabled={ink.filter(x => x.out).length < 2} onClick={run(flatten)}>{t('Flatten all')}</Item>}
         {l.kind === 'ink' && !!pointSel.size && <><Item title={t('The chosen shapes leave the font and stay as a sketch to look at')} onClick={run(() => shapesToSketch(l, true))}>{t('Send the chosen shapes to a sketch')}</Item><Item title={t('The chosen shapes stay, and a copy of them lies in a sketch')} onClick={run(() => shapesToSketch(l, false))}>{t('Copy the chosen shapes to a sketch')}</Item></>}
         {l.kind === 'ink' && <Item title={t('Keep it to look at and draw over; it leaves the font')} onClick={run(() => { if (!locked(l) && change(x => sendToSketch(x, l.id, { master }), t('Sent a layer to the sketches'), { pick: true })) setPointSel(new Set()); })}>{t('Send to sketch')}</Item>}
+        {l.kind === 'sketch' && linesOf(l).length > 0 && <Item title={t('Each line becomes a shape; lines whose ends meet become one')} onClick={run(() => { if (!locked(l) && !change(x => closeSketch(x, l.id, { reach: project.upm / 50 }), t('Closed the open lines'))) toast(t('These lines enclose nothing.'), { id: 'layer-merge' }); })}>{t('Close every open line ({n})', { n: linesOf(l).length })}</Item>}
         {l.kind === 'sketch' && <Item disabled={l.contours.length <= l.open.length} title={t('Its closed shapes become a drawing layer')} onClick={run(() => { if (!locked(l)) change(x => sketchToInk(x, l.id), t('Made a sketch ink'), { pick: true }); })}>{t('Use as ink')}</Item>}
         {l.kind === 'picture' && <Item onClick={run(() => { onPick(current, { pic: l.id }); onTrace(); })}>{t('Trace the picture')}</Item>}
+        {l.kind === 'ink' && <Item disabled={!l.n} title={t('Heavier, round corners or slanted, and the plain shapes are kept')} onClick={run(() => setEffectsOf(l.id))}>{t('Effects…')}</Item>}
         <Item onClick={run(() => setSending({ id: l.id, text: '', move: false }))}>{t('Copy to other letters…')}</Item>
         {l.kind === 'ink' && l.n > 1 && <Item disabled={!l.hid.length} onClick={run(() => change(x => hideShapes(x, l.id, null, false), t('Showed every shape of a layer')))}>{t('Show every shape')}</Item>}
         {l.kind === 'ink' && l.fix.length > 0 && <Item onClick={run(() => change(x => lockShapes(x, l.id, null, false), t('Unlocked every shape of a layer')))}>{t('Unlock every shape')}</Item>}
@@ -254,6 +259,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                     {count > 0 && l.kind !== 'picture' && !(l.kind === 'ink' && (l.mode !== 'add' || !l.out)) && <span title={plural(count, 'shape')} className="ml-auto shrink-0 pr-0.5 text-[10px] tabular-nums text-gray-600 dark:text-gray-300">{count}</span>}
                   </button>
                 )}
+                {l.kind === 'ink' && l.fx && <button type="button" data-effects-mark onClick={() => setEffectsOf(effects === l.id ? null : l.id)} aria-expanded={effects === l.id} title={t(l.fx.off ? 'This layer has effects, switched off now' : 'This layer has effects')} className={cn('shrink-0 self-stretch px-1.5 text-[10px] font-semibold', l.fx.off ? 'text-gray-500 dark:text-gray-400 line-through' : 'text-brand-700 dark:text-brand-300')}>{t('Effects')}</button>}
                 <IconBtn icon={l.hide ? EyeOff : Eye} label={t(l.hide ? 'Show {name}' : 'Hide {name}', { name: l.name })} onClick={() => { set(l, { hide: !l.hide }, l.hide ? t('Showed a layer') : t('Hid a layer')); if (!l.hide) setPointSel(new Set()); }} className={cn(BTN, !l.hide && 'text-gray-400 dark:text-gray-500')} size={14} />
                 <IconBtn icon={l.lock ? Lock : Unlock} label={t(l.lock ? 'Unlock {name}' : 'Lock {name}', { name: l.name })} active={l.lock} onClick={() => { set(l, { lock: !l.lock }, l.lock ? t('Unlocked a layer') : t('Locked a layer')); if (!l.lock) setPointSel(new Set()); }} className={cn(BTN, !l.lock && 'text-gray-400 dark:text-gray-500')} size={14} />
                 {l.kind === 'guides' ? <span className={cn('shrink-0', BTN)} /> : (
@@ -262,6 +268,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                   </Popover>
                 )}
               </div>
+              {l.kind === 'ink' && effects === l.id && <LayerEffects g={g} layer={l} change={change} onClose={() => setEffectsOf(null)} onNewPoints={() => { if (pointSel.size) setPointSel(new Set()); }} />}
               {sending?.id === l.id && (
                 <form className="pl-6 pr-1 py-1.5 space-y-1.5" onSubmit={(e) => { e.preventDefault(); send(); }}>
                   <input autoFocus value={sending.text} onChange={e => setSending(s => ({ ...s, text: e.target.value }))} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setSending(null); if (e.key === 'Enter') { e.preventDefault(); send(); } }} placeholder={t('Letters, or /names')} aria-label={t('Letters to copy the layer to')}

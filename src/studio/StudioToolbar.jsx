@@ -5,7 +5,7 @@
 // Masters sit on the left, the flag, zoom and search on the right.
 
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes, Hand } from 'lucide-react';
+import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes, Grid2x2, Hand } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
@@ -14,7 +14,7 @@ import { showKeys } from './commands';
 import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
-import { LAYOUT, PHONE_STRIP, SHAPES, fitToolbar, levels, namedAt } from './toolbarFit';
+import { BENDS, LAYOUT, PHONE_STRIP, SHAPES, fitToolbar, levels, namedAt } from './toolbarFit';
 import { changedAids } from './viewAids';
 import ViewList from './ViewList';
 import { WORDS_SLOT } from './PhoneWords';
@@ -22,14 +22,17 @@ import { WORDS_SLOT } from './PhoneWords';
 const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
 const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
 const SHOW = { id: 'show', name: 'View', label: 'View: what the canvas shows', icon: Eye };
-const SHAPE = { id: 'shape', name: 'Shapes', label: 'Shapes: rectangle, ellipse, polygon and star', icon: Shapes };
-const ITEMS = Object.fromEntries([...TOOLS, ...LINE_TOOLS, TEXT, CONJUNCTS, SHOW, SHAPE].map(x => [x.id, x]));
+const SHAPE = { id: 'shape', name: 'Shapes', label: 'Shapes', about: 'Rectangle, ellipse, polygon and star, line and arc, bricks.', icon: Shapes };
+const BEND = { id: 'bend', name: 'Bend', label: 'Bend', about: 'Warp with a mesh, or push the outline like clay.', icon: Grid2x2 };
+const ITEMS = Object.fromEntries([...TOOLS, ...LINE_TOOLS, TEXT, CONJUNCTS, SHOW, SHAPE, BEND].map(x => [x.id, x]));
 const LINE = new Set(LINE_TOOLS.map(x => x.id));
 /** The groups of the toolbar with what each button is; `conjuncts`: whether this font has any. */
 const groupsOf = (conjuncts) => LAYOUT.map(g => ({ id: g.id, items: g.items.filter(id => id !== 'conjuncts' || conjuncts).map(id => ITEMS[id]) })).filter(g => g.items.length);
 
-/** Where there is room for a list with names (More, the sheet of a phone) the three shapes stand there themselves. */
-const spread = (items) => items.flatMap(x => (x.id === 'shape' ? SHAPES.map(id => ITEMS[id]) : [x]));
+/** The buttons that hold several tools. */
+const STACKS = { shape: SHAPES, bend: BENDS };
+/** Where there is room for a list with names (More, the sheet of a phone) the tools of such a button stand there themselves. */
+const spread = (items) => items.flatMap(x => (STACKS[x.id] ? STACKS[x.id].map(id => ITEMS[id]) : [x]));
 
 const pill = (on) => (on ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
 /** One tool in the open: its icon, and its name under it where there is room. */
@@ -73,6 +76,23 @@ const MasterStrip = ({ masters, frame, current, onPick }) => (
   </div>
 );
 
+
+/** One button for several tools: a press takes the one used last and shows the list, which goes away as the drawing begins. */
+const Stack = ({ head, ids, active, names, onPick }) => {
+  const t = useT(); const [last, setLast] = useState(ids[0]); const on = ids.includes(active); if (on && active !== last) setLast(active); const now = ITEMS[on ? active : last];
+  return (
+    <Popover free className="w-52 p-1" menu={t(head.name)} button={({ open, toggle, aria }) => (
+      <ToolBtn item={{ ...head, icon: now.icon, label: `${t(head.name)}: ${t(now.name)}` }} names={names} on={on} onClick={() => { if (!open && !on) onPick(now); toggle(); }} {...aria}
+        extra={<svg aria-hidden viewBox="0 0 6 6" className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 fill-current"><path d="M6 0V6H0Z" /></svg>} />
+    )}>
+      {({ close }) => ids.map((id) => { const x = ITEMS[id]; const here = id === active; return (
+        <button key={id} type="button" role="menuitemradio" aria-checked={here} data-tool={id} aria-label={t(x.label)} onClick={() => { close(); onPick(x); }} className={cn('w-full flex items-center gap-2.5 px-2.5 min-h-10 rounded-md text-left text-[13px]', here ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+          <x.icon size={17} /><span className="flex-1">{t(x.name)}</span><span className={cn('text-[11px]', here ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{showKeys(x.keys)}</span>
+        </button>
+      ); })}
+    </Popover>
+  );
+};
 
 /**
  * On a phone: the tools used most, one tap away at the foot of the drawing, where the thumb is. The app's own
@@ -143,21 +163,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   const open = groups.map(g => (fit.more.includes(g.id) ? { ...g, items: g.items.filter(x => fit.extra.includes(x.id)) } : g)).filter(g => g.items.length); const folded = spread(groups.filter(g => fit.more.includes(g.id)).flatMap(g => g.items).filter(x => !fit.extra.includes(x.id)));
   const inMore = folded.find(x => x.id === active); const changed = changedAids(display, tool);
   const divider = <span aria-hidden className="shrink-0 w-px h-6 mx-0.5 bg-gray-200 dark:bg-gray-700" />;
-  // one button for the shapes: a press takes the one used last and shows the list, which goes away as the drawing begins
-  const [lastShape, setLastShape] = useState(SHAPES[0]); const shapeOn = SHAPES.includes(active); if (shapeOn && active !== lastShape) setLastShape(active);
-  const shapeNow = ITEMS[shapeOn ? active : lastShape];
-  const shapes = (
-    <Popover key="shape" free className="w-52 p-1" menu={t('Shapes')} button={({ open: isOpen, toggle, aria }) => (
-      <ToolBtn item={{ ...SHAPE, icon: shapeNow.icon, label: `${t('Shapes')}: ${t(shapeNow.name)}`, about: 'Rectangle, ellipse, polygon and star.' }} names={namedAt(fit, 'shape')} on={shapeOn} onClick={() => { if (!isOpen && !shapeOn) pick(shapeNow); toggle(); }} {...aria}
-        extra={<svg aria-hidden viewBox="0 0 6 6" className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 fill-current"><path d="M6 0V6H0Z" /></svg>} />
-    )}>
-      {({ close }) => SHAPES.map((id) => { const x = ITEMS[id]; const on = id === active; return (
-        <button key={id} type="button" role="menuitemradio" aria-checked={on} data-tool={id} aria-label={t(x.label)} onClick={() => { close(); pick(x); }} className={cn('w-full flex items-center gap-2.5 px-2.5 min-h-10 rounded-md text-left text-[13px]', on ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
-          <x.icon size={17} /><span className="flex-1">{t(x.name)}</span><span className={cn('text-[11px]', on ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{showKeys(x.keys)}</span>
-        </button>
-      ); })}
-    </Popover>
-  );
+  const stack = (x) => <Stack key={x.id} head={x} ids={STACKS[x.id]} active={active} names={namedAt(fit, x.id === 'bend' ? 'change' : x.id)} onPick={pick} />;
   const view = (
     <Popover key="show" free align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
       <ToolBtn item={changed > 0 ? { ...SHOW, about: `${changed} changed from the usual` } : SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
@@ -171,7 +177,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
           <React.Fragment key={g.id}>
             {i > 0 && divider}
             <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
-              {g.items.map(x => (x.id === 'show' ? view : x.id === 'shape' ? shapes : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
+              {g.items.map(x => (x.id === 'show' ? view : STACKS[x.id] ? stack(x) : <ToolBtn key={x.id} item={x} names={namedAt(fit, g.id)} on={x.id === active} onClick={() => pick(x)} />))}
             </div>
           </React.Fragment>
         ))}
