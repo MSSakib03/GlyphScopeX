@@ -25,6 +25,7 @@ import { ENDS, putEnds } from './stemEnds';
 import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
 import { modelled } from './modelLine';
+import { REST } from './inkPool';
 
 const r = Math.round;
 let seq = 0;
@@ -77,6 +78,7 @@ export const packLine = (pts, tol = 0.6) => {
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
   if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
   pts.forEach((p, i) => { if (p.corner === true) keep.add(i); });
+  pts.forEach((p, i) => { if (i && (p.t || 0) - (pts[i - 1].t || 0) > REST) { keep.add(i - 1); keep.add(i); } }); // (a rest of the hand: ink may pool there)
   const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
   // only what is unknown is left off the end: a pressure or turn of 0 is said
   return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : p.way === 2 ? 2 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });

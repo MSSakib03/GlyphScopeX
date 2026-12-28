@@ -31,6 +31,14 @@ export const surprise = (b, rand = Math.random) => {
   return { ...out, rough: rand() < 0.25 ? some(0.1, 0.5) : 0 };
 };
 
+/** How much the nib turns with the stroke: 0 it keeps its angle … 1 it always lies across the line (the record's `follow` says it the other way round). */
+export const turning = (b) => two(1 - clamp(Number(b?.follow ?? 1), 0, 1));
+export const withTurning = (b, v) => ({ ...b, follow: two(1 - clamp(v, 0, 1)) });
+/** Whether the nib turns as a stylus leans, and the brush with that on or off; how it turns with the line stays as it was. */
+const leans = (m) => m.from === 'tilt' && m.to === 'angle';
+export const leansWithPen = (b) => (b?.moves || []).some(leans);
+export const withLean = (b, on) => ({ ...b, moves: [...(b.moves || []).filter(m => !leans(m)), ...(on ? [{ from: 'tilt', to: 'angle', set: true }] : [])] });
+
 const MARK = 'gsx-brush';
 /** A brush as the text of a small file, and back; null for a text that is no brush. */
 export const brushFile = (b) => JSON.stringify({ [MARK]: 1, brush: cleanBrush(b) }, null, 1);

@@ -24,6 +24,7 @@
 //   bridges 0, or a stencil's bridges: narrow gaps cut straight across the stroke at intervals, where the sheet would
 //           hold together. 1: a bridge 0.6 of the stroke's width (strokeOutline.js `BRIDGE_WIDTH`). `bridgeEvery`: how
 //           long a piece between two bridges is, in brush sizes (3.5 when not given)
+//   pool      0, or how much ink pools where the pen rests (inkPool.js)
 //   thinJoins 0, or how much a stroke is thinned where it joins another stroke of the letter (1: as thin
 //           as a stroke gets). Read by live.js `joinedNibs`, which knows the other strokes; a stroke
 //           painted by itself is not changed by it.
@@ -70,6 +71,7 @@ export const cleanRecord = (b) => {
   if (Number(g.thinJoins) > 0) out.thinJoins = num(g.thinJoins, 0, 1, 0);
   if (Number(g.openTurns) > 0) out.openTurns = num(g.openTurns, 0, 1, 0);
   if (g.bridgeEvery != null && out.bridges > 0) out.bridgeEvery = num(g.bridgeEvery, 1, 20, 3.5);
+  if (Number(g.pool) > 0) out.pool = num(g.pool, 0, 1, 0);
   if (g.calm) out.calm = num(g.calm, 0, 2, 0);
   if (g.inner != null) out.inner = num(g.inner, 0, 0.5, 0.06);
   if (g.own) out.own = true;

@@ -129,7 +129,7 @@ export const draftPainter = ({ frame = (fn) => requestAnimationFrame(fn), unfram
         tailBox = polys(tail, got.tail, tailBox);
       } else if (cur.motif) {
         (st.lines || [{ pts: [...st.pts, ...(st.ahead || [])], raw: st.pts }]).forEach((l) => { tail.addPath(new Path(brushPreview(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0, shapeOf: st.shapeOf, x: S.place.x, y: S.place.y, scale: S.place.s }))); l.pts.forEach((p) => { tailBox = grow(tailBox, X(p.x), Y(p.y), st.size * S.place.s * 2 + 4); }); });
-      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(l.pts, st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
+      } else (st.lines || [{ pts: st.pts, raw: st.pts }]).forEach((l) => { tailBox = polys(tail, strokeCover(modelled(l.pts), st.size, st.brush, { raw: l.raw, steadyBy: st.steadyBy || 0 }), tailBox); });
     } else if (cur.grow) {
       // a trail: every part but the newest is kept as it was painted, each part once (painted twice, its edge would be heavier)
       const upTo = st.pts.length - 2;

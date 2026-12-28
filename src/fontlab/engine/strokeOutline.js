@@ -23,6 +23,7 @@
 import { fitRun, fitOne, cornersIn, densify, steady } from './curveFit';
 import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibThickness } from './nib';
 import { movesAlong, endMoves, endLengths } from './nibMoves';
+import { POOL_REACH, poolScale } from './inkPool';
 import { nibAt, cleanNibs } from './strokeWidths';
 import { isModelled } from './modelLine';
 
@@ -166,13 +167,13 @@ const mix = (o, q, f) => {
 const framesOf = (st, size, rec, { raw, nibs, tine = -1, ring = false }) => {
   const n = st.length; const total = st[n - 1].s || 1; const nib = rec.nib; const key = rec.nibKey;
   const ends = rec.ends; const squeeze = Math.min(1, (total * 0.9) / Math.max(1, endLengths(ends) * size));
-  const mv = movesAlong([...rec.moves, ...endMoves(ends, squeeze, rec.calm || 0)], size, st, raw || []);
+  const mv = movesAlong([...rec.moves, ...endMoves(ends, squeeze, rec.calm || 0)], size, st, raw || []); const pools = rec.pool ? poolScale(st.map(q => q.s), size, raw, rec.pool) : null;
   const least = Math.max(1.5, (rec.least * size) / 2); const places = nibs?.length ? nibs : null;
   const base = { size, thinness: nib.thinness, angle: nib.angle };
   let lag = null; // how far the edge is turned from its fixed angle towards "across the stroke", kept from jumping
   for (let i = 0; i < n; i++) {
     const q = st[i]; const now = places ? nibAt(places, q.s / total, base) : base;
-    const half = (now.size / 2) * mv.scale[i]; q.a = Math.max(least, half);
+    const half = (now.size / 2) * mv.scale[i] * (pools ? pools[i] : 1); q.a = Math.max(least, half);
     q.thin = clamp(Math.max(now.thinness * mv.thin[i], least / q.a), 0.005, 1);
     const fixed = mv.set ? mv.set[i] : now.angle; let deg = fixed;
     if (rec.follow < 1) {
@@ -1100,7 +1101,7 @@ export const growsByPieces = (rec) => !rec.rough && !rec.hairs && rec.stamp == n
   && !rec.moves.some(m => ['speed', 'part', 'done', 'left'].includes(m.from) || (m.from === 'pressure' && m.synth))
   && (rec.follow >= 1 || rec.nib.shape === 'ellipse' || (rec.nib.shape === 'rect' && !rec.nib.pinch && !rec.nib.slant));
 /** How far along the line a change of the hand is felt in the nib, in brush sizes. */
-export const nibReach = (rec) => Math.max(0.5, rec.calm || 0, ...rec.moves.map(m => m.damp || 0));
+export const nibReach = (rec) => Math.max(rec.pool ? POOL_REACH : 0.5, rec.calm || 0, ...rec.moves.map(m => m.damp || 0));
 
 /**
  * The mark of the nib pulled once across its own edge, by the length of the edge: the dot that
