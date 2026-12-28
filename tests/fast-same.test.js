@@ -14,6 +14,8 @@ import { findWhites, whitesOf } from '../src/fontlab/engine/rhythm.js';
 import { growing, inOneGo, inPieces } from '../src/fontlab/engine/pieces.js';
 import { ORNAMENTS, drawOrnament, drawOrnamentBy } from '../src/fontlab/engine/ornaments.js';
 import { createShapes } from '../src/fontlab/engine/shapeWorker.js';
+import { serveShapes } from '../src/fontlab/engine/shapeJobs.js';
+import { DESIGNS, defaultsOf, designMaker, designsOn, noteDesign, previewDesign, previewDesignBy, putBy } from '../src/fontlab/engine/designs.js';
 import { languageCoverage, readLanguages } from '../src/studio/glyphSets.js';
 
 const open = () => openProject(makeTestFontBuffer(), { parseCff: b => opentype.parse(b) });
@@ -116,6 +118,27 @@ describe('work in pieces', () => {
     await loadPathOps(); const font = await open(); const here = createShapes({ makeWorker: null }); let asked = 0; const run = (...a) => { asked++; return here.run(...a); };
     for (const o of ORNAMENTS.slice(0, 4)) { const made = await drawOrnamentBy(run, font, o.id); expect(made.contours.length).toBeGreaterThan(0); expect(drawOrnament(font, o.id)).toBe(made); } expect(asked).toBe(4);
     const first = await drawOrnamentBy(run, font, ORNAMENTS[0].id); expect(asked).toBe(4); expect(drawOrnament({ ...font, upm: font.upm * 2 }, ORNAMENTS[0].id)).not.toEqual(first);
+  });
+});
+
+/** A worker as the browser runs one: what goes in and out is copied. */
+const worker = () => { const w = { postMessage: (data) => { if (!('tools' in data)) port.onmessage({ data: structuredClone(data) }); }, terminate: () => {} }; const port = { postMessage: (data) => { const copy = structuredClone(data); setTimeout(() => w.onmessage?.({ data: copy })); } }; serveShapes(port); return w; };
+
+describe('designs drawn by the worker', () => {
+  it('are what the page draws: the pictures, and every letter of the font', async () => {
+    await loadPathOps(); const font = await open(); const shapes = createShapes({ makeWorker: worker }); let asked = 0; const run = (...a) => { asked++; return shapes.run(...a); };
+    const letters = font.glyphs.flatMap((g, gid) => (gid && g.contours?.length ? [{ contours: g.contours, advance: g.advance, g, gid }] : [])).slice(0, 4); expect(letters.length).toBeGreaterThan(1); const ids = font.glyphs.map((_, i) => i); let differ = 0;
+    for (const d of DESIGNS.filter(x => x.how === 'outline')) {
+      const s = defaultsOf(d); const here = previewDesign(font, letters, d.id, s); const there = await previewDesignBy(run, font, letters, d.id, s); expect(there, d.id).toEqual(here);
+      there.forEach((x, i) => { expect(x.contours === letters[i].contours, d.id).toBe(here[i].contours === letters[i].contours); if (x.contours !== letters[i].contours) differ++; });
+      const on = noteDesign(font, d.id, s); const put = designMaker(on, designsOn(on)); expect([...await putBy(run, put, ids)].filter(([, g]) => g), d.id).toEqual(put(ids));
+    }
+    expect(asked).toBeGreaterThan(40); expect(differ).toBeGreaterThan(10);
+  });
+  it('are worked out on the page when the worker cannot, and stop when they are not wanted', async () => {
+    await loadPathOps(); const font = await open(); const on = noteDesign(font, 'slant', { angle: 9 }); const put = designMaker(on, designsOn(on)); const ids = font.glyphs.map((_, i) => i);
+    expect([...await putBy(() => Promise.reject(new Error('no')), put, ids)].filter(([, g]) => g)).toEqual(put(ids)); expect(put(ids).length).toBeGreaterThan(0);
+    const halt = new AbortController(); halt.abort(); expect(await putBy(createShapes({ makeWorker: null }).run, put, ids, { signal: halt.signal })).toBe(null);
   });
 });
 

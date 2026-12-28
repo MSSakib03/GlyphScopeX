@@ -11,14 +11,15 @@ import { Button } from '../components/UIComponents';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters, hasScriptGuides, kindOf, linesOf, metricsIn, profileOf, withScriptGuides, withoutScriptGuides } from '../fontlab/engine/scriptProfiles';
-import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewingDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
+import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesignBy, putBy, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
 import { fieldCls } from './styles';
 import { usualPenText } from './brushList';
 import { Row } from './pageBits';
 import { runTool } from './scriptTools';
 import DesignLine from './DesignLine';
 import { surprise, surpriseText } from './surprise';
-import { breath, inPieces } from '../fontlab/engine/pieces';
+import { breath } from '../fontlab/engine/pieces';
+import { shapes } from '../fontlab/engine/shapeWorker';
 import { sampleFor } from './proofTexts';
 import { lacksIn, wordsHolding } from './wordBank';
 
@@ -47,9 +48,9 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
   const t = useT(); const [ref, seen] = useSeen(); const letters = useMemo(() => lettersFor(bare, design.id, script || mainScriptOf(project)), [bare, design.id, script, project]);
   const [made, setMade] = useState(null); const key = JSON.stringify(settings); const draws = design.how === 'outline' || design.how === 'pen';
   useEffect(() => {
-    if (!seen || !ready || !draws || !letters.length) return undefined; let stop = () => {}; let off = false;
-    const wait = setTimeout(() => { stop = later(async () => { const items = letters.map(({ g, gid }) => ({ contours: g.contours, advance: g.advance, g, gid, script })); const out = await inPieces(previewingDesign(bare, items, design.id, settings), { stop: () => off }); if (!out || off) return; const changed = out.filter((x, i) => x.contours !== items[i].contours); setMade({ key, items: (changed.length ? changed : out).slice(0, 3), none: !changed.length }); }); }, made ? 140 : 0);
-    return () => { off = true; clearTimeout(wait); stop(); };
+    if (!seen || !ready || !draws || !letters.length) return undefined; let stop = () => {}; const halt = new AbortController();
+    const wait = setTimeout(() => { stop = later(async () => { const items = letters.map(({ g, gid }) => ({ contours: g.contours, advance: g.advance, g, gid, script })); const out = await previewDesignBy(shapes.run, bare, items, design.id, settings, { signal: halt.signal, key: 'designs' }); if (!out || halt.signal.aborted) return; const changed = out.filter((x, i) => x.contours !== items[i].contours); setMade({ key, items: (changed.length ? changed : out).slice(0, 3), none: !changed.length }); }); }, made ? 140 : 0);
+    return () => { halt.abort(); clearTimeout(wait); stop(); };
   }, [seen, ready, draws, letters, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const guides = useMemo(() => (design.how === 'guided' ? guidesOfDesign(project, design.id, settings, script) : []), [design, project, settings, script]);
   const shown = draws && made ? made.items : letters.slice(0, 3).map(({ g }) => ({ contours: g.contours, advance: g.advance })); const width = shown.reduce((s, x) => s + x.advance, 0);
@@ -113,7 +114,7 @@ const ScriptLine = ({ project, id, apply }) => {
 };
 
 const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) => {
-  const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); const gone = useRef(null); useEffect(() => { live.current = true; gone.current = new AbortController(); return () => { gone.current.abort(); live.current = false; }; }, []);
   const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroupsByType(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
   const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsCount(project);
   const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
@@ -129,12 +130,8 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
   const inSteps = async (id, next, finish, label, done) => {
     setBusy({ id, part: 0 }); await new Promise(ok => setTimeout(ok, 30));
     try {
-      const start = project; const d = drawnOf(next); const put = designMaker(d, designsOn(next)); const made = new Map(); const ids = d.glyphs.flatMap((g, i) => (i && !g.removed && (g.contours?.length || g.meta?.designed) ? [i] : []));
-      for (let i = 0, step = 3; i < ids.length;) {
-        const from = Date.now(); const part = ids.slice(i, i + step); const got = new Map(put(part)); part.forEach(k => made.set(k, got.get(k) || null)); i += part.length;
-        const took = Date.now() - from; step = Math.max(1, Math.min(120, Math.round(step * (took < 20 ? 2 : took > 60 ? 0.5 : 1))));
-        setBusy({ id, part: i / ids.length }); await new Promise(ok => setTimeout(ok)); if (!live.current) return;
-      }
+      const start = project; const d = drawnOf(next); const put = designMaker(d, designsOn(next)); const ids = d.glyphs.flatMap((g, i) => (i && !g.removed && (g.contours?.length || g.meta?.designed) ? [i] : []));
+      const made = await putBy(shapes.run, put, ids, { signal: gone.current.signal, onStep: part => setBusy({ id, part }) }); if (!made || !live.current) return;
       // letters changed meanwhile are worked out again from what they are now
       runTool(apply, p => finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k]))), label, done);
     } catch { toast.error(t('That design could not be made.'), { id: 'design' }); } finally { if (live.current) setBusy(null); }

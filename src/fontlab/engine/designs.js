@@ -320,14 +320,36 @@ export const designed = (contours, advance, steps, c, { p = null, g = null } = {
   });
   return cur;
 };
+/** What `designed` needs, as plain data for the worker (shapeJobs.js, job `design`); not for a pen, which needs the strokes of the font. */
+const WEIGHS = new Set(['weight', 'finish']); // (the designs that ask how heavy the font is)
+export const designAsk = (contours, advance, steps, c) => ({ contours, advance, steps: steps.map(x => ({ id: x.design.id, s: x.s })), c: { upm: c.upm, k: c.k, m: c.m, band: c.band, main: c.main, script: c.script, advance: c.advance, lower: c.lower, seed: c.seed, weight: steps.some(x => WEIGHS.has(x.design.id)) ? c.weigh() : null } });
+export const designAnswer = ({ contours, advance, steps, c: { weight, ...c } }) => {
+  const out = designed(contours, advance, steps.map(x => ({ design: DESIGN_BY_ID[x.id], s: x.s })), { ...c, weigh: () => weight, head: (cs) => (c.band ? headlineIn(cs, c.band) : null) });
+  return { contours: out.contours === contours ? null : out.contours, advance: out.advance };
+};
+/** The answer of the worker (`run`: shapes.run) as `designed` gives it. */
+const designedBy = (run, contours, advance, steps, c, opts) => run('design', designAsk(contours, advance, steps, c), opts).then(q => ({ contours: q.contours || contours, advance: q.advance }));
+const previewer = (p, id, settings) => {
+  const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return null;
+  const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen); const steps = [{ design: d, s }];
+  const about = (it) => glyphContext(font, it.g || { advance: it.advance, unicodes: [], contours: it.contours }, it.script || font.main, it.gid || 0);
+  return {
+    here: (it) => ({ ...it, ...designed(it.contours, it.advance, steps, about(it), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }) }),
+    by: d.how === 'pen' ? null : async (run, it, opts) => ({ ...it, ...await designedBy(run, it.contours, it.advance, steps, about(it), opts) }),
+  };
+};
+/** The same drawings made by the worker, one after another; null once `signal` stops it. */
+export const previewDesignBy = async (run, p, items, id, settings, { signal = null, ...opts } = {}) => {
+  const by = previewer(p, id, settings); if (!by) return items; const out = [];
+  for (const it of items) { if (signal?.aborted) return null; if (by.by) out.push(await by.by(run, it, { ...opts, signal })); else { out.push(by.here(it)); await breath(); } }
+  return out;
+};
 /** A design on a few sample drawings, for a picture of what it does: items of { contours, advance }. */
 export const previewDesign = (p, items, id, settings) => inOneGo(previewingDesign(p, items, id, settings));
 /** The same drawing by drawing (pieces.js). */
 export const previewingDesign = function* (p, items, id, settings) {
-  const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return items;
-  const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen);
-  const shown = (it) => { const g = it.g || { advance: it.advance, unicodes: [], contours: it.contours }; const out = designed(it.contours, it.advance, [{ design: d, s }], glyphContext(font, g, it.script || font.main, it.gid || 0), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }); return { ...it, ...out }; };
-  const out = []; for (const it of items) { out.push(shown(it)); yield out.length; } return out;
+  const by = previewer(p, id, settings); if (!by) return items;
+  const out = []; for (const it of items) { out.push(by.here(it)); yield out.length; } return out;
 };
 
 const bareOf = new WeakMap();
@@ -341,7 +363,8 @@ export const drawnBefore = (p) => {
 /**
  * For putting the designs that are on (`steps`) on glyphs a few at a time: `put(gids)` gives [number, glyph] of those
  * that change. All are worked out from the drawings of the font as it is at the start. `p` must be a font as drawn
- * (no headline styles): see `withDesigns`.
+ * (no headline styles): see `withDesigns`. `given`: what the worker made of some of them already (number → { contours,
+ * advance }); `put.by(run, gid)` asks it, see `putBy`.
  */
 export const designMaker = (p, steps) => {
   const bare = drawnBefore(p); const font = fontContext(p, bare);
@@ -363,19 +386,37 @@ export const designMaker = (p, steps) => {
     });
     return { masters, notes: Object.keys(notes).length ? notes : null };
   };
-  return (gids) => gids.flatMap((gid) => {
+  const mineOf = (g, script) => steps.filter(x => applies(x.design, g, script)); const baseOf = g => designedBase(g) || { contours: g.contours, advance: g.advance };
+  const put = (gids, given = null) => gids.flatMap((gid) => {
     const g = p.glyphs[gid]; if (!g || g.removed) return [];
-    const stale = !!g.meta?.designed && !designedBase(g); const base = designedBase(g) || { contours: g.contours, advance: g.advance };
+    const stale = !!g.meta?.designed && !designedBase(g); const base = baseOf(g);
     const back = () => (g.meta?.designed ? [[gid, undesigned(g, { edited: true })]] : []);
     if (!drawable(g, gid)) return back();
-    const script = scriptOfGlyph(p, g, font.main); const mine = steps.filter(x => applies(x.design, g, script)); if (!mine.length) return back();
-    const out = designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
+    const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script); if (!mine.length) return back();
+    const out = given?.get(gid) || designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
     if (same(out.contours, base.contours) && out.advance === base.advance) return back();
     const { masters, notes } = inMasters(g, gid, mine, script, out.contours);
     const { masters: _had, ...ownNote } = g.meta?.designed || {}; const kept = g.meta?.designed && !stale && same(out.contours, g.contours) && out.advance === g.advance; const was = g.meta?.designed?.masters || null;
     if (kept && (!g.meta.masters || Object.keys(g.meta.masters).every(n => masters[n] === g.meta.masters[n])) && Object.keys({ ...was, ...notes }).every(n => was?.[n] === notes?.[n])) return [];
     return [[gid, { ...g, contours: kept ? g.contours : out.contours, advance: out.advance, edited: true, instructions: null, vars: null, meta: { ...g.meta, ...(masters && { masters }), designed: { ...(kept ? ownNote : noteOf(base, out)), ...(notes && { masters: notes }) } } }]];
   });
+  /** A promise of the drawing with the designs on, made by the worker; null where there is nothing for it to do. */
+  put.by = (run, gid, opts) => {
+    const g = p.glyphs[gid]; if (!g || g.removed || !drawable(g, gid)) return null; const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script);
+    if (!mine.length || mine.some(x => x.design.how === 'pen')) return null; const base = baseOf(g); return designedBy(run, base.contours, base.advance, mine, glyphContext(font, g, script, gid), opts);
+  };
+  return put;
+};
+/** `put` (designMaker) for many glyphs with the worker drawing: a Map of number → glyph, or null for one that stays; null once `signal` stops it. */
+export const putBy = async (run, put, gids, { signal = null, onStep = null, ...opts } = {}) => {
+  const made = new Map(); const ahead = []; let next = 0; let since = Date.now();
+  const more = () => { while (ahead.length < 4 && next < gids.length) { const gid = gids[next++]; ahead.push([gid, put.by(run, gid, { ...opts, signal })?.catch(() => null)]); } }; // (what the worker could not do is done here)
+  for (more(); ahead.length; more()) {
+    const [gid, asked] = ahead.shift(); const got = asked && await asked; if (signal?.aborted) return null;
+    const [mine] = put([gid], got ? new Map([[gid, got]]) : null); made.set(gid, mine ? mine[1] : null);
+    if (Date.now() - since > 12) { onStep?.(made.size / gids.length); await breath(); since = Date.now(); if (signal?.aborted) return null; }
+  }
+  return made;
 };
 
 /**
