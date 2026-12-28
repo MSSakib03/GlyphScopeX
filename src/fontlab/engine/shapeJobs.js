@@ -110,13 +110,14 @@ export const wireArgs = (job, args, from = PACK_FROM) => {
 /** A job's result as it is sent. */
 export const wireResult = (job, result, from = PACK_FROM) => {
   const gives = JOBS[job]?.gives; const transfer = [];
+  if (ArrayBuffer.isView(result)) return { data: result, transfer: [result.buffer] }; // bytes change hands as they are
   if (gives === 'contours') return { data: pack(result, from, transfer), transfer };
   if (gives === 'patch' && result?.made) return { data: { ...result, made: pack(result.made, from, transfer), ...(isContours(result.stroke) ? { stroke: pack(result.stroke, from, transfer) } : {}) }, transfer };
   return { data: result, transfer };
 };
 /** What was sent, as it was before. */
 export const unwire = (v) => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || ArrayBuffer.isView(v)) return v;
   if (v.packed === 1) return unpack(v);
   let out = v; for (const k in v) { const u = unpack(v[k]); if (u !== v[k]) { if (out === v) out = { ...v }; out[k] = u; } }
   return out;
