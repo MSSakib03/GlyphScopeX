@@ -1972,7 +1972,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'penclose') { penFinish(d.pull || null); return; }
     if (d.kind === 'pen') { if (draft) commitOutline(draft, 'Drew with the pen'); }
-    if (d.kind === 'warp') { setWarpNodes(null); if (draft) { commitOutline(draft, 'Bent with the mesh'); if (pointSel.size) setPointSel(keysAfterWarp(d.base, draft, pointSel)); } }
+    if (d.kind === 'warp') { setWarpNodes(null); if (draft && contoursToPath(draft, 1) === contoursToPath(d.base, 1)) setDraft(null); /* (nothing lies there to bend: no step to undo) */ else if (draft) { commitOutline(draft, 'Bent with the mesh'); if (pointSel.size) setPointSel(keysAfterWarp(d.base, draft, pointSel)); } }
     if (d.kind === 'eraser') {
       leaveDraft(d);
       const width = rubWide; const band = ledBand(rub, d, own, width, axis, s, true); const had = hadRubbed();
