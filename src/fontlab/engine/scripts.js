@@ -115,12 +115,15 @@ const CHECK_ORDER = SCRIPTS.filter(s => s.id !== 'Zsym').map(s => s.id);
 const EVERYDAY = SCRIPTS.filter(s => s.id !== 'Zsym' && !s.rare).map(s => s.id);
 const scriptCache = new Map();
 
+let lastScript = 'Latn'; const SHARED = /^[\p{Script=Zyyy}\p{Script=Zinh}]$/u;
 /** The script of a code point as an ISO 15924 id from the table ('Zyyy' common, 'Zinh' inherited, 'Zzzz' unknown). */
 export const scriptOf = (cp) => {
   if (scriptCache.has(cp)) return scriptCache.get(cp);
   const ch = String.fromCodePoint(cp);
   let id = 'Zzzz';
-  for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; break; } }
+  // (a character is of one script only, and the next one asked about is mostly of the same: that one is tried first; what all scripts share is of none)
+  if (tester(lastScript)?.test(ch)) id = lastScript;
+  else if (!SHARED.test(ch)) for (const sid of CHECK_ORDER) { if (tester(sid)?.test(ch)) { id = sid; lastScript = sid; break; } }
   if (id === 'Zzzz') {
     // Marks and signs shared by one or two scripts (Arabic harakat, the Bengali script’s
     // digits) go with the first of them; those many scripts share (dandas, Latin accents) stay common

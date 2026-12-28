@@ -3,6 +3,7 @@
 
 import * as opentype from 'opentype.js';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
+import { breath } from '../fontlab/engine/pieces';
 
 export const NOTDEF_FAMILY = 'GSX NotDef';
 
@@ -45,6 +46,6 @@ export const notdefFont = () => {
 let loading = null;
 /** Makes the box font known to this page; a browser that refuses it goes on as before. */
 export const loadNotdefFace = () => {
-  loading ||= new FontFace(NOTDEF_FAMILY, notdefFont().slice(0)).load().then((face) => { document.fonts.add(face); }).catch((e) => { console.warn('The box font could not be loaded', e); });
+  loading ||= breath().then(notdefFont).then(async (b) => { await breath(); return new FontFace(NOTDEF_FAMILY, b.slice(0)).load(); }).then((face) => { document.fonts.add(face); }).catch((e) => { console.warn('The box font could not be loaded', e); });
   return loading;
 };
