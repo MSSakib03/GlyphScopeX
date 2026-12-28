@@ -15,6 +15,7 @@ import { matchContours } from './matchmaker';
 import { carry } from './carry';
 import { strokeWeight } from './stems';
 import { shapeMark } from './counts';
+import { formOf, ownLigature } from './ownForms';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
 export { addNamed };
@@ -79,6 +80,7 @@ export const hasJoiningLetters = (p) => p.glyphs.some(g => !g.removed && g.unico
 /**
  * Add the missing positional forms of every joining letter in the font (or of the given code
  * points), each starting as a copy of its letter (a component, ready to redraw), with its rule.
+ * A form that an opened font puts in by its own rules is there, whatever its name.
  * @returns {{ project, added: number, rules: number }}
  */
 export const makeJoiningForms = (p, cps = null) => {
@@ -91,7 +93,7 @@ export const makeJoiningForms = (p, cps = null) => {
   letters.forEach(([cp, gid]) => {
     const base = q.glyphs[gid];
     formsOf(cp).forEach((form) => {
-      const name = `${base.name}.${form}`;
+      const name = `${base.name}.${form}`; const there = formOf(p, gid, form); if (there !== undefined && p.glyphs[there].name !== name) return;
       let fid = byName.get(name);
       if (fid === undefined) {
         ({ project: q, gid: fid } = addNamed(q, { name, advance: base.advance, components: [{ glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }));
@@ -135,12 +137,11 @@ export const makeLamAlef = (p) => {
   let q = p; let added = 0; const rules = [];
   const ruled = ruleOutputs(p);
   LAMS.forEach(one => (one === PLAIN_LAM ? ALEFS : FEW_ALEFS).forEach((cp) => {
-    const lam = p.glyphs[byCp.get(one)]?.name;
-    if (!lam || !byName.has(`${lam}.init`) || !byName.has(`${lam}.medi`)) return;
-    const alef = p.glyphs[byCp.get(cp)]?.name;
-    if (!alef || !byName.has(`${alef}.fina`)) return;
-    [['init', ''], ['medi', '.fina']].forEach(([form, suffix]) => {
-      const input = [`${lam}.${form}`, `${alef}.fina`]; const had = ruled.get(`rlig|${input.join(' ')}`); const name = had || `${lam}_${alef}${suffix}`;
+    const l0 = byCp.get(one); const a0 = byCp.get(cp); if (l0 === undefined || a0 === undefined) return; const [lam, alef] = [p.glyphs[l0].name, p.glyphs[a0].name];
+    const [first, middle, last] = [formOf(p, l0, 'init'), formOf(p, l0, 'medi'), formOf(p, a0, 'fina')]; if (first === undefined || middle === undefined || last === undefined) return;
+    [[first, ''], [middle, '.fina']].forEach(([form, suffix]) => {
+      if (ownLigature(p, [form, last])) return; // (the font writes them as one already)
+      const input = [p.glyphs[form].name, p.glyphs[last].name]; const had = ruled.get(`rlig|${input.join(' ')}`); const name = had || `${lam}_${alef}${suffix}`;
       if (had && byName.has(had)) return;
       if (!byName.has(name)) {
         const [l, a] = input.map(n => byName.get(n)); const part = (glyph, dx) => ({ glyph, a: 1, b: 0, c: 0, d: 1, dx, dy: 0 });
@@ -222,7 +223,7 @@ export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
   cps.forEach((cp) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); const drawn = gid >= 0 ? resolveContours(p, gid) : []; if (!drawn.length) return;
     const flip = (cs, w) => (runsLeft(cp) ? cs : cs.map(c => c.map(pt => ({ ...pt, x: w - pt.x })))); const { advance } = p.glyphs[gid];
-    const name = p.glyphs[gid].name; const free = (form) => { const i = byName.get(`${name}.${form}`); const g = i !== undefined && q.glyphs[i]; return g && !g.contours?.length && !g.meta?.built && g.components?.length === 1 && g.components[0].glyph === gid ? i : null; };
+    const name = p.glyphs[gid].name; const free = (form) => { const i = formOf(p, gid, form) ?? byName.get(`${name}.${form}`); const g = i !== undefined && q.glyphs[i]; return g && !g.contours?.length && !g.meta?.built && g.components?.length === 1 && g.components[0].glyph === gid ? i : null; };
     const list = ['fina', 'init', 'medi'].flatMap((form) => { const i = free(form); return i === null ? [] : [[form, i]]; }); if (!list.length) return;
     const shaped = (x) => correctDirections(flip(x.contours, r(x.advance))); const forms = begun(flip(drawn, advance), advance, thick);
     const there = masters.flatMap(({ name: n }) => { const own = masterDrawnOut(p, gid, n); if (!own?.contours.length) return []; const k = strokeWeight(own.contours) / (strokeWeight(drawn) || 1); return [{ n, forms: begun(flip(own.contours, own.advance), own.advance, thick * (k > 0 ? Math.max(0.4, Math.min(2.5, k)) : 1)) }]; });
@@ -250,7 +251,7 @@ const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : /[\p{Mn}\p{Me}]/u.test(String.f
 export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
   const cps = [...text].map(ch => ch.codePointAt(0)); const gidOf = (q, cp) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
   const missing = [...text].filter(ch => gidOf(p, ch.codePointAt(0)) < 0); if (missing.length || cps.length < 2) return { project: p, gids: [], missing };
-  let q = makeJoiningForms(p, cps).project; const types = cps.map(joinsAs); const gids = []; const rules = []; const names = cps.map(cp => q.glyphs[gidOf(q, cp)].name);
+  let q = makeJoiningForms(p, cps).project; const types = cps.map(joinsAs); const gids = []; const rules = []; const formed = q; const letters = cps.map(cp => gidOf(q, cp)); const names = letters.map(i => q.glyphs[i].name);
   const live = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const ruled = new Map((q.rules || []).filter(x => x.kind === 'sub').map(x => [x.input.join(' '), x.output]));
   const solid = types.flatMap((k, i) => (k === 'T' ? [] : [i])); const first = solid[0]; const last = solid[solid.length - 1]; const onward = (k) => 'DLC'.includes(k); const back = (k) => 'DRC'.includes(k);
   const before = ['D', 'R'].includes(types[first]) ? [false, true] : [false]; const after = ['D', 'L'].includes(types[last]) ? [false, true] : [false];
@@ -260,8 +261,8 @@ export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
       const from = back(types[i]) && (i === first ? pre : onward(types[solid[k - 1]])); const on = onward(types[i]) && (i === last ? post : back(types[solid[k + 1]]));
       return from && on ? '.medi' : from ? '.fina' : on ? '.init' : '';
     });
-    const input = names.map((n, i) => n + forms[i]); const had = ruled.get(input.join(' ')); if (had && live.has(had)) return;
-    const ids = input.map(n => live.get(n) ?? -1); if (ids.some(i => i < 0)) return;
+    const input = names.map((n, i) => (forms[i] ? q.glyphs[formOf(formed, letters[i], forms[i].slice(1))]?.name ?? n + forms[i] : n)); const had = ruled.get(input.join(' ')); if (had && live.has(had)) return;
+    const ids = input.map(n => live.get(n) ?? -1); if (ids.some(i => i < 0) || ownLigature(formed, ids)) return;
     let x = 0; const components = (runsLeft(cps[first]) ? [...ids].reverse() : ids).map((glyph) => { const c = { glyph, a: 1, b: 0, c: 0, d: 1, dx: x, dy: 0 }; x += q.glyphs[glyph].advance; return c; });
     const made = addNamed(q, { name: had || `${names.join('_')}${pre && post ? '.medi' : pre ? '.fina' : post ? '.init' : ''}`, advance: x, components }); q = made.project; gids.push(made.gid);
     if (!had) rules.push({ kind: 'sub', feature, ...(!types.includes('T') && { flag: IGNORE_MARKS }), input, output: q.glyphs[made.gid].name });

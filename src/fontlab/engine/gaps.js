@@ -8,6 +8,7 @@ import { profileOf } from './scriptProfiles';
 import { rulesWaiting } from './rules';
 import { hasDrawing, needsDrawing } from './drawn';
 import { formsOf } from './joining';
+import { formOf } from './ownForms';
 import { formState } from './conjuncts';
 
 const JOINING = new Set(['init', 'medi', 'fina', 'isol', 'med2', 'fin2', 'fin3']);
@@ -40,9 +41,9 @@ export const featureGaps = (p) => {
     const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
     const form = new Map((p.rules || []).filter(r => r.kind === 'sub' && JOINING.has(r.feature) && r.input.length === 1).map(r => [`${r.feature}|${r.input[0]}`, r.output]));
     const copies = []; const letters = new Set(); const none = new Set();
-    p.glyphs.forEach((g) => {
+    p.glyphs.forEach((g, gid) => {
       const cp = g.unicodes.find(c => scriptOf(c) === id && formsOf(c).length); if (g.removed || cp === undefined || !hasDrawing(p, g)) return;
-      formsOf(cp).forEach((f) => { const fid = byName.get(form.get(`${f}|${g.name}`)); if (fid === undefined) none.add(String.fromCodePoint(cp)); else if (formState(p, fid) === 'copy') { copies.push(fid); letters.add(String.fromCodePoint(cp)); } });
+      formsOf(cp).forEach((f) => { const own = formOf(p, gid, f); const fid = own !== undefined && p.glyphs[own].name !== `${g.name}.${f}` ? own : byName.get(form.get(`${f}|${g.name}`)); if (fid === undefined) none.add(String.fromCodePoint(cp)); else if (formState(p, fid) === 'copy') { copies.push(fid); letters.add(String.fromCodePoint(cp)); } });
     });
     if (copies.length) { const what = 'Letters will not look joined'; const why = `${s(copies.length, 'joining form is still a copy of its letter', 'joining forms are still copies of their letters')} (${few([...letters])})`; out.push({ id: `joining-${id}`, script: id, what, why, text: `${what}: ${why}. Draw the first, middle and last forms.`, draw: copies, rules: copies.length }); }
     if (none.size) { const what = 'Letters will not join'; const why = `${s(none.size, 'letter has', 'letters have')} no first, middle or last form (${few([...none])})`; out.push({ id: `joining-none-${id}`, script: id, what, why, text: `${what}: ${why}. Forms › Joining forms makes them.`, draw: [], rules: 0 }); }
