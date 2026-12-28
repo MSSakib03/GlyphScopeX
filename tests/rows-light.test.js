@@ -1,5 +1,6 @@
 // A drag in a heavy letter (V8p, P45, D203): what is drawn past React, and what is not drawn anew.
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { penMarksOf } from '../src/fontlab/engine/penTool.js';
 import { MARK_LOOKS, contourMarks, joinPaths, linePaths, markPaths, restOf, wentTogether } from '../src/studio/lightDrag.js';
 import { keyOf, movePoints } from '../src/fontlab/editorOps.js';
 import { contoursToPath } from '../src/fontlab/engine/outline.js';
@@ -29,4 +30,14 @@ it('the marks on lines are those the whole set of marks has', () => { const how 
 it('points moved with their keys read once are moved as before', () => { const keys = new Set(['0:1', '1:0', '9:9']); const cs = shape(0, 0); const old = (dx, dy) => cs.map((c, ci) => c.map((p, pi) => (keys.has(keyOf(ci, pi)) ? { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) } : p))); [[1.4, 2.6], [-3.5, 0.5]].forEach(([dx, dy]) => expect(movePoints(cs, keys, dx, dy)).toEqual(old(dx, dy))); keys.add('0:0'); expect(movePoints(cs, keys, 5, 5)).toEqual(old(5, 5)); });
 it('what a drag can catch on is what lies outside the hand', () => {
   const cs = shape(0, 0); const keys = new Set(['1:0']); const got = restOf(cs, keys); expect(got.pts).toEqual([...cs[0], cs[1][2]]); expect([...got.edges]).toEqual([360]); expect(restOf(cs, keys)).toBe(got); keys.add('0:0'); expect(restOf(cs, keys).pts).toHaveLength(3); expect(restOf(cs, null).pts).toHaveLength(5); expect(restOf(cs, null).edges.size).toBe(0);
+});
+describe('the marks of the line under the pen', () => {
+  const on = (x, y, more = {}) => ({ x, y, on: true, ...more }); const off = (x, y) => ({ x, y, on: false, cubic: true });
+  it('are its last point, its first point and the handles there', () => {
+    expect(penMarksOf([[on(0, 0)]], null)).toBe(null); expect(penMarksOf([[]], { ci: 0 })).toBe(null); expect(penMarksOf([], { ci: 3 })).toBe(null);
+    expect(penMarksOf([[on(0, 0)]], { ci: 0, handle: null })).toEqual({ last: on(0, 0), first: null, handle: null, before: null });
+    const c = [on(0, 0), off(10, 0), off(20, 30), on(40, 40, { smooth: true })]; const h = { x: 60, y: 50 };
+    expect(penMarksOf([c], { ci: 0, handle: h })).toEqual({ last: c[3], first: c[0], handle: h, before: c[2] }); expect(penMarksOf([c], { ci: 0, handle: null }).before).toBe(null);
+    expect(penMarksOf([[...c.slice(0, 3), on(40, 40)]], { ci: 0, handle: h }).before).toBe(null); // (a corner has a handle on one side only)
+  });
 });

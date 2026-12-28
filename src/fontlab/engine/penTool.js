@@ -125,3 +125,10 @@ export const fingerBack = (cs, pen) => {
 };
 /** The shape closed with a curve; one of fewer than three points holds no ink and goes. */
 export const fingerClose = (cs, pen) => { const knots = fingerKnots(cs[pen.ci]); return knots.length < 3 ? cs.filter((_, i) => i !== pen.ci) : put(cs, pen.ci, fingerCurve(knots, { closed: true, pulled: stillPulled(cs[pen.ci], pen.pulled) })); };
+
+/** What is marked of an open line: { last, first, handle, before }, or null where nothing stands yet. */
+export const penMarksOf = (contours, pen) => {
+  const c = pen && contours[pen.ci]; if (!c?.length) return null;
+  const last = c[c.length - 1]; const first = c.length > 1 ? c[0] : null; const in1 = c.length > 2 && !c[c.length - 2].on && last.on ? c[c.length - 2] : null;
+  return { last, first, handle: pen.handle, before: pen.handle && last.smooth ? in1 : null };
+};
