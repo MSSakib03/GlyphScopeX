@@ -2,6 +2,7 @@
 // (`useWindow`), a list of rows of any height fills in a few rows at a time (`useSlices`), and work
 // on many things runs in slices with the page free between them (`inSlices`).
 
+import { breath } from '../fontlab/engine/pieces';
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 
 /** Which rows of a list are drawn: those in view and `over` more on each side, with the room the others take. */
@@ -53,7 +54,7 @@ export const useSlices = (total, first = 24) => {
  * @param {{ budget?: number, onProgress?: (share: number) => void, alive?: () => boolean, now?: () => number, breathe?: () => Promise<void> }} opts
  * @returns {Promise<boolean>} false when `alive()` said to stop
  */
-export const inSlices = async (items, one, { budget = 24, onProgress = null, alive = () => true, now = () => performance.now(), breathe = () => new Promise((ok) => { setTimeout(ok, 0); }) } = {}) => {
+export const inSlices = async (items, one, { budget = 12, onProgress = null, alive = () => true, now = () => performance.now(), breathe = breath } = {}) => {
   let from = now();
   for (let i = 0; i < items.length; i++) {
     one(items[i], i);

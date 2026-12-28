@@ -25,7 +25,7 @@ import { addGlyph } from './edits';
 import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
-import { inOneGo } from './pieces';
+import { breath, inOneGo } from './pieces';
 import { finish, notches, stepTeeth } from './finishOps';
 
 const r = Math.round;
@@ -390,9 +390,9 @@ export const styleWithDesigns = async (p, make) => {
   const glyphs = made.glyphs.map((g, i) => (g === bare.glyphs[i] ? p.glyphs[i] : g));
   if (steps.length && ids.length) {
     const put = designMaker(made, steps); let since = Date.now();
-    for (let i = 0; i < ids.length; i += 8) {
-      put(ids.slice(i, i + 8)).forEach(([k, g]) => { glyphs[k] = g; });
-      if (Date.now() - since > 40) { await new Promise((ok) => { setTimeout(ok, 0); }); since = Date.now(); } // the page goes on meanwhile
+    for (let i = 0; i < ids.length; i += 2) {
+      put(ids.slice(i, i + 2)).forEach(([k, g]) => { glyphs[k] = g; });
+      if (Date.now() - since > 12) { await breath(); since = Date.now(); } // the page goes on meanwhile
     }
   }
   return { ...res, project: { ...made, glyphs } };

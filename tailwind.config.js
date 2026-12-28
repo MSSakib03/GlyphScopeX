@@ -28,10 +28,11 @@ module.exports = {
         '3xl': '1rem',
       },
       fontFamily: {
-        // Bundled with the app (no network needed), then system fonts
-        sans: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
+        // Bundled with the app (no network needed), then system fonts (Nirmala UI is what Windows takes for Indian letters anyway:
+        // named here, it is not searched for letter by letter)
+        sans: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', '"Nirmala UI"', 'sans-serif'],
         // One typeface everywhere: code, keys and numbers use the same family (numbers line up with tabular-nums)
-        mono: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', 'sans-serif'],
+        mono: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', '"Nirmala UI"', 'sans-serif'],
       },
     },
   },

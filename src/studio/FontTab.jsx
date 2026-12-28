@@ -24,6 +24,7 @@ import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/u
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
+import { useLater } from './windowed';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 import PageWhat from './PageWhat';
@@ -84,7 +85,7 @@ const useToTidy = (glyphs) => {
       }
       setFound(was => (was?.size === out.size && [...out].every(x => was.has(x)) ? was : out));
     };
-    look();
+    stop = whenIdle(look);
     return () => stop?.();
   }, [glyphs]);
   return found;
@@ -222,7 +223,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const rowH = view === 'grid' ? cellH + gap : 30;
   const rowCount = view === 'grid' ? Math.ceil(items.length / cols) : items.length;
   const first = Math.max(0, Math.floor(box.top / rowH) - 2);
-  const last = Math.min(rowCount, Math.ceil((box.top + box.h) / rowH) + 2);
+  const later = useLater(); // (the first rows, then all that are in view: a page that opens is on screen sooner)
+  const last = Math.min(rowCount, Math.ceil((box.top + box.h) / rowH) + 2, later ? rowCount : first + (view === 'grid' ? 3 : 8));
 
   const anchor = useRef(null); // the glyph a range starts from (its place in the list changes with the order and the search)
   const click = (e, idx) => {
@@ -375,7 +377,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               const g = it.ghost ? null : project.glyphs[it.gid];
               const selected = !it.ghost && sel.has(it.gid);
               const meta = g?.meta || {};
-              const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH };
+              const style = { position: 'absolute', left: 8 + c * (cellW + gap), top: 8 + row * rowH, width: cellW, height: cellH, contain: 'strict' };
               return (
                 <button key={it.key} type="button" {...optionOf(it, selected)} style={style}
                   onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}

@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { focusStage, useLow, useNarrow } from './useDismiss';
@@ -44,7 +44,7 @@ import { middleOfInk } from '../fontlab/engine/mirror';
 import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
-import { afterPaint } from './useWorked';
+import { afterPaint, useStages } from './useWorked';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { inPieces } from '../fontlab/engine/pieces';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
@@ -251,6 +251,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useEffect(() => () => { if (keepTabs.current !== null) { clearTimeout(keepTabs.current); const now = uiRef.current; const p = docRef?.current?.project; if (now && p && docRef.current.seat === seat) setPref(TABS_PREF, keepIn(getPref(TABS_PREF, null), docKey, packTabs(now, p.glyphs))); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [palette, setPalette] = useState(false);
   const [problemsAt, setProblemsOpen] = useState(false); // false; true: just opened; then the id of the tab it was opened over
+  const stage = useStages(2); // 0 the frame, 1 the page, 2 the panels and the preview: each is on screen before the next is made
   const [dialog, setDialog] = useState(startWith === 'sheet' ? 'trace-sheet' : null); // 'add' | 'export' | 'trace-sheet'
   const tracing = false; // (a picture is traced in its dialog now)
   const [pictures, setPictures] = useState(() => (startWith === 'pictures' ? { files: [], gid: null } : null)); // the Letters from pictures dialog
@@ -588,7 +589,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     add('file', [
       { id: 'home', label: 'All projects', run: onHome },
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : 'Open a letter first'), run: () => setDialog('import-drawing') },
-      { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => setDialog('export') },
+      { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
@@ -996,8 +997,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const deskBar = (desk || !phone) && statusLine && tab.type === 'text'; // (a tablet has it too, 40 px high for a finger: only a phone keeps the bar on the canvas)
   // what is drawn in a tab keeps the tab: it is no longer a look that the next letter takes over
   const drawn = (way) => (!isGlyphTab(tab) || tab.pinned ? way : (fn, label, opts) => { const done = way(fn, label, opts); if (done && opts?.record !== false) patchUi(u => pin(u, tab.id)); return done; });
-  // (from one letter to another there is no waiting: the canvas is there already)
-  const spot = `${tab.type}:${tab.id}:${tab.page || ''}`; const spotShown = useDeferredValue(spot); const live = spotShown === spot || (tab.type === 'text' && spotShown.startsWith('text:'));
+  // (from one letter to another there is no waiting: the canvas is there already; an editor that opens shows its frame first)
+  const drawsIn = tab.type === 'text' && (tab.mode || 'draw') === 'draw'; const spot = drawsIn ? 'canvas' : `${tab.type}:${tab.id}:${tab.page || ''}:${tab.mode || ''}`; const spotShown = useDeferredValue(spot); const live = stage > 0 && spotShown === spot;
   let body = null;
   if (tab.type === 'font') {
     body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={(gid) => openGlyph(gid, true)} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
@@ -1104,7 +1105,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}{problemCount > 0 && <span className="min-[1700px]:hidden">{problemCount}</span>}<span className="hidden min-[1700px]:inline whitespace-nowrap">{problemText}</span>
         </button>
         <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden min-[1100px]:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium whitespace-nowrap text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> <span className="max-[1560px]:hidden">{tr('Type Tester')}</span></button>
-        <button type="button" onClick={() => setDialog('export')} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
+        <button type="button" onClick={() => startTransition(() => setDialog('export'))} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
         <Popover align="right" button={({ toggle, aria }) => <IconBtn icon={MoreMenuIcon} name="Menu" label="Menu" {...aria} onClick={toggle} className="min-[1360px]:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
           {({ close }) => <FoldedMenus menuItems={menuItems} ctx={ctx} onRun={run} onDone={close} />}
         </Popover>
@@ -1164,8 +1165,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               </button>
               <IconBtn icon={X} label="Close the panels" onClick={() => patchUi({ inspector: false })} className="w-10 h-10" size={18} />
             </div>}
-            <div className="flex-1 min-h-0"><Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
-              panels={sidePanels} /></div>
+            <div className="flex-1 min-h-0">{stage > 1 && <Inspector onMarks={steady.marks} firstUp={firstUp} doc={doc} apply={apply} shown={shown} applyShown={applyShown} undo={undo} redo={redo} jump={jump} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab || tab.type === 'progress'} onOpenGlyph={steady.open}
+              panels={sidePanels} />}</div>
           </aside>
         )}
       </div>

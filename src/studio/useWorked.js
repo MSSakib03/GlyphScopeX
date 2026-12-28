@@ -1,10 +1,17 @@
 // A figure that takes long to work out, for a page that is open at once: the page is drawn, then the work goes on in pieces
 // (pieces.js) and the figure is filled in. While a newer one is worked out the last one stands.
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { breath, inOneGo, inPieces } from '../fontlab/engine/pieces';
 
 /** Once the page has been painted. */
 export const afterPaint = () => new Promise((go) => { if (typeof requestAnimationFrame !== 'function' || document.hidden) { setTimeout(go, 0); return; } requestAnimationFrame(() => go()); }).then(breath);
+
+/** 0, then 1 and so on up to `last`, each once the one before it is on screen: a window that opens in parts. All at once where nothing can follow (drawn as text). */
+export const useStages = (last) => {
+  const [at, setAt] = useState(typeof window === 'undefined' ? last : 0);
+  useEffect(() => { if (at >= last) return undefined; let off = false; afterPaint().then(() => { if (!off) startTransition(() => setAt(at + 1)); }); return () => { off = true; }; }, [at, last]);
+  return at;
+};
 
 /**
  * @param make   () => a generator (its yields are the places to stop at), or null for nothing to do

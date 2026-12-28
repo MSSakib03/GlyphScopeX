@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { getHarfBuzz, layoutLine, shapeToPath } from '../utils/hb';
-import { inPieces } from '../fontlab/engine/pieces';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { compiling, familyName, isVariable, styleName, openProject } from '../fontlab/engine/project';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { penShare } from '../fontlab/engine/penWeight';
@@ -64,7 +64,7 @@ const usePreviews = (project, text, styles) => {
           } catch (err) { console.error(err); next = { failed: true }; }
           if (off) return;
           setPaths(all => ({ ...all, [s.key]: next }));
-          await new Promise((ok) => { setTimeout(ok, 0); });
+          await breath();
         }
       } catch (err) { console.error(err); }
     }, 200);

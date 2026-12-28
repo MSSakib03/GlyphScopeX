@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
-import { inOneGo, inPieces } from '../fontlab/engine/pieces';
+import { breath, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
@@ -45,7 +45,14 @@ const asOpened = (project, original) => (original ? { ...project, opened: true }
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
 const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
 /** For openProject: called often, lets the page breathe when it has worked for a while. */
-const breather = () => { let from = performance.now(); return () => (performance.now() - from < 60 ? undefined : new Promise((resolve) => { setTimeout(() => { from = performance.now(); resolve(); }); })); };
+const breather = () => { let from = performance.now(); return () => (performance.now() - from < 12 ? undefined : breath().then(() => { from = performance.now(); })); };
+/** What the editor asks for first of a font (its letters in order, its groups), worked out before it is shown, one thing at a time: it is kept, so the editor opens at once. */
+const readied = async (project, original) => {
+  try {
+    const [{ drawGroups }, { letterOrder }] = await Promise.all([import('./drawingOrder'), import('./glyphSets')]); const p = asOpened(project, original);
+    await breath(); drawGroups(p); await breath(); letterOrder(p); await breath();
+  } catch { /* the editor works it out itself */ }
+};
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
 
 // ---------------------------------------------------------------------------
@@ -258,7 +265,7 @@ export default function useProjectDoc() {
     try {
       if (!(await settle())) return null;
       await shown();
-      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName, pause: breather() }));
+      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName, pause: breather() })); await readied(project, true);
       if (!(await settle())) return null; // what was changed while the font was read
       const d = fresh(project, { sourceName: entry.fileName, sourceKey: key, original: entry.buffer.slice(0) });
       begin(d); if (!words) keepFile(docRef.current.project, d.original);
@@ -280,7 +287,7 @@ export default function useProjectDoc() {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
       await shown();
-      const [read, words] = sound(await openProject(rec.bytes, { parseCff, pause: breather() }));
+      const [read, words] = sound(await openProject(rec.bytes, { parseCff, pause: breather() })); await readied(read, rec.original);
       if (!(await settle())) return null;
       if (words) { // a damaged record is never written over: what is whole goes on as a copy
         // the copy made last time holds what was done since; Back and Forward know both by the damaged one's id (`key`)
@@ -308,7 +315,7 @@ export default function useProjectDoc() {
   /** Bytes the Studio made (a new font, a join, a variable font) open as a new project. */
   const openBytes = useCallback(async (bytes, { name, sourceName = '' } = {}) => {
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const [project, words] = sound(await openProject(buffer, { parseCff }));
+    const [project, words] = sound(await openProject(buffer, { parseCff, pause: breather() })); await readied(project, true);
     if (!(await settle())) return null;
     const d = fresh(project, { name: name || projectName(project), sourceName, original: buffer.slice(0) });
     begin(d); save(d); tellLosses(project, words);
@@ -317,6 +324,7 @@ export default function useProjectDoc() {
 
   /** A project object made in memory (new font, .gsx file). */
   const openProjectObject = useCallback(async (given, { name, sourceName = '', id = newProjectId(), original = null } = {}) => {
+    await readied(given, original);
     if (!(await settle())) return null;
     const [project, words] = sound(given);
     const d = fresh(project, { id, name: name || projectName(project), sourceName, original });

@@ -3,6 +3,7 @@
 // from the drawings (`drawnOf`) and takes its style afterwards (`dress`), so a style never gets into a drawing. A change made to
 // the shown outline goes to the drawing first (`followHeadline`).
 
+import { breath } from './pieces';
 import { metaOf, sourceOf } from './source';
 import { combine, pathOpsReady } from './pathops';
 import { makeMatrix, transformContours } from './outline';
@@ -198,7 +199,7 @@ export const styleFrom = async (p, make) => {
   const glyphs = project.glyphs.slice(); let since = performance.now();
   for (let i = 0; i < glyphs.length; i++) {
     const g = glyphs[i]; const seen = p.glyphs[i]; if (!(seen?.meta?.headed && headedBase(seen) && g.contours?.length && !g.components?.length)) continue; glyphs[i] = styledGlyph(tool, g, seen.meta.headed, ownMasters(g));
-    if (performance.now() - since > 60) { await new Promise(ok => setTimeout(ok)); since = performance.now(); } // the page goes on meanwhile
+    if (performance.now() - since > 12) { await breath(); since = performance.now(); } // the page goes on meanwhile
   }
   return { ...res, project: followColours(project, { ...project, glyphs }) };
 };
