@@ -45,7 +45,7 @@ import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteC
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterGesture } from '../fontlab/gesture';
-import { liveStore, sameFlat, useLive, useSteady } from './liveStore';
+import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
 import FontTab from './FontTab';
@@ -154,7 +154,7 @@ const NO_TOOLS = {};
 // steps that set the room beside a letter by hand, and the step that proposes it
 const BY_HAND = /^(Spacing of |Left side of |Right side of |Width of |Moved .+ in its width$|Spaced \d|Centred)/; const SIDES_LABEL = 'Side bearings set for ';
 /** Where the pointer is on the canvas, in the status line: the only thing drawn again when it moves. */
-const Coords = ({ at }) => { const c = useLive(at); return c ? <span className="hidden sm:inline shrink-0 whitespace-nowrap">x {c.x} · y {c.y}</span> : null; };
+const Coords = ({ at }) => { const c = useLiveSlow(at); return c ? <span data-coords className="hidden sm:block shrink-0 whitespace-nowrap overflow-hidden w-28 [contain:strict] h-4 leading-4 tabular-nums will-change-transform">x {c.x} · y {c.y}</span> : null; };
 
 const titled = (s) => (s ? s[0].toUpperCase() + s.slice(1).replace(/-/g, ' ') : '');
 /** The step buttons at the top: back, forward, and where one has been. */

@@ -370,9 +370,11 @@ export const isHeld = (pts, now, { ms = 500, px = 5, scale = 1 } = {}) => {
  * Whether the hand rests at the end of its line, told from what the pointer itself said and not from when
  * the page got round to it. A page that is busy hears of a moving hand late and in bursts: the newest place
  * it knows is then old though the hand never stopped. So the page must also have looked, on time and
- * without a new place, for `quiet` ms: had the hand moved, its places would have come in between.
+ * without a new place, for `quiet` ms: had the hand moved, its places would have come in between. The browser hands
+ * the places over with a frame: where the screen is slow and the page is not, the looks also say how many frames there
+ * were (`f`), and two of them must have passed.
  * @param pts    the places of the line with their own time `t` (the event's)
- * @param looks  [{ at, n }] when the page looked (same clock) and how many places it had then, oldest first
+ * @param looks  [{ at, n, f }] when the page looked (same clock) and how many places it had then, oldest first
  * @param o      ms, px, scale: as `isHeld`; beat: how far apart the looks are meant to be; late: how much later one may come
  */
 export const restsAt = (pts, looks, { ms = 500, px = 5, scale = 1, beat = 80, late = 60, quiet = 200 } = {}) => {
@@ -380,7 +382,7 @@ export const restsAt = (pts, looks, { ms = 500, px = 5, scale = 1, beat = 80, la
   for (let i = looks.length - 1; i > 0; i--) {
     const a = looks[i - 1]; const b = looks[i];
     if (a.n !== pts.length || b.at - a.at > beat + late) return false; // a place came in between, or the page was held up
-    if (now.at - a.at >= quiet) return true;
+    if (now.at - a.at >= quiet && (now.f === undefined || now.f - a.f >= 2)) return true;
   }
   return false;
 };

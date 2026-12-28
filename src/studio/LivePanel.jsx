@@ -7,6 +7,7 @@ import { FlipHorizontal2, FlipVertical2, Trash2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { ENDS, findEnds, putEnds } from '../fontlab/engine/stemEnds';
+import { findCaps } from '../fontlab/engine/capEnds';
 import { slidersOf } from '../fontlab/engine/partSliders';
 import { CORNERS, findCorners } from '../fontlab/engine/corners';
 import { addPiece, changePieces, livePieces, partPiece, pieceNow, removePiece, setEnds } from '../fontlab/engine/live';
@@ -23,8 +24,23 @@ const P = (x, y) => ({ x, y, on: true });
 const STEM = [P(35, 0), P(35, 130), P(65, 130), P(65, 0)];
 const preview = (id, shapeOf) => { try { const [[, i] = []] = findEnds([STEM]).filter(([c, k]) => STEM[k].y === 0 && c === 0); return contoursToPath([putEnds(STEM, [{ i, end: id, size: 100 }], shapeOf)]); } catch { return contoursToPath([STEM]); } };
 
-/** The ends of a glyph's strokes, not wider than its strokes are. */
-const endsOf = (g, widest) => findEnds(g.contours, { widest });
+/**
+ * The ends of a glyph's strokes, not wider than its strokes are: [[contour, point, in the outline underneath, the point it goes to], …].
+ * Where ends were put on already they are read from the outline underneath, so that another one can take their place.
+ */
+const endsOf = (g, widest) => {
+  const under = new Map(livePieces(g).filter(x => x.item.kind === 'ends').map(x => [x.idx[0], pieceNow(x).base])); const cs = g.contours.map((c, i) => under.get(i) || c);
+  return findCaps(cs, { widest }).map(({ ci, i, j, inside }) => [ci, i, under.has(ci), j, !!inside]);
+};
+/** Those that are seen: an end under another stroke gets nothing unless it was chosen itself. */
+const seenEnds = (g, widest) => endsOf(g, widest).filter(s => !s[4]);
+/** The ends a selection means: any chosen point at an end picks it. */
+const endsPicked = (g, spots, sel) => {
+  if (!sel.size) return []; const under = new Map(livePieces(g).filter(x => x.item.kind === 'ends').map(x => [x.idx[0], pieceNow(x).base]));
+  const near = spots.map((s) => { const c = under.get(s[0]) || g.contours[s[0]]; const A = c[s[1]]; const B = c[s[3]]; return { s, x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, w: Math.hypot(A.x - B.x, A.y - B.y) }; }); const out = new Set();
+  sel.forEach((key) => { const [ci, i] = String(key).split(':').map(Number); const q = g.contours[ci]?.[i]; if (!q) return; const best = near.filter(e => e.s[0] === ci).map(e => [Math.hypot(e.x - q.x, e.y - q.y) / e.w, e.s]).sort((a, b) => a[0] - b[0])[0]; if (best && best[0] < 1.1) out.add(best[1]); });
+  return [...out];
+};
 
 const SQUARE = [P(20, 0), P(20, 80), P(100, 80), P(100, 0)];
 const cornerPreview = (id) => contoursToPath([putEnds(SQUARE, [{ i: 1, end: id, corner: true, unit: 40 }])]);
@@ -57,38 +73,42 @@ const Corners = ({ project, apply, current, pointSel, gridSel, onFontTab, widest
 
 export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, onFontTab = false }) => {
   const t = useT(); const g = project.glyphs[current];
-  const [end, setEnd] = useState('slab'); const [size, setSize] = useState(100); const [flip, setFlip] = useState(false); const [own, setOwn] = useState('');
+  const [end, setEnd] = useState('slab'); const [size, setSize] = useState(100); const [flip, setFlip] = useState(false); const [own, setOwn] = useState(''); const [level, setLevel] = useState(true);
   const widest = useMemo(() => (commonStems(project, { glyphs: 40 }).x[0]?.w || project.upm * 0.12) * 1.6, [project]);
   const names = useMemo(() => new Set(project.glyphs.filter(x => !x.removed && x.contours?.length).map(x => x.name)), [project.glyphs]);
   const tiles = useMemo(() => ENDS.map(e => ({ ...e, d: preview(e.id) })), []);
   if (!g) return null;
-  const spots = onFontTab || g.components?.length ? [] : endsOf(g, widest); const picked = spots.filter(([c, i]) => { const n = g.contours[c].length; return pointSel.has(`${c}:${i}`) || pointSel.has(`${c}:${(i + 1) % n}`); });
+  const all = onFontTab || g.components?.length ? [] : endsOf(g, widest); const spots = all.filter(s => !s[4]); const picked = endsPicked(g, all, pointSel); const strokes = new Set(livePieces(g).filter(x => x.item.kind !== 'ends').flatMap(x => x.idx)); const onStrokes = spots.some(s => strokes.has(s[0]));
   const unknown = !!own.trim() && !names.has(own.trim()); // no glyph of that name: nothing to set, rather than another end
   const use = own.trim() ? `glyph:${own.trim()}` : end;
-  const put = (list, id = use) => apply(p => setEnds(p, current, list, { end: id, size, flip }), id ? 'Set the ends of strokes' : 'Removed ends of strokes');
+  const put = (list, id = use) => apply(p => setEnds(p, current, list, { end: id, size, flip, level }), id ? 'Set the ends of strokes' : 'Removed ends of strokes');
   const putAll = () => {
     const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : []));
-    let n = 0; apply(p => gids.reduce((q, i) => { const list = q.glyphs[i].components?.length ? [] : endsOf(q.glyphs[i], widest); if (!list.length) return q; n++; return setEnds(q, i, list, { end: use, size, flip }); }, p), 'Set the ends of every stroke');
-    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }) : toast(t('No strokes cut off straight were found.'), { id: 'ends' })), 0);
+    let n = 0; apply(p => gids.reduce((q, i) => { const list = q.glyphs[i].components?.length ? [] : seenEnds(q.glyphs[i], widest); if (!list.length) return q; n++; return setEnds(q, i, list, { end: use, size, flip, level }); }, p), 'Set the ends of every stroke');
+    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }) : toast(t('No ends of strokes were found.'), { id: 'ends' })), 0);
   };
   const has = livePieces(g).filter(x => x.item.kind === 'ends' && x.item.ends.some(e => !e.corner));
   const resize = (patch) => { if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' ? { ...it, ends: it.ends.map(e => (e.corner ? e : { ...e, ...patch })) } : it)), 'Changed the ends', { merge: true }); };
+  // a picture pressed goes at once on the chosen end, or takes the place of the ends that are there; with neither it waits for a button
+  const choose = (id) => { setEnd(id); setOwn(''); if (onFontTab) return; if (picked.length) put(picked, id); else if (has.length) resize({ end: id }); };
   return (
     <Panel id="ends" title="Ends and corners" summary={has.length ? t('live') : ''} defaultOpen={false}>
       <div className="grid grid-cols-6 gap-1">
-        {tiles.map(e => <button key={e.id} type="button" title={e.name} aria-label={e.name} aria-pressed={!own && end === e.id} onClick={() => { setEnd(e.id); setOwn(''); }} className={cn('h-12 rounded-md border', !own && end === e.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -85 130 130" className="w-full h-full" aria-hidden="true"><path d={e.d} transform="scale(1,-1)" className="fill-gray-800 dark:fill-gray-200" /></svg></button>)}
+        {tiles.map(e => <button key={e.id} type="button" title={e.name} aria-label={e.name} aria-pressed={!own && end === e.id} onClick={() => choose(e.id)} className={cn('h-12 rounded-md border', !own && end === e.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -85 130 130" className="w-full h-full" aria-hidden="true"><path d={e.d} transform="scale(1,-1)" className="fill-gray-800 dark:fill-gray-200" /></svg></button>)}
       </div>
       <input value={own} onChange={e => setOwn(e.target.value)} placeholder={t('Or a glyph you drew as an end')} aria-label={t('Glyph used as an end')} aria-invalid={unknown || undefined} className={cn(fieldCls, 'mt-2', unknown && 'border-amber-400')} />
       {unknown && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">{t('No drawn glyph has this name.')}</p>}
       <div className="flex items-center gap-2 mt-2 text-[11px] text-gray-500 dark:text-gray-400"><span>{t('Size')}</span><input type="range" min={30} max={220} value={size} onChange={e => { const v = Number(e.target.value); setSize(v); resize({ size: v }); }} aria-label={t('Size of the ends')} className="flex-1 accent-brand-600" /><span className="w-9 tabular-nums">{size}%</span><IconBtn icon={FlipHorizontal2} label="Mirror the end" active={flip} onClick={() => { setFlip(f => !f); resize({ flip: !flip }); }} className="w-7 h-7" size={14} /></div>
+      <label className="flex items-center gap-1.5 mt-2 text-[11px] text-gray-600 dark:text-gray-300" title={t('An end the pen left slanted, bent or round is cut straight before the new one goes on. Off: it keeps its slant.')}><input type="checkbox" checked={level} onChange={e => setLevel(e.target.checked)} className="accent-brand-600" />{t('Cut the end straight first')}</label>
+      {!onFontTab && !spots.length && <p role="status" data-no-ends className="mt-2 text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t(g.components?.length ? 'This glyph is built from parts. Its ends belong to the letters it is made of.' : 'No ends of strokes in this glyph: an end closes two sides that run side by side.')}</p>}
       <div className="flex flex-wrap gap-1.5 mt-2">
-        {!onFontTab && <button type="button" className={btn} disabled={!picked.length || unknown} title={t('Select a point of a stroke’s end first')} onClick={() => put(picked)}>{t('Selected end')}</button>}
+        {!onFontTab && <button type="button" className={btn} disabled={!picked.length || unknown} title={t('Select a point at the end of a stroke first')} onClick={() => put(picked)}>{t('Selected end')}</button>}
         {!onFontTab && <button type="button" className={btn} disabled={!spots.length || unknown} onClick={() => put(spots)}>{t('Every end here')} {spots.length ? `(${spots.length})` : ''}</button>}
         <button type="button" className={btn} disabled={unknown} onClick={putAll}>{gridSel?.size > 1 ? t('Selected glyphs') : t('Whole font')}</button>
         {has.length > 0 && !onFontTab && <button type="button" className={btn} onClick={() => apply(p => has.reduce((q, x) => { const it = livePieces(q.glyphs[current]).find(y => y.item.id === x.item.id); return it ? setEnds(q, current, it.item.ends.filter(e => !e.corner).map(e => [it.idx[0], e.i, true]), { end: null }) : q; }, p), 'Removed ends of strokes')}>{t('Take them off')}</button>}
       </div>
       <Corners project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} widest={widest} names={names} />
-      <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Works on strokes cut off straight. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}</p>
+      <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Select a point at an end, then press a picture; or put it on every end. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}{onStrokes && ` ${t('A brush stroke becomes an outline when it gets one.')}`}</p>
     </Panel>
   );
 };

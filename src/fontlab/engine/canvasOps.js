@@ -146,8 +146,8 @@ export const scaleByHandle = (contours, keys, box, handle, x, y, { fromCentre = 
  * near the middle counts as if it had begun further out, so a short way there never makes the letter many times as large.
  * `px`: one pixel of the screen in font units.
  */
-export const scaleFromMiddle = (contours, keys, box, from, to, { keepRatio = true, px = 1 } = {}) => {
-  const cx = (box.xMin + box.xMax) / 2; const cy = (box.yMin + box.yMax) / 2; const hw = (box.xMax - box.xMin) / 2; const hh = (box.yMax - box.yMin) / 2;
+export const scaleFromMiddle = (contours, keys, box, from, to, { keepRatio = true, px = 1, about = null, step = 0 } = {}) => {
+  const cx = about ? about.x : (box.xMin + box.xMax) / 2; const cy = about ? about.y : (box.yMin + box.yMax) / 2; const hw = (box.xMax - box.xMin) / 2; const hh = (box.yMax - box.yMin) / 2;
   const least = 24 * px; let sx; let sy;
   if (keepRatio) {
     const was = Math.hypot(from.x - cx, from.y - cy); const now = Math.hypot(to.x - cx, to.y - cy);
@@ -156,6 +156,7 @@ export const scaleFromMiddle = (contours, keys, box, from, to, { keepRatio = tru
     const way = (a, b, c, half) => (Math.abs(a - c) < 6 * px ? 1 : 1 + (Math.sign(a - c) * (b - a)) / Math.max(Math.abs(a - c), half * 0.5, least));
     sx = way(from.x, to.x, cx, hw); sy = way(from.y, to.y, cy, hh);
   }
+  if (step > 0) { const by = (v) => Math.max(step, Math.round((v * 100) / step) * step) / 100; sx = by(sx); sy = by(sy); }
   const m = makeMatrix({ sx, sy, ox: cx, oy: cy }); return { contours: transformPoints(contours, keys, m), sx, sy, m };
 };
 

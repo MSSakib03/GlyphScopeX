@@ -16,6 +16,8 @@
 import { asNumbers, signedArea } from './outline';
 import { fitLine } from './curveFit';
 import { combine, cutLoose, markSmooth, pathOpsReady } from './pathops';
+import { putEnds } from './stemEnds';
+import { insideOf } from './rubTips';
 
 const r = Math.round;
 const SNAP = 0.75; // a crossing this near a point is that point: in whole units the two would lie on one another
@@ -541,8 +543,8 @@ const trimmed = (mine, { raw, touched, shows, host, eps, used: others }, order) 
 /** An open line's places as one number each: the stretch's number plus how far along it. */
 const openAt = (S, U) => { const i = Math.min(S.length - 1, Math.floor(U)); return pointAt(S[i].P, U - i); };
 /** Where along an open line the tip's edge is crossed: [[from, to], …], the parts under the tip. */
-const underTip = (S, T, reach) => {
-  const R2 = reach * reach; const inside = (U) => { const p = openAt(S, U); return toTrail2(T, p.x, p.y) <= R2; };
+const underTip = (S, T, reach, covered = null) => {
+  const R2 = reach * reach; const inside = (U) => { const p = openAt(S, U); return covered ? covered(p.x, p.y) : toTrail2(T, p.x, p.y) <= R2; };
   const edge = (lo, hi, inLo) => { for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (inside(m) === inLo) lo = m; else hi = m; } return (lo + hi) / 2; };
   const out = []; let open = null; let was = inside(0); if (was) open = 0;
   S.forEach((s, i) => {
@@ -583,11 +585,11 @@ const crossingsOf = (line, others) => {
 };
 
 /** An open line rubbed: the pieces that are left (the line itself when the tip does not touch it). */
-const eraseOpen = (c, mode, T, reach, others) => {
+const eraseOpen = (c, mode, T, reach, others, covered = null) => {
   const S = segsOf(c, false); if (!S.length) return [c];
-  const lines = openLines(S); if (!reaches(lines.v, false, T, reach)) return [c];
-  if (mode === 'stroke') return [];
-  let gaps = underTip(S, T, reach); if (!gaps.length) return [c];
+  const lines = openLines(S); if (!covered && !reaches(lines.v, false, T, reach)) return [c];
+  let gaps = covered || mode !== 'stroke' ? underTip(S, T, reach, covered) : []; if (mode === 'stroke') return covered && !gaps.length ? [c] : [];
+  if (!gaps.length) return [c];
   if (mode === 'to-crossing') {
     const xs = crossingsOf(lines, others());
     gaps = gaps.map(([a, b]) => { let lo = 0; let hi = S.length; xs.forEach((x) => { if (x <= a && x > lo) lo = x; if (x >= b && x < hi) hi = x; }); return [lo, hi]; }).sort((p, q) => p[0] - q[0]);
@@ -600,8 +602,31 @@ const eraseOpen = (c, mode, T, reach, others) => {
 
 // --- the Eraser ------------------------------------------------------------------------------------------
 
+/** The corners a cut has made in a contour, rounded by `soft` units; those the shape had already (`old`: their places) stay. */
+const softened = (c, old, soft) => {
+  const n = c.length; const ends = c.flatMap((q, i) => {
+    if (!q.on || old.has(`${q.x},${q.y}`)) return []; const a = c[(i - 1 + n) % n]; const b = c[(i + 1) % n]; const A = far(a, q); const B = far(q, b); if (A < 2 || B < 2) return [];
+    const sin = ((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) / (A * B); const cos = ((q.x - a.x) * (b.x - q.x) + (q.y - a.y) * (b.y - q.y)) / (A * B); return Math.abs(sin) < 0.35 && cos > 0 ? [] : [{ i, end: 'round', corner: true, unit: soft, size: 100 }];
+  });
+  return ends.length ? markSmooth(putEnds(c, ends)) : c;
+};
+/** The numbers of the contours of the shape a line comes upon first, with its holes: the one a rub is kept to. */
+export const firstShape = (contours, points, width) => {
+  const all = shapesOf(contours, contours.map((_, i) => i).filter(i => contours[i].length > 2)); const T = points.map(p => trailOf([p])); if (!all.length) return [];
+  for (const reach of [0.5, width / 2]) for (const t of T) {
+    // the smallest of those that lie there: the stroke on top of a wide shape rather than the shape
+    const hit = all.filter(({ root, holes }) => tipMeets(contours[root], t, reach) && !holes.some(h => inPoly(t.v[0], t.v[1], linesOf(contours[h])) && !reaches(linesOf(contours[h]), true, t, reach))).sort((a, b) => Math.abs(areaOf(contours[a.root])) - Math.abs(areaOf(contours[b.root])))[0];
+    if (hit) return [hit.root, ...hit.holes];
+  }
+  return [];
+};
+
 /** The numbers of the contours an eraser of this width could change along this line: the others need not be sent or looked at. */
-export const eraserScope = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
+export const eraserScope = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width), band = null } = {}) => {
+  if (band) {
+    const near = contours.flatMap((c, i) => (c.length > 1 && band.some(b => meet(boxOf(c), boxOf(b))) ? [i] : [])); if (mode === 'area') return near; const lines = new Set(open); const all = new Set(near);
+    shapesOf(contours.map((c, i) => (lines.has(i) ? [] : c)), near.filter(i => !lines.has(i) && contours[i].length > 2)).forEach(({ root, holes }) => { all.add(root); holes.forEach(h => all.add(h)); }); return [...all].sort((a, b) => a - b);
+  }
   if (!points.length || !(width > 0)) return [];
   if (Array.isArray(points[0])) return [...new Set(points.flatMap(l => eraserScope(contours, l, width, { mode, open, tolerance })))].sort((a, b) => a - b); // (what one line leaves of a contour lies where the contour lay)
   const T = trailOf(points); const pad = width / 2 + (mode === 'area' ? tolerance + 2 : 0);
@@ -634,7 +659,7 @@ export const eraserScope = (contours, points, width, { mode = 'area', open = [],
  *   `open`: which entries of `order` are lines that are not closed
  */
 export const erasePatch = (contours, points, width, opts = {}) => {
-  if (!Array.isArray(points?.[0])) return patchOne(contours, points, width, opts);
+  if (opts.band || !Array.isArray(points?.[0])) return patchOne(contours, points, width, opts);
   // one line after the other, each on what the last left; then said as one patch of the outline as it was
   let now = contours; let open = opts.open || []; let at = contours.map((_, i) => i); let changed = false;
   points.forEach((line) => {
@@ -644,13 +669,14 @@ export const erasePatch = (contours, points, width, opts = {}) => {
   const old = new Map(contours.map((c, i) => [c, i])); const made = [];
   return { changed, order: now.map((c) => { const i = old.get(c); if (i !== undefined) return i; made.push(c); return -made.length; }), at, made, open: [...open] };
 };
-const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
+const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width), band: ready = null, soft = 0 } = {}) => {
   const same = { changed: false, order: contours.map((_, i) => i), at: contours.map((_, i) => i), made: [], open: [...open] };
-  const trail = (points || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
-  if (!contours.length || !trail.length || !(width > 0)) return same;
-  const T = trailOf(trail); const reach = width / 2; const isOpen = new Set(open);
-  const scope = eraserScope(contours, trail, width, { mode, open, tolerance }); if (!scope.length) return same;
-  const near = scope.filter(i => meet(boxOf(contours[i]), T.box, reach + (mode === 'area' ? tolerance + 2 : 0)));
+  // `ready`: what is covered is given as contours (rubTips.js): it has no hand's line and no width, only an edge and an inside
+  const bandLine = ready ? ready.flatMap(c => c) : null; const trail = ready ? bandLine : (points || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (!contours.length || !trail.length || (!ready && !(width > 0))) return same;
+  const T = trailOf(trail); const reach = ready ? 0.01 : width / 2; const isOpen = new Set(open); const covered = ready ? insideOf(ready) : null;
+  const scope = eraserScope(contours, trail, width, { mode, open, tolerance, band: ready }); if (!scope.length) return same;
+  const near = ready ? scope.filter(i => meet(boxOf(contours[i]), T.box, 1)) : scope.filter(i => meet(boxOf(contours[i]), T.box, reach + (mode === 'area' ? tolerance + 2 : 0)));
   const put = new Map(); // the number of an old contour → what stands in its place: [] of contours (new ones, or old ones by themselves)
   const order = new Map(); contours.forEach((c, ci) => c.forEach((p, pi) => order.set(p, ci * 1e6 + pi)));
 
@@ -658,7 +684,7 @@ const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance
   const outlines = () => scope.map(i => (isOpen.has(i) ? { v: openLines(segsOf(contours[i], false)).v, closed: false } : { v: linesOf(contours[i]), closed: true }));
   near.forEach((i) => {
     if (!isOpen.has(i)) return; const c = contours[i];
-    const left = eraseOpen(c, mode, T, reach, () => { const all = outlines(); return all.filter((_, k) => scope[k] !== i); });
+    const left = eraseOpen(c, mode, T, ready ? Math.max(4, width / 2 || 4) : reach, () => { const all = outlines(); return all.filter((_, k) => scope[k] !== i); }, covered);
     if (left.length !== 1 || left[0] !== c) put.set(i, left.map(x => ({ c: x, open: true })));
   });
   const closed = near.filter(i => !isOpen.has(i) && contours[i].length > 2);
@@ -666,7 +692,7 @@ const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance
   if (mode === 'stroke') {
     shapesOf(contours.map((c, i) => (isOpen.has(i) ? [] : c)), closed).forEach(({ root, holes }) => {
       const v = linesOf(contours[root]); const hv = holes.map(h => linesOf(contours[h]));
-      const hit = reaches(v, true, T, reach) || hv.some(h => reaches(h, true, T, reach)) || (inPoly(T.v[0], T.v[1], v) && !hv.some(h => inPoly(T.v[0], T.v[1], h)));
+      const hit = ready ? covered(v[0], v[1]) || [v, ...hv].some(q => ready.some(b => reaches(q, true, trailOf([...b, b[0]]), 0.01))) || (inPoly(T.v[0], T.v[1], v) && !hv.some(h => inPoly(T.v[0], T.v[1], h))) : reaches(v, true, T, reach) || hv.some(h => reaches(h, true, T, reach)) || (inPoly(T.v[0], T.v[1], v) && !hv.some(h => inPoly(T.v[0], T.v[1], h)));
       if (hit) [root, ...holes].forEach(i => put.set(i, []));
     });
   } else if (mode === 'to-crossing') {
@@ -694,18 +720,19 @@ const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance
       put.set(root, [...(put.get(root) || [{ c: contours[root], same: root }]), { c: h }]);
     }));
   } else if (closed.length) {
-    const band = eraserBand(trail, width, tolerance);
+    const band = ready || eraserBand(trail, width, tolerance);
     if (band.length) {
       const B = trailOf(band.flatMap(c => c)); const slack = reach + tolerance + 2;
       const cutT = { v: T.v, box: T.box }; // (the band lies within `tolerance` of the hand's line)
-      const hit = closed.filter(i => meet(boxOf(contours[i]), B.box) && tipMeets(contours[i], cutT, slack));
+      const hit = closed.filter(i => meet(boxOf(contours[i]), B.box) && (ready || tipMeets(contours[i], cutT, slack)));
       groupsOf(contours, hit).forEach((list) => {
         const group = list.map(i => contours[i]); let made;
         try { made = cutGroup(group, band, order); eraserCounts.exact++; } catch { made = cutPlain(group, band); eraserCounts.plain++; }
         const old = new Map(list.map(i => [contours[i], i])); const stays = new Set(made.filter(c => old.has(c)));
         if (stays.size === list.length && made.length === list.length) return; // the band came near and cut nothing
         list.forEach((i) => { if (!stays.has(contours[i])) put.set(i, []); });
-        const fresh = made.filter(c => !old.has(c)).map(c => ({ c }));
+        const places = soft > 0 ? new Set(group.flatMap(c => c.filter(p => p.on).map(p => `${p.x},${p.y}`))) : null;
+        const fresh = made.filter(c => !old.has(c)).map(c => ({ c: places ? softened(c, places, soft) : c }));
         if (fresh.length) { const at = list[0]; put.set(at, [...(stays.has(contours[at]) ? [{ c: contours[at], same: at }] : []), ...fresh]); }
       });
     }
@@ -727,11 +754,11 @@ export const applyErasePatch = (contours, patch) => (patch.changed ? patch.order
  * What to send so that an outline is rubbed elsewhere (shapeWorker.js): only the contours the tip could
  * change, `scope` saying which of the outline they are. The patch that comes back is put in with `placeErasePatch`.
  */
-export const eraseAsk = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width) } = {}) => {
+export const eraseAsk = (contours, points, width, { mode = 'area', open = [], tolerance = eraserTolerance(width), band = null, soft = 0 } = {}) => {
   const plain = (l) => (l || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => ({ x: p.x, y: p.y })); // (the hand's line may say more of each place: not needed here)
   const trail = Array.isArray(points?.[0]) ? points.map(plain) : plain(points);
-  const scope = eraserScope(contours, trail, width, { mode, open, tolerance }); const at = new Map(scope.map((i, j) => [i, j]));
-  return { scope, args: { contours: scope.map(i => contours[i]), points: trail, width, mode, open: open.filter(i => at.has(i)).map(i => at.get(i)), tolerance } };
+  const scope = eraserScope(contours, trail, width, { mode, open, tolerance, band }); const at = new Map(scope.map((i, j) => [i, j]));
+  return { scope, args: { contours: scope.map(i => contours[i]), points: trail, width, mode, open: open.filter(i => at.has(i)).map(i => at.get(i)), tolerance, ...(band && { band }), ...(soft > 0 && { soft }) } };
 };
 /**
  * A patch made for some contours of an outline (`scope`: their numbers in it) put into the whole of it:

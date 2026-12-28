@@ -135,8 +135,8 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
    * @param points  the hand's line [{ x, y }], or several lines (the sides of a mirror)
    * @param opts    { mode: 'area' | 'stroke' | 'to-crossing', open: numbers of the lines that are not closed, tolerance }
    */
-  const erase = (contours, points, width, { mode = 'area', open = [], tolerance } = {}, opts = {}) => {
-    const { scope, args } = eraseAsk(contours, points, width, { mode, open, tolerance });
+  const erase = (contours, points, width, { mode = 'area', open = [], tolerance, band = null, soft = 0 } = {}, opts = {}) => {
+    const { scope, args } = eraseAsk(contours, points, width, { mode, open, tolerance, band, soft });
     // nothing near, or whole shapes that go: no need of the worker, but the answer keeps its turn
     const patch = !scope.length ? inTurn({ changed: false }, opts) : mode === 'stroke' ? inTurn(erasePatch(args.contours, args.points, width, args), opts) : run('erase', args, opts);
     return patch.then(p => ({
@@ -144,7 +144,7 @@ export const createShapes = ({ makeWorker = ownWorker, load = loadPathOps, start
       put: (now = contours, lines = open) => {
         let at = scope;
         if (now !== contours) {
-          at = eraserScope(now, args.points, width, { mode, open: lines, tolerance: args.tolerance });
+          at = eraserScope(now, args.points, width, { mode, open: lines, tolerance: args.tolerance, band });
           if (at.length !== scope.length || at.some((i, j) => now[i] !== contours[scope[j]] || lines.includes(i) !== open.includes(scope[j]))) return null;
         }
         return p.changed ? placeErasePatch(now, lines, p, at) : { contours: now, open: lines, changed: false };

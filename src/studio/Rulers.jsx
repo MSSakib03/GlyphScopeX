@@ -2,7 +2,7 @@
 // FontLab and Illustrator). Drag out of a ruler to make a guide: from the top for a horizontal
 // one, from the left for a vertical one. The pointer's place shows on both rulers.
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../fontlab/i18n';
 import { useLive } from './liveStore';
 
@@ -43,9 +43,21 @@ const Ticks = ({ horizontal, length, s, origin, zero }) => {
  * @param cursor a store (liveStore.js) of the pointer in screen px, { sx, sy } or null: only its two marks follow it
  * @param onGuide ({ x } | { y }) → void, in the glyph's units
  */
-const Mark = ({ cursor, across }) => {
-  const c = useLive(cursor); if (!c) return null;
-  return across ? <line x1={c.sx} x2={c.sx} y1={0} y2={RULER} className="stroke-brand-500" strokeWidth={1} /> : <line y1={c.sy} y2={c.sy} x1={0} x2={RULER} className="stroke-brand-500" strokeWidth={1} />;
+// The pointer's place on a ruler, painted on a small canvas of its own: anything else that moves here (a line of the ruler,
+// a sheet carried along) makes the browser sort all the layers of the page anew at every move, on a slow computer half of what a stroke costs.
+const Mark = ({ cursor, across, long }) => {
+  const sheet = useRef(null);
+  useLayoutEffect(() => {
+    const el = sheet.current; const g = el?.getContext?.('2d'); if (!g) return undefined;
+    const k = window.devicePixelRatio || 1; el.width = Math.round((across ? long : RULER) * k); el.height = Math.round((across ? RULER : long) * k); let was = null;
+    const put = () => {
+      const c = cursor.get(); const at = c ? Math.round((across ? c.sx : c.sy) * k) : null; if (at === was) return; const thick = Math.max(1, Math.round(k));
+      const bar = (from, wide) => (across ? [from, 0, wide, el.height] : [0, from, el.width, wide]);
+      if (was !== null) g.clearRect(...bar(was - 1, thick + 2)); if (at !== null) { g.fillStyle = getComputedStyle(el).color; g.fillRect(...bar(at, thick)); } was = at;
+    };
+    put(); return cursor.subscribe(put);
+  }, [cursor, across, long]);
+  return <canvas ref={sheet} data-ruler-mark aria-hidden="true" className="absolute top-0 left-0 pointer-events-none text-brand-500" style={across ? { width: long, height: RULER } : { width: RULER, height: long }} />;
 };
 
 const still = { get: () => null, subscribe: () => () => {} };
@@ -81,15 +93,14 @@ const Rulers = ({ view: drawn, moving = still, size, at, cursor, chosen = null, 
         <title>{t('Ruler: drag down for a guide')}</title>
         {chosen && <rect data-ruler-shade x={ox + (zx + chosen.xMin) * s} width={Math.max(1, (chosen.xMax - chosen.xMin) * s)} y={0} height={RULER} className="fill-brand-500/20 dark:fill-brand-400/30" />}
         <Ticks horizontal length={size.w} s={s} origin={ox} zero={zx} />
-        <Mark cursor={cursor} across />
       </svg>
       <svg width={RULER} height={size.h} className={`${bar} top-0 left-0 border-r cursor-e-resize`} style={{ touchAction: 'none' }}
         onPointerDown={start('x')} onPointerMove={move} onPointerUp={end} onPointerCancel={() => setDrag(null)} aria-label={t('Ruler: drag right for a guide')}>
         <title>{t('Ruler: drag right for a guide')}</title>
         {chosen && <rect data-ruler-shade y={oy - (zy + chosen.yMax) * s} height={Math.max(1, (chosen.yMax - chosen.yMin) * s)} x={0} width={RULER} className="fill-brand-500/20 dark:fill-brand-400/30" />}
         <Ticks length={size.h} s={s} origin={oy} zero={zy} />
-        <Mark cursor={cursor} />
       </svg>
+      <Mark cursor={cursor} across long={size.w} /><Mark cursor={cursor} long={size.h} />
       <div className={`${bar} top-0 left-0 border-r border-b`} style={{ width: RULER, height: RULER }} />
       {drag && drag.px > RULER && (
         <svg width={size.w} height={size.h} className="absolute inset-0 pointer-events-none">

@@ -1,7 +1,7 @@
 // The rest of a brush's settings, folded under its nib: ends, side, pressure and pace, texture, a nib drawn by hand, a chance
 // variation, and the brush as a file. And the width of one stroke as a graph.
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { saveAs } from 'file-saver';
 import { ChevronDown, ChevronRight, Dices, Download, Upload } from 'lucide-react';
 import { cn } from '../utils/utils';
@@ -9,7 +9,8 @@ import { useT } from '../fontlab/i18n';
 import { cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
 import { profileNibs } from '../fontlab/engine/strokeEnds';
 import { hullOf } from '../fontlab/engine/nib';
-import { END_NAMES, GRAPH_AT, brushFile, brushFromFile, endOf, moveDepth, surprise, withDepth, withEnd } from './brushMore';
+import { loadPathOps } from '../fontlab/engine/pathops';
+import { END_NAMES, GRAPH_AT, MANY_POINTS, brushFile, brushFromFile, endOf, moveDepth, pointsOf, surprise, withDepth, withEnd } from './brushMore';
 
 const text = 'text-[11px] text-gray-600 dark:text-gray-300';
 const Slide = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, id }) => (
@@ -49,8 +50,18 @@ const NibShape = ({ nib, onChange }) => {
   );
 };
 
+/** How many points a stroke of this brush gets, said before one is painted with it: once it makes more than a plain brush does. */
+const PointsNote = ({ brush, size, upm }) => {
+  const t = useT(); const [n, setN] = useState(0);
+  useEffect(() => {
+    let here = true; const wait = setTimeout(() => { loadPathOps().then(() => { if (here) setN(pointsOf(brush, size, upm)); }).catch(() => {}); }, 300);
+    return () => { here = false; clearTimeout(wait); };
+  }, [brush, size, upm]);
+  return n >= MANY_POINTS ? <p role="status" data-many-points className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">{t('About {n} points for a stroke as high as a small letter: a plain brush makes some thirty. Many are hard to change by hand.', { n })}</p> : null;
+};
+
 /** Everything else, folded. `onChange(brush)`. */
-export const BrushAdvanced = ({ brush, onChange, flat = false }) => {
+export const BrushAdvanced = ({ brush, onChange, size = 80, upm = 1000, flat = false }) => {
   const t = useT(); const [asked, setOpen] = useState(false); const open = flat || asked; const [says, setSays] = useState(''); const file = useRef(null); const poly = brush.nib?.shape === 'poly';
   const pct = (v) => Math.round((v || 0) * 100);
   const load = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const b = brushFromFile(await f.text()); if (b) { onChange(b); setSays(t('Loaded “{n}”. Save it below to keep it with your brushes.', { n: b.name })); } else setSays(t('This file holds no brush.')); };
@@ -65,6 +76,7 @@ export const BrushAdvanced = ({ brush, onChange, flat = false }) => {
         <Slide id="speed" label={t('Thin when quick')} title={t('Quick parts of a stroke get thinner, with a mouse too')} value={pct(moveDepth(brush, 'speed'))} onChange={v => onChange(withDepth(brush, 'speed', v / 100))} />
         <Slide id="down" label={t('Thick downwards')} title={t('Strokes going down keep the full width, those going up or across get thinner: the rule of the pointed pen')} value={pct(moveDepth(brush, 'direction'))} onChange={v => onChange(withDepth(brush, 'direction', v / 100))} />
         <Slide id="rough" label={t('Rough edge')} title={t('How much the grain of the paper breaks the edge. It makes many points.')} value={pct(brush.rough)} onChange={v => onChange({ ...brush, rough: v / 100 })} />
+        <PointsNote brush={brush} size={size} upm={upm} />
         <Slide id="hairs" label={t('Bristles')} title={t('White streaks, as of a brush running dry. 0: none')} min={0} max={8} unit="" value={brush.hairs?.count || 0} onChange={v => onChange({ ...brush, hairs: v > 1 ? { spread: 0.8, drop: 0.5, seed: 1, ...brush.hairs, count: v } : null })} />
         <Slide id="hollow" label={t('Hollow')} title={t('An empty inside, as of two pencils tied together')} max={90} value={pct(brush.hollow)} onChange={v => onChange({ ...brush, hollow: v / 100 })} />
         <Slide id="gaps" label={t('Broken line')} title={t('Dashes: how long each piece is. 0: one unbroken line')} min={0} max={40} unit="" value={brush.stamp == null ? 0 : Math.max(1, Math.round(brush.stamp * 5))} onChange={v => onChange({ ...brush, stamp: v > 0 ? v / 5 : null })} />
