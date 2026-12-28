@@ -59,6 +59,7 @@ import { SOLID_EVENT } from './holdSolid';
 import { beginLetter, beginningOf } from '../fontlab/engine/beginFrom';
 import { parentOf } from './drawingOrder';
 import { setAnchors, addAnchorClass, newAnchorClass, readFontAnchors } from '../fontlab/engine/anchors';
+import { isNastaliq, moveEnd } from '../fontlab/engine/nastaliq';
 import { anchorPlan } from '../fontlab/engine/anchorPlan';
 import { setMeta } from '../fontlab/engine/source';
 import { AIDS, lineFor, lineNote, strokeAgain, swapDrawn, withHandOf } from '../fontlab/engine/aids';
@@ -430,8 +431,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!g) return [];
     const out = [];
     (project.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) out.push({ id: c.id, name: c.name, role, x: at[0], y: at[1] }); }));
+    if (tool === 'anchor' && isNastaliq(project)) ['entry', 'exit'].forEach((role) => { const at = g.meta?.curs?.[role]; if (at) out.push({ id: 'curs', name: role === 'entry' ? 'Entry' : 'Exit', role, x: at[0], y: at[1] }); });
     return out;
-  }, [project.anchors, g]);
+  }, [project, g, tool]);
 
   // ---------------------------------------------------------------------------
   // View: font units → screen pixels
@@ -1160,6 +1162,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (act && ['select', 'points', 'anchor'].includes(tool)) {
       let an = anchorAt(L); if (an && tool === 'select' && (boxHit(L) || pointHit(L, HIT) || shapeAt(masked(contours, pick), L.gx, L.gy).length)) an = null;
       const pt = L.touch && tool !== 'anchor' && an && pointHit(L); if (pt && pt.d < farFrom(L)(an)) an = null;
+      if (an?.id === 'curs' && e.altKey) { apply((p) => moveEnd(p, current, an.role, null), `Put the ${an.role} back`); return; }
       if (an && tool === 'anchor' && e.altKey) { apply((p) => setAnchors(p, an.id, an.role, [[g.name, null]]), `Removed the ${an.name} anchor`); return; }
       if (an) { drag.current = { kind: 'anchor', an }; setAnchorDraft(an); return; }
       if (tool === 'anchor') {
@@ -1757,6 +1760,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'anchor') {
       const ad = anchorDraftNow.current; setAnchorDraft(null);
+      if (ad?.id === 'curs') { if (ad.x !== d.an.x || ad.y !== d.an.y) apply((p) => moveEnd(p, current, ad.role, [ad.x, ad.y]), `Moved the ${ad.role}`); return; }
       if (ad && (ad.x !== d.an.x || ad.y !== d.an.y)) apply((p) => setAnchors(p, ad.id, ad.role, [[g.name, [ad.x, ad.y]]]), `Moved the ${ad.name} anchor`);
       return;
     }
@@ -2723,7 +2727,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             // a colour glyph shows its layers in their palette colours
             const colors = display.color !== false && colorDrawing(project, it.gid, { ids: names });
             if (colors) return <g key={`g${i}`} transform={tf(it)} className="text-gray-900 dark:text-gray-100"><ColorPaths project={project} layers={colors} /></g>;
-            return <path key={`g${i}`} d={glyphPath(project, it.gid)} transform={tf(it)} className={'fill-gray-950 dark:fill-gray-100 hover:fill-brand-700 dark:hover:fill-brand-300'} />;
+            return <path key={`g${i}`} d={glyphPath(project, it.own ?? it.gid)} transform={tf(it)} className={'fill-gray-950 dark:fill-gray-100 hover:fill-brand-700 dark:hover:fill-brand-300'} />;
           })}
           {/* spacing numbers */}
           {mode === 'space' && layout.map((it, i) => {
