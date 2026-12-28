@@ -49,6 +49,18 @@ const bowl = (o, h, side, bottom, top) => {
   const cs = side === 'left' ? [rect(b.xMin - w + inn, bottom, b.xMin + inn, top), ...o] : [...o, rect(b.xMax - inn, bottom, b.xMax + w - inn, top)]; return { cs: shift(cs, side === 'left' ? w - inn : 0).map(c => c.map(q => ({ ...q, x: r(q.x) }))), wider: w - inn, straight: side };
 };
 
+// Ethiopic: seven forms of every sign, the first with the vowel ä. Most rows change alike: an arm at the middle of the right leg for u,
+// at its foot for i, a ring at the foot for e, and a left leg cut short for a. The sixth and seventh differ from row to row: they
+// begin as the first form, to be changed by hand.
+const rightLeg = (cs, share) => { const b = exactBounds(cs); const h = b.yMax - b.yMin; const l = inkSpans(cs, 'x', b.yMin + h * share); const s = l[l.length - 1]; const w = l.length ? Math.min(...l.map(q => q[1] - q[0])) : 0; return s && { b, h, x: s[1], w: Math.max(20, Math.min(w, h * 0.22)), first: l[0], many: l.length > 1 }; };
+const circle = (x, y, rad, back) => { const k = rad * 0.5523; const at = [[x - rad, y], [x, y + rad], [x + rad, y], [x, y - rad]]; const tan = [[0, k], [k, 0], [0, -k], [-k, 0]]; const l = at.flatMap(([a, b], i) => { const n = at[(i + 1) % 4]; return [{ x: a, y: b, on: true }, { x: a + tan[i][0], y: b + tan[i][1], on: false, cubic: true }, { x: n[0] - tan[(i + 1) % 4][0], y: n[1] - tan[(i + 1) % 4][1], on: false, cubic: true }]; }); return back ? [l[0], ...l.slice(1).reverse()] : l; };
+const ORDERS = [null,
+  ['with an arm at the middle of the right leg', (cs) => { const g = rightLeg(cs, 0.45); const y = g.b.yMin + g.h * 0.45; return { cs: [...cs, rect(g.x - g.w * 0.4, y - g.w * 0.4, g.x + g.w * 1.5, y + g.w * 0.4)], wider: g.w * 1.5 }; }],
+  ['with an arm at the foot of the right leg', (cs) => { const g = rightLeg(cs, 0.08); return { cs: [...cs, rect(g.x - g.w * 0.4, g.b.yMin, g.x + g.w * 1.5, g.b.yMin + g.w * 0.8)], wider: g.w * 1.5 }; }],
+  ['with the left leg cut short', (cs) => { const g = rightLeg(cs, 0.15); if (!g.many) return null; const got = cut(cs, [rect(g.b.xMin - 50, g.b.yMin - 50, g.first[1] + 1, g.b.yMin + g.h * 0.3)], 'difference'); return got && { cs: got }; }],
+  ['with a ring at the foot of the right leg', (cs) => { const g = rightLeg(cs, 0.08); const rad = g.w * 1.15; const x = g.x + rad * 0.8; const y = g.b.yMin + rad; return { cs: [...cs, circle(x, y, rad), circle(x, y, rad * 0.45, true)], wider: rad * 1.8 }; }],
+];
+const orderOf = (ch) => { const cp = ch.codePointAt(0); if (cp < 0x1200 || cp > 0x1357 || [...ch].length !== 1) return null; const o = (cp - 0x1200) % 8; if (o < 1 || o > 6) return null; const from = String.fromCodePoint(cp - o); return { from, how: `${from} ${ORDERS[o]?.[0] || ''}`, make: ORDERS[o]?.[1] || (() => null) }; };
 const heights = (p) => { const x = p.os2.sxHeight || r(p.upm * 0.5); const cap = p.os2.sCapHeight || r(p.upm * 0.7); return { x, cap, asc: Math.max(cap, r(x * 1.45)), desc: -r(x * 0.42) }; };
 /**
  * What an undrawn letter could begin from.
@@ -63,6 +75,7 @@ export const beginningOf = (p, ch, { parent = null } = {}) => {
     const plain = got.cs === cs; const g = p.glyphs[gid];
     return { from, gid, how, contours: got.cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: Math.max(1, r(g.advance + (got.wider || 0) - (got.narrower || 0))), live: plain && g.meta?.live && !g.components?.length ? g.meta.live : null };
   }
+  const order = orderOf(ch); if (order) { const gid = drawn(order.from); if (gid > 0) { const g = p.glyphs[gid]; const cs = resolveContours(p, gid).map(c => c.map(q => ({ ...q }))); let got = null; try { got = order.make(cs); } catch { got = null; } const kept = got?.cs?.length ? got : { cs }; return { from: order.from, gid, how: got?.cs?.length ? order.how : `the strokes of ${order.from}, to change into ${ch}`, contours: kept.cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: r(g.advance + (kept.wider || 0)), live: null }; } }
   const gid = parent && parent !== ch ? drawn(parent) : -1; if (gid < 0) return null; const g = p.glyphs[gid];
   return { from: parent, gid, how: `the strokes of ${parent}, to change into ${ch}`, contours: resolveContours(p, gid).map(c => c.map(q => ({ ...q }))), advance: g.advance, live: !g.components?.length && g.meta?.live?.length ? g.meta.live : null };
 };

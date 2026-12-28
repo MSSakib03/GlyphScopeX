@@ -6,7 +6,7 @@
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
 import { ALIGN, langOf, modelOfType, regionOf, typeOf, typeScript, typesOf } from '../fontlab/engine/fontTypes';
-import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { SCRIPT_BY_ID, isConsonant, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { bringModel, bringOwnModel, familyOf, fetchAhead, modelInfo, modelState, modelsVersion, ownState, sparing } from '../fontlab/models';
 
 export const GHOST_FONT = '"Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala UI", "Bangla Sangam MN", "Segoe UI", system-ui, sans-serif';
@@ -14,6 +14,7 @@ export const GHOST_FONT = '"Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala
 const NOTHING = { Tibt: ['petsuk', 'drutsa', 'khyug'] };
 
 // --- what is to be shown --------------------------------------------------------------------------------
+const RA = { Beng: 'র', Deva: 'र', Gujr: 'ર', Orya: 'ର', Telu: 'ర', Knda: 'ರ', Mlym: 'ര' };
 const ZWJ = '\u200D'; const names = new WeakMap();
 const byName = (p) => { let m = names.get(p.glyphs); if (!m) { m = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); names.set(p.glyphs, m); } return m; };
 const cpOf = (p, name) => { const g = byName(p).get(name); if (g?.unicodes?.length) return g.unicodes[0]; if (/^[A-Za-z]$/.test(name)) return name.charCodeAt(0); const m = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))$/.exec(name); return m ? parseInt(m[1] || m[2], 16) : undefined; };
@@ -21,11 +22,13 @@ const cpOf = (p, name) => { const g = byName(p).get(name); if (g?.unicodes?.leng
 export const ghostText = (p, g) => {
   if (!g) return ''; if (g.unicodes?.length) { const c = g.unicodes[0]; return c > 32 && !(c >= 0x7F && c < 0xA1) && !(c >= 0xE000 && c < 0xF900) ? String.fromCodePoint(c) : ''; }
   if (g.meta?.conjunct?.text) return g.meta.conjunct.text; const dot = g.name.indexOf('.'); const root = dot > 0 ? g.name.slice(0, dot) : g.name; const form = dot > 0 ? g.name.slice(dot + 1) : '';
-  const cps = byName(p).get(root)?.unicodes?.length ? [byName(p).get(root).unicodes[0]] : root.split('_').map(n => cpOf(p, n)); if (!cps.length || cps.some(c => c === undefined)) return ''; const text = String.fromCodePoint(...cps);
-  const v = SCRIPT_BY_ID[scriptOf(cps[0])]?.virama; const sign = v ? String.fromCodePoint(v) : '';
+  const cps = byName(p).get(root)?.unicodes?.length ? [byName(p).get(root).unicodes[0]] : root.split('_').map(n => cpOf(p, n)); if (!cps.length || cps.some(c => c === undefined)) return ''; const own = scriptOf(cps[0]); const v = SCRIPT_BY_ID[own]?.virama; const sign = v ? String.fromCodePoint(v) : '';
+  // the parts of a conjunct are named without the sign that joins them (uni0915_uni0937 is क्ष)
+  const text = cps.map((c, i) => (i > 0 && sign && c !== v && cps[i - 1] !== v && isConsonant(own, c) && isConsonant(own, cps[i - 1]) ? sign : '') + String.fromCodePoint(c)).join('');
   if (form === 'init') return text + ZWJ; if (form === 'medi') return ZWJ + text + ZWJ; if (form === 'fina') return ZWJ + text; if (!form || form === 'isol') return dot > 0 || cps.length > 1 ? text : '';
+  if (sign && form === 'reph' && !isConsonant(own, cps[0])) return `${RA[own] || ''}${sign}\u25CC${text}`; // (a vowel sign that carries the reph)
   if (sign && form === 'half') return text + sign + ZWJ; if (sign && ['below', 'post', 'pre'].includes(form)) return `\u25CC${sign}${text}`; if (sign && ['reph', 'kinzi'].includes(form)) return `${text}${form === 'kinzi' ? '\u103A' : ''}${sign}\u25CC`;
-  return /^(ss\d\d|cv\d\d|alt\d*|swsh|salt|sc|smcp|vert|vrt2|tf|tnum|lnum|onum|loclb?\w*|right|tall)$/.test(form) ? (/^(sc|smcp)$/.test(form) ? text.toUpperCase() : text) : '';
+  return /^(ss\d\d|cv\d\d|alt\d*|swsh|salt|sc|smcp|vert|vrt2|tf|tnum|lnum|onum|loclb?\w*|right|tall|high|low|short|long)$/.test(form) ? (/^(sc|smcp)$/.test(form) ? text.toUpperCase() : text) : '';
 };
 const isSmallCap = (g) => /\.(sc|smcp)$/.test(g?.name || '') && !g.unicodes?.length;
 

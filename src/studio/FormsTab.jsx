@@ -175,10 +175,12 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
 // Joining forms
 // ---------------------------------------------------------------------------
 
+/** Whether a letter was drawn as it is, and not put together from a shape and its dots. */
+const drawnItself = (g) => !!g?.contours?.length && !g.components?.length && !g.meta?.built;
 const FORMS = [['isol', 'Alone'], ['init', 'First'], ['medi', 'Middle'], ['fina', 'Last']];
 const Joining = ({ project, apply, script, family, buffer, onOpen, ready, gridNames }) => {
   const t = useT(); const at = useIndex(project); const inScript = useMemo(() => [...at.cp.keys()].filter(cp => joiningType(cp) !== 'U' && SCRIPT_BY_ID[script] && new RegExp(`\\p{Script=${script}}`, 'u').test(ch(cp))).sort((a, b) => a - b), [at, script]);
-  const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp)) : inScript;
+  const made = useMemo(() => { const s = new Set(); familiesOf(project, script).forEach(f => f.letters.forEach(l => s.add(l.cp))); return s; }, [project, script]); const [only, setOnly] = useState(true); const list = only && made.size ? inScript.filter(cp => !made.has(cp) || drawnItself(project.glyphs[at.cp.get(cp)])) : inScript; // (a ب that was drawn whole does not come from the shared dotless shape: its forms are begun from it)
   const usual = useMemo(() => joinFor(project, inScript.map(cp => at.cp.get(cp))), [inScript, at, project]);
   const [set, setSet] = useState({}); const thick = set.thick ?? usual.thick; const height = set.height ?? usual.height; const [keep, setKeep] = useState(50);
   const missing = inScript.reduce((n, cp) => n + formsOf(cp).filter(f => !at.name.has(`${project.glyphs[at.cp.get(cp)].name}.${f}`)).length, 0); const chosen = new Set(gridNames); const some = list.filter(cp => chosen.has(project.glyphs[at.cp.get(cp)].name));

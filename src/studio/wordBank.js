@@ -5,6 +5,7 @@
 import { SCRIPT_BY_ID, scriptOf } from '../fontlab/engine/scripts';
 import { hasInk } from '../fontlab/engine/project';
 import { sampleFor } from './proofTexts';
+import { langIn, textWords } from '../fontlab/engine/scriptTexts';
 
 const BANK = {
   Latn: `no on in it an at and ant hat than that not ton into onion nation notion min him men then their mint thin hint mini minimum
@@ -42,10 +43,15 @@ const BANK = {
   Hebr: `אבא אמא אור בית בוקר ספר גשם גן חג דלת דג ילד הר מה זה ורד וו דוד זמן ארז חלב חם לוח טוב עט יום יד מי כלב ככה מלך לחם לילה גדול מים שמש שלום נהר בן ספר כוס עין ידע פה כף ציפור עץ קיץ קול שוק רוח עיר שמש אש תה בית`,
 };
 const lists = new Map();
-/** The words of a script, each once. */
-export const bankOf = (script) => { if (!lists.has(script)) lists.set(script, [...new Set((BANK[script] || SCRIPT_BY_ID[script]?.sample || '').split(/\s+/).filter(Boolean))]); return lists.get(script); };
+/** Whether a script has a list of words. */
+const hasBank = (script) => !!BANK[script] || textWords(script).words.length > 0;
+/** The words of a script, each once; those of the language first, when it has a list of its own (Urdu, Persian, Assamese, traditional Chinese). */
+export const bankOf = (script, lang = null) => { const key = `${script} ${lang || ''}`; if (!lists.has(key)) { const own = textWords(script, lang).words; const all = [...new Set([...own, ...(BANK[script] || '').split(/\s+/)].filter(Boolean))]; lists.set(key, all.length ? all : [...new Set((SCRIPT_BY_ID[script]?.sample || '').split(/\s+/).filter(Boolean))]); } return lists.get(key); };
 const INVISIBLE = /[\u200B-\u200F\u2060]|\u094D|\u09CD/; // the sign that joins a conjunct is seldom drawn, and is not seen in it
 
+const LEAD = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'; const VOWEL = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'; const TAIL = ['', ...'ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'];
+/** The jamo a syllable is built from. */
+const jamoOf = (c) => { const n = c.codePointAt(0) - 0xAC00; return n < 0 || n > 11171 ? c : LEAD[Math.floor(n / 588)] + VOWEL[Math.floor((n % 588) / 28)] + TAIL[n % 28]; };
 const drawnChars = new WeakMap();
 /** The characters that are drawn, as a set. */
 const drawnIn = (p) => { if (!drawnChars.has(p.glyphs)) drawnChars.set(p.glyphs, new Set(p.glyphs.flatMap(g => (g.unicodes.length && hasInk(p, g) ? g.unicodes.map(c => String.fromCodePoint(c)) : [])))); return drawnChars.get(p.glyphs); };
@@ -58,8 +64,10 @@ export const lacksIn = (p, word, besides = '') => { const has = drawnIn(p); retu
  */
 export const wordsHolding = (p, ch, { most = 6 } = {}) => {
   const out = { start: [], middle: [], end: [] }; const cp = ch?.codePointAt(0); if (cp === undefined) return out;
-  const own = scriptOf(cp); const words = [...bankOf(BANK[own] ? own : sampleFor(p).script), ...(BANK[own] ? [] : sampleFor(p).words)];
-  words.forEach((w) => { const cs = [...w]; const at = cs.flatMap((c, i) => (c === ch ? [i] : [])); if (!at.length || cs.length < 2) return; if (at[0] === 0) out.start.push(w); else if (at[at.length - 1] === cs.length - 1) out.end.push(w); else out.middle.push(w); });
+  const own = scriptOf(cp); const words = [...bankOf(hasBank(own) ? own : sampleFor(p).script, langIn(p, own)), ...(hasBank(own) ? [] : sampleFor(p).words)];
+  // (Korean words are written in syllables: a jamo is looked for inside them)
+  const inside = own === 'Hang' && cp < 0xAC00 ? (c) => jamoOf(c).includes(ch) : (c) => c === ch;
+  words.forEach((w) => { const cs = [...w]; const at = cs.flatMap((c, i) => (inside(c) ? [i] : [])); if (!at.length || cs.length < 2) return; if (at[0] === 0) out.start.push(w); else if (at[at.length - 1] === cs.length - 1) out.end.push(w); else out.middle.push(w); });
   const rank = new Map(words.map((w, i) => [w, lacksIn(p, w, ch) * 1000 + [...w].length * 10 + i / words.length]));
   Object.keys(out).forEach((k) => { out[k] = [...new Set(out[k])].sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most); });
   return out;
@@ -67,8 +75,8 @@ export const wordsHolding = (p, ch, { most = 6 } = {}) => {
 
 /** Words in which `b` follows `a`; words whose letters are all drawn first. */
 export const wordsWithPair = (p, a, b, { most = 5 } = {}) => {
-  if (!a || !b) return []; const own = [a, b].map(c => scriptOf(c.codePointAt(0))).find(id => BANK[id]); if (!own) return [];
-  return bankOf(own).filter(w => w.includes(a + b) && w !== a + b).map((w, i) => ({ w, r: lacksIn(p, w) * 1000 + [...w].length * 10 + i / 1000 })).sort((x, y) => x.r - y.r).slice(0, most).map(x => x.w);
+  if (!a || !b) return []; const own = [a, b].map(c => scriptOf(c.codePointAt(0))).find(hasBank); if (!own) return [];
+  return bankOf(own, langIn(p, own)).filter(w => w.includes(a + b) && w !== a + b).map((w, i) => ({ w, r: lacksIn(p, w) * 1000 + [...w].length * 10 + i / 1000 })).sort((x, y) => x.r - y.r).slice(0, most).map(x => x.w);
 };
 
 /** A line of words that shows a letter at the start, inside and at the end of a word, as far as the script has it there. */
