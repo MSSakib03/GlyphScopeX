@@ -186,6 +186,8 @@ const trimmed = (headed, names) => { if (!headed.masters || Object.keys(headed.m
 export const onDrawings = (p, fn) => { const d = drawnOf(p); if (d === p) return fn(p); const q = fn(d); return q === d ? p : dress(q, p, d); };
 /** The same for tools that give { project, … }. */
 export const toolOnDrawings = (p, fn) => { const d = drawnOf(p); if (d === p) return fn(p); const res = fn(d); return { ...res, project: res.project === d ? p : dress(res.project, p, d) }; };
+/** The same for a tool that is a generator: it gives way between its steps. */
+export const toolStepsOnDrawings = function* (p, fn) { const d = drawnOf(p); if (d === p) return yield* fn(p); const res = yield* fn(d); return { ...res, project: res.project === d ? p : dress(res.project, p, d) }; };
 
 /**
  * Another style of the font (a Bold, an Italic) that `make` draws: from the drawings, and with the headline styles put on by the new

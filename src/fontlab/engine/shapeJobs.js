@@ -37,6 +37,8 @@ export const JOBS = {
   ornament: { tools: true, run: ornamentShape },
   /** Designs on one drawing (designs.js `designAsk` makes the args; read in when first asked for). → { contours | null when it stays, advance } */
   design: { tools: true, run: (args) => import('./designs').then(m => m.designAnswer(args)) },
+  /** The outlines of a PostScript font (otf.js `cffAsk` makes the args) → the bytes of its CFF table */
+  cff: { packs: ['contours'], run: (args) => Promise.all([import('./otf'), import('opentype.js')]).then(([m, ot]) => m.cffTable(args, ot.default || ot)) },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */
   combine: { tools: true, packs: ['a', 'b'], gives: 'contours', run: ({ a, b, op }) => combine(a, b, op) },
   /** A line drawn by hand as few curves. args: { points, tolerance? } → [[p0, h1, h2, p3] | [p0, p3]] */

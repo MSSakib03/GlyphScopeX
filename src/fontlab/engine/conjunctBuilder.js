@@ -36,7 +36,8 @@ import { markMove } from './anchors';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
 import { bandIn, headlineBand, headlineIn, keepBands } from './headline';
-import { drawnOf, headedBase, onDrawings, toolOnDrawings } from './headStyle';
+import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
+import { inOneGo } from './pieces';
 import { widthGrid } from './newFont';
 
 export const PRESETS = [
@@ -743,23 +744,26 @@ const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
  * @param {Map<string, object>} [shaped]  results of testConjuncts, for fonts with rules of their own
  * @returns {{ project, gids: number[], waiting: number, kept: number, missing: string[] }}
  */
-export const makeConjuncts = (p, texts, o) => toolOnDrawings(p, d => makeIn(d, texts, o));
-const makeIn = (p, texts, { force = false, preset, shaped = null } = {}) => {
+export const makeConjuncts = (p, texts, o) => inOneGo(makingConjuncts(p, texts, o));
+/** The same, one conjunct at a time (`inPieces`). */
+export const makingConjuncts = (p, texts, o) => toolStepsOnDrawings(p, d => makeIn(d, texts, o));
+const makeIn = function* (p, texts, { force = false, preset, shaped = null } = {}) {
   let q = p; const gids = []; const missing = new Set(); let waiting = 0; let kept = 0;
-  [...new Set(texts)].forEach((text) => {
+  for (const text of new Set(texts)) {
+    yield;
     const conj = newConjunct(q, text, preset);
-    if (!conj) { const have = codeMap(q); [...text].filter(ch => !have.has(ch.codePointAt(0))).forEach(ch => missing.add(ch)); return; }
+    if (!conj) { const have = codeMap(q); [...text].filter(ch => !have.has(ch.codePointAt(0))).forEach(ch => missing.add(ch)); continue; }
     const seen = shaped?.get(text);
     const have = Math.max(conjunctGlyph(q, text), shapedGlyph(q, seen));
-    if (have >= 0 && isDrawn(q.glyphs[have]) && !force) { kept++; return; }
+    if (have >= 0 && isDrawn(q.glyphs[have]) && !force) { kept++; continue; }
     const res = ensureConjunct(q, text, seen);
     res.missing.forEach(ch => missing.add(ch));
-    if (res.gid < 0) return;
+    if (res.gid < 0) continue;
     q = res.project; const { gid } = res;
     q = buildIn(q, gid, conj);
     if (resolved(q, conj).missing.length) waiting++;
     gids.push(gid);
-  });
+  }
   return { project: q, gids, waiting, kept, missing: [...missing] };
 };
 

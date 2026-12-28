@@ -12,10 +12,11 @@ import { SCRIPT_BY_ID, CLUSTER_SEEDS, mainScriptOf } from '../fontlab/engine/scr
 import { withStartGuides } from '../fontlab/engine/scriptProfiles';
 import { REFORMED } from '../fontlab/engine/malayalam';
 import { targetSet, linkNukta } from './glyphSets';
-import { makeConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
+import { makingConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { loadPathOps } from '../fontlab/engine/pathops';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 
 const parseCff = (b) => opentype.parse(b);
 
@@ -47,12 +48,12 @@ export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24
  * @returns {Promise<{ project, notes: string[] }>}
  */
 export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null }) => {
-  const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount, types });
+  const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount, types }); await breath();
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   const own = src && !touched ? metricsOf(src) : null; const headline = metrics.headline && (own?.headline || metrics.headline);
   const m = own ? { ...own, headline } : metrics; // its letters fit its own lines
-  let p = await createFont({ family, style, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff });
+  let p = await createFont({ family, style, upm, metrics: { ...m, lineGap: kind === 'handwriting' ? Math.max(m.lineGap, 200) : m.lineGap }, cps, opentype, parseCff }); await breath();
   p = setSource(p, {
     targets: { sets: picks, extra },
     settings: { ...sourceOf(p).settings, scripts, kind, ...(types && Object.keys(types).length && { types }), ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
@@ -70,16 +71,17 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
     await loadPathOps().catch(() => {});
     const list = clusters.trim().split(/\s+/);
     const joined = list.filter(c => viramaOf(c) && lettersOf(c).length > 1 && kindOf(c).feature !== 'liga');
-    const res = makeConjuncts(p, joined);
+    const res = await inPieces(makingConjuncts(p, joined)); await breath();
     const rest = makeLigatures(res.project, planLigatures(res.project, list.filter(c => !joined.includes(c)).join(' ')), { fromParts: !!src });
     p = rest.project; notes.push(`${plural(res.gids.length + rest.gids.length, 'conjunct')} with their rules`);
   }
   // the forms that join letters without a drawing for each pair, and places for the marks
   const formScripts = joining ? viramaScripts : [];
-  let forms = 0; formScripts.forEach((id) => { const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; });
+  let forms = 0; for (const id of formScripts) { await breath(); const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; }
   if (forms) notes.push(plural(forms, 'half or below form'));
-  const marked = scriptsWithMarks(p);
+  await breath(); const marked = scriptsWithMarks(p);
   if (marked.length) p = placeMarks(p, marked).project;
+  await breath();
   // the lines of its script that the font's own lines do not show, as guides on the canvas
   if (kind !== 'icons' && scripts.length) { const before = sourceOf(p).settings?.guides?.length || 0; p = withStartGuides(p); const laid = (sourceOf(p).settings?.guides?.length || 0) - before; if (laid) notes.push(`${plural(laid, 'guide')} for the lines of ${SCRIPT_BY_ID[mainScriptOf(p)]?.name || 'the script'}`); }
   return { project: p, notes };

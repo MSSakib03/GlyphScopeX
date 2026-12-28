@@ -16,7 +16,7 @@ import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
-import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
 import { CONJUNCT_STYLES, setConjunctStyle, showsSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
@@ -124,7 +124,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   const handIn = Object.entries(saved?.masters || {}).filter(([, m]) => m.hand).map(([n]) => n);
   const relink = () => patchAll({ masters: Object.fromEntries(Object.entries(conj.masters).filter(([, m]) => !m.hand)) }, `Built ${active} from its letters in ${handIn.join(', ')}`);
 
-  const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } runTool(apply, p => makeConjuncts(p, need.texts, { shaped: need.shaped }), 'Made the conjuncts in the list', (res) => {
+  const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } const o = { shaped: need.shaped }; const made = await inPieces(makingConjuncts(project, need.texts, o)); runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
     toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
   }); };

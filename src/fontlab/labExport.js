@@ -36,21 +36,21 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
-    const { loadPathOps, removeOverlapsIn, findOverlaps } = await import('./engine/pathops');
+    const { loadPathOps, removingOverlapsIn, findOverlaps } = await import('./engine/pathops');
     await loadPathOps();
     const gids = await inPieces(findOverlaps(source));
-    if (gids.length && !source.gvarInfo) source = removeOverlapsIn(source, gids).project;
+    if (gids.length && !source.gvarInfo) source = (await inPieces(removingOverlapsIn(source, gids))).project;
   }
   if (source !== project) compact = true;
   if (format !== 'otf' && (hinting === 'auto' || hinting === 'smooth')) {
-    const { autohint, smoothOnly } = await import('./engine/autohint');
-    source = hinting === 'auto' ? autohint(source).project : smoothOnly(source);
+    const { autohinting, smoothOnly } = await import('./engine/autohint');
+    source = hinting === 'auto' ? (await inPieces(autohinting(source))).project : smoothOnly(source);
   }
   dropHinting = hinting === 'none';
   let buffer;
   if (format === 'otf') { // PostScript (CFF) outlines
-    const [{ buildOtf }, opentype] = await Promise.all([import('./engine/otf'), import('opentype.js')]);
-    buffer = buildOtf(source, opentype.default || opentype);
+    const [{ buildOtfBy }, { shapes }] = await Promise.all([import('./engine/otf'), import('./engine/shapeWorker')]);
+    buffer = await buildOtfBy(source, ask => shapes.run('cff', ask));
   } else buffer = await inPieces(compiling(source, { dropHinting }));
   if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');

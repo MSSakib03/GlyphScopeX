@@ -293,15 +293,17 @@ const overlapsIn = (contours) => {
  * font the outlines of the other masters can't follow, so it is refused there.
  * @returns {{ project, changed: number[] }}
  */
-export const removeOverlapsIn = (p, gids) => {
+export const removeOverlapsIn = (p, gids) => inOneGo(removingOverlapsIn(p, gids));
+/** The same, giving way after each glyph (`inPieces`). */
+export const removingOverlapsIn = function* (p, gids) {
   if (p.gvarInfo) throw new Error('Overlaps can’t be removed in a variable font: its other styles would no longer match.');
   const glyphs = p.glyphs.slice(); const changed = [];
-  gids.forEach(gid => {
-    const g = glyphs[gid];
-    if (!g || g.removed || g.components?.length || !g.contours.length || !hasOverlaps(g.contours)) return;
+  for (const gid of gids) {
+    const g = glyphs[gid]; yield;
+    if (!g || g.removed || g.components?.length || !g.contours.length || !hasOverlaps(g.contours)) continue;
     glyphs[gid] = { ...g, contours: removeOverlaps(g.contours), overlap: false, edited: true, instructions: null, vars: null };
     changed.push(gid);
-  });
+  }
   return { project: changed.length ? { ...p, glyphs } : p, changed };
 };
 

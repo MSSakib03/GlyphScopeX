@@ -127,8 +127,9 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const groups = useMemo(() => {
     const main = mainScriptOf(project);
     const live = info.filter(Boolean);
-    const count = (f) => live.filter(f).length;
-    const scripts = [...new Set(live.map(i => i.script))].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
+    const count = (f) => live.filter(f).length; const tally = (key) => { const n = new Map(); live.forEach((i) => { const k = key(i); n.set(k, (n.get(k) || 0) + 1); }); return n; };
+    const byScript = tally(i => i.script); const bySection = tally(i => i.section); const byFlag = tally(i => project.glyphs[i.gid].meta?.flag);
+    const scripts = [...byScript.keys()].sort((a, b) => (a === 'No character') - (b === 'No character') || a.localeCompare(b));
     const tags = [...new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.meta?.tags || [])))].sort();
     return {
       main: [
@@ -140,10 +141,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
         { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
         { id: 'problems', label: 'Outlines to tidy', count: tidy?.size },
       ],
-      scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: count(i => i.script === s) })),
-      sections: [...new Set(live.map(i => i.section))].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: count(i => i.section === id) })).sort((x, y) => x.order - y.order),
+      scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: byScript.get(s) })),
+      sections: [...bySection.keys()].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: bySection.get(id) })).sort((x, y) => x.order - y.order),
       tags: tags.map(t => ({ id: `tag:${t}`, label: t, count: count(i => (project.glyphs[i.gid].meta?.tags || []).includes(t)) })),
-      flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: count(i => project.glyphs[i.gid].meta?.flag === f.value) })).filter(f => f.count),
+      flags: FLAGS.map(f => ({ id: `flag:${f.value}`, label: f.label, swatch: f.value, count: byFlag.get(f.value) || 0 })).filter(f => f.count),
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
   }, [info, project, tidy, ghosts, blocks, madeHere]);
