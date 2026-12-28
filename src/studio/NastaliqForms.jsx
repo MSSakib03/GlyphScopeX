@@ -100,7 +100,7 @@ const NastaliqForms = ({ project, apply, buffer, onOpen, ready }) => {
             {x.drawn && <GlyphThumb contours={resolveContours(project, x.gid)} advance={project.glyphs[x.gid].advance} guides={false} className="w-14 h-10" label="Drawn" />}<Button size="sm" variant={x.drawn ? 'ghost' : 'outline'} onClick={() => draw(x)}>{x.drawn ? 'Edit' : 'Draw it'}</Button></li>))}</ul>
         {worth.length > 10 && <Button size="sm" variant="ghost" onClick={() => setAll(v => !v)}>{all ? 'Show the first ten' : `Show all ${worth.length}`}</Button>}
       </Card>
-      {dots && <Card title="Dots" text="Where a dot would come too near the next letter or its dots, the font moves it a step away in that pair only.">
+      {dots && <Card title="Dots" text="Where a dot would come too near another letter of the word or its dots, the font moves it away, and only there.">
         <p className="text-xs text-gray-800 dark:text-gray-100" role="status">{project.raw?.fvar ? 'In a variable font dots stay where you drew them.' : `${dots.twins ? `${plural(dots.twins, 'letter form')} with moved dots go into the font. ` : 'No dot has to move. '}${dots.left.length ? `In some words no step clears these, so give them more room${tipsToOpen(project) ? ', or let the strokes run on where they join (above)' : ''}:` : ''}`}</p>
         {dots.left.length > 0 && <ul className="flex flex-wrap gap-1.5 text-xs text-gray-700 dark:text-gray-200">{dots.left.slice(0, 12).map(x => <li key={`${x.a} ${x.b}`} className="rounded-md border border-gray-200 dark:border-gray-700 px-2 py-1">{named(x.a)}, then {named(x.b)}</li>)}{dots.left.length > 12 && <li className="px-2 py-1">and {dots.left.length - 12} more</li>}</ul>}
       </Card>}
