@@ -1,13 +1,24 @@
 // Points, handles and choices dragged in a heavy letter (V8p, P45, D203). The marks of such a letter are a handful of paths,
 // one for each look, instead of some thousand elements. From the drag's second move on nothing goes through React: the ink of
-// the letter (inkDraft.js) and those paths are written where they stand. When the hand lifts, the canvas is drawn once.
+// the letter (inkDraft.js) and those paths are written where they stand; the contours that stay keep their marks as they
+// are, and those that all go the same way are moved, not made again. When the hand lifts, the canvas is drawn once.
 
+import { keyOf, parseKey } from '../fontlab/editorOps';
 import { inkDraft } from './inkDraft';
 import { liveStore } from './liveStore';
 
 /** A letter with more points than this is drawn and dragged the light way. */
 export const HEAVY = 160;
 export const pointsOf = (contours) => contours.reduce((n, c) => n + c.length, 0);
+
+const rests = new WeakMap();
+/** The points on the outline that are not in hand (`keys`, or null): all of them, and the x of those in the contours of the ones in hand. A drag asks with the same two at every move. */
+export const restOf = (contours, keys) => {
+  const was = rests.get(contours); if (was && was.keys === keys && was.n === (keys?.size || 0)) return was;
+  const own = new Set(); keys?.forEach(k => own.add(parseKey(k)[0])); const pts = []; const edges = new Set();
+  contours.forEach((c, ci) => { const some = own.has(ci); c.forEach((p, pi) => { if (!p.on || (some && keys.has(keyOf(ci, pi)))) return; pts.push(p); if (some) edges.add(p.x); }); });
+  const now = { keys, n: keys?.size || 0, pts, edges }; rests.set(contours, now); return now;
+};
 
 /** What is worked out for each contour, kept until the contour or `of` (a text of all else it depends on) changes. */
 export const contourMarks = () => {
@@ -50,20 +61,55 @@ export const MARK_LOOKS = ['hand', 'line', ...PLAIN, ...PLAIN.slice(1).filter(k 
   return { k, width, look: `${stroke} ${open ? 'fill-none' : k.endsWith('+') ? full : 'fill-white dark:fill-gray-950'}` };
 });
 
+/** Only the marks of points that stand on a line of the font (these come and go while the rest of the marks moves along). */
+export const linePaths = (list, { X, Y, s, onLine }) => { let d = ''; const f = (v) => Math.round(v * 10) / 10; if (s >= 0.16) list.forEach(([, c]) => c.forEach((p) => { if (p.on && onLine(p.y)) d += `M${f(X(p.x)) - 11},${f(Y(p.y))}h22`; })); return d ? new Map([['line', d]]) : new Map(); };
+
+/** How far contours have gone when all their points went the same way, or null. `which`: their numbers. */
+export const wentTogether = (from, to, which) => {
+  let by = null;
+  for (const ci of which) {
+    const a = from[ci]; const b = to[ci]; if (a.length !== b.length) return null;
+    for (let i = 0; i < a.length; i++) { const dx = b[i].x - a[i].x; const dy = b[i].y - a[i].y; if (!by) by = { dx, dy }; else if (by.dx !== dx || by.dy !== dy) return null; }
+  }
+  return by;
+};
+
 const HIDDEN = '[data-sel-box], [data-tension], [data-react-tag]';
+const put = (e, d) => { if (e.shown === d) return; e.shown = d; e.at.setAttribute('d', d); };
 /** A light drag of one letter. `show`: the letter as it is now; `back`: just before the canvas is drawn by React again. */
 export const lightDrag = () => {
   const ink = inkDraft(); const tag = liveStore(null); let held = null;
+  const begin = () => {
+    const all = (sel) => [...document.querySelectorAll(`svg[data-stage] :is(${sel})`)]; const own = all('[data-heavy]'); const g = own.length ? document.createElementNS('http://www.w3.org/2000/svg', 'g') : null;
+    held = { still: own.map(at => ({ at, k: at.dataset.heavy, was: at.getAttribute('d'), shown: at.getAttribute('d') })), away: all(HIDDEN), g, going: [], moved: null, together: null };
+    if (g) { g.setAttribute('data-going', ''); held.going = own.map((e) => { const at = e.cloneNode(false); at.removeAttribute('data-heavy'); at.setAttribute('d', ''); if (e.dataset.heavy !== 'line') g.append(at); return { at, k: e.dataset.heavy, shown: '' }; }); own[own.length - 1].after(held.going.find(e => e.k === 'line').at, g); }
+    held.away.forEach((e) => { e.style.visibility = 'hidden'; });
+  };
   return {
     tag,
-    /** @param o  { contours: all of the letter, paths: its marks (a Map) or null, tag: { x, y, text } or null } */
-    show: ({ contours, paths, tag: says }) => {
-      ink.show(contours);
-      if (!held) { const all = (sel) => [...document.querySelectorAll(`svg[data-stage] :is(${sel})`)]; held = { marks: all('[data-heavy]').map(e => [e, e.getAttribute('d')]), away: all(HIDDEN) }; held.away.forEach((e) => { e.style.visibility = 'hidden'; }); }
-      if (paths) held.marks.forEach(([e]) => { const d = paths.get(e.dataset.heavy) || ''; if (e.getAttribute('d') !== d) e.setAttribute('d', d); });
+    /**
+     * @param o  contours: all of the letter; from: as React drew it (a contour that has not changed is the same one in both);
+     *   marks: (contours, chosen numbers (a Set), only those on lines?) => the marks as a Map, or null; s: px in a unit; tag: { x, y, text } or null
+     */
+    show: ({ contours, from, marks, s, tag: says }) => {
+      if (!held) begin();
+      const moved = new Set(); contours.forEach((c, ci) => { if (c !== from[ci]) moved.add(ci); }); const by = moved.size ? wentTogether(from, contours, moved) : null;
+      if (by && moved.size === contours.length) ink.shift(by.dx, by.dy); else ink.show(contours);
+      if (marks && held.g) {
+        const key = [...moved].join(); const other = key !== held.moved;
+        if (other) { held.moved = key; const rest = marks(from, new Set([...from.keys()].filter(ci => !moved.has(ci)))); held.still.forEach(e => put(e, rest.get(e.k) || '')); }
+        if (by) {
+          if (other || !held.together) { const m = marks(from, moved); held.going.forEach(e => put(e, m.get(e.k) || '')); held.together = true; }
+          put(held.going.find(e => e.k === 'line'), marks(contours, moved, true).get('line') || '');
+          held.g.setAttribute('transform', `translate(${by.dx * s} ${-by.dy * s})`);
+        } else {
+          if (held.together) held.g.removeAttribute('transform'); held.together = false;
+          const m = marks(contours, moved); held.going.forEach(e => put(e, m.get(e.k) || ''));
+        }
+      }
       tag.set(says);
     },
     // (React sets a path only where it differs from what React itself drew last: so that must be there again)
-    back: () => { if (!held) return; ink.back(); held.marks.forEach(([e, was]) => e.setAttribute('d', was)); held.away.forEach((e) => { e.style.visibility = ''; }); held = null; tag.set(null); },
+    back: () => { if (!held) return; ink.back(); held.still.forEach(e => put(e, e.was)); held.going.forEach(e => e.at.remove()); held.g?.remove(); held.away.forEach((e) => { e.style.visibility = ''; }); held = null; tag.set(null); },
   };
 };

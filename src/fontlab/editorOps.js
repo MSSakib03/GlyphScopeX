@@ -20,9 +20,11 @@ export const movingSet = (contours, sel) => {
   return out;
 };
 
+const places = new WeakMap(); // (a drag asks for the same keys at every move)
+const placesOf = (keys) => { let was = places.get(keys); if (!was || was.length !== keys.size) { was = [...keys].map(parseKey); places.set(keys, was); } return was; };
 export const movePoints = (contours, keys, dx, dy) => {
   const moved = contours.slice(); const own = new Set(); // (a contour nothing moves in stays the same one)
-  keys.forEach((key) => { const [ci, pi] = parseKey(key); const p = contours[ci]?.[pi]; if (!p) return; if (!own.has(ci)) { own.add(ci); moved[ci] = contours[ci].slice(); } moved[ci][pi] = { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) }; });
+  placesOf(keys).forEach(([ci, pi]) => { const p = contours[ci]?.[pi]; if (!p) return; if (!own.has(ci)) { own.add(ci); moved[ci] = contours[ci].slice(); } moved[ci][pi] = { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) }; });
   return moved;
 };
 

@@ -34,7 +34,7 @@ import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, keepPenMode, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, giveTension, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, settled, simplifyOutline, slidePoint, squareHandle, tensionAt, tensionLines, togglePointAt, weakSpots } from './pointEdits';
 import { HeavyMarks, LightTag, PlaceTag, TensionLines, WeakSpots } from './PointAids';
-import { HEAVY, contourMarks, joinPaths, lightDrag, markPaths, pointsOf } from './lightDrag';
+import { HEAVY, contourMarks, joinPaths, lightDrag, linePaths, markPaths, pointsOf, restOf } from './lightDrag';
 import CornerGhosts from './CornerGhosts';
 import { EXTRA, ExtraCanvas } from './extraLazy';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
@@ -608,8 +608,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // `own`: the guide being dragged, which must not catch itself
   const stemsKept = useRef(null); const snapOff = useRef(false); // Ctrl held in a drag: nothing catches it
   const snapLists = (exclude = null, own = null) => {
-    const pts = [];
-    contours.forEach((c, ci) => c.forEach((p, pi) => { if (p.on && !exclude?.has(keyOf(ci, pi))) pts.push(p); }));
+    const { pts } = restOf(contours, exclude);
     const other = (list) => (_, i) => own?.list !== list || own.i !== i;
     const mine = glyphGuides.filter(other('glyph'));
     const gx = [...mine, ...fontGuides.filter(other('font'))].filter(gd => Number.isFinite(gd?.x)).map(gd => gd.x);
@@ -627,7 +626,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const moreCatch = (exclude) => {
     const names = new Map(); const put = (v, name) => { const k = r(v); if (Number.isFinite(v) && !names.has(k)) names.set(k, name); };
     if (g?.advance) put(g.advance / 2, 'Middle of the letter');
-    if (exclude?.size) { const ci = new Set([...exclude].map(k => parseKey(k)[0])); const edges = new Set(); ci.forEach(i => (contours[i] || []).forEach((p, pi) => { if (p.on && !exclude.has(keyOf(i, pi))) edges.add(p.x); })); if (edges.size <= 24) stemsNow().forEach(w => edges.forEach((x) => { put(x + w, `${tr('A stem of {n}', { n: w })}`); put(x - w, `${tr('A stem of {n}', { n: w })}`); })); }
+    if (exclude?.size) { const { edges } = restOf(contours, exclude); if (edges.size <= 24) stemsNow().forEach(w => edges.forEach((x) => { put(x + w, `${tr('A stem of {n}', { n: w })}`); put(x - w, `${tr('A stem of {n}', { n: w })}`); })); }
     if (showPale) [pale.xMin, pale.xMax].forEach(v => put(paleX + v, 'The pale letter'));
     return { xs: [...names.keys()], names };
   };
@@ -766,18 +765,21 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'pen') { const p = draft[d.pen.ci]?.[d.at]; return p?.on ? say(p) : null; }
     return null;
   };
-  /** The marks of a heavy letter's points, as a path for each look. */
-  const heavyMarks = (cs) => {
-    const at = display.metrics === false ? [] : [...lines.map(l => l.y), ...glyphGuides.map(q => q.y).filter(Number.isFinite)]; const few = tool === 'pen' && phone; const chosen = (ci, pi) => pointSel.has(keyOf(ci, pi)); const picks = new Map(); pointSel.forEach((k) => { const [ci, pi] = parseKey(k); picks.set(ci, `${picks.get(ci) || ''},${pi}`); });
+  /** The marks of a heavy letter's points, as a path for each look. `only`: the numbers of the contours they are wanted of; `lined`: only the marks of points on a line. */
+  const heavyMarks = (cs, only = null, lined = false) => {
+    const at = display.metrics === false ? [] : [...lines.map(l => l.y), ...glyphGuides.map(q => q.y).filter(Number.isFinite)]; const few = tool === 'pen' && phone; const chosen = (ci, pi) => pointSel.has(keyOf(ci, pi));
     const how = { chosen, X: u => SX(act.ox + u), Y: u => SY(act.by + u), s, onLine: y => at.includes(y), shows: (ci, pi, n) => !few || [-1, 0, 1].some(k => chosen(ci, (pi + k + n) % n)) };
     const all = `${s} ${SX(act.ox)} ${SY(act.by)} ${few} ${at.join()}`; const skips = (ci) => (pen?.easy && ci === pen.ci) || !inSet(pick, ci); // (the first is drawn larger, without handles; a layer that is hidden or locked shows no points)
-    return joinPaths(marksKept(cs, (ci) => `${all} ${skips(ci) ? '-' : picks.get(ci) || ''}`, (ci, c) => (skips(ci) ? null : markPaths([[ci, c]], how))));
+    if (lined) return linePaths([...only].filter(ci => !skips(ci)).map(ci => [ci, cs[ci]]), how);
+    const picks = new Map(); pointSel.forEach((k) => { const [ci, pi] = parseKey(k); picks.set(ci, `${picks.get(ci) || ''},${pi}`); });
+    const made = marksKept(cs, (ci) => `${all} ${skips(ci) ? '-' : picks.get(ci) || ''}`, (ci, c) => (skips(ci) ? null : markPaths([[ci, c]], how)));
+    return joinPaths(only ? made.filter((_, ci) => only.has(ci)) : made);
   };
   /** The letter as a drag has it now: drawn by React, or in a heavy letter from the drag's second move on past it (lightDrag.js). */
   const showDraft = (next) => {
     const slow = display.comb || display.directions || display.inflections || display.parts || display.thick || seen || apart;
     if (!shownDraft || !drag.current || slow || pointsOf(next) < HEAVY || next.length !== shownDraft.length) { setDraft(next); return; }
-    draftNow.current = next; light.show({ contours: next, paths: display.points === false ? null : heavyMarks(next), tag: placeTag(next) });
+    draftNow.current = next; light.show({ contours: next, from: shownDraft, marks: display.points === false ? null : heavyMarks, s, tag: placeTag(next) });
   };
   const addGuide = (gd) => { if (current !== null) apply((p) => setMeta(p, [current], { guides: [...(p.glyphs[current].meta?.guides || []), gd] }), 'Added a guide'); };
   // the control bar edits the glyph's outline with these

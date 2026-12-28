@@ -1,7 +1,9 @@
 // A drag in a heavy letter (V8p, P45, D203): what is drawn past React, and what is not drawn anew.
 import { expect, it } from 'vitest';
-import { MARK_LOOKS, contourMarks, joinPaths, markPaths } from '../src/studio/lightDrag.js';
+import { MARK_LOOKS, contourMarks, joinPaths, linePaths, markPaths, restOf, wentTogether } from '../src/studio/lightDrag.js';
 import { keyOf, movePoints } from '../src/fontlab/editorOps.js';
+import { contoursToPath } from '../src/fontlab/engine/outline.js';
+import { inkPath } from '../src/studio/inkDraft.js';
 
 const at = (x, y, more) => ({ x, y, on: true, ...more }); const off = (x, y) => ({ x, y, on: false, cubic: true });
 const how = { chosen: (ci, pi) => pi === 2, X: x => x, Y: y => -y, s: 1 };
@@ -17,3 +19,14 @@ it('the marks of a contour stay the same ones until something of them changes', 
   expect(joinPaths([new Map([['a', 'M1']]), null, new Map([['a', 'M2'], ['b', 'M3']])])).toEqual(new Map([['a', 'M1M2'], ['b', 'M3']]));
 });
 it('a contour nothing moves in is the very same one', () => { const cs = [[at(0, 0), at(9, 9)], [at(5, 5)]]; const out = movePoints(cs, new Set([keyOf(1, 0)]), 3, 0); expect(out[0]).toBe(cs[0]); expect(out[1][0].x).toBe(8); expect(cs[1][0].x).toBe(5); });
+const shape = (dx, dy) => [[at(dx, dy), at(dx, 100 + dy), at(100 + dx, 100 + dy)], [at(300 + dx, dy, { smooth: true }), off(300 + dx, 60 + dy), at(360 + dx, 90 + dy)]];
+it('contours that went the same way are known by it, others are not', () => {
+  const a = shape(0, 0); expect(wentTogether(a, shape(7, -3), new Set([0, 1]))).toEqual({ dx: 7, dy: -3 }); const b = shape(7, -3); b[1][1] = { ...b[1][1], x: 1 }; expect(wentTogether(a, b, [0, 1])).toBe(null); expect(wentTogether(a, b, [0])).toEqual({ dx: 7, dy: -3 });
+  expect(wentTogether(a, [a[0].slice(1), a[1]], [0])).toBe(null);
+});
+it('the ink made contour by contour is the very text made of the whole', () => { const cs = [...shape(0, 0), [], [off(0, 0), off(50, 100), off(100, 0)], [at(0.25, 0.75), at(10.04, 3)]]; expect(inkPath(cs)).toBe(contoursToPath(cs, 1)); expect(inkPath(cs)).toBe(contoursToPath(cs, 1)); });
+it('the marks on lines are those the whole set of marks has', () => { const how = { X: x => x * 0.37 + 3, Y: y => 9 - y * 0.37, s: 0.37, onLine: y => y === 100, chosen: () => false }; const list = shape(0, 0).map((c, i) => [i, c]); expect(linePaths(list, how).get('line')).toBe(markPaths(list, how).get('line')); expect(linePaths(list, { ...how, s: 0.1 }).size).toBe(0); });
+it('points moved with their keys read once are moved as before', () => { const keys = new Set(['0:1', '1:0', '9:9']); const cs = shape(0, 0); const old = (dx, dy) => cs.map((c, ci) => c.map((p, pi) => (keys.has(keyOf(ci, pi)) ? { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) } : p))); [[1.4, 2.6], [-3.5, 0.5]].forEach(([dx, dy]) => expect(movePoints(cs, keys, dx, dy)).toEqual(old(dx, dy))); keys.add('0:0'); expect(movePoints(cs, keys, 5, 5)).toEqual(old(5, 5)); });
+it('what a drag can catch on is what lies outside the hand', () => {
+  const cs = shape(0, 0); const keys = new Set(['1:0']); const got = restOf(cs, keys); expect(got.pts).toEqual([...cs[0], cs[1][2]]); expect([...got.edges]).toEqual([360]); expect(restOf(cs, keys)).toBe(got); keys.add('0:0'); expect(restOf(cs, keys).pts).toHaveLength(3); expect(restOf(cs, null).pts).toHaveLength(5); expect(restOf(cs, null).edges.size).toBe(0);
+});
