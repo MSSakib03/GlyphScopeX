@@ -75,6 +75,7 @@ import AreaShell, { AreaSwitch, ScriptPick } from './AreaShell';
 import { AREAS, PAGE_TYPES, TYPES_IN, areaOf, drawTab, isPage, movedPage, settleAreas } from './areas';
 import HeldHint from './HeldHint';
 import QuietWord from './QuietWord';
+import CanvasSays from './CanvasSays';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
@@ -1085,7 +1086,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <Steps spacing={tab.type === 'text' && ['space', 'kern'].includes(tab.mode)} />
         <div className="sm:w-[5rem] min-[1100px]:w-[6.5rem] min-[1560px]:w-[11rem] sm:shrink-0 max-sm:min-w-[2.5rem] max-sm:max-w-none max-sm:flex-1 max-sm:basis-10 mr-1">
           <div className="text-[13px] font-semibold text-gray-900 dark:text-white truncate" title={doc.name}>{doc.name}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live="polite">{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : saved ? <><span className="min-[1560px]:hidden" title={tr('Saved on this device')}>{tr('Saved')}</span><span className="max-[1559px]:hidden">{tr('Saved on this device')}</span></> : tr('Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
+          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate" aria-live={saveError ? 'assertive' : 'off' /* (not at every stroke) */}>{saveError ? <><span className="text-red-600 dark:text-red-400 font-medium" title={saveError.message}>{tr('Not saved')}</span> · <button type="button" onClick={retrySave} className="underline text-brand-700 dark:text-brand-300">{tr('Try again')}</button></> : saved ? <><span className="min-[1560px]:hidden" title={tr('Saved on this device')}>{tr('Saved')}</span><span className="max-[1559px]:hidden">{tr('Saved on this device')}</span></> : tr('Saving…')}{compiled.error ? ' · preview failed' : ''}</div>
         </div>
         <MenuBar menuItems={menuItems} ctx={ctx} onRun={steady.run} />
         <div className="w-2 min-[1560px]:w-6 shrink-0 max-md:hidden" />
@@ -1179,6 +1180,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
       {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}

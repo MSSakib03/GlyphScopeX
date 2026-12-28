@@ -2821,7 +2821,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         <div ref={pageRef} data-page className="absolute inset-0 origin-top-left">
         <svg
           ref={svgRef} width={page.w} height={page.h} className="block overflow-visible focus:outline-none" /* (the ring of the keyboard stands on the frame around it: the page itself moves) */ style={{ cursor }}
-          data-stage tabIndex={0} role="application" aria-label={`${g ? `${charOf(g) ? `${charOf(g)}, ` : ''}${g.name}` : tr('No glyph open')} · ${tr(MODES.find(m => m.id === mode)?.label || 'Draw')}`}
+          data-stage tabIndex={0} role="application" aria-describedby="canvas-now" aria-label={`${g ? `${charOf(g) ? `${charOf(g)}, ` : ''}${g.name}` : tr('No glyph open')} · ${tr(MODES.find(m => m.id === mode)?.label || 'Draw')}`}
           onFocus={() => { tabOut.current = false; }} onPointerDown={(e) => { tabOut.current = false; settle(); heard.current.pointerDown(e); tellGesture(); }} onPointerMove={pointerMove}
           onPointerUp={(e) => { moves.flush(); heard.current.pointerUp(e); lifts.go(); tellGesture(); }} onPointerCancel={(e) => { moves.flush(); heard.current.pointerCancel(e); lifts.go(); tellGesture(); }}
           onDoubleClick={(e) => { settle(); heard.current.onDouble(e); }} onContextMenu={(e) => { settle(); heard.current.openMenu(e); tellGesture(); }}
