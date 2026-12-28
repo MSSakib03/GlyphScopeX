@@ -18,7 +18,7 @@ import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../f
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
 import { correctDirections, reverseContour } from '../fontlab/engine/outline';
 import { setMeta } from '../fontlab/engine/source';
-import { checkProject, measureAhead } from '../fontlab/engine/health';
+import { checking, measureAhead } from '../fontlab/engine/health';
 import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
 import { loadPathOps, pathOpsReady, removeOverlapsIn, combineContours } from '../fontlab/engine/pathops';
 import { isLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
@@ -45,7 +45,8 @@ import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteC
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterPaint } from './useWorked';
-import { afterGesture } from '../fontlab/gesture';
+import { afterGesture, calmBreath } from '../fontlab/gesture';
+import { inPieces } from '../fontlab/engine/pieces';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
@@ -72,6 +73,7 @@ import OneMessage from './OneMessage';
 import StatusMessage from './StatusMessage';
 import SideDock from './SideDock';
 import { openPanel } from './folded';
+import Held from './Held';
 import AreaShell, { AreaSwitch, ScriptPick } from './AreaShell';
 import { AREAS, PAGE_TYPES, TYPES_IN, areaOf, drawTab, isPage, movedPage, settleAreas } from './areas';
 import HeldHint from './HeldHint';
@@ -360,13 +362,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [checked, setChecked] = useState({ project: null, issues: [] }); const checkMs = useRef(0);
   const exporting = dialog === 'export';
   useEffect(() => {
-    if (checked.project === project || exporting) return undefined;
-    let stop = null;
-    const look = (at) => { stop = afterGesture(() => { stop = whenIdle(() => { const next = measureAhead(project, at); if (next >= 0) { look(next); return; } const from = performance.now(); const found = checkProject(project, { madeHere }); checkMs.current = performance.now() - from; setChecked({ project, issues: found }); }); }); };
+    if (checked.project === project) return undefined;
+    let stop = null; let off = false;
+    const check = async () => { const from = performance.now(); const found = await inPieces(checking(project, { madeHere }), { between: exporting ? undefined : calmBreath, stop: () => off }); if (!found) return; checkMs.current = performance.now() - from; setChecked({ project, issues: found }); };
+    if (exporting) { afterPaint().then(() => { if (!off) check(); }); return () => { off = true; }; } // (asked for now)
+    const look = (at) => { stop = afterGesture(() => { stop = whenIdle(() => { const next = measureAhead(project, at); if (next >= 0) { look(next); return; } check(); }); }); };
     const t = setTimeout(() => look(0), checked.project ? Math.min(4000, Math.max(350, checkMs.current * 3)) : 0);
-    return () => { clearTimeout(t); stop?.(); };
+    return () => { off = true; clearTimeout(t); stop?.(); };
   }, [project, madeHere, checked.project, exporting]);
-  const issues = useMemo(() => (exporting && checked.project !== project ? checkProject(project, { madeHere }) : checked.issues), [exporting, checked, project, madeHere]);
+  const { issues } = checked;
   // counted and named as in the list that opens
   const grave = issues.filter(i => i.severity === 'error').length; const warnings = issues.filter(i => i.severity === 'warning').length; const problemCount = grave || warnings;
   const problemText = [grave && plural(grave, 'problem'), warnings && plural(warnings, 'warning')].filter(Boolean).join(', ') || (checked.project ? 'No problems' : 'Checking…');
@@ -992,6 +996,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const deskBar = (desk || !phone) && statusLine && tab.type === 'text'; // (a tablet has it too, 40 px high for a finger: only a phone keeps the bar on the canvas)
   // what is drawn in a tab keeps the tab: it is no longer a look that the next letter takes over
   const drawn = (way) => (!isGlyphTab(tab) || tab.pinned ? way : (fn, label, opts) => { const done = way(fn, label, opts); if (done && opts?.record !== false) patchUi(u => pin(u, tab.id)); return done; });
+  // (from one letter to another there is no waiting: the canvas is there already)
+  const spot = `${tab.type}:${tab.id}:${tab.page || ''}`; const spotShown = useDeferredValue(spot); const live = spotShown === spot || (tab.type === 'text' && spotShown.startsWith('text:'));
   let body = null;
   if (tab.type === 'font') {
     body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={(gid) => openGlyph(gid, true)} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
@@ -1136,8 +1142,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
         {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? body : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
-            head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}>{body}</AreaShell>}</div></main>
+          <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? <Held live={live}>{body}</Held> : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
+            head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}><Held live={live}>{body}</Held></AreaShell>}</div></main>
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
@@ -1220,7 +1226,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
       )}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={issues} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
+      {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
     </Upright>
   );

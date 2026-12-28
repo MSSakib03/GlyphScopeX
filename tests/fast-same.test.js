@@ -2,6 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
+import { addGlyph, clearGlyphs, putGlyph } from '../src/fontlab/engine/edits.js';
+import { conjunctGlyph } from '../src/fontlab/engine/conjuncts.js';
 import { openProject, resolveContours, compileProject } from '../src/fontlab/engine/project.js';
 import { toSegments, lineHits, hitsIn } from '../src/fontlab/engine/contourOps.js';
 import { asLines } from '../src/fontlab/engine/outline.js';
@@ -114,5 +116,18 @@ describe('work in pieces', () => {
     await loadPathOps(); const font = await open(); const here = createShapes({ makeWorker: null }); let asked = 0; const run = (...a) => { asked++; return here.run(...a); };
     for (const o of ORNAMENTS.slice(0, 4)) { const made = await drawOrnamentBy(run, font, o.id); expect(made.contours.length).toBeGreaterThan(0); expect(drawOrnament(font, o.id)).toBe(made); } expect(asked).toBe(4);
     const first = await drawOrnamentBy(run, font, ORNAMENTS[0].id); expect(asked).toBe(4); expect(drawOrnament({ ...font, upm: font.upm * 2 }, ORNAMENTS[0].id)).not.toEqual(first);
+  });
+});
+
+describe('adding many glyphs', () => {
+  it('names them as before, also in two lines of work from one font, and in the place of a deleted one', async () => {
+    const font = await open(); const was = font.glyphs.length; const three = (p0) => { let r = p0; for (let k = 0; k < 3; k++) r = addGlyph(r, { name: 'twin' }); return r.glyphs.slice(was).map(g => g.name); };
+    expect(three(font)).toEqual(['twin', 'twin.1', 'twin.2']); expect(three(font)).toEqual(['twin', 'twin.1', 'twin.2']);
+    const one = addGlyph(font, { name: 'twin' }); const cleared = clearGlyphs(one, [was]); expect(putGlyph(cleared, { name: 'twin', advance: 5 }).gid).toBe(was); expect(putGlyph(one, { name: 'twin', advance: 5 }).project.glyphs[was + 1].name).toBe('twin.1');
+    const other = addGlyph(cleared, { name: 'twin' }); expect(other.glyphs.map(g => g.name).slice(was)).toEqual(['twin.old', 'twin']); expect(new Set(other.glyphs.map(g => g.name)).size).toBe(other.glyphs.length);
+  });
+  it('finds conjuncts by their text and by their rule', async () => {
+    let font = await open(); font = { ...font, rules: [{ kind: 'sub', feature: 'liga', input: ['f', 'i'], output: 'nowhere' }] }; expect(conjunctGlyph(font, 'xyz')).toBe(-1);
+    const made = addGlyph(font, { name: 'pair' }); const q2 = { ...made, glyphs: made.glyphs.map((g, i) => (i === made.glyphs.length - 1 ? { ...g, meta: { conjunct: { text: 'ক্ত' } } } : g)) }; expect(conjunctGlyph(q2, 'ক্ত')).toBe(q2.glyphs.length - 1); expect(conjunctGlyph(made, 'ক্ত')).toBe(-1);
   });
 });

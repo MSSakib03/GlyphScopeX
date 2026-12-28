@@ -11,13 +11,14 @@ import { Button } from '../components/UIComponents';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters, hasScriptGuides, kindOf, linesOf, metricsIn, profileOf, withScriptGuides, withoutScriptGuides } from '../fontlab/engine/scriptProfiles';
-import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
+import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewingDesign, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
 import { fieldCls } from './styles';
 import { usualPenText } from './brushList';
 import { Row } from './pageBits';
 import { runTool } from './scriptTools';
 import DesignLine from './DesignLine';
 import { surprise, surpriseText } from './surprise';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { sampleFor } from './proofTexts';
 import { lacksIn, wordsHolding } from './wordBank';
 
@@ -27,8 +28,8 @@ const tall = 'min-h-[40px] lg:min-h-[32px]'; // a finger needs 40 px; a mouse do
 
 // Pictures are worked out one at a time between frames, so that the page never stops.
 const queue = []; let running = false;
-const work = () => { const job = queue.shift(); if (!job) { running = false; return; } try { job(); } catch { /* that picture stays as drawn */ } setTimeout(work, 0); };
-const later = (job) => { queue.push(job); if (!running) { running = true; setTimeout(work, 0); } return () => { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); }; };
+const work = async () => { for (let job = queue.shift(); job; job = queue.shift()) { try { await job(); } catch { /* that picture stays as drawn */ } await breath(); } running = false; };
+const later = (job) => { queue.push(job); if (!running) { running = true; breath().then(work); } return () => { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); }; };
 
 /** Whether a card is on screen (or near it): pictures of cards far down the page wait. */
 const useSeen = () => { const ref = useRef(null); const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined'); useEffect(() => { if (seen || !ref.current) return undefined; const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) setSeen(true); }, { rootMargin: '300px' }); io.observe(ref.current); return () => io.disconnect(); }, [seen]); return [ref, seen]; };
@@ -46,9 +47,9 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
   const t = useT(); const [ref, seen] = useSeen(); const letters = useMemo(() => lettersFor(bare, design.id, script || mainScriptOf(project)), [bare, design.id, script, project]);
   const [made, setMade] = useState(null); const key = JSON.stringify(settings); const draws = design.how === 'outline' || design.how === 'pen';
   useEffect(() => {
-    if (!seen || !ready || !draws || !letters.length) return undefined; let stop = () => {};
-    const wait = setTimeout(() => { stop = later(() => { const items = letters.map(({ g, gid }) => ({ contours: g.contours, advance: g.advance, g, gid, script })); const out = previewDesign(bare, items, design.id, settings); const changed = out.filter((x, i) => x.contours !== items[i].contours); setMade({ key, items: (changed.length ? changed : out).slice(0, 3), none: !changed.length }); }); }, made ? 140 : 0);
-    return () => { clearTimeout(wait); stop(); };
+    if (!seen || !ready || !draws || !letters.length) return undefined; let stop = () => {}; let off = false;
+    const wait = setTimeout(() => { stop = later(async () => { const items = letters.map(({ g, gid }) => ({ contours: g.contours, advance: g.advance, g, gid, script })); const out = await inPieces(previewingDesign(bare, items, design.id, settings), { stop: () => off }); if (!out || off) return; const changed = out.filter((x, i) => x.contours !== items[i].contours); setMade({ key, items: (changed.length ? changed : out).slice(0, 3), none: !changed.length }); }); }, made ? 140 : 0);
+    return () => { off = true; clearTimeout(wait); stop(); };
   }, [seen, ready, draws, letters, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const guides = useMemo(() => (design.how === 'guided' ? guidesOfDesign(project, design.id, settings, script) : []), [design, project, settings, script]);
   const shown = draws && made ? made.items : letters.slice(0, 3).map(({ g }) => ({ contours: g.contours, advance: g.advance })); const width = shown.reduce((s, x) => s + x.advance, 0);

@@ -18,13 +18,14 @@ import { toQuadratic, boundsOfContours, exactBounds, commandsToContours, reverse
 import { Reader, Writer } from './binary';
 import { buildHvar } from './varStore';
 import { maxContext, layoutReads, kernAsGpos, placedAlike, readGdef, rightToLeftPairs } from './layoutMerge';
-import { withRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
+import { joiningRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
 import { kernsByTable } from './kerning';
 import { readSaved } from './savedData';
 import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState, sourceOf } from './source';
 import { forFont, shippedContours } from './layerOps';
 import { withNastaliq } from './nastaliq';
 import { withSetNames } from './setNames';
+import { inOneGo } from './pieces';
 
 // Tables that are rebuilt from the project
 const REBUILT = new Set(['head', 'hhea', 'maxp', 'OS/2', 'hmtx', 'cmap', 'glyf', 'loca', 'post', 'name', 'gvar', 'CFF ', 'CFF2', 'VORG', 'DSIG', RULES_TAG]);
@@ -360,8 +361,11 @@ const quadsOf = (contours) => { let q = quadsFor.get(contours); if (!q) { q = to
  * The font file for a project. `forStorage` keeps the person's rules apart (in a private table)
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
  */
-export const compileProject = (p, { dropHinting = false, forStorage = false } = {}) => {
+export const compileProject = (p, opts) => inOneGo(compiling(p, opts));
+/** The same as a generator, for pieces.js: a font of many glyphs takes seconds, and the page goes on meanwhile. */
+export const compiling = function* (p, { dropHinting = false, forStorage = false } = {}) {
   if (!forStorage) p = withForms(withNastaliq(forFont(p))); // (the saved project keeps every layer; the font gets what they make together)
+  yield;
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();
@@ -375,9 +379,10 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     return g;
   });
   // Outlines as quadratics
-  const quads = drawn.map(g => (g.components?.length ? null : quadsOf(g.contours)));
+  const quads = []; for (const g of drawn) { quads.push(g.components?.length ? null : quadsOf(g.contours)); yield; }
   const qProject = { glyphs: drawn.map((g, i) => (quads[i] ? { ...g, contours: quads[i] } : g)) };
-  const bounds = p.glyphs.map((_, i) => { if (!quads[i]) return glyphBounds(qProject, i, cache); const kept = made.get(quads[i]); if (!('bounds' in kept)) kept.bounds = glyphBounds(qProject, i, cache); return kept.bounds; });
+  const boundsAt = (i) => { if (!quads[i]) return glyphBounds(qProject, i, cache); const kept = made.get(quads[i]); if (!('bounds' in kept)) kept.bounds = glyphBounds(qProject, i, cache); return kept.bounds; };
+  const bounds = []; for (let i = 0; i < n; i++) { bounds.push(boundsAt(i)); yield; }
 
   let maxPoints = 0; let maxContours = 0; let maxCPoints = 0; let maxCContours = 0; let maxElements = 0; let maxDepth = 0; let maxInstr = 0;
   // the program of a glyph of parts counts the points of all of them: it goes when a part lost its own by a redraw
@@ -387,7 +392,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     return redrawn.get(i);
   };
   const depthOf = (i, d = 0) => (d > 16 ? d : Math.max(d, ...(p.glyphs[i]?.components || []).map(c => depthOf(c.glyph, d + 1))));
-  const records = drawn.map((g, i) => {
+  const recordOf = (g, i) => {
     const b = bounds[i] ? { xMin: Math.round(bounds[i].xMin), yMin: Math.round(bounds[i].yMin), xMax: Math.round(bounds[i].xMax), yMax: Math.round(bounds[i].yMax) } : null;
     const instructions = dropHinting || (g.instructions && partRedrawn(i)) ? null : g.instructions;
     if (instructions) maxInstr = Math.max(maxInstr, instructions.length);
@@ -405,7 +410,8 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     if (!b) return new Uint8Array(0); const kept = made.get(contours);
     if (!kept.bytes || kept.instructions !== instructions || kept.overlap !== g.overlap) Object.assign(kept, { instructions, overlap: g.overlap, bytes: writeGlyph({ contours, components: [], instructions, overlap: g.overlap }, b) });
     return kept.bytes;
-  });
+  };
+  const records = []; for (let i = 0; i < n; i++) { records.push(recordOf(drawn[i], i)); yield; }
   const { glyf, loca, longFormat } = writeGlyfLoca(records);
 
   // hmtx (trailing glyphs of equal width share the last advance)
@@ -433,6 +439,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     xMax: Math.round(Math.max(...all.map(b => b.xMax))), yMax: Math.round(Math.max(...all.map(b => b.yMax))),
   } : { xMin: 0, yMin: 0, xMax: 0, yMax: 0 };
 
+  yield;
   const tables = new Map();
   // the date is the day a font was made: a saved project keeps the one it has, so that the same drawing is saved as the same bytes
   tables.set('head', writeHead({ ...p.head, unitsPerEm: p.upm, ...fb, indexToLocFormat: longFormat ? 1 : 0, modified: forStorage ? p.head.modified : Date.now() }));
@@ -452,6 +459,7 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   p.glyphs.forEach((g, i) => g.unicodes.forEach(cp => { if (!cmapMap.has(cp)) cmapMap.set(cp, i); }));
   tables.set('cmap', writeCmap(cmapMap, { symbol: p.cmapOptions?.symbol, uvs: glyphsChanged ? filterUvs(p.cmapOptions?.uvs) : p.cmapOptions?.uvs }));
 
+  yield;
   const cps = [...cmapMap.keys()].sort((a, b) => a - b);
   const widths = adv.filter(a => a > 0);
   const changed = glyphsChanged || p.glyphs.some(g => g.edited);
@@ -474,12 +482,14 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
     used.add(name);
     written[i] = name;
   }));
+  yield;
   tables.set('post', writePost(p.post, written));
   tables.set('name', writeName(p.names));
   if (p.gvarInfo) {
     tables.set('gvar', writeGvar({ ...p.gvarInfo, glyphs: drawn.map((g, i) => (g.vars && (!quads[i] || structureKey(qProject.glyphs[i]) === structureKey(g)) ? g.vars : null)) }));
   }
 
+  yield;
   const changedMetrics = p.dirtyCaches || changed;
   Object.entries(p.raw).forEach(([tag, bytes]) => {
     if (dropHinting && HINTING.includes(tag)) return;
@@ -502,20 +512,23 @@ export const compileProject = (p, { dropHinting = false, forStorage = false } = 
   if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
+  yield;
   if (forStorage) {
     const state = encodeGlyphState(p, written, qProject.glyphs);
     if (state || p.opened || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
   } else if (hasUserLayout(p)) {
     // rules of one's own can't be joined to a damaged table: they take its place
     const own = (t) => (p.damagedTables?.includes(t) ? null : tables.get(t) || null);
-    const joined = withRules(p, { GSUB: own('GSUB'), GPOS: own('GPOS'), GDEF: tables.get('GDEF') || null });
+    const joined = yield* joiningRules(p, { GSUB: own('GSUB'), GPOS: own('GPOS'), GDEF: tables.get('GDEF') || null });
     ['GSUB', 'GPOS', 'GDEF'].forEach(t => { if (joined[t]) tables.set(t, joined[t]); });
   }
+  yield;
   // the names of stylistic sets, for the programs that show them
   if (!forStorage && sourceOf(p).settings?.setNames) { const named = withSetNames(tables.get('GSUB'), p.names, sourceOf(p).settings.setNames); if (named) { tables.set('GSUB', named.GSUB); tables.set('name', writeName(named.names)); } }
   // how far the rules look: the font's own number, unless rules were added or it has none
   if (!forStorage && (hasUserLayout(p) || !os2.usMaxContext)) os2.usMaxContext = Math.max(os2.usMaxContext || 0, maxContext(tables.get('GSUB'), 'GSUB'), maxContext(tables.get('GPOS'), 'GPOS'));
   tables.set('OS/2', writeOS2(os2));
+  yield;
   return writeSfnt(tables, 0x00010000);
 };
 

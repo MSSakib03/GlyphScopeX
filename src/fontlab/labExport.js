@@ -1,6 +1,7 @@
 // Building the font file a project downloads as.
 
-import { compileProject, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
+import { inPieces } from './engine/pieces';
+import { compiling, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
 import { withNastaliq } from './engine/nastaliq';
@@ -35,9 +36,9 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   let source = withoutHidden(project);
   if (removeOverlaps) {
     // FontLab "Remove overlaps on export": the project keeps its overlapping shapes
-    const { loadPathOps, removeOverlapsIn, glyphsWithOverlaps } = await import('./engine/pathops');
+    const { loadPathOps, removeOverlapsIn, findOverlaps } = await import('./engine/pathops');
     await loadPathOps();
-    const gids = glyphsWithOverlaps(source);
+    const gids = await inPieces(findOverlaps(source));
     if (gids.length && !source.gvarInfo) source = removeOverlapsIn(source, gids).project;
   }
   if (source !== project) compact = true;
@@ -50,7 +51,7 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtf }, opentype] = await Promise.all([import('./engine/otf'), import('opentype.js')]);
     buffer = buildOtf(source, opentype.default || opentype);
-  } else buffer = compileProject(source, { dropHinting });
+  } else buffer = await inPieces(compiling(source, { dropHinting }));
   if (compact && source.glyphs.some(g => g.removed)) {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));

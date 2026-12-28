@@ -2,6 +2,8 @@
 // saving, the checks) waits until a stroke is over and a short while has passed: a hand that writes
 // fast begins the next stroke within that while.
 
+import { breath } from './engine/pieces';
+
 export const CALM_MS = 400;
 const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 let active = false; let endedAt = -Infinity;
@@ -39,6 +41,9 @@ export const afterGesture = (fn, most = 5000) => {
   waiting.add(w); lookLater();
   return () => { clearTimeout(w.timer); waiting.delete(w); };
 };
+
+/** Between two pieces of work (engine/pieces.js): the page draws and answers, and while the hand draws the work waits. */
+export const calmBreath = async () => { await breath(); if (gestureBusy()) await new Promise((ok) => { afterGesture(ok); }); };
 
 /** For tests: as if nothing had been drawn yet. */
 export const resetGestures = () => { active = false; endedAt = -Infinity; waiting.forEach(w => clearTimeout(w.timer)); waiting.clear(); if (timer !== null) clearTimeout(timer); timer = null; };

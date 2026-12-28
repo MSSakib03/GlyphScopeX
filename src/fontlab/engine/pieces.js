@@ -17,12 +17,18 @@ export const inOneGo = (gen) => { for (;;) { const r = gen.next(); if (r.done) r
  * A generator's result, in pieces of about `piece` ms.
  * @param stop  () => true: it is not wanted any more; the promise then gives undefined
  * @param step  (what the generator yielded) => void, at the end of each piece
+ * @param between  what is waited for between two pieces: `breath`, or gesture.js `calmBreath` for work that must keep out of the hand's way
+ * @param rush  an object that gets `finish`: calling it does the rest at once (the page is being closed)
  */
-export const inPieces = async (gen, { piece = 10, stop = () => false, step = null } = {}) => {
+export const inPieces = async (gen, { piece = 10, stop = () => false, step = null, between = breath, rush = null } = {}) => {
+  let whole = null; let early = null;
+  if (rush) early = new Promise((ok) => { rush.finish = () => { if (whole) return; try { whole = { value: inOneGo(gen) }; } catch (error) { whole = { error }; } ok(); }; });
   for (;;) {
     const end = now() + piece; let r;
-    do { r = gen.next(); if (r.done) return r.value; } while (now() < end);
-    step?.(r.value); await breath(); if (stop()) { gen.return?.(); return undefined; }
+    do { r = gen.next(); if (r.done) { whole = { value: r.value }; return r.value; } } while (now() < end);
+    step?.(r.value); await (early ? Promise.race([between(), early]) : between());
+    if (whole) { if (whole.error) throw whole.error; return whole.value; }
+    if (stop()) { gen.return?.(); return undefined; }
   }
 };
 

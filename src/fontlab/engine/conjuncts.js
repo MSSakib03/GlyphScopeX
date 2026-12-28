@@ -3,7 +3,7 @@
 
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, EVERYDAY_CLUSTERS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
-import { planLigatures, makeLigatures, nameFor, ruleFor, conjunctHalves } from './ligature';
+import { planLigatures, makeLigatures, nameFor, placesIn, ruleFor, conjunctHalves } from './ligature';
 import { hasDrawing, needsDrawing, showsNothing } from './drawn';
 import { addParts } from './edits';
 import { hasInk, inkBounds } from './project';
@@ -130,10 +130,10 @@ export const testConjuncts = (hb, buffer, project, list = BANGLA_CONJUNCTS) => {
 
 /** The glyph a conjunct has in this font: built here, or the output of its rule. -1 with none. */
 export const conjunctGlyph = (p, text) => {
-  const own = p.glyphs.findIndex(g => !g.removed && g.meta?.conjunct?.text === text);
-  if (own >= 0) return own;
+  const at = placesIn(p); const own = at.byText.get(text);
+  if (own !== undefined) return own;
   const rule = ruleFor(p, text);
-  return rule ? p.glyphs.findIndex(g => !g.removed && g.name === rule.output) : -1;
+  return rule ? at.byName.get(rule.output) ?? -1 : -1;
 };
 
 /** Whether a project draws Bangla letters. */

@@ -5,12 +5,13 @@
 import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
 import { followSelections } from './savedPoints';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
-import { afterGesture } from '../fontlab/gesture';
-import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
+import { afterGesture, calmBreath } from '../fontlab/gesture';
+import { inOneGo, inPieces } from '../fontlab/engine/pieces';
+import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
@@ -26,7 +27,7 @@ let seats = 0; // each project that is opened gets a seat of its own: the editor
 let stopAway = null; // ends the watch over a project the Studio was left with
 /** Write the project when the page is hidden, and have the browser ask before it closes one that is not written. */
 const guard = ({ S, isDirty, save, settle = null }) => {
-  const flush = () => { if (S.docRef.current) save(S.docRef.current); };
+  const flush = () => { S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const ask = (e) => {
     if (!isDirty(S.docRef.current)) return;
@@ -109,6 +110,8 @@ export default function useProjectDoc() {
   // Every change goes through `put`, so two changes made before the page draws again both count
   useEffect(() => { S.show = setDoc; setDoc(docRef.current); return () => { S.show = null; }; }, [S, docRef]);
   const put = useCallback((d) => { docRef.current = d; S.show?.(d); }, [S, docRef]);
+  // a project that opens: the editor is made ready behind what is on screen, which goes on answering
+  const putNew = useCallback((d) => { docRef.current = d; startTransition(() => S.show?.(d)); }, [S, docRef]);
   const change = useCallback((fn) => { const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef]);
   // the selection to record with the next step (set by the editor)
   const selectionRef = useRef(null);
@@ -125,7 +128,7 @@ export default function useProjectDoc() {
   /** Everything is on the device: nothing left to say or to try again. */
   const calm = useCallback(() => { S.dirtyAt = 0; S.failed = null; setSaved(true); setSaveError(null); }, [S]);
   /** Write the project if it changed. True when what `d` holds is safely on the device. */
-  const save = useCallback(async (given) => {
+  const save = useCallback(async (given, atOnce = false) => {
     // one at a time, and each looks at the project as it is by then: it may have a name of its own now
     while (S.saving) await S.saving;
     const cur0 = docRef.current; const d = cur0 && given && (cur0.key || cur0.id) === (given.key || given.id) ? cur0 : given;
@@ -133,7 +136,8 @@ export default function useProjectDoc() {
     let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
       const began = performance.now(); const file = fileOf(d.project);
-      const bytes = file || compileProject(d.project, { forStorage: true });
+      const making = compiling(d.project, { forStorage: true }); S.rush = {};
+      const bytes = file || (atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush }));
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
       let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps: packSteps(d), glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
@@ -159,7 +163,7 @@ export default function useProjectDoc() {
       if (!S.failed) toast.error(`The project could not be saved on this device: ${message}`, { id: 'studio-save', duration: 8000 });
       S.failed = message; setSaveError({ message, at: Date.now() });
       return false;
-    } finally { S.saving = null; done(); }
+    } finally { S.saving = null; S.rush = null; done(); }
   }, [S, docRef, isDirty, calm, change, showList]);
   const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
@@ -216,7 +220,7 @@ export default function useProjectDoc() {
     const d = { ...given, project: asOpened(given.project, given.original) };
     resumedUi.current = null; S.letGo = null; S.dirtyAt = 0; S.failed = null;
     S.kept = onDevice ? { id: d.id, project: d.project, name: d.name } : null;
-    setSaveError(null); setSaved(onDevice); put({ ...d, seat: ++seats });
+    setSaveError(null); setSaved(onDevice); putNew({ ...d, seat: ++seats });
   };
   const tellUnreadable = (project) => {
     const names = project.unreadable || [];

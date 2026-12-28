@@ -60,7 +60,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const hinting = hintingChoices(project).includes(wanted) ? wanted : defaultHinting(project); // another master may not have the choice
   const [overlaps, setOverlaps] = useState(last.overlaps !== false);
   const [busy, setBusy] = useState(false);
-  const errors = issues.filter(i => i.severity === 'error');
+  const errors = (issues || []).filter(i => i.severity === 'error'); // (null: they are still being looked for)
   const live = project.glyphs.filter(g => !g.removed);
   const empty = useMemo(() => undrawnChars(project).length, [project]); // as Progress counts them
   const [leaveOut, setLeaveOut] = useState(!main.opened); // from a font that was opened nothing goes unasked
@@ -168,7 +168,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
             )}
             <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
               <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">Before you download</div>
-              {errors.length ? (
+              {!issues ? <div className="flex gap-2 text-gray-600 dark:text-gray-400"><CheckCircle2 size={14} className="shrink-0 opacity-40" /> Checking the letters…</div> : errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
               ) : !gaps.length && <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {gaps.map(g => (

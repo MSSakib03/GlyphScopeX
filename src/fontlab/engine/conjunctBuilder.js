@@ -567,6 +567,19 @@ const partInMasters = (it, { weight, head }, like = null) => {
  */
 export const composeConjunct = (whole, conj, opts = {}) => compose(drawnOf(whole), conj, opts);
 const rounded = (contours) => contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+/**
+ * Everything `composeConjunct` and `partOutline` will ask for, worked out letter by letter (pieces.js) and kept with the letters:
+ * after it both are quick. `list`: the conjuncts, one or more ways to put it together; `items`: the parts of the first, as resolveConjunct gives them.
+ */
+export const composing = function* (whole, list, items = []) {
+  for (const it of items) { cutPart(it); yield; partOutline(it); yield; }
+  const p = drawnOf(whole);
+  for (const conj of list) {
+    const drawn = resolved(p, conj); yield; if (drawn.missing.length) return;
+    const head = conj.weight ? { band: bandIn(p), upm: p.upm, auto: conj.auto !== false } : null;
+    for (const it of drawn.items) { cutPart(it); yield; partOutline(it, { weight: !!conj.weight, head }); yield; }
+  }
+};
 const compose = (p, conj, opts = {}) => {
   const { items, missing, slant, pivot } = resolved(p, conj, opts);
   if (missing.length || !items.length) return null;

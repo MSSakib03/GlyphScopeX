@@ -25,6 +25,7 @@ import { addGlyph } from './edits';
 import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
+import { inOneGo } from './pieces';
 import { finish, notches, stepTeeth } from './finishOps';
 
 const r = Math.round;
@@ -320,10 +321,13 @@ export const designed = (contours, advance, steps, c, { p = null, g = null } = {
   return cur;
 };
 /** A design on a few sample drawings, for a picture of what it does: items of { contours, advance }. */
-export const previewDesign = (p, items, id, settings) => {
+export const previewDesign = (p, items, id, settings) => inOneGo(previewingDesign(p, items, id, settings));
+/** The same drawing by drawing (pieces.js). */
+export const previewingDesign = function* (p, items, id, settings) {
   const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return items;
   const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen);
-  return items.map((it) => { const g = it.g || { advance: it.advance, unicodes: [], contours: it.contours }; const out = designed(it.contours, it.advance, [{ design: d, s }], glyphContext(font, g, it.script || font.main, it.gid || 0), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }); return { ...it, ...out }; });
+  const shown = (it) => { const g = it.g || { advance: it.advance, unicodes: [], contours: it.contours }; const out = designed(it.contours, it.advance, [{ design: d, s }], glyphContext(font, g, it.script || font.main, it.gid || 0), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }); return { ...it, ...out }; };
+  const out = []; for (const it of items) { out.push(shown(it)); yield out.length; } return out;
 };
 
 const bareOf = new WeakMap();

@@ -29,6 +29,7 @@ import { headlineBand, LINED } from './headline';
 import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
+import { inOneGo } from './pieces';
 
 const r = Math.round; const under = (v) => (v > 0 ? -v : 0);
 const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp));
@@ -283,7 +284,13 @@ export const sidesState = (p, gid) => {
   return { state, lsb, rsb, negative, note, ...(open.length && !negative && state !== 'model' && { open }) };
 };
 /** The letters whose headline does not meet the next one's: [{ gid, open }]. */
-export const openHeadlines = (p) => p.glyphs.flatMap((g, gid) => { if (g.removed || !g.contours?.length || !headlineEnds(p, gid)) return []; const s = sidesState(p, gid); return s.open ? [{ gid, open: s.open }] : []; });
+export const openHeadlines = (p) => inOneGo(findOpenHeadlines(p));
+/** The same letter by letter (pieces.js). */
+export const findOpenHeadlines = function* (p) {
+  const out = [];
+  for (let gid = 0; gid < p.glyphs.length; gid++) { const g = p.glyphs[gid]; if (g.removed || !g.contours?.length) continue; if (headlineEnds(p, gid)) { const s = sidesState(p, gid); if (s.open) out.push({ gid, open: s.open }); } yield gid; }
+  return out;
+};
 /** The project with those sides set so that the bars meet; a side the headline does not reach stays as it is. */
 export const closeHeadlines = (p, gids) => gids.reduce((q, gid) => { const e = headlineEnds(q, gid); const b = inkBounds(q, gid); if (!e || !b) return q; const g = q.glyphs[gid]; return setSpacing(q, gid, { lsb: e.left.joins ? -e.left.in : r(b.xMin), rsb: e.right.joins ? -e.right.in : r(g.advance - b.xMax) }); }, p);
 /** The drawn glyphs whose sides nobody set, or that have a negative side: [{ gid, ...sidesState }], for a list of things to look at. */

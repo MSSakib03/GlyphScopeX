@@ -77,7 +77,7 @@ const useToTidy = (glyphs) => {
   useEffect(() => {
     let i = 0; let stop = null; const out = new Set();
     const look = () => {
-      const end = performance.now() + 25;
+      const end = performance.now() + 10;
       for (; i < glyphs.length; i++) {
         if (performance.now() > end) { stop = whenIdle(look); return; }
         const g = glyphs[i]; if (!g.removed && g.contours?.length && glyphOutlineProblems(g).length) out.add(i);
