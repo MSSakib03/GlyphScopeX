@@ -3,7 +3,7 @@
 // made from, so they can be made again with another width, brush, end or size, in one glyph or in
 // all of them.
 //
-//   { id, kind: 'stroke', line, raw, bends: places in the line added by hand, size, brush, steady, tol, at }
+//   { id, kind: 'stroke', line, raw, bends: places in the line added by hand, curled: [[from, to]] stretches laid as one curve by a handle, size, brush, steady, tol, at }
 //   { id, kind: 'ends', base: contour, ends: [{ i, end, size, flip }], at }
 //   { id, kind: 'join', items: strokes, base?: contours, at }   strokes shown as one shape, each still a stroke (joinStrokes)
 //   { id, kind: 'part', part: glyph name, x, y, w, h, flipX, flipY, at }
@@ -98,7 +98,7 @@ export const strokeKnots = (item) => {
   const tol = Math.max(3, span * 0.045);
   const found = isRing(item.line) ? simplifyLoop(pts.slice(0, -1), tol) : simplifyLine(pts, tol);
   // bends added by hand count wherever they lie, also on a straight stretch
-  const all = new Set([...found.map(p => p.i), ...(item.bends || [])]);
+  const all = new Set([...found.map(p => p.i).filter(i => !(item.curled || []).some(([a, z]) => (i > a && i < z) || (i !== 0 && i !== pts.length - 1 && [a, z].some(q => q !== i && pts[q] && Math.hypot(pts[q].x - pts[i].x, pts[q].y - pts[i].y) < span * 0.12)))), ...(item.bends || [])]);
   return pts.filter(p => all.has(p.i));
 };
 /** Bend a stroke's line: the knot goes along, its neighbours stay, what lies between follows softly. */
@@ -120,7 +120,7 @@ export const addKnot = (item, x, y) => {
   const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - a[k]) * best.t));
   // on the line itself, wherever in the stroke's width the pointer was: the stroke looks as before
   const n = best.i + 1;
-  return { ...item, raw: undefined, bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };
+  return { ...item, raw: undefined, ...(item.curled ? { curled: item.curled.map(q => q.map(i => (i >= n ? i + 1 : i))) } : {}), bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };
 };
 
 // --- parts that stretch ------------------------------------------------------------------------------

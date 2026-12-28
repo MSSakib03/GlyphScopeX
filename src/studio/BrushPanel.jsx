@@ -131,7 +131,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
     </div></Panel>
     {stroke && onNibs && <Panel id="tool-graph" title="Width along the stroke"><WidthGraph key={stroke.id} item={stroke} onChange={onNibs} /></Panel>}
     <Panel id="tool-ends" title="Ends and side" summary={t(endName(endOf(brush, 'exit')))} defaultOpen={false}><EndsAndSide bare brush={brush} onChange={onChange} /></Panel>
-    <Panel id="tool-moves" title="Pressure, pace, texture" defaultOpen={false}><BrushAdvanced flat brush={brush} onChange={onChange} /></Panel>
+    <Panel id="tool-moves" title="Pressure, pace, texture" defaultOpen={false}><BrushAdvanced flat brush={brush} onChange={onChange} size={size} upm={upm} /></Panel>
   </>;
   return (
     <Columns sheet={sheet} end={end} left={<>
@@ -148,7 +148,7 @@ const NibSettings = ({ brush, onChange, size, onSize, upm, sheet, end, stroke = 
       {stroke && onNibs && <WidthGraph key={stroke.id} item={stroke} onChange={onNibs} />}
       {flat && <Ways label={t('How the pen is held')} value={way} options={PEN_WAYS} onChange={v => onChange(withPenWay(brush, v))} />}
       {says && <><p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t(says)}</p><PenTrial /></>}
-      <BrushAdvanced brush={brush} onChange={onChange} /></>} />
+      <BrushAdvanced brush={brush} onChange={onChange} size={size} upm={upm} /></>} />
   );
 };
 

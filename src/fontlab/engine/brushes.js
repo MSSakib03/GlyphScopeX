@@ -111,6 +111,9 @@ export const feltPress = (p, f = penFeel()) => (!f || !(f.hi > f.lo) ? p : Math.
 export const deadPress = (pts) => { const p = pts.map(q => q.p).filter(v => v != null); return p.length >= 12 && p.length === pts.length && Math.max(...p) - Math.min(...p) < 0.004; };
 /** The places of a hand without what its pen said of pressure. */
 export const pressless = (pts) => pts.map((q) => { const o = { ...q }; delete o.p; return o; });
+// a pen that knows how its barrel is turned: most say 0 all the time, so the first other value tells it from them
+let barrel = false;
+export const forgetBarrel = () => { barrel = false; };
 /** What a pointer event says about the hand: pressure and lean of a stylus, and the time. A mouse and most fingers say nothing of pressure. */
 export const handOf = (e) => {
   const out = { t: e.timeStamp || 0 };
@@ -120,6 +123,9 @@ export const handOf = (e) => {
     const lean = (Math.atan2(-Math.tan((e.tiltY * Math.PI) / 180), Math.tan((e.tiltX * Math.PI) / 180)) * 180) / Math.PI;
     out.turn = lean + 90;
   }
+  if (e.pointerType === 'pen' && e.twist) barrel = true;
+  // turned in the fingers, the flat tip turns with the barrel: that is what such a pen is for, and it goes before the lean (45°: a broad pen as it is usually held)
+  if (barrel && e.pointerType === 'pen' && e.twist !== undefined) { out.twist = e.twist; out.turn = ((45 - e.twist + 540) % 360) - 180; }
   return out;
 };
 

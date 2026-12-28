@@ -56,7 +56,7 @@ export const partsOf = (item, spans, { cut = null, line = nibLine(item) } = {}) 
   const total = sums(line).at(-1); const ring = isRing(line);
   const cutAt = (v) => (typeof cut === 'function' ? cut(v) : cut);
   const one = (pts, from, to, atStart, atEnd, a = from, z = to) => {
-    const { raw: _raw, bends: _bends, at: _at, steady: _steady, nibs: _nibs, ...same } = item; const nibs = nibsIn(item.nibs, from / total, to / total);
+    const { raw: _raw, bends: _bends, curled: _curled, at: _at, steady: _steady, nibs: _nibs, ...same } = item; const nibs = nibsIn(item.nibs, from / total, to / total);
     return { ...same, id: newId(), line: packLine(pts, 0.4), brush: partedBrush(item.brush, atStart, atEnd, atStart ? cutAt(a) : null, atEnd ? cutAt(z) : null), ...(nibs ? { nibs } : {}) };
   };
   const list = spans.filter(([a, b]) => b > a); const first = list[0]; const last = list[list.length - 1];
@@ -171,7 +171,7 @@ export const goOn = (item, end, pts, { steadyBy = 0 } = {}) => {
   const old = nibLine(item); const more = steadyBy && pts.length > 2 ? withHandOf(steady(pts, steadyBy), pts) : pts; const l1 = sums(old).at(-1); const l2 = sums(more).at(-1); const all = l1 + l2 || 1;
   const t0 = (end === 'end' ? old : more).at(-1).t || 0; const later = (l) => { const from = l[0].t || 0; return l.map(p => ({ ...p, t: t0 + 16 + (p.t || 0) - from })); };
   const line = end === 'end' ? [...old, ...later(more.slice(1))] : [...[...more].reverse().map((p, i, l) => ({ ...p, t: (l[0].t || 0) - (p.t || 0) })), ...old.slice(1)];
-  const { raw: _raw, bends: _bends, steady: _steady, nibs, ...same } = item; const [from, to] = end === 'end' ? [0, l1 / all] : [l2 / all, 1];
+  const { raw: _raw, bends: _bends, curled: _curled, steady: _steady, nibs, ...same } = item; const [from, to] = end === 'end' ? [0, l1 / all] : [l2 / all, 1];
   const kept = cleanNibs(nibs).map(o => ({ ...o, at: from + o.at * (to - from) }));
   return { ...same, line: packLine(line, 0.4), ...(kept.length ? { nibs: kept } : {}) };
 };
@@ -202,7 +202,7 @@ export const drawnAgain = (item, pts, { reach = 0, steadyBy = 0, tolerance = 1.5
   const turned = dist(line[0], ends[1]) + dist(line[line.length - 1], ends[0]) < dist(line[0], ends[0]) + dist(line[line.length - 1], ends[1]); const [a, z] = turned ? [ends[1], ends[0]] : ends;
   if (dist(line[0], a) <= reach) line = [{ ...line[0], x: a.x, y: a.y }, ...line.slice(1)];
   if (line.length > 1 && dist(line[line.length - 1], z) <= reach) line = [...line.slice(0, -1), { ...line[line.length - 1], x: z.x, y: z.y }];
-  const { raw: _raw, bends: _bends, steady: _steady, nibs: _nibs, at: _at, ...same } = item;
+  const { raw: _raw, bends: _bends, curled: _curled, steady: _steady, nibs: _nibs, at: _at, ...same } = item;
   return { ...same, line: packLine(line, 0.4), ...(steadyBy ? { steady: Math.round(steadyBy * 10) / 10 } : {}), tol: Math.round(tolerance * 10) / 10 };
 };
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { liveStore, perFrame, sameFlat, useLive, useSteady } from '../src/studio/liveStore.js';
+import { liveStore, perFrame, sameFlat, useLive, useSteady, slowly } from '../src/studio/liveStore.js';
 import { CALM_MS, afterGesture, gestureBegan, gestureBusy, gestureEnded, gesturePulse, resetGestures } from '../src/fontlab/gesture.js';
 
 describe('a store beside React', () => {
@@ -146,5 +146,15 @@ describe('work that waits for the hand', () => {
     const fn = vi.fn(); afterGesture(fn);
     vi.advanceTimersByTime(CALM_MS / 2); gesturePulse(); vi.advanceTimersByTime(CALM_MS - 10); expect(fn).not.toHaveBeenCalled();
     vi.advanceTimersByTime(20); expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a store told of slowly', () => {
+  it('tells at once, then at most once in its time, and the last value always arrives', () => {
+    let clock = 0; let due = null; const store = liveStore({ x: 0 }); const seen = [];
+    const slow = slowly(store, 100, { now: () => clock, later: (fn, wait) => { due = { fn, at: clock + wait }; return 1; }, sooner: () => { due = null; } });
+    const off = slow.subscribe(() => seen.push(slow.get().x)); const run = (to) => { clock = to; if (due && due.at <= clock) { const go = due.fn; due = null; go(); } };
+    store.set({ x: 1 }); run(0); for (let i = 2; i < 12; i++) { store.set({ x: i }); run(i * 8); } expect(seen).toEqual([1]);
+    run(100); expect(seen).toEqual([1, 11]); store.set({ x: 20 }); off(); expect(due).toBe(null);
   });
 });

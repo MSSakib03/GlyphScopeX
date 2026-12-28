@@ -3,7 +3,7 @@
 // it is drawn again, not the editor around it. With it: work done once for each frame of the
 // screen, and functions that stay the same from one drawing to the next.
 
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 /** Whether two plain objects hold the same values (one level deep). `but`: a key whose value may differ. */
 export const sameFlat = (a, b, but = null) => {
@@ -31,6 +31,26 @@ export const liveStore = (first = null, same = (a, b) => sameFlat(a, b)) => {
 const nothing = () => null;
 /** The value of a store, kept up to date. `wanted` false: null, and what asks is not drawn again when the value changes. */
 export const useLive = (store, wanted = true) => useSyncExternalStore(store.subscribe, wanted ? store.get : nothing, wanted ? store.get : nothing);
+
+/**
+ * A store told of at most once in `ms`: for numbers that are only read, which nobody can at sixty a second.
+ * The last value always arrives.
+ */
+export const slowly = (store, ms = 100, { now = () => performance.now(), later = (fn, wait) => setTimeout(fn, wait), sooner = (id) => clearTimeout(id) } = {}) => {
+  let value = store.get();
+  return {
+    get: () => value,
+    subscribe: (tell) => {
+      let timer = null; let told = -Infinity;
+      const show = () => { timer = null; told = now(); value = store.get(); tell(); };
+      if (value !== store.get()) show();
+      const off = store.subscribe(() => { if (timer === null) timer = later(show, Math.max(0, told + ms - now())); });
+      return () => { off(); if (timer !== null) sooner(timer); };
+    },
+  };
+};
+/** The value of a store, brought up to date at most once in `ms`. */
+export const useLiveSlow = (store, ms = 100) => useLive(useMemo(() => slowly(store, ms), [store, ms]));
 
 const win = typeof window !== 'undefined' ? window : null;
 /**
