@@ -1,8 +1,8 @@
-import { drawingOnPhone, whenQuiet } from './toastPlace';
+import { inStudio, whenQuiet } from './toastPlace';
 import toast from 'react-hot-toast';
 
 /** The app now opens without a connection (said once, when it is first kept). */
-export const offlineReady = () => whenQuiet(() => toast.success('GlyphScopeX now works offline on this device too.', { id: 'offline-ready', duration: 5000 }), 1500, drawingOnPhone);
+export const offlineReady = () => whenQuiet(() => toast.success('GlyphScopeX now works offline on this device too.', { id: 'offline-ready', duration: 5000 }), 1500, inStudio);
 
 /** A new version is ready: offer to switch to it. */
 export const offerUpdate = (apply) => whenQuiet(() => toast((t) => (
