@@ -8,6 +8,7 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { setOS2 } from '../fontlab/engine/edits';
 import { sourceOf, setSource } from '../fontlab/engine/source';
+import { isSlanted } from '../fontlab/engine/slantedGuides';
 import { openProject } from '../fontlab/engine/project';
 import { parseCff } from './useProjectDoc';
 import NumberField from './NumberField';
@@ -111,7 +112,7 @@ const NotesPage = ({ project, apply }) => {
 };
 
 // Level guides from the top down, then the upright ones from left to right
-const byPlace = (a, b) => (a.y === undefined) - (b.y === undefined) || (a.y === undefined ? a.x - b.x : b.y - a.y);
+const byPlace = (a, b) => (a.y === undefined) - (b.y === undefined) || (a.y === undefined ? (a.x ?? a.through?.[0] ?? 0) - (b.x ?? b.through?.[0] ?? 0) : b.y - a.y);
 
 // The scripts a font is for and the lines to draw against: they decide the first text, the
 // spacing letters, the shaping tests and the guides in the drawing view.
@@ -154,7 +155,7 @@ const ScriptsPage = ({ project, apply }) => {
         {guides.length > 0 && (
           <ul className="space-y-1">
             {guides.map((gd, i) => (
-              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500 dark:text-gray-400">{gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
+              <li key={i} className="flex items-center gap-2 text-xs"><span className="w-24 truncate text-gray-700 dark:text-gray-200">{gd.label || 'Guide'}</span><span className="tabular-nums text-gray-500 dark:text-gray-400">{isSlanted(gd) ? `${gd.angle}°` : gd.y === undefined ? `x ${gd.x}` : `y ${gd.y}`}</span>
                 <button type="button" aria-pressed={!!gd.locked} title="A locked guide is not taken hold of on the canvas" onClick={() => save({ guides: guides.map((x, k) => (k === i ? { ...x, locked: !x.locked } : x)) }, gd.locked ? 'Unlocked a guide' : 'Locked a guide')} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-brand-700">{gd.locked ? 'Unlock' : 'Lock'}</button>
                 <button type="button" onClick={() => save({ guides: guides.filter((_, k) => k !== i) }, 'Removed a guide')} className="text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button></li>
             ))}

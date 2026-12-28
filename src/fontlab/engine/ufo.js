@@ -18,6 +18,7 @@ import { getName, plainLetters } from './tables/name';
 import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
+import { isSlanted } from './slantedGuides';
 import { projectToFea, parseFea, applyFea, systemsFor } from './fea';
 import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
@@ -115,7 +116,7 @@ export const glyphFileName = (name, taken) => {
 
 const num = (v) => { const r = Math.round(v * 1000) / 1000; return Number.isInteger(r) ? String(r) : String(r); };
 /** Guides as UFO guidelines: upright, level, or through a point at an angle. */
-const guidelinesOf = (guides) => (guides || []).map(({ x, y, angle, name, label }) => {
+const guidelinesOf = (guides) => (guides || []).map(gd => (isSlanted(gd) ? { ...gd, x: gd.through[0], y: gd.through[1] } : gd)).map(({ x, y, angle, name, label }) => {
   const has = [x, y].map(Number.isFinite); const title = name || label || undefined;
   if (has[0] && has[1]) return { x, y, angle: ((angle || 0) % 360 + 360) % 360, name: title };
   return has[0] ? { x, name: title } : has[1] ? { y, name: title } : null;

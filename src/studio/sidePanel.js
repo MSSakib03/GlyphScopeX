@@ -5,8 +5,8 @@ import { Layers, SlidersHorizontal, Scaling, History, PenTool } from 'lucide-rea
 
 export const SIDE_TABS = [
   { id: 'tool', name: 'Tool', icon: SlidersHorizontal, about: 'Everything the tool in hand can be told' },
-  { id: 'layers', name: 'Layers', icon: Layers, about: 'Masters, layers and the shapes in them' },
-  { id: 'glyph', name: 'Glyph', icon: PenTool, about: 'Sides, flag, name; anchors, guides, writing guides, colour' },
+  { id: 'layers', name: 'Layers', icon: Layers, about: 'Masters, layers and the shapes in them; the layers of a colour letter' },
+  { id: 'glyph', name: 'Glyph', icon: PenTool, about: 'Sides, flag, name; anchors, guides, writing guides' },
   { id: 'edit', name: 'Edit', icon: Scaling, about: 'Selected points, move, scale, rotate; stroke ends, stretching parts, parts library' },
   { id: 'history', name: 'History', icon: History, about: 'Kept versions of the letter, and every step to go back to' },
 ];

@@ -13,7 +13,7 @@ import { CORNERS, findCorners, findCrotches } from '../fontlab/engine/corners';
 import { addPiece, changePieces, livePieces, partPiece, pieceNow, removePiece, setEnds } from '../fontlab/engine/live';
 import { commonStems } from '../fontlab/engine/stems';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
-import { guidesOf } from '../fontlab/engine/writingGuides';
+import { ALIF_DOTS, guidesOf } from '../fontlab/engine/writingGuides';
 import { cornerMarks, resizeCorner } from '../fontlab/engine/cornerMarks';
 import { Panel, IconBtn } from './ui';
 import NumberField from './NumberField';
@@ -146,15 +146,20 @@ export const StretchPanel = ({ project, apply, current }) => {
   );
 };
 
-export const WritingGuidesPanel = ({ guides, onGuides, upm = 1000 }) => {
+export const WritingGuidesPanel = ({ guides, onGuides, upm = 1000, italic = 0, arabic = false }) => {
   // only what was chosen is kept: the usual nib goes by each font's size
-  const t = useT(); const v = guidesOf(guides, upm); const set = (patch) => onGuides({ ...(guides || {}), ...patch });
+  const t = useT(); const v = guidesOf(guides, upm, italic); const set = (patch) => onGuides({ ...(guides || {}), ...patch });
   const tick = (k, label) => <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300"><input type="checkbox" checked={!!v[k]} disabled={!v.on} onChange={e => set({ [k]: e.target.checked })} className="accent-brand-600" />{t(label)}</label>;
   return (
     <Panel id="writing" title="Writing guides" summary={v.on ? `${v.angle}°` : ''} defaultOpen={!!v.on}>
       <label className="flex items-center gap-1.5 text-[11px] font-medium text-gray-800 dark:text-gray-100"><input type="checkbox" checked={!!v.on} onChange={e => set({ on: e.target.checked })} className="accent-brand-600" />{t('Show them behind the letter')}</label>
       {v.on && <><div className="grid grid-cols-2 gap-1.5 my-2"><NumberField label={t('Pen angle °')} value={v.angle} min={-90} max={90} onChange={angle => set({ angle })} /><NumberField label={t('Nib width')} value={v.nib} min={Math.max(1, Math.round(upm * 0.01))} max={Math.round(upm * 0.4)} onChange={nib => set({ nib })} /><NumberField label={t('Nibs above the line')} value={v.up} min={0} max={20} onChange={up => set({ up })} /><NumberField label={t('Nibs below')} value={v.down} min={0} max={20} onChange={down => set({ down })} /></div>
-        <div className="space-y-1">{tick('angles', 'Lines at the pen’s angle')}{tick('ladder', 'Heights in nib widths')}{tick('dots', 'Dots of the pen (nuqta)')}{tick('order', 'Order of the strokes')}</div></>}
+        <div className="space-y-1">{tick('angles', 'Lines at the pen’s angle')}{tick('ladder', 'Heights in nib widths')}{tick('dots', 'Dots of the pen (nuqta)')}{tick('order', 'Order of the strokes')}{tick('slants', 'Lines at the letter’s slant')}</div>
+        {v.slants && <div className="grid grid-cols-2 gap-1.5 mt-2" data-slants><NumberField label={t('Slant °, right of upright')} value={v.slant} round={false} min={-60} max={60} onChange={slant => set({ slant })} /><NumberField label={t('Between the lines')} value={v.gap} min={10} max={upm} onChange={gap => set({ gap })} /></div>}
+        {v.dots && <div className="mt-2" data-dots>
+          <NumberField label={t('Dots side by side')} value={v.across} min={1} max={12} onChange={across => set({ across })} />
+          {arabic && <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={t('Height of the alif, in dots')}><span className="w-full text-[11px] text-gray-500 dark:text-gray-400">{t('Height of the alif, in dots')}</span>{ALIF_DOTS.map(([name, n]) => <button key={name} type="button" onClick={() => set({ up: n })} className="h-6 [@media(pointer:coarse)]:h-9 px-2 rounded-md border border-gray-200 dark:border-gray-700 text-[11px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">{t(name)} {n}</button>)}</div>}
+        </div>}</>}
     </Panel>
   );
 };

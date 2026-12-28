@@ -4,6 +4,7 @@
 import { ask } from './ask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal, ListChecks } from 'lucide-react';
+import { useGridPinch } from './gridPinch';
 import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
@@ -200,7 +201,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // ---------------------------------------------------------------------------
   // Virtual grid: only the rows in view are drawn
   // ---------------------------------------------------------------------------
-  const scrollRef = useRef(null);
+  const scrollRef = useRef(null); useGridPinch(scrollRef, cell, v => set({ cell: v }), onOpen, view === 'grid');
   const scrollKey = `${project.id || project.glyphs.length}|${group}|${tab.query || ''}|${view}`;
   const [box, setBox] = useState({ w: 800, h: 600, top: 0 });
   useEffect(() => {

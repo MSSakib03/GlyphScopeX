@@ -41,15 +41,15 @@ export const TensionLines = ({ lines, X, Y, touch = false }) => lines.map(l => (
 export const WeakSpots = ({ spots, X, Y, size, top = 4, onMend }) => {
   const t = useT(); const used = [];
   return spots.map((q) => {
-    const w = 170; const x = Math.max(4, Math.min(size.w - w, X(q.at.x) + 12)); let y = Math.max(top, Math.min(size.h - 44, Y(q.at.y) - 14));
+    const w = q.vars ? 250 : 170; const x = Math.max(4, Math.min(size.w - w, X(q.at.x) + 12)); let y = Math.max(top, Math.min(size.h - 44, Y(q.at.y) - 14));
     while (used.some(u => Math.abs(u.y - y) < 34 && Math.abs(u.x - x) < w)) y += 34; // one beside another, never over it
     used.push({ x, y });
     return (
       <React.Fragment key={`${q.ci}:${q.i}:${q.kind}`}>
         <span aria-hidden="true" className="absolute z-10 w-3 h-3 -ml-1.5 -mt-1.5 rounded-full border-2 border-red-600 dark:border-red-400 pointer-events-none" style={{ left: X(q.at.x), top: Y(q.at.y) }} />
-        <button type="button" data-weak-spot={q.kind} onPointerDown={(e) => e.stopPropagation()} onClick={() => onMend(q)} title={t('{what}: mend it', { what: t(q.label) })}
+        <button type="button" data-weak-spot={q.kind} onPointerDown={(e) => e.stopPropagation()} onClick={() => onMend(q)} title={t('{what}: mend it', { what: t(q.label, q.vars) })}
           className={cn('absolute z-10 h-7 [@media(pointer:coarse)]:h-10 px-2 flex items-center gap-1.5 rounded-md border border-red-300 dark:border-red-800 bg-white/95 dark:bg-gray-900/95 shadow-sm text-[11px] whitespace-nowrap text-gray-800 dark:text-gray-100 hover:bg-red-50 dark:hover:bg-gray-800')} style={{ left: x, top: y }}>
-          {t(q.label)}<span className="flex items-center gap-1 font-semibold text-brand-700 dark:text-brand-300"><Wrench size={11} />{t('Mend')}</span>
+          {t(q.label, q.vars)}<span className="flex items-center gap-1 font-semibold text-brand-700 dark:text-brand-300"><Wrench size={11} />{t('Mend')}</span>
         </button>
       </React.Fragment>
     );

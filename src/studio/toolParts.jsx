@@ -44,7 +44,7 @@ export const toolMore = ({ tool, tab, set, t, more, narrow = false, sheet = fals
   };
   if (tool === 'stem') return {
     row: null,
-    groups: [['tool-stem', 'When the thickness changes', <Choice label="Which side stays" value={tab.stemFrom || 'centre'} options={STEM_FROM} onChange={(v) => set({ stemFrom: v })} wraps />],
+    groups: [['tool-stem', 'When the thickness changes', <Pick t={t} label="Which side stays" value={tab.stemFrom || 'centre'} options={STEM_FROM} onChange={(v) => set({ stemFrom: v })} narrow={tight} wraps />],
       ['tool-stems', 'The other stems of the letter', <><Btn data-even-stems onClick={more.onEvenStems} disabled={!more.stem}>{t('Make them as thick as this one')}</Btn><Note>{t(more.stem ? 'Those that run the same way and are up to a third thicker or thinner.' : 'Click a stroke first.')}</Note></>]],
   };
   return null;
