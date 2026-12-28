@@ -2191,7 +2191,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const last = knots[knots.length - 1]; const at = e.shiftKey && last ? at45(last, { x: L.gx, y: L.gy }) : snapPoint(L.gx, L.gy);
     const res = easyAdd(cs, on, at, (penMode === 'lines') !== !!e.altKey); const mine = knotsOf(res.contours[on.ci], res.pen)[knots.length];
     setDraft(res.contours); setPen(res.pen); setPointSel(new Set()); lastKnot.current = { i: knots.length, fresh: true, t: e.timeStamp, touch: L.touch };
-    drag.current = { kind: 'knot', start: L, pen: res.pen, base: res.contours, i: knots.length, move: mine, fresh: true };
+    drag.current = { kind: 'knot', start: L, pen: res.pen, base: res.contours, i: knots.length, move: e.shiftKey ? mine : { ...mine, x: L.gx, y: L.gy }, fresh: true }; // (dragged on, a new point follows the pointer, not the line that caught the click)
   };
   /** The point in hand of an Easy shape made a corner or smooth (`i`: another one). */
   const easyCorner = (corner, i = null) => {
