@@ -13,6 +13,7 @@ import { CLUSTER_SEEDS, SCRIPT_BY_ID } from '../src/fontlab/engine/scripts.js';
 import { targetSet } from '../src/studio/glyphSets.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
+import { ghostText } from '../src/studio/ghost.js';
 
 const box = (x0, y0, x1, y1) => [[{ x: x0, y: y0, on: true }, { x: x0, y: y1, on: true }, { x: x1, y: y1, on: true }, { x: x1, y: y0, on: true }]];
 const BELOW = /[\u0E38-\u0E3A\u102F\u1030\u103D\u103E\u17BB-\u17BD\u0F74\u0650]/;
@@ -54,6 +55,11 @@ describe('new fonts of other scripts', () => {
   });
   it('Myanmar: the tall vowel after a sign below', async () => {
     const p = await make('my', 'Mymr'); expect(names(p, 'မှု')).toBe('1019 103E 102F.tall'); expect(names(p, 'မှို')).toContain('102F.tall'); expect(names(p, 'ပြု')).toBe('103C 1015 102F.tall'); expect(names(p, 'ဝတ္ထု')).toContain('102F.tall'); expect(names(p, 'ကု')).toBe('1000 102F');
+  });
+  it('Myanmar: န gives up its tail over a letter below, and only there; the mark above stays over it', async () => {
+    const p = await make('my', 'Mymr'); expect(names(p, 'န္တ')).toBe('1014.short 1010.below'); expect(names(p, 'အန္တရာယ်')).toContain('1014.short 1010.below'); expect(names(p, 'နတ')).toBe('1014 1010'); expect(names(p, 'န္ဒု')).toMatch(/^1014\.short 1012\.below 102F\.tall$/); expect(names(p, 'တ္န')).toBe('1010 1014.below');
+    const over = (t) => { const l = shaped(p, t); const m = l.find(q => q.name === 'uni102D'); return [m.x - l[0].x, m.y]; }; expect(over('န္တိ')).toEqual(over('နိ'));
+    expect(formsWaiting(p).some(f => f.suffix === 'short' && f.cp === 0x1014)).toBe(true); expect(ghostText(p, p.glyphs.find(g => g.name === 'uni1014.short'))).toBe('န္တ'); expect(makeClusterForms(p, 'Mymr', { essential: true }).added).toBe(0);
   });
   it('Bangla: every everyday conjunct joins', async () => {
     const drawn = await make('bn', 'Beng'); expect(broken(drawn, clusterList(drawn, 'Beng'))).toEqual([]); expect(formsWaiting(drawn)).toEqual([]);
