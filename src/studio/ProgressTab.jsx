@@ -18,6 +18,7 @@ import { scriptName } from '../fontlab/engine/scripts';
 import { useT } from '../fontlab/i18n';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
+import Stand from './Stand';
 import { nextToDraw, groupTitle, laterNote, unitWord } from './drawingOrder';
 import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
@@ -61,7 +62,7 @@ const Groups = ({ project, groups, onGo, apply }) => {
                   <div className="flex flex-wrap gap-1.5">
                     {q.glyphs.map(x => (
                       <button key={x.gid} type="button" onClick={() => onGo('text', x.gid)} title={project.glyphs[x.gid].name} className={cn('w-14 h-14 p-1 rounded-lg border flex items-center justify-center', x.drawn ? 'border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white hover:border-brand-400' : 'border-dashed border-gray-300 dark:border-gray-700 text-gray-300 dark:text-gray-600 hover:border-brand-400 hover:text-brand-500')}>
-                        {x.drawn ? <GlyphThumb project={project} gid={x.gid} frame={frame} className="w-full h-full" /> : <span className="text-2xl leading-none">{/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch}</span>}
+                        {x.drawn ? <GlyphThumb project={project} gid={x.gid} frame={frame} className="w-full h-full" /> : <span className="text-2xl leading-none"><Stand>{/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch}</Stand></span>}
                       </button>
                     ))}
                   </div>
