@@ -22,7 +22,9 @@ const DRAWN_FORMAT = new Set([0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6DD, 0
 /** Invisible format characters (joiners, direction marks): no drawing and no width. */
 export const isFormat = (cp) => /\p{Cf}/u.test(String.fromCodePoint(cp)) && !DRAWN_FORMAT.has(cp);
 /** Characters that draw nothing: spaces, controls, joiners, variation selectors, the grapheme joiner, Hangul fillers, blank braille. */
-export const isBlank = (cp) => isFormat(cp) || /[\p{Z}\p{Cc}\p{Variation_Selector}\u034F\u115F\u1160\u3164\uFFA0\u2800]/u.test(String.fromCodePoint(cp));
+const blanks = new Map(); // (asked of every glyph again and again)
+export const isBlank = (cp) => { let is = blanks.get(cp); if (is === undefined) { is = findBlank(cp); blanks.set(cp, is); } return is; };
+const findBlank = (cp) => isFormat(cp) || /[\p{Z}\p{Cc}\p{Variation_Selector}\u034F\u115F\u1160\u3164\uFFA0\u2800]/u.test(String.fromCodePoint(cp));
 const WEIGHTS = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, book: 400, regular: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900 };
 const plainStyle = (s) => s.toLowerCase().replace(/[\s_-]+/g, '');
 const weightOf = (style) => WEIGHTS[plainStyle(style).replace(/italic|oblique/, '')] || 400;

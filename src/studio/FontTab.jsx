@@ -2,7 +2,7 @@
 // counts, a search box with filter words, and the glyphs the font still lacks shown as grey ghosts.
 
 import { ask } from './ask';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeft, LayoutGrid, List, Plus, X, Puzzle, SlidersHorizontal, ListChecks } from 'lucide-react';
 import { useGridPinch } from './gridPinch';
 import { cn, plural } from '../utils/utils';
@@ -97,7 +97,7 @@ const scrolled = new Map();
 const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
   const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
-  const q = tab.query || '';
+  const typed = tab.query || ''; const q = useDeferredValue(typed); // the letter typed shows first, then what it finds
   const group = tab.group || 'all';
   const cell = tab.cell || 72;
   const caption = tab.caption || 'char';
@@ -272,7 +272,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   // a typed character jumps to its glyph, wherever on the page the focus is: before the tools, which are letters too
   const jump = useRef(null);
   const jumpTo = useRef(null); // a glyph to show once all are listed
-  useEffect(() => { const gid = jumpTo.current; if (gid === null) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const gid = jumpTo.current; if (gid === null || q !== typed) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     jump.current = (e) => {
       if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
@@ -340,10 +340,10 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
+            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
               className={cn(fieldCls, 'pl-7 pr-7')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
-            {q && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
+            {typed && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
           <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
