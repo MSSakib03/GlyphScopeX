@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { cn } from '../utils/utils';
 import { readNumber } from '../editor/numberMath';
 import { fieldCls, labelCls } from '../fontlab/labUtils';
+import { still } from './still';
 
 /**
  * A number field for font units, as in FontLab: type arithmetic (300*1.2, +=20, 120%), drag the
@@ -98,4 +99,4 @@ const NumberField = ({ label, value, onChange, step = 1, min = -Infinity, max = 
   );
 };
 
-export default NumberField;
+export default still(NumberField); // (drawn again only when its number or its words change)

@@ -5,12 +5,13 @@ import React from 'react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { atWidth, toWidth, widthRange } from './sliderScale';
+import { still } from './still';
 
 /**
  * @param {{ label: string, value: number, min?: number, max?: number, step?: number, onChange: Function, says?: string, spoken?: string, fat?: boolean, title?: string, wide?: string }} o
  *   `says`: what is written for the value (a word, a number); `spoken`: the same for a screen reader
  */
-const BarSlider = ({ label, value, min = 0, max = 100, step = 1, onChange, onEnd, says = String(value), spoken = says, fat = false, long = false, name = label, title, wide = 'w-24', ...rest }) => {
+const Bar = ({ label, value, min = 0, max = 100, step = 1, onChange, onEnd, says = String(value), spoken = says, fat = false, long = false, name = label, title, wide = 'w-24', ...rest }) => {
   const input = <input type="range" min={min} max={max} step={step} value={Math.max(min, Math.min(max, value))} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={onEnd} onKeyUp={onEnd} onBlur={onEnd} aria-label={name} aria-valuetext={spoken} {...rest}
     className={fat ? 'absolute inset-0 w-full h-full m-0 opacity-0 cursor-ew-resize touch-none' : cn(wide, 'shrink-0 accent-brand-600')} />;
   if (!fat) return <label className="flex items-center gap-1.5 shrink-0 text-[11px] text-gray-600 dark:text-gray-300" title={title}>{label && <span>{label}</span>}{input}{says && <span className="min-w-[2.6rem] text-gray-500 dark:text-gray-400 tabular-nums">{says}</span>}</label>;
@@ -22,6 +23,8 @@ const BarSlider = ({ label, value, min = 0, max = 100, step = 1, onChange, onEnd
     </span>
   );
 };
+
+const BarSlider = still(Bar);
 
 /** How wide the brush or the eraser is: the slider goes from the least to the most the field takes, finely where it is thin. */
 export const WidthSlider = ({ value, upm, least = 2, onChange, fat = false, name, title, wide = undefined }) => {
