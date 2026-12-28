@@ -17,6 +17,7 @@ import { MARKS, ensureMark, layoutBuilt, recipeOf, splitLetter, touching } from 
 import { IGNORE_MARKS, addNamed, joiningType } from './joining';
 import { changePieces, strokesOf } from './live';
 import { inkSpans } from './stems';
+import { spreadDots } from './dotsApart';
 import { scriptOf } from './scripts';
 import { forFont } from './layerOps';
 import { handsOf } from './fontTypes';
@@ -232,12 +233,36 @@ const withNear = (p) => {
 
 // Dots -----------------------------------------------------------------------------------------------
 
+// Letters that have no dots: a loose stroke in them (the arm of ک, the upright of ط) is part of the letter.
+const PLAIN = new Set([0x066E, 0x06BA, 0x0649, 0x062D, 0x062F, 0x0631, 0x0633, 0x0635, 0x0637, 0x0639, 0x06A1, 0x066F, 0x0643, 0x06A9, 0x06AA, 0x06AF, 0x0627, 0x0644, 0x0645, 0x0648, 0x0647, 0x06C1, 0x06BE, 0x06D2, 0x06D5]);
+/** The marks of a letter in a form, by its recipe: null when it has none; {} when that is not known here. */
+const marksOf = (cp, form) => { if (PLAIN.has(cp)) return null; const how = recipeOf(cp); if (!how) return {}; const m = (form === 'init' || form === 'medi') && how.narrow ? how.narrow : how; return !m.mark && !how.markCp ? null : m.mark === 'bar' ? null : { at: how.also ? null : m.at, shape: how.shape }; };
+const byName = new WeakMap(); const namesOf = (p) => { if (!byName.has(p.glyphs)) byName.set(p.glyphs, index(p)); return byName.get(p.glyphs); };
+/** The marks of a glyph: those of its letter, or of any letter in one that is written as several. */
+const marksIn = (p, g) => {
+  const n = nearName(g.name.replace(TWIN, '')); const cps = n ? n.root.split('_').map(x => cpOf(p, namesOf(p), x)) : g.unicodes.slice(0, 1); if (!cps.length || cps.includes(undefined)) return {};
+  if (cps.length > 1) return cps.some(cp => marksOf(cp, n.form)) ? {} : null; return marksOf(cps[0], n?.form);
+};
+/** The letter and its dots, each a list of contours: which loose pieces are dots its recipe says, not how big they are. */
+const cutDots = (contours, marks) => {
+  if (!marks) return { shape: contours, marks: [] }; const parts = touching(contours.filter(c => c.length > 2)).map((cs) => { const b = exactBounds(cs); return { cs, b, mid: (b.yMin + b.yMax) / 2, high: b.yMax - b.yMin, area: Math.abs(cs.reduce((s, c) => s + signedArea(c), 0)) }; }); if (parts.length < 2) return { shape: contours, marks: [] };
+  const most = Math.max(...parts.map(q => q.area)); const up = marks.at === 'above' ? 1 : marks.at === 'below' ? -1 : 0; const edge = (q) => (up > 0 ? q.b.yMax : q.b.yMin);
+  const main = up ? parts.filter(q => q.area >= most * 0.1).reduce((a, q) => (!a || (q.mid - a.mid) * up < 0 ? q : a), null) : parts.find(q => q.area === most); const own = new Set([main]); const loose = () => parts.filter(q => !own.has(q));
+  if (marks.shape === 'kaf' || marks.shape === 'gaf') { // the arm begins at the top of the upright, a second one lies along the first
+    const top = main.cs.flat().reduce((a, q) => (q.y > a.y ? q : a)); let from = [top]; const reach = (main.b.yMax - main.b.yMin) * 0.25;
+    for (let k = 0; k < (marks.shape === 'gaf' ? 2 : 1); k++) { const near = loose().map(q => ({ q, d: Math.min(...q.cs.flat().flatMap(a => from.map(b => Math.hypot(a.x - b.x, a.y - b.y)))) })).filter(x => x.d <= reach).sort((a, b) => a.d - b.d)[0]; if (!near) break; own.add(near.q); from = near.q.cs.flat(); }
+  }
+  if (marks.shape === 'tah') { const tall = loose().sort((a, b) => b.high - a.high)[0]; if (tall && tall.high > main.high * 0.8) own.add(tall); }
+  const dots = loose().filter(q => q.area < (up ? main.area : most) * 0.35 || (up && (q.mid - edge(main)) * up > 0)); return { shape: parts.filter(q => !dots.includes(q)).flatMap(q => q.cs), marks: dots.map(q => q.cs) };
+};
+/** How the parts of a letter put together are shared out: the arm of گ belongs to the letter. */
+const isBar = (p, c) => p.glyphs[c.glyph]?.name === MARKS.bar.name;
 const cache = new WeakMap(); // a glyph → its pieces, for as long as it and its parts are the same
 /** The letter without its dots, and each dot, as lines of points with their boxes. */
 const piecesOf = (p, gid) => {
   const g = p.glyphs[gid]; const parts = (g.components || []).map(c => p.glyphs[c.glyph]); const had = cache.get(g); if (had && had.parts.every((q, i) => q === parts[i])) return had;
   let body; let dots; const moved = (c) => resolveContours(p, c.glyph).map(k => k.map(q => ({ ...q, x: q.x + c.dx, y: q.y + c.dy })));
-  if (g.meta?.built && g.components?.length) { body = moved(g.components[0]); dots = g.components.slice(1).map(moved); } else { const cs = resolveContours(p, gid); const cut = splitLetter(cs); body = cut?.shape || cs; dots = cut?.marks || []; }
+  if (g.meta?.built && g.components?.length) { const bars = g.components.filter((c, i) => !i || isBar(p, c)); body = bars.flatMap(moved); dots = g.components.filter(c => !bars.includes(c)).map(moved); } else { const cut = cutDots(resolveContours(p, gid), marksIn(p, g)); body = cut.shape; dots = cut.marks; }
   const line = (cs) => { const lines = cs.map(asLines); return { lines, box: boundsOfContours(lines) }; }; const b = line(body); const out = { parts, body: b, dots: dots.map(line), above: null, kept: new WeakMap() };
   if (dots.length) { const all = boundsOfContours(dots.flat()); const x = (all.xMin + all.xMax) / 2; const y = (all.yMin + all.yMax) / 2; const ys = lineHits(body, { x: x + 0.13, y: -1e4 }, { x: x + 0.13, y: 1e4 }).map(h => h.y); const mid = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : (b.box.yMin + b.box.yMax) / 2; out.above = y >= mid; out.all = all; }
   cache.set(g, out); return out;
@@ -263,7 +288,7 @@ const dotHeight = (p) => { const i = p.glyphs.findIndex(g => !g.removed && g.nam
  * @returns {{ twins: Map<string, { gid, dx, dy, name }>, cases: object[], left: { a: string, b: string }[] }}  left: pairs no step helps
  */
 const dotMoves = (p) => {
-  const at = index(p); const forms = formsIn(p, at).filter(f => p.glyphs[f.gid].meta?.curs); const white = dotWhite(p); const unit = dotHeight(p) / 2; const twins = new Map(); const left = [];
+  const at = index(p); const forms = formsIn(p, at).filter(f => p.glyphs[f.gid].meta?.curs); const white = dotWhite(p); const unit = dotHeight(p) / 2; const twins = new Map();
   const firsts = forms.filter(f => f.form !== 'fina' && p.glyphs[f.gid].meta.curs.exit); const nexts = forms.filter(f => f.form !== 'init' && p.glyphs[f.gid].meta.curs.entry);
   const drawnNear = new Set(firsts.filter(f => f.group).map(f => `${f.root} ${f.group} ${f.form}`));
   const twin = (gid, x, y) => { const name = twinName(p.glyphs[gid].name, x, y); if (!twins.has(name)) twins.set(name, { gid, dx: r(x * unit), dy: r(y * unit * (piecesOf(p, gid).above ? 1 : -1)), name }); return name; };
@@ -280,33 +305,37 @@ const dotMoves = (p) => {
     return { ...best, short: true, stuck: !best };
   };
   const ahead = new Map(); const behind = new Map(); const put = (map, key, from, to, beside) => { const k = `${key}`; if (!map.has(k)) map.set(k, new Map()); const m = map.get(k); if (!m.has(from)) m.set(from, { to, beside: [] }); m.get(from).beside.push(beside); };
+  const meets = (a, b) => { const group = groupOf(b.cp, b.form === 'fina'); return a.group ? a.group === group : !(group && drawnNear.has(`${a.root} ${group} ${a.form}`)); }; // whether these two ever stand together: a form before a certain letter is taken where it is drawn
+  const stood = { ahead: new Map(), behind: new Map() }; const note = (map, name, beside, m) => { if (!map.has(name)) map.set(name, new Map()); map.get(name).set(beside, { x: m.x, y: m.y }); };
   firsts.forEach((a) => {
     const A = piecesOf(p, a.gid); const { exit } = p.glyphs[a.gid].meta.curs; const nameA = p.glyphs[a.gid].name;
     nexts.forEach((b) => {
-      const group = groupOf(b.cp, b.form === 'fina'); if (a.group ? a.group !== group : group && drawnNear.has(`${a.root} ${group} ${a.form}`)) return; // (these two never meet)
+      if (!meets(a, b)) return;
       const B = piecesOf(p, b.gid); if (!A.dots.length && !B.dots.length) return; const { entry } = p.glyphs[b.gid].meta.curs; const ox = exit[0] - entry[0]; const oy = exit[1] - entry[1]; const nameB = p.glyphs[b.gid].name; let now = A; let nowName = nameA;
-      if (A.dots.length) { const m = freed(A, B, ox, oy); if (m && !m.stuck) { nowName = twin(a.gid, m.x, m.y); put(ahead, `${m.x},${m.y}`, nameA, nowName, nameB); const { dx, dy } = twins.get(nowName); now = { ...A, kept: null, dots: A.dots.map(d => shifted(d, dx, dy)) }; } if (m?.short) left.push({ a: nameA, b: nameB }); }
+      if (A.dots.length) { const m = freed(A, B, ox, oy); if (m && !m.stuck) { nowName = twin(a.gid, m.x, m.y); put(ahead, `${m.x},${m.y}`, nameA, nowName, nameB); note(stood.ahead, nameA, nameB, m); const { dx, dy } = twins.get(nowName); now = { ...A, kept: null, dots: A.dots.map(d => shifted(d, dx, dy)) }; } }
       // then the dots of the next letter against this one (its body, and dots that could not go far enough)
-      if (B.dots.length) { const m = freed(B, now, -ox, -oy); if (m && !m.stuck) put(behind, `${m.x},${m.y}`, nameB, twin(b.gid, m.x, m.y), nowName); if (m?.short && !left.some(q => q.a === nameA && q.b === nameB)) left.push({ a: nameA, b: nameB }); }
+      if (B.dots.length) { const m = freed(B, now, -ox, -oy); if (m && !m.stuck) { put(behind, `${m.x},${m.y}`, nameB, twin(b.gid, m.x, m.y), nowName); note(stood.behind, nameB, nowName, m); } }
     });
   });
+  // what is still too near, or comes too near a letter further on
+  const { cases, left } = spreadDots({ ...stood, meets, white, unit, steps: STEPS, past: PAST, between, shifted, nameOf: (f, x, y) => (x || y ? twin(f.gid, x, y) : f.name), forms: forms.map((f) => { const g = p.glyphs[f.gid]; return { ...f, name: g.name, P: piecesOf(p, f.gid), entry: g.meta.curs.entry, exit: g.meta.curs.exit }; }) });
   // letters that move alike beside the same letters share a case
   const gather = (map, side) => [...map.values()].flatMap((m) => { const by = new Map(); m.forEach(({ to, beside }, from) => { const k = [...new Set(beside)].sort().join(' '); if (!by.has(k)) by.set(k, { from: [], to: [], [side]: k.split(' ') }); const c = by.get(k); c.from.push(from); c.to.push(to); }); return [...by.values()]; });
-  return { twins, ahead: gather(ahead, 'next'), behind: gather(behind, 'before'), left };
+  return { twins, ahead: gather(ahead, 'next'), behind: gather(behind, 'before'), apart: cases, left };
 };
 /** The twin of a form keeps the end of its name: uni067E.init with its dots a step down is uni067E.d0_1.init. */
 const twinName = (name, x, y) => name.replace(/\.(init|medi|fina)$/, `.d${x < 0 ? `m${-x}` : x}_${y}.$1`);
 const TWIN = /\.d(m?\d+_\d+)(?=\.(init|medi|fina)$)/;
 const shifted = (d, dx, dy) => ({ lines: d.lines.map(l => l.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))), box: { xMin: d.box.xMin + dx, xMax: d.box.xMax + dx, yMin: d.box.yMin + dy, yMax: d.box.yMax + dy } });
 const withDots = (p) => {
-  const { twins, ahead, behind } = dotMoves(p); if (!twins.size) return p; const glyphs = p.glyphs.slice();
+  const { twins, ahead, behind, apart } = dotMoves(p); if (!twins.size) return p; const glyphs = p.glyphs.slice();
   twins.forEach(({ gid, dx, dy, name }) => {
     const g = p.glyphs[gid]; const base = { ...g, name, unicodes: [], vars: null, instructions: null, edited: true, meta: { curs: g.meta.curs } };
-    if (g.meta?.built && g.components?.length) { glyphs.push({ ...base, components: g.components.map((c, i) => (i ? { ...c, dx: c.dx + dx, dy: c.dy + dy } : c)) }); return; }
-    const cut = splitLetter(resolveContours(p, gid)); glyphs.push({ ...base, components: [], contours: [...cut.shape, ...cut.marks.flat().map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })))] });
+    if (g.meta?.built && g.components?.length) { glyphs.push({ ...base, components: g.components.map((c, i) => (i && !isBar(p, c) ? { ...c, dx: c.dx + dx, dy: c.dy + dy } : c)) }); return; }
+    const cut = cutDots(resolveContours(p, gid), marksIn(p, g)); glyphs.push({ ...base, components: [], contours: [...cut.shape, ...cut.marks.flat().map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })))] });
   });
   const rule = (cases) => ({ kind: 'near', feature: 'calt', flag: IGNORE_MARKS, input: cases[0].from, output: cases[0].to.join(' '), cases });
-  return { ...p, glyphs, rules: [...(p.rules || []), ...(ahead.length ? [rule(ahead)] : []), ...(behind.length ? [rule(behind)] : [])] };
+  return { ...p, glyphs, rules: [...(p.rules || []), ...(ahead.length ? [rule(ahead)] : []), ...(behind.length ? [rule(behind)] : []), ...(apart.length ? [rule(apart)] : [])] };
 };
 
 /** A pair written as one (لا) that is still its two letters side by side would stand level: until it is drawn, the letters join as any others do. */
@@ -335,14 +364,16 @@ export const nearSubtables = (rule, at) => {
   // letters that take the same step share one substitution
   if (!maps.has(rule)) maps.set(rule, new Map()); const kept = maps.get(rule); const known = (n) => at.has(n);
   return rule.cases.flatMap((c) => {
-    const i = c.from.map((_, k) => k).filter(k => known(c.from[k]) && known(c.to[k])); const beside = (c.next || c.before).filter(known).map(n => at.get(n)); if (!i.length || !beside.length) return [];
+    const i = c.from.map((_, k) => k).filter(k => known(c.from[k]) && known(c.to[k])); const ids = l => l.filter(known).map(n => at.get(n)); const around = c.of ? { before: c.before.map(ids), next: c.next.map(ids) } : { before: c.before ? [ids(c.before)] : [], next: c.next ? [ids(c.next)] : [] }; if (!i.length || [...around.before, ...around.next].some(q => !q.length)) return [];
     const map = new Map(i.map(k => [at.get(c.from[k]), at.get(c.to[k])])); const key = [...map].join(';'); if (!kept.has(key)) kept.set(key, map);
-    return [{ backtrack: c.before ? [beside] : [], input: [[...map.keys()]], lookahead: c.next ? [beside] : [], map: kept.get(key) }];
+    return [{ backtrack: around.before, input: [[...map.keys()]], lookahead: around.next, map: kept.get(key) }];
   });
 };
 
 const written = new WeakMap(); const besides = new WeakMap();
 const asWritten = (p) => { const had = written.get(p.glyphs); if (had?.p === p) return had.q; const q = withNastaliq(forFont(p)); written.set(p.glyphs, { p, q }); return q; };
+/** Which parts of a glyph are its dots or other marks, and which the letter: numbers of pieces and their boxes. */
+export const dotsOf = (p, gid) => { const { body, dots } = piecesOf(p, gid); return { letter: body.box, marks: dots.map(d => d.box) }; };
 /** The project with the glyphs its font shows, to look up what a shaped word is made of. Any font but Nastaliq comes back as it is. */
 export const shownProject = (p) => (isNastaliq(p) ? asWritten(p) : p);
 /** The glyph a font shows that is not in the project (a number past its last glyph): { of: gid of what is drawn for it, contours, advance }. */

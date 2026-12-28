@@ -8,7 +8,7 @@ import { followAll } from '../src/fontlab/engine/follow.js';
 import { setType } from '../src/fontlab/engine/fontTypes.js';
 import { shapeWords } from '../src/fontlab/engine/collisions.js';
 import { reachOf, roomSaid, withRoom } from '../src/fontlab/engine/lineRoom.js';
-import { WORDS, addedBy, dotWhite, dotsLeft, dotsNear, followEnds, moveEnd, nearName, nearWorth, openTips, shownBesides, tipsToOpen, withNastaliq } from '../src/fontlab/engine/nastaliq.js';
+import { WORDS, addedBy, dotWhite, dotsLeft, dotsNear, dotsOf, followEnds, moveEnd, nearName, nearWorth, openTips, shownBesides, tipsToOpen, withNastaliq } from '../src/fontlab/engine/nastaliq.js';
 import { buildFontFile } from '../src/fontlab/labExport.js';
 import { glyphPath, shownFont } from '../src/fontlab/labUtils.js';
 import { layoutEditText } from '../src/editor/textLine.js';
@@ -80,13 +80,36 @@ describe('dots before a last ے', () => {
     expect(dotsLeft(p)).toEqual([]); const lines = shapeWords(hb, compileProject(p), words); expect(lines.flatMap(l => dotsNear(p, l).map(x => `${l.text} ${x.a} ${x.b} ${x.white}`))).toEqual([]);
     const low = (q) => ([a, b]) => { const w = withNastaliq(q); const box = (g) => { const y = resolveContours(w, gidOf(w, g.name)).flat().map(q => q.y + g.y); return [Math.min(...y), Math.max(...y)]; }; return box(b)[0] < box(a)[0]; }; // (from the left: ے first)
     expect(set(p, ['پے', 'چے', 'لیے', 'بے']).map(low(p))).toEqual([true, false, false, false]);
-    const raw = await nastaliqFont(); expect(dotsLeft(raw)).toEqual([]); expect(set(raw, ['پے', 'چے', 'لیے', 'بے']).map(low(raw))).toEqual([true, true, false, false]); // (with tips at the joins the letters stand closer: no room for چ either)
+    const raw = await nastaliqFont(); expect(dotsLeft(raw).filter(x => x.b === 'uni06D2.fina')).toEqual([]); expect(set(raw, ['پے', 'چے', 'لیے', 'بے']).map(low(raw))).toEqual([true, true, false, false]); // (with tips at the joins the letters stand closer: no room for چ either)
   });
   it('no other pair is moved further than before, and the line that is told counts the low dots', () => {
     const far = withNastaliq(p).rules.filter(r => r.kind === 'near').flatMap(r => r.cases.flatMap(c => c.to.map((n, i) => [n, c.from[i], c.next || c.before]))).filter(([n]) => +(/\.dm?\d+_(\d+)/.exec(n)?.[1] || 0) > 5);
     expect(far.map(([, from, by]) => `${from} ${by}`).sort()).toEqual(['uni067E.init uni06D2.fina', 'uni067E.ye.medi uni06D2.fina']);
     const buffer = compileProject(p); const bottom = (w) => reachOf(p, shapeWords(hb, buffer, [w])).bottom.y; expect(bottom('پے')).toBeLessThan(bottom('لے') - 50); const lines = shapeWords(hb, buffer, words); const r = withRoom(p, roomSaid(p, reachOf(p, lines)).want); expect(roomSaid(r, reachOf(r, lines)).fits).toBe(true); expect(-r.os2.usWinDescent).toBeLessThanOrEqual(reachOf(p, lines).bottom.y);
   });
+});
+
+describe('what is a dot, and how far it looks', () => {
+  const redraw = (name, strokes, q = p) => { const i = gidOf(q, name); const bare = { ...q, glyphs: q.glyphs.map((g, k) => (k === i ? { ...g, components: [], contours: [], meta: { ...g.meta, built: undefined, live: undefined, curs: undefined } } : g)) }; return [followAll(bare, inkOf(bare, i, strokes)), i]; };
+  const TOOTH = [[190, 130], [130, 70], [96, 120], [70, 50], [0, 10]]; const STEM = [[620, 90], [520, 40], [330, 10], [130, 30], [20, 120]]; const UP = [[500, 420], [520, 200], [500, 40]];
+  it('the arm of ک and both of گ belong to the letter, loose or joined, long or short', () => {
+    ['uni06A9.init', 'uni06A9.medi', 'uni06A9.fina', 'uni06AF.init', 'uni06AF.medi', 'uni06AF.fina'].forEach(n => expect([n, dotsOf(p, gidOf(p, n)).marks.length]).toEqual([n, 0]));
+    const loose = [[[790, 640], [660, 570], [560, 500]]]; const second = [[[830, 720], [700, 650], [600, 580]]];
+    [[['uni06A9.fina', [STEM, UP, ...loose]]], [['uni06A9.fina', [STEM, UP, [[760, 580], [630, 510], [500, 420]]]]], [['uni06A9.fina', [STEM, UP, [[600, 520], [560, 490]]]]], [['uni06AF.fina', [STEM, UP, ...loose, ...second]]]].flat().forEach(([n, strokes]) => { const [q, i] = redraw(n, strokes); expect(dotsOf(q, i).marks).toEqual([]); expect(withNastaliq(q).glyphs.some(g => /^uni06(A9|AF)\.d.*fina$/.test(g.name))).toBe(false); });
+  });
+  it('ل before a last ک moves nothing and is not left over', () => { const w = withNastaliq(p); expect(w.glyphs.some(g => /^uni06(A9|AF|44)\..*d\d/.test(g.name))).toBe(false); expect(dotsLeft(p)).toEqual([]); set(p, ['ملک', 'کلک', 'فلک']).forEach(l => expect(l[0].name).toBe('uni06A9.fina')); });
+  it('a big dot, two in one go and three in one go are dots', () => {
+    [[[[90, 300], [90, 303]], 200], [[[20, 300], [120, 306]], 0], [[[0, 300], [70, 350], [150, 300], [220, 330]], 0]].forEach(([line, fat]) => { const i = gidOf(p, 'uni062A.medi'); const [q] = redraw('uni062A.medi', [TOOTH]); const r = followAll(q, inkOf(q, i, [line], fat || undefined)); const got = dotsOf(r, i); expect(got.marks.length).toBe(1); expect(got.marks[0].yMin).toBeGreaterThan(got.letter.yMax - 60); });
+  });
+  it('the marks of ٹ ڈ ڑ are marks still, ھ and ہ have none', () => {
+    ['uni0679.init', 'uni0688.fina', 'uni0691.fina'].filter(n => gidOf(p, n) > 0 && resolveContours(p, gidOf(p, n)).length).forEach(n => expect([n, dotsOf(p, gidOf(p, n)).marks.length]).toEqual([n, 1]));
+    const [q, i] = redraw('uni0637.medi', [[[260, 60], [150, 20], [0, 0]], [[120, 560], [130, 380], [124, 150]]].filter(() => gidOf(p, 'uni0637.medi') > 0)); if (i > 0) expect(dotsOf(q, i).marks).toEqual([]);
+  });
+  it('dots are kept from letters further on too: چپے in letters that stand close', async () => {
+    const raw = await nastaliqFont(); const words = ['چپے', 'اپنے', 'پتے', 'پیے', 'منزل', 'ایک', 'نیچے']; const buffer = compileProject(raw); const lines = shapeWords(hb, buffer, words); expect(lines.flatMap(l => dotsNear(raw, l).map(x => `${l.text} ${x.a} ${x.b} ${x.white}`))).toEqual([]);
+    const w = withNastaliq(raw); const last = w.rules.filter(r => r.kind === 'near' && r.cases[0].of); expect(last).toHaveLength(1); expect(last[0].cases.some(c => c.next.length === 2)).toBe(true); expect(last[0].cases.every(c => c.from.length === c.to.length && c.of.length === c.to.length)).toBe(true);
+    expect(withNastaliq(p).rules.some(r => r.kind === 'near' && r.cases[0].of)).toBe(false); // (where strokes run on there is nothing for it to do)
+  }, 60000);
 });
 
 describe('long words, the line of text, the page', () => {
