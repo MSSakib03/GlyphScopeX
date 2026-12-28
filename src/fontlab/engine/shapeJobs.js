@@ -38,7 +38,7 @@ export const JOBS = {
   /** Contours of many points made again with few. args: { contours, tolerance?, always? } → contours */
   refit: { packs: ['contours'], gives: 'contours', run: ({ contours, tolerance = 1.5, always = false }) => refit(contours, tolerance, { always }) },
   /** The Eraser (eraser.js: `eraseAsk` makes the args). args: { contours, points, width, mode?, open?, tolerance? } → patch */
-  erase: { tools: true, packs: ['contours'], gives: 'patch', run: ({ contours, points, width, mode, open, tolerance }) => erasePatch(contours, points, width, { mode, open, tolerance }) },
+  erase: { tools: true, packs: ['contours'], gives: 'patch', run: ({ contours, points, width, mode, open, tolerance, band = null, soft = 0 }) => erasePatch(contours, points, width, { mode, open, tolerance, band, soft }) },
 };
 
 // --- contours as numbers ---------------------------------------------------------------------------------

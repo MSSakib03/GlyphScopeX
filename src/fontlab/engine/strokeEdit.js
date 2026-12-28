@@ -2,6 +2,8 @@
 // sized with the pen as it was. What comes out is live strokes again (live.js), never a bare outline, so each piece can still be
 // bent, made thicker or given another brush. Everything here is plain data in and out; the outlines are made by live.js.
 
+import { asNumbers } from './outline';
+import { insideOf } from './rubTips';
 import { newId, openLine, packLine } from './live';
 import { withHandOf } from './aids';
 import { steady } from './curveFit';
@@ -86,14 +88,17 @@ const stopsAlong = (item) => {
  * stays strokes, each cut along the edge of what was rubbed.
  * @param trails  the hand's lines, [[{ x, y }, …], …] (several: the sides of a mirror)
  * @param width   the eraser's
+ * @param band    what it covers as contours, when it is more than a round tip on a line (rubTips.js)
  * @returns  the strokes left (none: it is gone); the same stroke when the tip never touched it; null when the tip only nibbled at it, or did both: that is no matter for a
  *   centre line, the outline is rubbed as any other
  */
-export const eraseStroke = (item, trails, width) => {
-  if (!nearTrails(item, trails, width / 2)) return item;
+export const eraseStroke = (item, given, width, band = null) => {
+  const trails = band ? band.map((c) => { const v = asNumbers(c); const l = []; for (let i = 0; i <= v.length; i += 2) l.push({ x: v[i % v.length], y: v[(i % v.length) + 1] }); return l; }) : given;
+  if (!nearTrails(item, trails, band ? 1 : width / 2)) return item;
   if (item.kind !== 'stroke' || item.line?.length < 2 || item.brush?.motif) return null;
   const R = width / 2; const segs = trails.flatMap(t => (t.length > 1 ? t.slice(1).map((b, i) => [t[i], b]) : t.length ? [[t[0], t[0]]] : [])); if (!segs.length) return null;
-  const within = (p, r = R) => segs.some(([a, b]) => { const dx = b.x - a.x; const dy = b.y - a.y; const L = dx * dx + dy * dy; const t = L ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L, 0, 1) : 0; return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y) <= r; });
+  const inBand = band ? insideOf(band) : null;
+  const within = inBand ? (p) => inBand(p.x, p.y) : (p, r = R) => segs.some(([a, b]) => { const dx = b.x - a.x; const dy = b.y - a.y; const L = dx * dx + dy * dy; const t = L ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L, 0, 1) : 0; return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y) <= r; });
   const stops = stopsAlong(item); if (stops.length < 2) return null;
   const total = stops[stops.length - 1].s; const n = stops.length;
   const looks = stops.map((q, i) => {
@@ -119,7 +124,7 @@ export const eraseStroke = (item, trails, width) => {
   const at = (d) => { let m = 0; while (m < line.length - 2 && s[m + 1] < d) m++; return mix(line[m], line[m + 1], clamp((d - s[m]) / (s[m + 1] - s[m] || 1), 0, 1)); };
   const edge = (from, to) => { let lo = from; let hi = to; if (!within(at(lo))) { const back = Math.sign(from - to) * R; for (let q = 0; q < 24 && !within(at(clamp(lo, 0, all))); q++) lo += back / 12; lo = clamp(lo, 0, all); } const on = Math.sign(to - from) || 1; for (let q = 0; q < 80 && within(at(hi)) && hi > 0 && hi < all; q++) hi = clamp(hi + on * R * 0.1, 0, all); for (let q = 0; q < 14; q++) { const m = (lo + hi) / 2; if (within(at(m))) lo = m; else hi = m; } return hi; };
   /** The way of the rubbed place's edge at a place of the line: across the shortest way from the eraser's path to it. */
-  const cut = (d) => { const p = at(d); let best = null; segs.forEach(([a, b]) => { const dx = b.x - a.x; const dy = b.y - a.y; const L = dx * dx + dy * dy; const t = L ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L, 0, 1) : 0; const vx = p.x - a.x - dx * t; const vy = p.y - a.y - dy * t; const q = Math.hypot(vx, vy); if (!best || q < best.q) best = { q, vx, vy }; }); return { angle: angleOf(-best.vy, best.vx) }; };
+  const cut = (d) => { const p = at(d); let best = null; segs.forEach(([a, b]) => { const dx = b.x - a.x; const dy = b.y - a.y; const L = dx * dx + dy * dy; const t = L ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L, 0, 1) : 0; const vx = p.x - a.x - dx * t; const vy = p.y - a.y - dy * t; const q = Math.hypot(vx, vy); if (L && band ? !best || q < best.q - 1e-6 : !best || q < best.q) best = { q, vx: band ? dy : vx, vy: band ? -dx : vy }; }); return { angle: angleOf(-best.vy, best.vx) }; };
   const spans = kept.map(([a, b, inA, inB]) => [a === 0 ? 0 : edge(inA * k, a * k), b === Infinity ? all : edge(inB * k, b * k)]).filter(([a, b]) => b - a > Math.max(2, item.size * 0.12));
   return partsOf(item, spans, { line, cut });
 };
