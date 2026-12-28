@@ -46,10 +46,12 @@ export const sidesByHand = (p, gids, by = true) => setMeta(p, gids, { sidesBy: b
  */
 export const keepsSquare = (g) => { const cp = g?.unicodes?.[0]; return cp !== undefined && !(cp >= 0xFF61 && cp <= 0xFFDC) && profileOf(scriptOf(cp)).family === 'boxed'; };
 
+/** A glyph without a character of its own that hangs from the headline: a conjunct, a half form, a form after the letter. */
+const linedForm = (p, g) => !!metaOf(g).conjunct || (/\.(half|post)$/.test(g?.name || '') && LINED.has(scriptOfGlyph(p, g).id));
 /** Where the headline of a lined letter (or of a vowel sign with a width: া ী) touches the edges of its ink: { left, right }, or null when the glyph is no such letter or has no headline to be seen. */
 export const headlineSides = (p, gid) => {
   const g = p.glyphs[gid]; const cp = g?.unicodes?.[0];
-  const lined = cp !== undefined ? LINED.has(scriptOf(cp)) && /[\p{L}\p{Mc}]/u.test(String.fromCodePoint(cp)) : !!metaOf(g).conjunct || (/\.(half|post)$/.test(g.name) && LINED.has(scriptOfGlyph(p, g).id));
+  const lined = cp !== undefined ? LINED.has(scriptOf(cp)) && /[\p{L}\p{Mc}]/u.test(String.fromCodePoint(cp)) : linedForm(p, g);
   if (!lined || !g.contours?.length) return null;
   const b = inkBounds(p, gid); if (!b) return null;
   // where the headline runs: read from the letters drawn; with too few of them, from the font's own setting; else the top of this letter
@@ -81,7 +83,7 @@ const endsOf = new WeakMap(); // an outline → what was measured of it, with th
  *   more than a pen's end and less than an open letter's
  */
 export const headlineEnds = (p, gid) => {
-  const cs = p.glyphs[gid]?.contours; if (!cs?.length || (!LINED.has(scriptOf(p.glyphs[gid].unicodes?.[0] ?? 0)) && !metaOf(p.glyphs[gid]).conjunct)) return null;
+  const cs = p.glyphs[gid]?.contours; if (!cs?.length || (!LINED.has(scriptOf(p.glyphs[gid].unicodes?.[0] ?? 0)) && !linedForm(p, p.glyphs[gid]))) return null;
   const band = headlineBand(p); const key = `${band?.lo}|${band?.hi}|${sourceOf(p).settings?.headline}|${p.upm}`; const had = endsOf.get(cs); if (had && had.key === key && had.at === inkBounds(p, gid)?.xMin) return had.out;
   const out = measureEnds(p, gid); endsOf.set(cs, { key, at: inkBounds(p, gid)?.xMin, out }); return out;
 };
@@ -168,6 +170,7 @@ export const proposeSides = (p, gid) => {
   const least = r(p.upm * LEAST_SIDE);
   const usual = letterSides(p, cp) || (LINED.has(scriptOf(cp ?? 0)) ? r(p.upm * 0.06) : 0);
   const head = headlineEnds(p, gid); const why = {}; const unsure = []; let curved = false; const side = (key, at) => {
+    if (joined?.[at]) { why[at] = 'joins'; return joinReach(p, gid, at); }
     if (head?.[at].joins) { why[at] = 'headline'; return under(head[at].in); }
     if (head?.[at].unsure) unsure.push(at);
     // (what was measured never gives a negative side: an open shape such as L, T or V keeps a little white of its own)
@@ -255,7 +258,7 @@ export const sidesState = (p, gid) => {
   const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : 'model';
   // under a headline a side goes below 0 by as much as the bar's end is cut or the letter reaches past it: that is how it joins
   const ends = headlineEnds(p, gid); const low = (v, e) => v < 0 && !(e?.joins && -v <= e.in + (e.in ? Math.max(3, p.upm * 0.006) : 1));
-  const negative = low(lsb, ends?.left) || low(rsb, ends?.right);
+  const joined = joinedSides(p, g); const negative = (!joined?.left && low(lsb, ends?.left)) || (!joined?.right && low(rsb, ends?.right));
   // the bars of two letters do not meet: a slit, or a side that is open though the headline nearly reaches it
   const slit = (v, e) => !!e && (e.joins ? v > -e.in + Math.max(3, p.upm * 0.006) : e.unsure); const open = ends && state !== 'linked' ? ['left', 'right'].filter((k, i) => slit(i ? rsb : lsb, ends[k])) : [];
   const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
