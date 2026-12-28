@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { PenTool, MoveHorizontal, Columns2, Replace, ShieldCheck, Download, Check, ChevronRight, Target, Languages, Search, Images, Combine, Shapes, Bold } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { sourceOf, setSource } from '../fontlab/engine/source';
-import { TARGET_SETS, LANGUAGES, targetProgress, languageCoverage, languageName, largerSet } from './glyphSets';
+import { TARGET_SETS, LANGUAGES, targetProgress, readLanguages, languageName, largerSet } from './glyphSets';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { featureGaps } from '../fontlab/engine/gaps';
@@ -28,6 +28,9 @@ import { formsToDraw, undrawnChars } from './exportTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { Grid3x3 } from 'lucide-react';
 import PageWhat from './PageWhat';
+import { useWorked } from './useWorked';
+
+const NO_LANGUAGES = { supported: [], toDraw: [], near: [] }; // (until they are counted)
 
 const Bar = ({ done, total }) => (
   <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -177,7 +180,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const sign = letter && (/\p{M}/u.test(letter.ch) ? `◌${letter.ch}` : letter.ch);
   const next = letter ? { id: 'letter', icon: PenTool, title: tr('Draw {n}', { n: sign }), text: empty === 1 ? tr('The last one left to draw.') : tr(unitWord(groups.map(q => q.script)) === 'characters' ? '{n} characters and signs left. Those in one group share their shapes, so each makes the next one easier.' : '{n} letters and signs left. Those in one group share their shapes, so each makes the next one easier.', { n: empty.toLocaleString() }), action: tr('Draw {n}', { n: sign }), go: () => onGo('text', letter.gid) } : steps.find(s => !s.done && s.id !== 'pictures' && !visited.get(doc.id)?.has(s.id)) || steps[steps.length - 1];
 
-  const coverage = useMemo(() => languageCoverage(project), [project]);
+  const [coverage = NO_LANGUAGES, counted] = useWorked(() => readLanguages(project), [project]);
   const byScript = useMemo(() => {
     const m = new Map();
     coverage.supported.forEach(l => (m.get(l.script) || m.set(l.script, []).get(l.script)).push(l));
@@ -253,7 +256,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Languages size={15} /> Languages the font writes</h2>
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{coverage.supported.length}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
+            <p className="text-sm text-gray-800 dark:text-gray-100"><span className="text-2xl font-semibold tabular-nums text-brand-700 dark:text-brand-300 mr-1">{counted || coverage !== NO_LANGUAGES ? coverage.supported.length : '…'}</span> of {LANGUAGES.length} languages have every letter they need{coverage.near.length ? `, and ${coverage.near.length} more ${coverage.near.length === 1 ? 'is' : 'are'} a few letters short` : ''}{coverage.toDraw.length ? `. For ${coverage.toDraw.length} more every letter is in the font, some still to draw` : ''}.</p>
             {byScript.map(([sc, langs]) => (
               <div key={sc}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{scriptName(sc)} · {langs.length}</div>

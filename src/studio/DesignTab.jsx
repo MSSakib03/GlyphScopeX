@@ -28,12 +28,13 @@ import { isNastaliq } from '../fontlab/engine/nastaliq';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
 import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
-import { ORNAMENTS, addOrnaments, drawOrnament, ornamentGid } from '../fontlab/engine/ornaments';
+import { ORNAMENTS, addOrnaments, drawOrnamentBy, ornamentGid } from '../fontlab/engine/ornaments';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { COLOURS, LAYOUTS, SIZES, drawPoster, posterLetters } from './poster';
 import { fieldCls, labelCls } from './styles';
+import { shapes } from '../fontlab/engine/shapeWorker';
 import { Card, Range, Row, Sample } from './pageBits';
 import { mayReplace, runTool } from './scriptTools';
 import KeptScroll from './KeptScroll';
@@ -202,12 +203,19 @@ const Axes = ({ project, apply, sample, onOpenMasters }) => {
 };
 
 const Ornaments = ({ project, apply, ready, onOpen }) => {
-  const t = useT(); const [pick, setPick] = useState(new Set()); const tiles = useMemo(() => (ready ? ORNAMENTS.map((o) => { let d = null; try { d = drawOrnament(project, o.id); } catch { /* not shown */ } return d && { ...o, ...d }; }).filter(Boolean) : []), [ready, project]);
+  const t = useT(); const [pick, setPick] = useState(new Set()); // (the worker draws them, each comes to its place: they take most of a second together)
+  const [made, setMade] = useState([]);
+  useEffect(() => {
+    if (!ready) return undefined; const stop = new AbortController();
+    ORNAMENTS.forEach((o, i) => { drawOrnamentBy(shapes.run, project, o.id, { signal: stop.signal, key: 'ornaments' }).catch(() => null).then((d) => { if (!stop.signal.aborted) setMade((m) => { const n = m.slice(); n[i] = d || false; return n; }); }); });
+    return () => stop.abort();
+  }, [ready, project]);
+  const tiles = ORNAMENTS.flatMap((o, i) => (made[i] === false ? [] : [{ ...o, ...made[i] }]));
   const drawn = useMemo(() => new Map(ORNAMENTS.map(o => [o.id, project.glyphs[ornamentGid(project, o)]]).filter(([, g]) => g?.contours?.length)), [project]);
   const add = (ids) => runTool(apply, p => addOrnaments(p, ids), 'Added ornaments', (r) => { toast.success(`${plural(r.made, 'ornament')} added`, { id: 'design' }); setPick(new Set()); });
   return (
     <Card title={t('Ornaments')} text={t('As heavy as your own strokes. Each lands on its Unicode character, or in the private area when it has none, and is an ordinary glyph you can redraw.')}>
-      <div className="grid grid-cols-3 md:grid-cols-4 gap-2">{tiles.map((o) => { const b = exactBounds(o.contours); const on = pick.has(o.id); const there = drawn.get(o.id); return <button key={o.id} type="button" aria-pressed={on} onClick={() => (there ? onOpen(there.name) : setPick((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; }))} className={cn('rounded-lg border p-2 text-left', on ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}><svg viewBox={`${b.xMin - 20} ${-b.yMax - 20} ${b.xMax - b.xMin + 40} ${b.yMax - b.yMin + 40}`} className="w-full h-14 text-gray-900 dark:text-gray-100" aria-hidden="true"><path d={contoursToPath(o.contours, 0)} transform="scale(1,-1)" className="fill-current" /></svg><span className="block mt-1 text-[11px] text-gray-700 dark:text-gray-200">{t(o.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{there ? t('in the font') : `U+${o.cp.toString(16).toUpperCase()}`}</span></button>; })}</div>
+      <div className="grid grid-cols-3 md:grid-cols-4 gap-2">{tiles.map((o) => { const b = o.contours && exactBounds(o.contours); const on = pick.has(o.id); const there = drawn.get(o.id); return <button key={o.id} type="button" aria-pressed={on} onClick={() => (there ? onOpen(there.name) : setPick((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; }))} className={cn('rounded-lg border p-2 text-left', on ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}>{b ? <svg viewBox={`${b.xMin - 20} ${-b.yMax - 20} ${b.xMax - b.xMin + 40} ${b.yMax - b.yMin + 40}`} className="w-full h-14 text-gray-900 dark:text-gray-100" aria-hidden="true"><path d={contoursToPath(o.contours, 0)} transform="scale(1,-1)" className="fill-current" /></svg> : <span className="block h-14" />}<span className="block mt-1 text-[11px] text-gray-700 dark:text-gray-200">{t(o.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{there ? t('in the font') : `U+${o.cp.toString(16).toUpperCase()}`}</span></button>; })}</div>
       <div className="flex gap-2"><Button size="sm" disabled={!pick.size} onClick={() => add([...pick])}>{t('Add the chosen ones')} {pick.size ? `(${pick.size})` : ''}</Button><Button size="sm" variant="ghost" disabled={!ready} onClick={() => add(ORNAMENTS.map(o => o.id))}>{t('Add all')}</Button></div>
     </Card>
   );

@@ -44,6 +44,7 @@ import { middleOfInk } from '../fontlab/engine/mirror';
 import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
+import { afterPaint } from './useWorked';
 import { afterGesture } from '../fontlab/gesture';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
@@ -373,7 +374,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // the tab that opens comes into sight in the strip
   const dragged = useRef(null); const [dragOver, setDragOver] = useState(null); const [tabMenu, setTabMenu] = useState(null); // a tab being dragged to another place; the menu of a letter's tab
   const strip = useRef(null);
-  useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [tab.id]);
+  useEffect(() => { let off = false; afterPaint().then(() => { if (!off) strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }); return () => { off = true; }; }, [tab.id]); // (once it is laid out: asked before, the page would be laid out twice)
   // scripts and the tools that make glyphs work on the font itself, whichever master is shown
   const sayMain = () => { if (master) toast(`This changes ${masterInfo.mainName}, not ${master}.`, { id: 'main-master', duration: 5000 }); };
 

@@ -10,6 +10,7 @@ import { fitFreehand } from './drawTools';
 import { erasePatch } from './eraser';
 import { paintAddPatch } from './paintAdd';
 import { withEffects } from './effectShapes';
+import { ornamentShape } from './ornamentShapes';
 
 // glyphs a pattern brush is made of come as data: { name: contours }
 const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
@@ -32,6 +33,8 @@ export const JOBS = {
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
   /** The lasting effects of a layer. args: { contours, fx, same? } → contours */
   effects: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours, fx, same = false }) => withEffects(contours, fx, { same }) },
+  /** An ornament (ornaments.js). args: { id, e, t, cap } → { contours, advance } | null */
+  ornament: { tools: true, run: ornamentShape },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */
   combine: { tools: true, packs: ['a', 'b'], gives: 'contours', run: ({ a, b, op }) => combine(a, b, op) },
   /** A line drawn by hand as few curves. args: { points, tolerance? } → [[p0, h1, h2, p3] | [p0, p3]] */

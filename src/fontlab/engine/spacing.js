@@ -6,7 +6,7 @@
 // area match a reference glyph's (n for Latin, ক for Bangla, H for capitals).
 
 import { resolveContours, inkBounds, partsFirst } from './project';
-import { lineHits } from './contourOps';
+import { hitsIn, toSegments } from './contourOps';
 import { setSpacing } from './edits';
 
 /** Left and right edges of the outline at evenly spaced heights between `bottom` and `top`. */
@@ -14,10 +14,10 @@ export const sideProfile = (p, gid, bottom, top, steps = 24) => {
   const contours = resolveContours(p, gid);
   const b = inkBounds(p, gid);
   if (!b || !contours.length) return null;
-  const rows = [];
+  const rows = []; const segs = contours.map(toSegments);
   for (let k = 0; k <= steps; k++) {
     const y = bottom + ((top - bottom) * (k + 0.5)) / (steps + 1);
-    const hits = lineHits(contours, { x: b.xMin - 10, y }, { x: b.xMax + 10, y }, 16);
+    const hits = hitsIn(segs, { x: b.xMin - 10, y }, { x: b.xMax + 10, y }, 16);
     rows.push(hits.length ? { y, left: hits[0].x, right: hits[hits.length - 1].x } : { y, left: null, right: null });
   }
   return { rows, xMin: b.xMin, xMax: b.xMax };

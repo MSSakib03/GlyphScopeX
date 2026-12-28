@@ -5,6 +5,7 @@ import { uniName } from '../fontlab/engine/project';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
+import { inOneGo } from '../fontlab/engine/pieces';
 import { keptWhile } from '../fontlab/engine/keep';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
@@ -380,7 +381,9 @@ const needed = (row) => {
  * languages whose letters are all in the font, some of them still empty.
  * @returns {{ supported: { code, name, script }[], toDraw: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
  */
-export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
+export const languageCoverage = (p, opts) => inOneGo(readLanguages(p, opts));
+/** The same, language by language (pieces.js). */
+export const readLanguages = function* (p, { nearLimit = 5 } = {}) {
   const has = new Set(); const drawn = new Set();
   p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length) return; const ink = isBlank(g, p) || hasDrawing(p, g); g.unicodes.forEach((cp) => { has.add(cp); if (ink) drawn.add(cp); }); });
   // the same characters, drawn and waiting, as the last time: the same answer, and the very same object, so nothing
@@ -388,13 +391,14 @@ export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
   if (lastCoverage && lastCoverage.nearLimit === nearLimit && sameSet(has, lastCoverage.has) && sameSet(drawn, lastCoverage.drawn)) return lastCoverage.result;
   const ok = (l, set) => set.has(l.cp) || (l.parts.length > 0 && l.parts.every(c => set.has(c)));
   const supported = []; const near = []; const toDraw = [];
-  languageLetters().forEach((letters, i) => {
-    const missing = []; let undrawn = 0;
+  for (let i = 0; i < LANGUAGES.length; i++) {
+    const letters = lettersOfLanguage(i); const missing = []; let undrawn = 0;
     for (const l of letters) { if (!ok(l, has)) missing.push(l.cp); if (!ok(l, drawn)) undrawn++; }
     const waits = undrawn > missing.length; const lang = LANGUAGES[i];
     if (!missing.length) (waits ? toDraw : supported).push(lang);
     else if (!waits && missing.length <= nearLimit && missing.length < letters.length / 3) near.push({ ...lang, missing });
-  });
+    yield i;
+  }
   const result = { supported, near, toDraw }; lastCoverage = { has, drawn, nearLimit, result };
   return result;
 };
@@ -402,16 +406,16 @@ let lastCoverage = null;
 const sameSet = (a, b) => { if (a.size !== b.size) return false; for (const v of a) if (!b.has(v)) return false; return true; };
 // What each language asks for does not depend on the font: its letters, their capitals, and for each the letter and
 // marks it can be made of. Working that out (normal forms, the letters' classes) was nearly all of the time this took.
-let LETTERS = null;
-const languageLetters = () => {
-  if (LETTERS) return LETTERS;
-  LETTERS = LANGUAGES.map((l) => {
+const LETTERS = [];
+const lettersOfLanguage = (i) => {
+  if (!LETTERS[i]) {
+    const l = LANGUAGES[i];
     const row = LANGUAGES_DATA[l.code];
     const letters = new Set([...row[0], ...needed(row)].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
     [...letters].forEach((ch) => { const up = capitalOf(ch); if (up) letters.add(up); });
-    return [...letters].map(ch => ({ cp: ch.codePointAt(0), parts: [...ch.normalize('NFD')].map(c => c.codePointAt(0)) }));
-  });
-  return LETTERS;
+    LETTERS[i] = [...letters].map(ch => ({ cp: ch.codePointAt(0), parts: [...ch.normalize('NFD')].map(c => c.codePointAt(0)) }));
+  }
+  return LETTERS[i];
 };
 /** `languageCoverage` as it was first written, every language read anew at each call: kept to prove the quick one says the same (tests/extras-coverage.test.js). */
 export const languageCoverageSlow = (p, { nearLimit = 5 } = {}) => {

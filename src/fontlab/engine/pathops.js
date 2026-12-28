@@ -6,6 +6,7 @@
 // TrueType directions (outer clockwise, holes counter-clockwise) and whole-unit coordinates.
 
 import { asLines, asNumbers, correctDirections } from './outline';
+import { inOneGo } from './pieces';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
@@ -249,11 +250,13 @@ const boxOf = (c) => {
 /** Whether a contour's line runs across itself. */
 const crossesItself = (c) => {
   const l = asLines(c); const n = l.length; const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  // the stretches from left to right: one is only held against those that begin before it ends (all pairs took most of the time)
+  const S = l.map((a, i) => { const b = l[(i + 1) % n]; return { a, b, i, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) }; }).sort((s, t) => s.x0 - t.x0);
   for (let i = 0; i < n; i++) {
-    const a = l[i]; const b = l[(i + 1) % n]; const x0 = Math.min(a.x, b.x); const x1 = Math.max(a.x, b.x); const y0 = Math.min(a.y, b.y); const y1 = Math.max(a.y, b.y);
-    for (let j = i + 2; j < n; j++) {
-      const p = l[j]; const q = l[(j + 1) % n];
-      if ((p.x < x0 && q.x < x0) || (p.x > x1 && q.x > x1) || (p.y < y0 && q.y < y0) || (p.y > y1 && q.y > y1)) continue;
+    const s = S[i];
+    for (let j = i + 1; j < n && S[j].x0 <= s.x1; j++) {
+      const t = S[j]; if (t.y1 < s.y0 || t.y0 > s.y1 || t.i - s.i === 1 || s.i - t.i === 1) continue;
+      const { a, b } = s; const { a: p, b: q } = t;
       if (side(a, b, p) * side(a, b, q) < 0 && side(p, q, a) * side(p, q, b) < 0) return true;
     }
   }
@@ -268,7 +271,9 @@ const polyArea = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const 
  * they are, so the outline overlaps when joining changes its contours (how many there are, or
  * where they reach; a contour can't have moved more than the rounding).
  */
-export const hasOverlaps = (contours) => {
+const told = new WeakMap(); // (an outline is not changed in place: it is looked at once)
+export const hasOverlaps = (contours) => { let had = told.get(contours); if (had === undefined) { had = overlapsIn(contours); told.set(contours, had); } return had; };
+const overlapsIn = (contours) => {
   const real = contours.filter(c => c.length > 2 && coversSome(c) && !isSliver(c));
   if (!real.length || (real.length === 1 && !crossesItself(real[0]))) return false;
   const joined = run(keep => { const p = keep(toSk(real)); p.simplify(); return fromSk(p); });
@@ -301,7 +306,12 @@ export const removeOverlapsIn = (p, gids) => {
 };
 
 /** Glyphs whose contours overlap each other. */
-export const glyphsWithOverlaps = (p) => p.glyphs.map((g, i) => (!g.removed && !g.components?.length && g.contours.length > 0 && hasOverlaps(g.contours) ? i : -1)).filter(i => i >= 0);
+export const glyphsWithOverlaps = (p) => inOneGo(findOverlaps(p));
+/** The same letter by letter, for `inPieces`. */
+export const findOverlaps = function* (p) {
+  const out = []; for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (g.removed || g.components?.length || !g.contours.length) continue; if (hasOverlaps(g.contours)) out.push(i); yield out.length; }
+  return out;
+};
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect

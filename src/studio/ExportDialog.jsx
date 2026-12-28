@@ -17,7 +17,8 @@ import { countDrawn, drawnLine } from '../fontlab/engine/counts';
 import { parseCff } from './useProjectDoc';
 import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
-import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
+import { findOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
+import { useWorked } from './useWorked';
 import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
@@ -78,7 +79,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   }, [doc]);
   const forms = useMemo(() => undrawnForms(project), [project]);
   const canTell = pathOpsReady();
-  const overlapping = useMemo(() => (canTell ? glyphsWithOverlaps(project).length : null), [project, canTell]);
+  const [found] = useWorked(() => (canTell ? findOverlaps(project) : null), [project, canTell]); const overlapping = found ? found.length : null;
   const otfVariable = preset === 'otf' && variable;
 
   useEscape(() => { if (!busy) onClose(); });

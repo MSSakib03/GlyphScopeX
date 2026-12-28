@@ -14,6 +14,7 @@ import { setSpacing } from './edits';
 import { fixedWidth } from './newFont';
 import { hangersOf, scriptOfGlyph } from './autoSides';
 import { sideDepth, sideEdges, sideProfile, spacingZone } from './spacing';
+import { inOneGo } from './pieces';
 import { headlineEnds, keepsSquare, sidesSetByHand } from './sidesAfterStroke';
 
 const r = Math.round;
@@ -24,12 +25,14 @@ const kept = new WeakMap(); // glyphs of a project → its whites: a slider asks
  * The white on each side of every glyph the sliders can move: gid → { lsb, rsb, l, r, stayL, stayR }.
  * l, r: the whole white of the side; stay: the side must stay where it is (it joins its neighbour, or it is linked).
  */
-export const whitesOf = (p) => {
+export const whitesOf = (p) => inOneGo(findWhites(p));
+/** The same letter by letter, for `inPieces`. */
+export const findWhites = function* (p) {
   if (kept.has(p.glyphs)) return kept.get(p.glyphs);
   const out = new Map(); const { mark, over } = hangersOf(p); const zone = spacingZone(p); const cap = r(p.upm * 0.12); const near = p.upm * 0.012;
-  p.glyphs.forEach((g, gid) => {
-    if (!gid || g.removed || !hasInk(p, g) || g.advance <= 0 || keepsSquare(g) || g.unicodes.includes(0x25CC) || mark(gid)) return;
-    const prof = sideProfile(p, gid, zone.bottom, zone.top); if (!prof) return;
+  for (let gid = 1; gid < p.glyphs.length; gid++) {
+    const g = p.glyphs[gid]; if (g.removed || !hasInk(p, g) || g.advance <= 0 || keepsSquare(g) || g.unicodes.includes(0x25CC) || mark(gid)) continue;
+    yield out.size; const prof = sideProfile(p, gid, zone.bottom, zone.top); if (!prof) continue;
     const edges = over(gid) ? sideEdges(p, gid, zone, prof) : { left: prof.xMin, right: prof.xMax };
     const lsb = r(prof.xMin); const rsb = r(g.advance - prof.xMax); const ends = headlineEnds(p, gid); const head = ends && { left: ends.left.joins, right: ends.right.joins }; const joins = scriptOfGlyph(p, g).model === 'arabic' || scriptOfGlyph(p, g).model === 'mongolian';
     const links = g.meta?.metrics || {}; const wide = isLink(links.w);
@@ -38,7 +41,7 @@ export const whitesOf = (p) => {
       stayL: wide || isLink(links.l) || !!head?.left || (joins && lsb <= near), stayR: wide || isLink(links.r) || !!head?.right || (joins && rsb <= near),
       hand: sidesSetByHand(g),
     });
-  });
+  }
   kept.set(p.glyphs, out); return out;
 };
 

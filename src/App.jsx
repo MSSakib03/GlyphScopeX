@@ -40,6 +40,7 @@ import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, w
 import { loadFontEdits, saveFontEdits, mergeFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
 import { pageOfLocation, addressForPage, PAGES } from './utils/route';
 import site from '../site/pages.json';
+import { inPieces } from './fontlab/engine/pieces';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
@@ -286,8 +287,9 @@ export default function GlyphScopeX() {
   useEffect(() => {
     let cancelled = false;
     const load = () => Promise.all([import('./blocks'), import('./unicodeNames')])
-      .then(([blocksModule, namesModule]) => {
-        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names: namesModule.createNameLookup() });
+      .then(async ([blocksModule, namesModule]) => {
+        const names = await inPieces(namesModule.readNames());
+        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names });
       })
       .catch((error) => {
         console.error('Failed to load unicode data:', error);
