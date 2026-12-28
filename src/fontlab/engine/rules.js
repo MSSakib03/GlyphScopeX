@@ -171,8 +171,8 @@ const drawnPart = (p) => {
     // a rule that reads several glyphs acts only when all of them are drawn: the font that is downloaded
     // leaves out a character without a drawing (ক + ্ + ত with no ্ drawn is ক, a gap and ত, there and here)
     // (a form without a character that is not drawn is a step on the way: see activeRules)
-    // (ড + its dot → ড়, drawn: the dot is not seen, so it need not be drawn: see blankDots)
-    const needs = rule && r.kind === 'sub' && r.input.length > 1 && r.input.some(drawn) ? [...new Set(r.input.filter((n, i) => empty(n) && byName.get(n).unicodes.length && !(i && r.feature === 'nukt' && drawn(r.output))))] : [];
+    // (ড + its dot → ড়, drawn: neither of the two is seen, so they need not be drawn: see blankDots)
+    const needs = rule && r.kind === 'sub' && r.input.length > 1 && r.input.some(drawn) ? [...new Set(r.input.filter(n => empty(n) && byName.get(n).unicodes.length && !(r.feature === 'nukt' && drawn(r.output))))] : [];
     return needs.length ? { rule: null, waits, needs } : { rule, waits, needs };
   };
 };

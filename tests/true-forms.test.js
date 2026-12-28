@@ -38,6 +38,9 @@ describe('a letter with a dot below, typed as two characters', () => {
     for (const q of [p, out]) for (const text of [base + dot, whole]) expect(await shape(q, text)).toEqual([nameOf(p, whole)]);
     expect(await shape(out, base)).toEqual([nameOf(p, base)]);
   });
+  it('comes also when the dot is drawn and the plain letter is not yet', async () => {
+    const p = draw(await start('bn', 'Beng'), '\u09BC\u09DD'); for (const text of ['ঢ\u09BC', '\u09DD']) expect(await shape(p, text)).toEqual([nameOf(p, '\u09DD')]); expect(await shape(withoutUndrawn(p), '\u09DD')).toEqual([nameOf(p, '\u09DD')]);
+  });
   it('a font with a drawn dot, or without the whole letter, does not change', async () => {
     const p = await start('bn', 'Beng'); const both = draw(p, 'ড\u09BC\u09DC'); expect(blankDots(both).size).toBe(0); expect(await shape(withoutUndrawn(both), 'ড\u09BC')).toEqual([nameOf(p, '\u09DC')]);
     const plain = draw(p, 'ক'); expect(blankDots(plain).size).toBe(0); expect(gidOf(withoutUndrawn(plain), '\u09BC')).toBe(-1);
