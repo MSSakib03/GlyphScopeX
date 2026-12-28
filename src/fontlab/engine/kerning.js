@@ -23,7 +23,7 @@ const standing = new WeakMap(); // rules → their stand-ins
 const standIns = (p) => {
   if (!p.rules) return new Map(); if (standing.has(p.rules)) return standing.get(p.rules);
   const of = new Map(); standing.set(p.rules, of); const put = (form, letter) => { if (form !== letter && !of.has(form)) of.set(form, letter); };
-  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); });
+  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, c.from[i]))); });
   return of;
 };
 export const pairKey = (l, r) => `${l}|${r}`;

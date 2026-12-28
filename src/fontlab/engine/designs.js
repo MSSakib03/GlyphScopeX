@@ -145,7 +145,7 @@ export const DESIGNS = [
   { id: 'sin-teeth', group: 'joined', how: 'outline', for: { scripts: ['Arab'] }, only: isSin, name: 'The three teeth of sin, stepped', about: 'The teeth of س and ش go down from the right, each a little lower than the one before, as most hands write them. Of a plain sin all three stand alike.',
     controls: [range('step', 'Each lower than the last by', -15, 30, 12, { unit: '%' })], run: (cs, s) => stepTeeth(cs, { amount: s.step }) },
   { id: 'kashida-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Nkoo'] }, page: 'kashida', name: 'Kashida: how long the joins stretch', about: 'Long joins are made on the Kashida page.' },
-  { id: 'cascade-link', group: 'joined', how: 'link', for: { scripts: ['Arab'] }, page: 'joins', name: 'Nastaliq: words that step down to the line', about: 'The slope of the baseline is made on the Joins page, letter by letter.' },
+  { id: 'cascade-link', group: 'joined', how: 'link', for: { scripts: ['Arab'] }, page: 'joins', name: 'Nastaliq: words that step down to the line', about: 'Each letter hangs on the end of the one before it. In a font of the type Nastaliq this happens by itself (Forms, Nastaliq); for another type, set it on the Joins page.' },
   { id: 'tail-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Mong'] }, page: 'words', name: 'A longer tail on the last letter', about: 'Forms for the end of a word are made on the page Word starts and ends.' },
 
   // --- letters on a baseline ---

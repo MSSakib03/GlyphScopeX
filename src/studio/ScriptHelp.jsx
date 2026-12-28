@@ -28,6 +28,7 @@ const ScriptHelp = ({ project, current = null }) => {
         {p.strokes.length > 0 && <div><dt className={dt}>The strokes it is made of</dt><dd className={dd}>{p.strokes.join(', ')}. Draw each well once, and use it again.</dd></div>}
         {n > 0 && <div><dt className={dt}>This letter</dt><dd className={dd}>You wrote it with {n} {n === 1 ? 'stroke' : 'strokes'}.</dd></div>}
         {p.care.length > 0 && <div><dt className={dt}>What needs care</dt>{p.care.map(c => <dd key={c.id} className={dd}>{c.text}</dd>)}</div>}
+        {id === 'Arab' && type?.id === 'nastaliq' && <div><dt className={dt}>Words that step down</dt><dd className={dd}>Draw the shapes without dots, then their first, middle and last forms. Let each joining stroke leave lower than it came in: the letters then hang on each other, and the last stands on the line. Forms, Nastaliq shows where they meet, which forms before other letters are worth drawing, and how high the line has to be.</dd></div>}
         {note && <div data-language-note><dt className={dt}>For {languageName(lang)}</dt><dd className={dd}>{note.text}</dd></div>}
         <div data-spacing-rule><dt className={dt}>Spacing</dt><dd className={dd}>{spacingRule(id).text}</dd></div>
         {line && <div><dt className={dt}>A line to try</dt><dd className="text-base leading-relaxed text-gray-900 dark:text-white" dir="auto" lang={lang || undefined}>{line}</dd></div>}

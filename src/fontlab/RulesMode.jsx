@@ -8,6 +8,7 @@ import { hasInk } from './engine/project';
 import { RULE_FEATURES, RULE_LANGUAGES, buildRuleTables } from './engine/rules';
 import { autoFeatureRules } from './engine/autoFeatures';
 import { readLayoutSummary } from './engine/layout';
+import { shownProject } from './engine/nastaliq';
 import { fieldCls, labelCls, panelCls, namesFrom, verticalFrame } from './labUtils';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from './engine/scripts';
 import { GlyphThumb } from '../studio/FontTab';
@@ -189,7 +190,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
     import('../utils/hb').then(async ({ getHarfBuzz, layoutLine }) => {
       const hb = await getHarfBuzz();
       const line = layoutLine(hb, buffer, text, { fontSize: project.upm, features, language: language?.code || '' });
-      if (live) setShaped(line.glyphs.map(g => project.glyphs[g.id]?.name || `#${g.id}`));
+      if (live) setShaped(line.glyphs.map(g => shownProject(project).glyphs[g.id]?.name || `#${g.id}`));
     }).catch(() => live && setShaped([]));
     return () => { live = false; };
   }, [buffer, text, features, language]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -24,6 +24,7 @@ import AlternatesPage from './AlternatesPage';
 import { placesAhead } from '../fontlab/engine/anchors';
 import { cycleRule, dropForms, edgeRule, letterGids, makeForms, makeWordForms } from '../fontlab/engine/variants';
 import { wordOf } from './glyphWords';
+import { isNastaliq } from '../fontlab/engine/nastaliq';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
 import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
@@ -137,7 +138,7 @@ const Joins = ({ project, apply, onOpen, family }) => {
       </Card>
       {groups.joined.length > 2 && (
         <Card title={t('Letters that step down (Nastaliq)')} text={t('With cursive attachment each letter hangs on the one before it, wherever you drew its ends, and the last one stays on the line.')}>
-          <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, cursFromDrawings, 'Set joining points', r => toast.success(`${plural(r.count, 'glyph')} joined at their own points`, { id: 'design' }))}>{t('Join them where I drew the ends')}</Button>{curs && <Button size="sm" variant="ghost" onClick={() => apply(p => setCurs(p, p.glyphs.flatMap((g, i) => (g.meta?.curs ? [i] : [])), null), 'Removed joining points')}>{t('Back to one line')}</Button>}</div>
+          {isNastaliq(project) ? <p className="text-xs text-gray-600 dark:text-gray-300">{t('In a Nastaliq font this happens by itself, from your strokes. The places can be moved on the page Forms, Nastaliq.')}</p> : <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => runTool(apply, cursFromDrawings, 'Set joining points', r => toast.success(`${plural(r.count, 'glyph')} joined at their own points`, { id: 'design' }))}>{t('Join them where I drew the ends')}</Button>{curs && <Button size="sm" variant="ghost" onClick={() => apply(p => setCurs(p, p.glyphs.flatMap((g, i) => (g.meta?.curs ? [i] : [])), null), 'Removed joining points')}>{t('Back to one line')}</Button>}</div>}
           <Range label={t('Step for each letter')} value={drop} min={5} max={200} onChange={setDrop} /><Button size="sm" variant="ghost" onClick={() => apply(p => cascade(p, drop).project, 'Letters step down')}>{t('Bend the ends so the letters step down')}</Button>
           <Sample project={project} family={family} start="بستهنسمبسم" rtl />
           <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" data-height-kern><p className="text-xs text-gray-600 dark:text-gray-400">{t('A long group begins high above the line, so the letter before it can come nearer than beside a short one. This measures how near, for groups of two, three, and four or more letters.')}</p>

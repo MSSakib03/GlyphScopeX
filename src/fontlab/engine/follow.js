@@ -7,6 +7,7 @@ import { followConjuncts, linkAgain } from './conjunctBuilder';
 import { dress, drawnOf, followHeadline, followStyle } from './headStyle';
 import { followBuilt } from './families';
 import { followJoined } from './joining';
+import { followEnds } from './nastaliq';
 import { followMarks } from './anchors';
 import { masterProjects, mastersOf, onlyRenamed, setMasterGlyph } from './masters';
 import { followMetrics } from './metricsExpr';
@@ -32,6 +33,7 @@ export const followAll = (prev, next) => {
     steps.forEach((step, i) => { q = step(seen[i], q); seen[i] = q; });
     if (q === before) break;
   }
+  q = followEnds(plain, q); // (in Nastaliq: where each form is entered and left)
   q = followColours(prev, dress(q, shown, drawn)); const bare = drawnOf(q); q = dress(followMetrics(seen[0], bare), q, bare); const { masters } = mastersOf(q);
   // (the layers come last: the steps above redraw outlines too, and none of them looks at layers)
   return followLayers(prev, followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {}));

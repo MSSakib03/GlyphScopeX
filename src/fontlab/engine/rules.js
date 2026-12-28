@@ -7,6 +7,7 @@ import { cursLookup, hasCurs } from './joins';
 import { heightKernLookups, heightKernOf } from './heightKern';
 import { formSubtables } from './variants';
 import { fitSubtables } from './headline';
+import { nearSubtables } from './nastaliq';
 import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 import { Writer } from './binary';
 import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
@@ -283,9 +284,9 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   const own = ownKern(p);
   // the letters stay until what takes their place is drawn
   activeRules(p, inOrthographies(p, rules)).forEach(({ r, index, quiet }) => {
-    if (['cycle', 'edge', 'fit'].includes(r.kind)) { // several subtables tried in order, in one lookup
-      const subs = r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
-      if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : 1, flag: r.flag || 0, subs });
+    if (['cycle', 'edge', 'fit', 'near'].includes(r.kind)) { // several subtables tried in order, in one lookup
+      const subs = r.kind === 'near' ? nearSubtables(r, byName) : r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
+      if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : r.kind === 'near' ? 2 : 1, flag: r.flag || 0, subs });
       return;
     }
     if (r.feature === 'locl' && !r.lang) problems.push({ index, message: 'This has no language, so it changes the text of every language. Remove it and add it again with one.' });
@@ -341,7 +342,8 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
       if (idx.length) features.push({ tag: f.tag, lang: f.lang, not: f.not, scripts: f.scripts, lookups: idx });
     });
     // the single substitutions that rules in context call go after every feature's lookups
-    const single = (map) => { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); return lookups.length + nested.length - 1; };
+    const placed = new Map(); // (cases that put the same glyphs in place share one)
+    const single = (map) => { if (!placed.has(map)) { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); placed.set(map, lookups.length + nested.length - 1); } return placed.get(map); };
     lookups.forEach((l) => {
       if (l.runs) { l.subtables = l.runs.map(c => chainSubtable({ ...c, records: c.map ? [{ seq: 0, lookup: single(c.map) }] : [] })); delete l.runs; return; }
       if (!l.ctx) return;

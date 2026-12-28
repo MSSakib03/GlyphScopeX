@@ -4,6 +4,7 @@
 
 import { rightToLeftPairs } from '../fontlab/engine/layoutMerge';
 import { SCRIPT_BY_ID, EVERYDAY_CLUSTERS, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { shownBesides } from '../fontlab/engine/nastaliq';
 import { controlLetters, profileOf } from '../fontlab/engine/scriptProfiles';
 import { charName } from './charNames';
 
@@ -99,9 +100,10 @@ export const layoutEditText = (runs, project, layout, between = null) => {
     gl.forEach((g, i) => {
       const next = i < gl.length - 1 ? gl[i + 1].x : shaped.width;
       const hbAdv = next - g.x;
-      const own = project.glyphs[g.id]?.advance ?? hbAdv;
+      // a glyph made for the font only (Nastaliq): what is drawn for it is opened, and it is shown as `own`
+      const more = project.glyphs[g.id] ? null : shownBesides(project, g.id); const own = project.glyphs[g.id]?.advance ?? more?.advance ?? hbAdv;
       // HarfBuzz's advance includes kerning; the glyph's own advance doesn't
-      items.push({ gid: g.id, x: x + g.x, y: g.y, advance: own, kern: Math.round(hbAdv - own), line, run: ri, cluster: g.cluster });
+      items.push({ gid: more ? more.of : g.id, ...(more && { own: g.id }), x: x + g.x, y: g.y, advance: own, kern: Math.round(hbAdv - own), line, run: ri, cluster: g.cluster });
     });
     x += shaped.width;
   });
