@@ -12,7 +12,7 @@ export const CORNERS = [
   { id: 'hollow', name: 'Scooped', path: [on(1, 0), off(1, 0.55), off(0.55, 1), on(0, 1)] },
   { id: 'step', name: 'Step', path: [on(1, 0), on(1, 1), on(0, 1)] },
   { id: 'spur', name: 'Spur', path: [on(1.2, 0), off(0.5, 0), on(-0.7, -0.35), off(0, 0.4), on(0, 1.1)] },
-  { id: 'trap', name: 'Ink trap', path: [on(0.5, 0), on(-0.55, -0.55), on(0, 0.5)] }, // (for corners where strokes meet: cut into the ink, so that they stay open when they are printed small)
+  { id: 'trap', name: 'Ink trap', path: [on(0.4, 0), on(-0.32, -0.32), on(0, 0.4)] }, // (for corners where strokes meet: cut into the ink, so that they stay open when they are printed small)
 ];
 const TURN = 0.55; // the least turn of a corner, as the sine of its angle (about 33°)
 /** The corners of an outline: [[contour, point], …]. `inner`: also those that turn inwards. */

@@ -29,7 +29,7 @@ describe('corner pieces', () => {
   it('finds outer corners, and inner ones when asked', () => { const L = [P([[0, 0], [0, 500], [100, 500], [100, 100], [400, 100], [400, 0]])]; expect(findCorners(L)).toHaveLength(5); expect(findCorners(L, { inner: true })).toHaveLength(6); });
   it('every kind keeps the edges where they are, and the letter keeps its height unless it has a spur', async () => {
     const p = put(await make('l'), 'l', [box(50, 0, 250, 600)]); const l = at(p, 'l');
-    CORNERS.forEach(({ id }) => { const q = setEnds(p, l, findCorners(p.glyphs[l].contours), { end: id, corner: true, unit: 40 }); const b = inkBounds(q, l); expect(q.glyphs[l].contours[0].length).toBeGreaterThan(4); if (id !== 'spur') expect([b.xMin, b.xMax, b.yMin, b.yMax]).toEqual([50, 250, 0, 600]); else expect(b.xMin).toBeLessThan(50); });
+    CORNERS.filter(c => c.id !== 'trap').forEach(({ id }) => { /* (an ink trap goes only where strokes meet: rows-corners.test.js) */ const q = setEnds(p, l, findCorners(p.glyphs[l].contours), { end: id, corner: true, unit: 40 }); const b = inkBounds(q, l); expect(q.glyphs[l].contours[0].length).toBeGreaterThan(4); if (id !== 'spur') expect([b.xMin, b.xMax, b.yMin, b.yMax]).toEqual([50, 250, 0, 600]); else expect(b.xMin).toBeLessThan(50); });
   });
   it('are taken off again, and made small enough for a short edge', async () => {
     const p = put(await make('l'), 'l', [box(50, 0, 90, 600)]); const l = at(p, 'l'); const q = setEnds(p, l, findCorners(p.glyphs[l].contours), { end: 'cut', corner: true, unit: 60 }); expect(q.glyphs[l].contours[0]).toHaveLength(8); const b = inkBounds(q, l); expect(b.xMax - b.xMin).toBe(40);

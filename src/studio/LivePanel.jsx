@@ -29,7 +29,7 @@ const endsOf = (g, widest) => findEnds(g.contours, { widest });
 
 const SQUARE = [P(20, 0), P(20, 80), P(100, 80), P(100, 0)];
 const ANGLE = [P(0, -10), P(0, 100), P(45, 100), P(45, 35), P(110, 35), P(110, -10)]; // (an ink trap sits where two strokes meet)
-const cornerPreview = (id) => contoursToPath([id === 'trap' ? putEnds(ANGLE, [{ i: 3, end: id, corner: true, unit: 46 }]) : putEnds(SQUARE, [{ i: 1, end: id, corner: true, unit: 40 }])]);
+const cornerPreview = (id) => contoursToPath([id === 'trap' ? putEnds(ANGLE, [{ i: 3, end: id, corner: true, unit: 78 }]) : putEnds(SQUARE, [{ i: 1, end: id, corner: true, unit: 40 }])]);
 /** One shape set at the corners of a letter, or of every letter: cut, rounded, scooped, a step, a spur, an ink trap, or a glyph of one's own. */
 const Corners = ({ project, apply, current, pointSel, gridSel, onFontTab, widest, names }) => {
   const t = useT(); const g = project.glyphs[current]; const [kind, setKind] = useState('round'); const [size, setSize] = useState(100); const [own, setOwn] = useState(''); const unit = Math.max(4, Math.round(widest / 1.6 / 2));
