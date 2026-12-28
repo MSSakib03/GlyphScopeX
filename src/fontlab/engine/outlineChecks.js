@@ -6,6 +6,7 @@
 import { livePieces } from './live';
 import { explicitImplied, segmentsOf } from '../editorOps';
 import { addExtrema, cleanUp } from './contourOps';
+import { pointedTops, roundTop } from './extremeFaults';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const lineDist = (p, a, b) => { const L = dist(a, b); return L < 1e-9 ? dist(p, a) : Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / L; };
@@ -49,6 +50,7 @@ export const OUTLINE_CHECKS = [
   { id: 'straight', label: 'Lines almost horizontal or vertical', detail: 'A line that leans by less than 2°, usually by accident. It shows as a step on screen.', fix: 'Straighten them' },
   { id: 'flat', label: 'Curves that are straight', detail: 'A curve whose handles lie on the line between its points. A line draws the same with fewer points.', fix: 'Make them lines' },
   { id: 'kink', label: 'Smooth points with a slight bend', detail: 'The handles on each side of a point almost line up but not quite (less than 3°), so the curve has a small kink.', fix: 'Line the handles up' },
+  { id: 'pointed', label: 'Pointed tops', detail: 'A round curve that comes to a point at its top, bottom or side, because the handles there are very short.', fix: 'Round them' },
   { id: 'tiny', label: 'Contours too small to see', detail: 'A contour smaller than 3 units across, usually left over from editing.', fix: 'Remove them' },
   { id: 'many', label: 'Glyphs with very many points', detail: 'More than 400 points in one glyph makes the font bigger and slower to draw. Simplifying usually keeps the look.' },
 ];
@@ -150,6 +152,7 @@ export const outlineProblems = (contours, off = null) => {
       }
     }
   });
+  if (on('pointed')) contours.forEach((c, ci) => pointedTops(c).forEach(({ x, y }) => out.push({ kind: 'pointed', x, y, ci })));
   if (on('many') && total > MANY && contours.length) out.push({ kind: 'many', x: contours[0][0]?.x ?? 0, y: contours[0][0]?.y ?? 0, ci: 0 });
   return out;
 };
@@ -234,6 +237,7 @@ const fixKind = (contours, kind) => {
       return e;
     });
   }
+  if (kind === 'pointed') return contours.map(c => pointedTops(c).reduce((q, { i }) => roundTop(q, i), c));
   if (kind === 'tiny') {
     const kept = contours.filter((c) => { if (c.length < 2) return false; const xs = c.map(p => p.x); const ys = c.map(p => p.y); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) >= 3; });
     return kept.length === contours.length ? contours : kept;
@@ -245,7 +249,7 @@ const fixKind = (contours, kind) => {
 const cache = new WeakMap();
 
 /** What the brush itself leaves in a stroke that stays a stroke: it is drawn again at every change, so tidying it would not last. */
-const BY_PEN = new Set(['flat', 'close', 'kink']);
+const BY_PEN = new Set(['flat', 'close', 'kink', 'pointed']);
 /** Problems of glyph `g` (its own contours; composites are checked through their parts). */
 export const glyphOutlineProblems = (g, off = null) => {
   if (!g || g.components?.length || !g.contours?.length) return [];
