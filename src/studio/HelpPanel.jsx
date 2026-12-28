@@ -5,6 +5,8 @@ import React, { useState } from 'react';
 import { CircleHelp, Compass, GraduationCap, Search, X } from 'lucide-react';
 import { setTips, tipsAgain, tipsOn } from './hints';
 import { startBasics } from './basicsStart';
+import SideDock from './SideDock';
+import { cn } from '../utils/utils';
 import ScriptHelp from './ScriptHelp';
 import { fingerOnly, touchRows } from './traceFlow';
 import { IconBtn, Kbd } from './ui';
@@ -24,13 +26,14 @@ const Rows = ({ rows }) => (
   </dl>
 );
 
-const HelpPanel = ({ page, tool, mode, onClose, project = null, current = null }) => {
+const HelpPanel = ({ page, tool, mode, onClose, project = null, current = null, phone = false }) => {
   const drawing = page === 'text'; const [tips, setShown] = useState(tipsOn);
   const it = drawing ? (mode === 'draw' ? TOOLS.find(x => x.id === tool) : LINE_TOOLS.find(x => x.id === mode)) : PAGE_HELP[page];
   if (!it) return null;
   const Icon = it.icon || CircleHelp; const finger = fingerOnly(); const how = finger ? touchRows(it.how) : it.how; // (no keys are named where there are none)
-  return (
-    <aside className="w-60 shrink-0 flex flex-col border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 max-md:absolute max-md:right-0 max-md:inset-y-0 max-md:z-40 max-md:shadow-2xl" aria-label="Help">
+  // over the panel at the right, or a sheet under the letter on a phone: the letter stays in sight and keeps its place
+  const body = (beside) => (
+    <aside data-help={beside ? 'beside' : phone ? 'sheet' : 'side'} className={cn('flex flex-col bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800', beside ? 'flex-1 min-h-0' : phone ? 'z-30 shrink-0 h-[44%] border-t rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)]' : 'w-60 shrink-0 border-l')} aria-label="Help">
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><span className="flex-1">Help</span><IconBtn icon={X} label="Close the help" keys="F1" onClick={onClose} className="w-7 h-7" size={14} /></div>
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-4 space-y-4">
         <div className="flex items-center gap-2.5"><span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><Icon size={18} /></span>
@@ -49,6 +52,7 @@ const HelpPanel = ({ page, tool, mode, onClose, project = null, current = null }
       </div>
     </aside>
   );
+  return phone ? body(false) : <SideDock>{body}</SideDock>;
 };
 
 export default HelpPanel;

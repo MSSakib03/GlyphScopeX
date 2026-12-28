@@ -17,6 +17,11 @@ export const penAngleLines = (box, angle, gap) => {
   for (let d = Math.ceil(lo / step) * step; d <= hi && out.length < 200; d += step) { const cx = nx * d; const cy = ny * d; const mid = ((box.x0 + box.x1) / 2 - cx) * Math.cos(a) + ((box.y0 + box.y1) / 2 - cy) * Math.sin(a); const x = cx + Math.cos(a) * mid; const y = cy + Math.sin(a) * mid; out.push([r(x - Math.cos(a) * L), r(y - Math.sin(a) * L), r(x + Math.cos(a) * L), r(y + Math.sin(a) * L)]); }
   return out;
 };
+/**
+ * How far an italic's drawing room leans at a height: it turns about half the x-height, so that the letter stands as far from
+ * both leaning sides as an upright one from straight ones. 0 at every height when the font is upright.
+ */
+export const leanAt = (p, y) => { const a = p.post?.italicAngle || 0; return Math.abs(a) < 1 || Math.abs(a) > 60 ? 0 : -Math.tan((a * Math.PI) / 180) * (y - (p.os2?.sxHeight || p.upm * 0.5) / 2); };
 /** Lines at the slant of an italic or a copperplate hand, from foot to top of the box; `slant` counted from upright, to the right. */
 export const slantLines = (box, slant, gap) => {
   const k = Math.tan((Math.max(-60, Math.min(60, slant)) * Math.PI) / 180); const step = Math.max(10, gap); const out = [];

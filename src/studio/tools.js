@@ -99,7 +99,7 @@ export const PAGE_HELP = {
   info: { name: 'Info', about: 'Names, line spacing and licence that go into the font file.', how: [] },
 };
 /** Keys that work with every drawing tool. */
-export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, up to 200 steps'], ['Ctrl+K', 'find any command']];
+export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go to return'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['C', 'a cross moved by the arrows, to draw without a mouse: Space puts the tool down and lifts it, Enter clicks, Esc ends'], ['Hold Space', 'see the letter solid, drag to move the view'], ['Right-click', 'what you can do here'], [', and .', 'previous and next letter'], ['Ctrl+Z', 'undo, up to 200 steps'], ['Ctrl+K', 'find any command']];
 
 /** What the eraser takes away: [id, name, what it does]. The ids are the modes of `erase` (eraser.js). */
 export const ERASER_MODES = [
