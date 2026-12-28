@@ -9,7 +9,7 @@ import { holdSolid } from './holdSolid';
 import { IconBtn, Popover } from './ui';
 import { paleLine } from './ghost';
 import { useModels } from '../fontlab/models';
-import { mainScriptOf } from '../fontlab/engine/scripts';
+import { scriptOf } from '../fontlab/engine/scripts';
 import { glyphOf, lacksIn, lettersOf, lineFor, showsGlyph, wordsHolding } from './wordBank';
 
 /** Ways to look at the same line with fresh eyes. */
@@ -57,7 +57,7 @@ const ROOM = 'h-[124px]';
 const PreviewPanel = ({ family, text, onText, fallback: usual, onClose, blank = false, next = null, onDraw, pale = '', project = null, gid = null, onOpen = null }) => {
   const t = useT();
   // letters with others below them need more height than the panel has at the usual size
-  const deep = !!project && STACKED.has(mainScriptOf(project)); const [ownSize, setSize] = useState(null); const size = ownSize ?? (deep ? 40 : 56);
+  const deep = [...(text || usual || '')].some(c => STACKED.has(scriptOf(c.codePointAt(0)))); const [ownSize, setSize] = useState(null); const size = ownSize ?? (deep ? 40 : 56);
   const [dark, setDark] = useState(false);
   const [views, setViews] = useState([]); const has = (id) => views.includes(id);
   const flip = (id) => setViews(v => (v.includes(id) ? v.filter(x => x !== id) : [...v.filter(x => !['sizes', 'page'].includes(id) || !['sizes', 'page'].includes(x)), id]));

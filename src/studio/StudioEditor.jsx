@@ -57,6 +57,7 @@ import ExportDialog from './ExportDialog';
 import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
+import { handsOf } from '../fontlab/engine/fontTypes';
 import TraceSheetDialog from './TraceSheetDialog';
 import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
@@ -116,7 +117,7 @@ const PAGE_TABS = {
 };
 // pages of the Info and Features tabs that the search finds by name
 const FOUND_PAGES = [
-  ['info', 'names', 'Names and licence'], ['info', 'scripts', 'Scripts and guides'], ['info', 'metrics', 'Line spacing'], ['info', 'class', 'Classification'], ['info', 'colors', 'Colours and palettes'], ['info', 'notes', 'Notes'],
+  ['info', 'names', 'Names and licence'], ['info', 'type', 'Type of design (serif, sans, Naskh, Mincho…)'], ['info', 'scripts', 'Scripts and guides'], ['info', 'metrics', 'Line spacing'], ['info', 'class', 'Classification'], ['info', 'colors', 'Colours and palettes'], ['info', 'notes', 'Notes'],
   ['features', 'rules', 'Rules'], ['features', 'code', 'Feature code'], ['features', 'classes', 'Classes'], ['features', 'marks', 'Marks'], ['features', 'gdef', 'Glyph classes and ligature carets'], ['features', 'trace', 'Shaping trace'], ['features', 'conjuncts', 'Shaping test'],
 ];
 // how the window looks is kept in this browser; which tabs are open and the tool in hand belong to one sitting
@@ -206,7 +207,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   });
   uiRef.current = ui;
   // every script with a profile has a pen of its own (and a hand of it may have another). A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
-  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, project.design?.settings?.hands); startBrush(ui.brushFirst ? own : null, own); return own; });
+  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
