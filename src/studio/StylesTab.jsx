@@ -19,6 +19,7 @@ import { loadProject } from '../fontlab/projectStore';
 import { masterFont, masterForStyle, styleMasters } from './masterTools';
 import { undrawnChars, withoutEmptySlots, withoutUndrawn } from './exportTools';
 import { mastersOf } from '../fontlab/engine/masters';
+import { shownProject } from '../fontlab/engine/nastaliq';
 import HintingField from './HintingField';
 import { defaultHinting } from './hinting';
 import { parseCff } from './useProjectDoc';
@@ -50,7 +51,7 @@ const usePreviews = (project, text, styles) => {
     const timer = setTimeout(async () => {
       try {
         const [hb] = await Promise.all([getHarfBuzz(), loadPathOps()]);
-        const gids = new Set(layoutLine(hb, compileProject(project), text, { fontSize: SIZE }).glyphs.map(g => g.id));
+        const gids = new Set(layoutLine(hb, compileProject(project), text, { fontSize: SIZE }).glyphs.flatMap(g => [g.id, ...(shownProject(project).glyphs[g.id]?.components || []).map(c => c.glyph)]));
         for (const s of JSON.parse(wanted)) {
           if (off) return;
           let next;

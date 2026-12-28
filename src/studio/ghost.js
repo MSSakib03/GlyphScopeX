@@ -5,6 +5,7 @@
 
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
+import { followerOf, nearName } from '../fontlab/engine/nastaliq';
 import { ALIGN, langOf, modelOfType, regionOf, typeOf, typeScript, typesOf } from '../fontlab/engine/fontTypes';
 import { SCRIPT_BY_ID, consonantsOf, isConsonant, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { bringModel, bringOwnModel, familyOf, fetchAhead, hasCircle, lackedBy, modelInfo, modelState, modelsVersion, ownState, sparing } from '../fontlab/models';
@@ -28,6 +29,8 @@ export const ghostText = (p, g) => {
   const cps = byName(p).get(root)?.unicodes?.length ? [byName(p).get(root).unicodes[0]] : root.split('_').map(n => cpOf(p, n)); if (!cps.length || cps.some(c => c === undefined)) return ''; const own = scriptOf(cps[0]); const v = SCRIPT_BY_ID[own]?.virama; const sign = v ? String.fromCodePoint(v) : '';
   // the parts of a conjunct are named without the sign that joins them (uni0915_uni0937 is क्ष)
   const text = cps.map((c, i) => (i > 0 && sign && c !== v && cps[i - 1] !== v && isConsonant(own, c) && isConsonant(own, cps[i - 1]) ? sign : '') + String.fromCodePoint(c)).join('');
+  const near = nearName(g.name); if (near?.group && own === 'Arab') return `${near.form === 'medi' ? ZWJ : ''}${text}${followerOf(near.group)}`;
+  if (form === 'short' && own === 'Mymr') return `${text}${sign}\u1010`; // (shown over a တ, which is cut off)
   if (form === 'right' && beforeIt(g)) return `\u25CC${text}`; if (form === 'tall' && beforeIt(g)) return `${beforeIt(g)}${text}`; if (form === 'init') return text + ZWJ; if (form === 'medi') return ZWJ + text + ZWJ; if (form === 'fina') return ZWJ + text; if (!form || form === 'isol') return dot > 0 || cps.length > 1 ? text : '';
   if (sign && form === 'reph' && !isConsonant(own, cps[0])) return `${RA[own] || ''}${sign}\u25CC${text}`; // (a vowel sign that carries the reph)
   if (sign && form === 'half') return text + sign + ZWJ; if (sign && ['below', 'post', 'pre'].includes(form)) return `\u25CC${sign}${own === 'Sinh' ? ZWJ : ''}${text}`; if (sign && ['reph', 'kinzi'].includes(form)) return `${text}${form === 'kinzi' ? '\u103A' : ''}${sign}${own === 'Sinh' ? ZWJ : ''}\u25CC`;
@@ -69,6 +72,7 @@ const measure = (font, text, lang = '') => {
 };
 /** How far the box of a line of text reaches above the baseline, in parts of the font size. */
 const heightOver = (font) => { try { canvas.font = `1000px ${font}`; return (canvas.measureText('\u0D9A').fontBoundingBoxAscent || 0) / 1000; } catch { return 0; } };
+const lowerThan = (font) => { try { canvas.font = `1000px ${font}`; return (canvas.measureText('\u1014').fontBoundingBoxDescent || 0) / 1000; } catch { return 0; } };
 let ruler = null;
 const lengthOf = (font, text, lang) => {
   try {
@@ -122,9 +126,13 @@ const nextOnes = (p, g, key) => {
 };
 const boxed = (p, pale, g) => { if (g?.line) return pale; const size = sizeIn(p, pale.script, pale.family, pale.text, isSmallCap(g)); const m = measure(pale.family, pale.text, pale.lang); if (!m) return { ...pale, size, box: null };
   const before = beforeIt(g); if (before) { const cut = Math.round((measure(pale.family, before, pale.lang)?.[0] || 0) * size); const advance = Math.max(1, Math.round(m[0] * size) - cut); return { ...pale, size, cut, box: { advance, xMin: 0, xMax: advance, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
+  // a letter before a certain neighbour (Nastaliq): the neighbour hangs out at the left, outside the width of the form
+  const near = nearName(g?.name); if (near?.group && pale.script === 'Arab') { const w = Math.round((measure(pale.family, ZWJ + followerOf(near.group), pale.lang)?.[0] || 0) * size); const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, shift: w, say: `Draw only the first letter: ${followerOf(near.group)} shows what follows`, box: { advance: Math.max(1, advance - w), xMin: xMin - w, xMax: xMax - w, yMin, yMax } }; }
   // a form before or after its letter, shown at a dotted circle: the width is that of the form alone, the circle lies outside it
   // Abhaya's sign below is shown under a letter, of which only what lies below the line is seen
   if (/^\u0D9A\u0DCA\u200D\u0DBB$/.test(pale.text) && /\.below$/.test(g?.name || '')) return { ...pale, size, cutTop: Math.round(heightOver(pale.family) * size), box: { advance: Math.round(m[0] * size), xMin: Math.round(m[1] * size), xMax: Math.round(m[2] * size), yMin: Math.round(m[3] * size), yMax: 0 } };
+  // a letter that is short over another: only what stands on the line is seen, and the letter below it is not
+  if (/^.\u1039\u1010$/u.test(pale.text) && /\.short$/.test(g?.name || '')) return { ...pale, size, cutLow: Math.round((lowerThan(pale.family) - 0.03) * size), box: { advance: Math.round(m[0] * size), xMin: Math.round(m[1] * size), xMax: Math.round(m[2] * size), yMin: 0, yMax: Math.round(m[4] * size) } };
   const side = /\.(pre|post)$/.exec(g?.name || '')?.[1]; const round = side && /^\u25CC./u.test(pale.text) ? Math.round((measure(pale.family, '\u25CC', pale.lang)?.[0] || 0) * size) : 0; const wide = Math.round(m[0] * size) - round;
   if (round && wide > 20) { const shift = side === 'post' ? round : 0; return { ...pale, size, shift, box: { advance: wide, xMin: 0, xMax: wide, yMin: Math.round(m[3] * size), yMax: Math.round(m[4] * size) } }; }
   const [advance, xMin, xMax, yMin, yMax] = m.map(v => Math.round(v * size)); return { ...pale, size, box: { advance, xMin, xMax, yMin, yMax } }; };

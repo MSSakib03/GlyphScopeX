@@ -19,10 +19,11 @@ import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
 import { isSlanted } from './slantedGuides';
-import { projectToFea, parseFea, applyFea } from './fea';
+import { projectToFea, parseFea, applyFea, systemsFor } from './fea';
 import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, styleName, uniName } from './project';
+import { isNastaliq } from './nastaliq';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
 // ---------------------------------------------------------------------------
@@ -299,7 +300,7 @@ export const gsubToFea = (p) => {
 /** The project's own substitution rules as feature code (applied after the font's); kerning is in kerning.plist. */
 const rulesToFea = (p) => {
   const rules = (p.rules || []).filter(r => r.kind !== 'kern');
-  return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } })}` : '';
+  return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } }, { systems: false })}` : '';
 };
 
 /** A path without its "." and ".." steps. */
@@ -541,11 +542,12 @@ export const projectToUfo = (project) => {
   // features
   const gsub = gsubToFea(p);
   const own = rulesToFea(p);
-  const fea = [`# Feature code written by GlyphScopeX for ${familyName(p)} ${styleName(p)}.`, gsub.systems?.length ? '' : 'languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem bng2 dflt;\nlanguagesystem beng dflt;\n', gsub.text, own].join('\n');
+  const fea = [`# Feature code written by GlyphScopeX for ${familyName(p)} ${styleName(p)}.`, gsub.systems?.length ? '' : 'languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem bng2 dflt;\nlanguagesystem beng dflt;\n' + (systemsFor(p) ? 'languagesystem mlm2 dflt;\nlanguagesystem mlym dflt;\n' : ''), gsub.text, own].join('\n');
   add('features.fea', fea);
   if (gsub.skipped) notes.push(`${gsub.skipped} substitution lookup${gsub.skipped === 1 ? '' : 's'} could not be written as feature code; they stay in the font's own tables under data/.`);
   const made = (p.rules || []).filter(r => ['cycle', 'edge', 'fit'].includes(r.kind)).length;
   if (made) notes.push(`${made} rule${made === 1 ? '' : 's'} from the Design page (forms in turn, at the start or end of a word, or fitted) can't be written as feature code: other apps won't see ${made === 1 ? 'it' : 'them'}.`);
+  if (isNastaliq(p) && p.glyphs.some(g => !g.removed && g.meta?.curs)) notes.push('Nastaliq: the letters made from the forms before certain neighbours, and those with moved dots, are put together only when a font file is written. They are not in this UFO.');
   if (p.raw.GPOS) notes.push('Kerning is in kerning.plist and mark positions are anchors in the glyphs; the font\'s own GPOS is kept under data/.');
   // the font's own layout tables, for a UFO that comes back here
   [...LAYOUT, ...OTHERS, ...BY_NUMBER].forEach(t => { if (p.raw[t]) add(binOf(t), p.raw[t].slice()); });

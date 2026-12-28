@@ -17,13 +17,13 @@ const Meter = ({ label, left, whole, bad: said = 'units too far' }) => { const s
     <div className="mt-1 h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(whole)} aria-valuenow={Math.max(0, Math.round(left))}><div className={cn('h-full rounded-full', bad ? 'bg-red-600' : share < 0.06 ? 'bg-amber-500' : 'bg-emerald-600')} style={{ width: `${bad ? 100 : Math.max(3, share * 100)}%` }} /></div></div>
 ); };
 
-const LineRoom = ({ project, apply, buffer = null }) => {
+const LineRoom = ({ project, apply, buffer = null, words: given = null, title = 'Is there room for every word?', text = 'The words of your scripts that stack highest and lowest are set with the font’s own rules, marks and conjuncts and all, and measured against the line.' }) => {
   const [state, setState] = useState(null); const run = useRef(0); useEffect(() => () => { run.current++; }, []); // { glyphs, far, count, share }
   const measure = async () => {
     const mine = ++run.current; const alive = () => run.current === mine; setState({ share: 0 });
     try {
       const [hb, font] = await Promise.all([import('../utils/hb').then(m => m.getHarfBuzz()), buffer || shownFont(project)]); if (!alive()) return;
-      const words = collisionWords(project, { most: 6000 }).filter(w => w.from !== 'pairs').map(w => w.text); const chunks = []; for (let i = 0; i < words.length; i += 40) chunks.push(words.slice(i, i + 40));
+      const has = given && new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); const words = given ? given.filter(w => [...w].every(c => has.has(c.codePointAt(0)))) : collisionWords(project, { most: 6000 }).filter(w => w.from !== 'pairs').map(w => w.text); const chunks = []; for (let i = 0; i < words.length; i += 40) chunks.push(words.slice(i, i + 40));
       let far = { top: null, bottom: null }; const bounds = new Map();
       if (!await inSlices(chunks, (c) => { far = reachOf(project, shapeWords(hb, font, c), far, bounds); }, { alive, onProgress: share => alive() && setState(s => ({ ...s, share })) })) return;
       setState({ glyphs: project.glyphs, far, count: words.length, share: null });
@@ -34,7 +34,7 @@ const LineRoom = ({ project, apply, buffer = null }) => {
   const pad = upm * 0.1; const hi = Math.max(line.top, line.win[0], far?.top.y ?? 0) + pad; const lo = Math.min(line.bottom, line.win[1], far?.bottom.y ?? 0) - pad; const shown = far ? [far.top.word, ...(far.bottom.word === far.top.word ? [] : [far.bottom.word])] : [];
   const rows = shown.reduce((l, w) => [...l, { w, x: l.length ? l[l.length - 1].x + l[l.length - 1].w.advance + upm * 0.35 : 0 }], []); const wide = Math.max(upm * 1.5, (rows[rows.length - 1]?.x || 0) + (rows[rows.length - 1]?.w.advance || 0));
   return (
-    <Card title="Is there room for every word?" text="The words of your scripts that stack highest and lowest are set with the font’s own rules, marks and conjuncts and all, and measured against the line.">
+    <Card title={title} text={text}>
       <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={measure} disabled={!!busy} className={finger}>{busy ? `Measuring… ${Math.round(state.share * 100)}%` : far ? 'Measure again' : 'Measure real words'}</Button>{far && <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">{state.count.toLocaleString()} words looked at{stale ? ', before the last changes' : ''}</span>}{state?.error && <span role="alert" className="text-xs text-red-700 dark:text-red-400">It could not be measured: {state.error}</span>}</div>
       {state && !busy && !state.error && !far && <p className="text-xs text-gray-600 dark:text-gray-300">Draw a few letters first.</p>}
       {far && <>

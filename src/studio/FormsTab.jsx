@@ -29,6 +29,7 @@ import ConjunctStyles from './ConjunctStyles';
 import MakeFrom from './MakeFrom';
 import CursiveForms from './CursiveForms';
 import NeighbourGrid from './NeighbourGrid';
+import NastaliqForms from './NastaliqForms';
 import BeginLetters from './BeginLetters';
 import { parentOf } from './drawingOrder';
 import { beginningOf } from '../fontlab/engine/beginFrom';
@@ -212,9 +213,9 @@ const Joining = ({ project, apply, script, family, buffer, onOpen, ready, gridNa
 // Conjunct forms, ligatures, marks
 // ---------------------------------------------------------------------------
 
-const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'], right: ['Right parts of vowel signs', 'Only the part after the letter: the part before it is written by itself'], tall: ['Tall vowel signs', 'A stroke at the right, where something stands below the letter'] };
+const CLUSTER_NAMES = { half: ['Half forms', 'The first letter, without its last stroke'], below: ['Below forms', 'The second letter, small, under the first'], reph: ['Reph', 'Ra before a letter, a hook above it'], post: ['After forms', 'Ya and others after a letter'], pre: ['Before forms', 'Ra that moves in front'], kinzi: ['Kinzi', 'A small sign over the next letter'], right: ['Right parts of vowel signs', 'Only the part after the letter: the part before it is written by itself'], tall: ['Tall vowel signs', 'A stroke at the right, where something stands below the letter'], short: ['Short letters', 'The letter without its tail, over a letter that stands below'] };
 const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts, ready }) => {
-  const t = useT(); const at = useIndex(project); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi|right|tall)$/.exec(g.name); const b = m && project.glyphs[at.name.get(m[1])]; if (b?.unicodes.some(cp => isConsonant(script, cp) || (['right', 'tall'].includes(m[2]) && scriptOf(cp) === script))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script, at]);
+  const t = useT(); const at = useIndex(project); const kind = clusterKind(script); const groups = useMemo(() => { const out = {}; project.glyphs.forEach((g, i) => { if (g.removed) return; const m = /^(.*)\.(half|below|reph|post|pre|kinzi|right|tall|short)$/.exec(g.name); const b = m && project.glyphs[at.name.get(m[1])]; if (b?.unicodes.some(cp => isConsonant(script, cp) || (['right', 'tall'].includes(m[2]) && scriptOf(cp) === script))) (out[m[2]] = out[m[2]] || []).push({ gid: i, char: ch(b.unicodes[0]) }); }); return out; }, [project, script, at]);
   const everyday = useMemo(() => everydayClusters(script), [script]);
   // an opened font may have forms of its own: they are tried out, so that no second ones are made
   const [inFont, setInFont] = useState(null); const opened = !!project.raw?.GSUB && !!buffer;
@@ -395,7 +396,7 @@ const Vertical = ({ project, apply, onOpen }) => {
   );
 };
 
-const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
+const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, nastaliq: NastaliqForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
 const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
   const scripts = useMemo(() => scriptsInFont(project), [project]); const script = scripts.includes(tab.script) ? tab.script : scripts[0]; const pages = useMemo(() => pagesFor(project, script), [project, script]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0]?.id; const View = VIEWS[page];

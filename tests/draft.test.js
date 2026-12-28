@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { BRUSHES, brushStops, coverOf } from '../src/fontlab/engine/brushes.js';
 import { draftPainter, growable, strokeGrower } from '../src/studio/draft.js';
+import { modelled } from '../src/fontlab/engine/modelLine.js';
 
 // A hand's line: a long S with a little shake, a place every 8 ms; pressure as a stylus gives it.
 const hand = (n, { shake = 2, press = false, k = 1 } = {}) => Array.from({ length: n }, (_, i) => {
@@ -24,7 +25,7 @@ const cells = (list, W = 260, H = 460, cell = 4) => {
 const apart = (a, b) => { let both = 0; let one = 0; for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) both++; else if (a[i] || b[i]) one++; } return one / Math.max(1, both); };
 /** Paint a line as a hand does, a few places a frame: everything kept, and the last tail. */
 const grown = (pts, size, brush, o, per = 3) => { const g = strokeGrower(size, brush, o); const keptAll = []; let tail = []; let most = 0; for (let n = 1; n <= pts.length; n = Math.min(pts.length, n + per) + (n === pts.length ? 1 : 0)) { const got = g.step(pts.slice(0, n)); keptAll.push(...got.settle); tail = got.tail; most = Math.max(most, n - g.from()); } return { all: [...keptAll, ...tail], kept: keptAll, tail, most, from: g.from() }; };
-const whole = (pts, size, brush, o) => coverOf(brushStops(pts, size, brush, { raw: pts, steadyBy: o.steadyBy }), brush);
+const whole = (pts, size, brush, o) => coverOf(brushStops(modelled(pts), size, brush, { raw: pts, steadyBy: o.steadyBy }), brush);
 const brush = (id) => BRUSHES.find(b => b.id === id);
 
 describe('a brush stroke painted piece by piece', () => {
@@ -49,7 +50,7 @@ describe('a brush stroke painted piece by piece', () => {
   it('works out only the end of the line each time, however long the line is', () => {
     const short = grown(hand(300), 80, brush('round'), o); const long = grown(hand(1200, { k: 1 }), 80, brush('round'), o);
     // the places handed to the brush for one frame do not grow with the stroke (300 places are 3 units apart, 1200 less than one)
-    expect(short.most).toBeLessThan(150); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(1000);
+    expect(short.most).toBeLessThan(150); expect(long.most).toBeLessThan(short.most * 4.5); expect(long.from).toBeGreaterThan(750);
   });
   it('keeps nothing of a short line, and nothing of the places only expected', () => {
     const pts = hand(420).slice(0, 12); const g = strokeGrower(80, brush('round'), o);

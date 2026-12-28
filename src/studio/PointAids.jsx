@@ -7,6 +7,8 @@ import { Wrench } from 'lucide-react';
 import { useT } from '../fontlab/i18n';
 import { cn } from '../utils/utils';
 import { textWide } from './textWide';
+import { useLive } from './liveStore';
+import { MARK_LOOKS } from './lightDrag';
 
 /** A small dark tag at a place on the screen, kept inside the canvas. */
 export const PlaceTag = ({ x, y, text, size, touch = false }) => {
@@ -19,6 +21,12 @@ export const PlaceTag = ({ x, y, text, size, touch = false }) => {
     </g>
   );
 };
+
+/** The marks of all points of a heavy letter. `paths`: from `markPaths`. */
+export const HeavyMarks = ({ paths }) => MARK_LOOKS.map(({ k, look, width }) => <path key={k} data-heavy={k} d={paths.get(k) || ''} className={look} strokeWidth={width} />);
+
+/** `PlaceTag` while a heavy letter is dragged (lightDrag.js). `at`: a store with { x, y, text } or null. */
+export const LightTag = ({ at, size, touch }) => { const v = useLive(at); return v && <PlaceTag {...v} size={size} touch={touch} />; };
 
 /** The line between the handles of each chosen curve, with its tension in the middle. `lines`: from `tensionLines`. */
 export const TensionLines = ({ lines, X, Y, touch = false }) => lines.map(l => (

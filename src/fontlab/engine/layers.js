@@ -73,7 +73,7 @@ const pictureView = (l, data, hide, lock) => ({
   id: l.id, kind: 'picture', name: l.name || LAYER_NAMES.picture, opacity: Number.isFinite(data.opacity) ? clamp(data.opacity, 0, 1) : PICTURE_OPACITY, hide: !!hide, lock: !!lock,
 });
 const numbersIn = (list, n) => (Array.isArray(list) ? [...new Set(list)].filter(k => Number.isInteger(k) && k >= 0 && k < n).sort((a, b) => a - b) : []);
-const inkView = (l, n) => ({ hid: numbersIn(l.hid, n), fix: numbersIn(l.fix, n), id: l.id, kind: 'ink', name: l.name || LAYER_NAMES.ink, n, hide: !!l.hide, lock: !!l.lock, out: l.out !== false, mode: MODES.includes(l.mode) ? l.mode : 'add', tint: l.tint || null, strokes: !!l.strokes });
+const inkView = (l, n) => ({ hid: numbersIn(l.hid, n), fix: numbersIn(l.fix, n), id: l.id, kind: 'ink', name: l.name || LAYER_NAMES.ink, n, hide: !!l.hide, lock: !!l.lock, out: l.out !== false, mode: MODES.includes(l.mode) ? l.mode : 'add', tint: l.tint || null, strokes: !!l.strokes, ...(l.fx && typeof l.fx === 'object' && { fx: l.fx }) });
 
 /**
  * The layers of a glyph, bottom first: always a full list, made up for a glyph that has none of its own
@@ -145,7 +145,7 @@ const recordsOf = (layers, m) => {
   let background; let image; let sketches = 0; let pictures = 0;
   const recs = layers.map((l) => {
     const flags = { ...(l.hide && { hide: true }), ...(l.lock && { lock: true }) };
-    if (l.kind === 'ink') return { id: l.id, kind: 'ink', name: l.name, n: l.n, ...flags, ...(l.hid?.length && { hid: l.hid }), ...(l.fix?.length && { fix: l.fix }), ...(l.out === false && { out: false }), ...(l.mode === 'cut' || l.mode === 'keep' ? { mode: l.mode } : {}), ...(l.tint && { tint: l.tint }), ...(l.strokes && { strokes: true }) };
+    if (l.kind === 'ink') return { id: l.id, kind: 'ink', name: l.name, n: l.n, ...flags, ...(l.hid?.length && { hid: l.hid }), ...(l.fix?.length && { fix: l.fix }), ...(l.out === false && { out: false }), ...(l.mode === 'cut' || l.mode === 'keep' ? { mode: l.mode } : {}), ...(l.tint && { tint: l.tint }), ...(l.strokes && { strokes: true }), ...(l.fx && { fx: l.fx }) };
     if (l.kind === 'guides') return { id: l.id, kind: 'guides', ...flags };
     if (l.kind === 'sketch') {
       const first = !sketches++; if (first && l.contours.length) background = l.contours;
@@ -168,7 +168,7 @@ const plainRecords = (image, background, n) => [
 ];
 
 /** The lists that hold a glyph's contours: the main master's ('') and each other master's that has as many. */
-const listsOf = (g) => {
+export const listsOf = (g) => {
   const out = { '': g.contours };
   Object.entries(metaOf(g).masters || {}).forEach(([name, m]) => { if (name && isObject(m) && Array.isArray(m.contours) && !m.other && !m.parts && m.contours.length === g.contours.length) out[name] = m.contours; });
   return out;
@@ -223,6 +223,8 @@ const commit = (g, work, { master = '', meta = null } = {}) => {
   const inPlace = plan.length === g.contours.length && plan.every((e, i) => e === i || e.from === i);
   return put(g, work.map(l => (l.kind === 'ink' ? { ...less(l, ['run', 'start', 'end']), n: l.run.length } : l)), { made: still ? null : build(g, plan, master), meta, inPlace });
 };
+/** For layerEffects.js: a glyph's layers to be changed (an ink layer with its `run`: numbers of contours that stay, { c, in } for new ones), and the glyph made from them. */
+export const layerWork = workOf; export const putLayers = (g, work, { meta = null } = {}) => commit(g, work, { meta });
 /** A change to one glyph of a project: `fn(glyph)` gives the new glyph. */
 export const onGlyph = (p, gid, fn) => { const g = p.glyphs[gid]; if (!g) return p; const next = fn(g); return next && next !== g ? replaceGlyphs(p, new Map([[gid, next]])) : p; };
 
@@ -340,7 +342,7 @@ export const duplicateLayer = (g, id) => {
   const work = workOf(g); const i = find(work, id); const l = work[i];
   if (!l || l.kind === 'guides') return g;
   const copy = { ...l, id: freshIn(new Set(work.map(x => x.id)), l.kind), name: `${l.name} copy` }; let meta = null;
-  if (l.kind === 'ink') { copy.run = l.run.map(j => ({ dup: j })); meta = liveWith(g, again(piecesIn(g, l.start, l.end))); }
+  if (l.kind === 'ink') { copy.run = l.run.map(j => ({ dup: j })); if (l.fx?.live) copy.fx = { ...l.fx, live: again(l.fx.live) }; meta = liveWith(g, again(piecesIn(g, l.start, l.end))); }
   if (l.kind === 'sketch') { copy.contours = l.contours.map(copyOf); copy.live = again(l.live); }
   work.splice(i + 1, 0, copy);
   return commit(g, work, { meta });
@@ -414,7 +416,7 @@ const fold = (list, layers, { subtract = null, intersect = null } = {}) => layer
  * when the masters would no longer go together: another number of contours, or other points where they had the same.
  * `match(main, there)` may put a master's result in the main one's order (matchContours).
  */
-const madeIn = (g, fn, match = null) => {
+export const madeIn = (g, fn, match = null) => {
   const lists = listsOf(g); const main = fn(lists['']); const there = {};
   for (const name of Object.keys(lists)) {
     if (!name) continue;
@@ -494,7 +496,7 @@ export const mergeLayers = (g, a, b, { join = null, subtract = null, intersect =
   if (low.kind === 'ink' && high.kind === 'ink') {
     const op = high.mode === 'cut' ? subtract : high.mode === 'keep' ? intersect : join;
     if (high.mode !== 'add' && !op) return g;
-    let run = [...low.run, ...high.run];
+    let run = [...low.run, ...high.run]; low.fx = null; // (lasting effects become part of the shapes)
     if (op && run.length) {
       const pair = [{ ...low, mode: 'add' }, high];
       const made = madeIn(g, list => (high.mode === 'add' ? join(fold(list, pair)) : fold(list, pair, { subtract, intersect })), match);
@@ -506,7 +508,7 @@ export const mergeLayers = (g, a, b, { join = null, subtract = null, intersect =
   const ink = low.kind === 'ink' ? low : high.kind === 'ink' ? high : null; const sketch = low.kind === 'sketch' ? low : high.kind === 'sketch' ? high : null;
   if (!ink || !sketch) return g;
   const moved = takeClosed(sketch); if (!moved.contours.length) return g;
-  ink.run = [...ink.run, ...moved.contours.map(c => ({ c }))];
+  ink.fx = null; ink.run = [...ink.run, ...moved.contours.map(c => ({ c }))];
   if (!sketch.contours.length) work.splice(find(work, sketch.id), 1);
   const merged = commit(g, work, { meta: liveWith(g, moved.live) });
   return join ? joinLayer(merged, ink.id, join, match) : merged;
@@ -527,7 +529,7 @@ export const flattenLayers = (g, { join = null, subtract = null, intersect = nul
     if (made) run = made; else if (special) return g;
   }
   const gone = new Set(ink.slice(1).map(l => l.id));
-  Object.assign(ink[0], { run, mode: 'add', hide: false, lock: false });
+  Object.assign(ink[0], { run, fx: null, mode: 'add', hide: false, lock: false });
   return commit(g, work.filter(l => !gone.has(l.id)));
 };
 
@@ -575,7 +577,7 @@ export const copyLayerTo = (p, gid, id, gids, { move = false } = {}) => {
       const work = workOf(g); const base = { id: freshIn(new Set(work.map(x => x.id)), l.kind), name: l.name };
       if (l.kind === 'ink') {
         const run = range(l.start, l.end).map(j => ({ c: copyOf(lists[''][j]), in: Object.fromEntries(Object.keys(lists).filter(Boolean).map(name => [name, copyOf(lists[name][j])])) }));
-        work.push({ ...less(l, ['start', 'end']), ...base, run });
+        work.push({ ...less(l, ['start', 'end']), ...(l.fx?.live && { fx: { ...l.fx, live: again(l.fx.live) } }), ...base, run });
         return commit(g, work, { meta: liveWith(g, again(pieces)) });
       }
       work.splice(placeFor(work, l.kind), 0, l.kind === 'sketch' ? { ...l, ...base, contours: l.contours.map(copyOf), live: again(l.live) } : { ...l, ...base });
@@ -705,7 +707,7 @@ const sameRun = (a, la, b, lb) => la.n === lb.n && range(0, la.n).every(k => sam
 const differs = (a, la, b, lb) => {
   if (la.kind !== lb.kind) return true;
   if (la.kind === 'ink') {
-    if (['name', 'hide', 'lock', 'out', 'mode', 'tint', 'strokes'].some(k => la[k] !== lb[k]) || la.hid.join() !== lb.hid.join() || la.fix.join() !== lb.fix.join() || !sameRun(a.contours, la, b.contours, lb)) return true;
+    if (['name', 'hide', 'lock', 'out', 'mode', 'tint', 'strokes'].some(k => la[k] !== lb[k]) || la.hid.join() !== lb.hid.join() || la.fix.join() !== lb.fix.join() || JSON.stringify(la.fx) !== JSON.stringify(lb.fx) || !sameRun(a.contours, la, b.contours, lb)) return true;
     const [ma, mb] = [listsOf(a), listsOf(b)];
     return Object.keys(ma).some(name => name && mb[name] && !sameRun(ma[name], la, mb[name], lb));
   }

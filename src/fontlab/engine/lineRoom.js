@@ -5,10 +5,11 @@
 import { inkBounds } from './project';
 import { setVerticalMetrics } from './edits';
 import { FS } from './tables/os2';
+import { shownProject } from './nastaliq';
 
 /** Adds the reach of shaped words (collisions.js `shapeWords`) to `far`: { top: { y, word }, bottom: { y, word } }. `bounds`: a Map kept between calls. */
 export const reachOf = (p, words, far = { top: null, bottom: null }, bounds = new Map()) => {
-  const box = (gid) => { if (!bounds.has(gid)) bounds.set(gid, p.glyphs[gid] && !p.glyphs[gid].removed ? inkBounds(p, gid) : null); return bounds.get(gid); };
+  p = shownProject(p); const box = (gid) => { if (!bounds.has(gid)) bounds.set(gid, p.glyphs[gid] && !p.glyphs[gid].removed ? inkBounds(p, gid) : null); return bounds.get(gid); };
   let { top, bottom } = far;
   words.forEach((w) => w.glyphs.forEach((g) => { const b = box(g.gid); if (!b || !g.gid) return; if (!top || b.yMax + g.y > top.y + 0.5) top = { y: Math.ceil(b.yMax + g.y), word: w }; if (!bottom || b.yMin + g.y < bottom.y - 0.5) bottom = { y: Math.floor(b.yMin + g.y), word: w }; }));
   return { top, bottom };

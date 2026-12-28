@@ -25,7 +25,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions'];
+export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions', 'asleep', 'cells'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -97,6 +97,7 @@ export const mendLayers = (list, count) => {
       if (next.live !== undefined && !Array.isArray(next.live)) next = less(next, ['live']);
       if (next.open !== undefined && !(Array.isArray(next.open) && next.open.every(Number.isInteger))) next = less(next, ['open']);
     }
+    if (l.kind === 'ink' && l.fx !== undefined && !(l.fx && typeof l.fx === 'object' && ['weight', 'round', 'slant'].every(k => Number.isFinite(l.fx[k])) && (l.fx.off === true || (l.fx.from && Array.isArray(l.fx.from['']) && Object.values(l.fx.from).every(cs => Array.isArray(cs) && cs.every(wholeContour)) && (l.fx.live === undefined || Array.isArray(l.fx.live)))))) next = less(next, ['fx']);
     if (next !== l) same = false;
     return [next];
   });

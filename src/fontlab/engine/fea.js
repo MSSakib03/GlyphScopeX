@@ -14,6 +14,7 @@ import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { rightToLeftPairs } from './layoutMerge';
 import { asShaped } from './rules';
+import { inOrthographies } from './malayalam';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
 const isKernGroup = (n) => n.startsWith(KERN1) || n.startsWith(KERN2);
@@ -54,9 +55,13 @@ const rtlPairs = (p, groups = {}) => {
 const kernValue = (v, rtl) => (rtl ? `<${Math.round(v)} 0 ${Math.round(v)} 0>` : Math.round(v));
 
 const sameRule = (r) => JSON.stringify([r.feature, r.input, r.output, r.flag || 0, (r.lang || '').trim()]);
+/** Whether some rules of a font are left out in one language (the traditional joins of Malayalam, in text marked as reformed), and the script tags that needs. */
+const apartIn = (rules) => (rules.some(r => r?.not) ? { not: rules.find(r => r?.not).not, beside: 'MAL', scripts: SCRIPT_BY_ID.Mlym.ot } : null);
+/** The language systems such code has to name before its features, or ''. */
+export const systemsFor = (p) => { const a = apartIn(inOrthographies(p, p.rules || [])); return a ? `${[['DFLT', 'dflt'], ...a.scripts.map(s => [s, 'dflt'])].map(([s, l]) => `languagesystem ${s} ${l};`).join('\n')}\n` : ''; };
 /** The project's own rules and kerning as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
-export const projectToFea = (p) => {
-  const lines = [];
+export const projectToFea = (p, { systems = true } = {}) => {
+  const lines = []; const head = systems && systemsFor(p); if (head) lines.push(head);
   const src = sourceOf(p);
   const groups = src.groups || {};
   const names = classNames(groups); const apart = leftOut(p);
@@ -69,8 +74,10 @@ export const projectToFea = (p) => {
   const FLAG_NAMES = [[1, 'RightToLeft'], [2, 'IgnoreBaseGlyphs'], [4, 'IgnoreLigatures'], [8, 'IgnoreMarks']];
   const flagLine = (f) => `lookupflag ${f ? FLAG_NAMES.filter(([b]) => f & b).map(([, n]) => n).join(' ') : '0'};`;
   const lastFlag = new Map(); const lastLang = new Map(); const rtl = rtlPairs(p, groups);
+  const blocks = new Map(); // feature → its rules in lookups, when some are left out in one language: [{ not, lines, flag }]
   const pushRule = (r, line) => {
     const tag = r.feature; const flag = r.flag || 0; const lang = (r.lang || '').trim();
+    if (apartNow && !lang) { const l = blocks.get(tag) || blocks.set(tag, []).get(tag); let b = l.find(x => x.not === !!r.not); if (!b) l.push(b = { not: !!r.not, lines: [], flag: 0 }); if (b.flag !== flag) { b.lines.push(flagLine(flag)); b.flag = flag; } b.lines.push(line); return; }
     if ((lastLang.get(tag) || '') !== lang) { push(tag, `script ${scriptFor(p, r)};`); push(tag, `language ${lang};`); lastLang.set(tag, lang); lastFlag.set(tag, 0); }
     if ((lastFlag.get(tag) || 0) !== flag) { push(tag, flagLine(flag)); lastFlag.set(tag, flag); }
     push(tag, line);
@@ -78,8 +85,8 @@ export const projectToFea = (p) => {
   const setText = (names) => { const g = names.map(feaGlyph); if (g.some(x => !x)) return null; return g.length === 1 ? g[0] : `[${g.join(' ')}]`; };
   const made = { cycle: 'forms used in turn', edge: 'forms for the start or end of a word', fit: 'signs as wide as their letter' };
   // the rules for every language first: a language statement holds until the end of the feature
-  const shaped = asShaped(p, p.rules || []).map((r, i) => { if (!r) lines.push(`# Kept until its conjunct is drawn: ${p.rules[i].input.map(feaGlyph).filter(Boolean).join(' ')}`); return r; });
-  shaped.filter(Boolean).sort((a, b) => ((a.lang || '') < (b.lang || '') ? -1 : (a.lang || '') > (b.lang || '') ? 1 : 0)).forEach((r) => {
+  const shaped = inOrthographies(p, asShaped(p, p.rules || []).map((r, i) => { if (!r) lines.push(`# Kept until its conjunct is drawn: ${p.rules[i].input.map(feaGlyph).filter(Boolean).join(' ')}`); return r; }).filter(Boolean)); const apartNow = apartIn(shaped);
+  [...shaped].sort((a, b) => ((a.lang || '') < (b.lang || '') ? -1 : (a.lang || '') > (b.lang || '') ? 1 : 0)).forEach((r) => {
     if (made[r.kind]) { lines.push(`# Made on the Design page and kept as it is: ${made[r.kind]} (${r.input.map(feaGlyph).filter(Boolean).join(' ')})`); return; }
     if (r.kind === 'ctx') {
       const parts = [...(r.backtrack || []).map(setText), ...r.input.map(x => { const t = setText(x); return t && `${t}'`; }), ...(r.lookahead || []).map(setText)];
@@ -106,6 +113,13 @@ export const projectToFea = (p) => {
     const a = ref(l); const b = ref(r);
     if (!a || !b) { skipped.push(`${l} ${r}`); return; }
     push('kern', `${rank === 1 ? 'enum ' : ''}pos ${a} ${b} ${kernValue(v, rtl(l, r))};`);
+  });
+  // every feature is named again for that language, since a language that is named has only what is named for it
+  if (apartNow) new Set([...byFeature.keys(), ...blocks.keys()]).forEach((tag) => {
+    if (tag === 'kern') return; const l = blocks.get(tag) || []; const some = l.some(b => b.not); const name = (b) => `${tag}_${b.not ? 'traditional' : 'both'}`;
+    const body = some ? l.flatMap(b => [`lookup ${name(b)} {`, ...b.lines.map(x => `  ${x}`), `} ${name(b)};`]) : l.flatMap(b => b.lines);
+    const again = apartNow.scripts.flatMap(s => [`script ${s};`, `language ${apartNow.beside};`, `language ${apartNow.not}${some ? ' exclude_dflt' : ''};`, ...(some ? l.filter(b => !b.not).map(b => `lookup ${name(b)};`) : [])]);
+    byFeature.set(tag, [...body, ...again, ...(byFeature.get(tag) || [])]);
   });
   [...byFeature.keys()].sort((a, b) => (a === 'kern') - (b === 'kern') || a.localeCompare(b)).forEach((tag) => {
     lines.push(`feature ${tag} {`, ...byFeature.get(tag).map(l => `  ${l}`), `} ${tag};`, '');
@@ -196,7 +210,7 @@ export const parseFea = (text, p) => {
     return { names: [glyphName(t)] };
   };
 
-  let flag = 0; let lang = ''; let script = '';
+  let flag = 0; let lang = ''; let script = ''; let bare = false; const here = new Set(); // bare: a language that has only what is named for it; here: lookups this feature has in every language
   const closed = (what, at, name) => { if (i >= tokens.length) problems.push({ line: at, message: `The ${what} is not closed: } ${name}; is missing.` }); };
   const FLAG_BITS = { RightToLeft: 1, IgnoreBaseGlyphs: 2, IgnoreLigatures: 4, IgnoreMarks: 8 };
   const statement = (feature, sink) => {
@@ -216,8 +230,8 @@ export const parseFea = (text, p) => {
       flag = f & 15;
       return;
     }
-    if (kw === 'script') { next(); script = peek() === 'DFLT' ? '' : peek() || ''; skipStatement(); flag = 0; lang = ''; return; }
-    if (kw === 'language') { next(); lang = peek() === 'dflt' ? '' : peek() || ''; skipStatement(); return; }
+    if (kw === 'script') { next(); script = peek() === 'DFLT' ? '' : peek() || ''; skipStatement(); flag = 0; lang = ''; bare = false; return; }
+    if (kw === 'language') { next(); lang = peek() === 'dflt' ? '' : peek() || ''; bare = tokens[i + 1]?.t === 'exclude_dflt'; skipStatement(); return; }
     if (kw === 'sub' || kw === 'substitute' || kw === 'rsub' || kw === 'reversesub' || kw === 'ignore') {
       if (kw !== 'sub' && kw !== 'substitute') { problems.push({ line: at, message: `${kw} rules aren’t supported here.` }); skipStatement(); return; }
       next();
@@ -294,6 +308,8 @@ export const parseFea = (text, p) => {
     }
     if (kw === 'lookup') {
       next(); const name = next()?.t;
+      if (peek() === ';' && bare && here.has(name)) { next(); return; } // (named again for one language: the rules are there already)
+      if (peek() === ';' && !lang) here.add(name);
       if (peek() === ';') { next(); const body = lookups.get(name); uncalled.delete(name); if (!body) problems.push({ line: at, message: `Unknown lookup ${name}` }); else body.forEach(st => sink.push({ ...st, feature })); return; }
       if (peek() === 'useExtension') next();
       if (peek() !== '{') { problems.push({ line: at, message: 'Expected { after the lookup name.' }); skipStatement(); return; }
@@ -305,6 +321,7 @@ export const parseFea = (text, p) => {
       flag = outer;
       next(); if (peek() === name) next(); if (peek() === ';') next();
       lookups.set(name, body);
+      if (feature && !lang) here.add(name);
       if (feature) body.forEach(st => sink.push(st)); else uncalled.set(name, at);
       return;
     }
@@ -334,7 +351,7 @@ export const parseFea = (text, p) => {
       if (!/^[A-Za-z0-9 ]{4}$/.test(tag || '') || peek() !== '{') { problems.push({ line: at, message: 'Expected: feature tag { … } tag;' }); skipStatement(); continue; }
       if (tag === 'aalt' || tag === 'size') { problems.push({ line: at, message: `The ${tag} feature is made by the compiler; skipped.` }); skipBlock(); continue; }
       next();
-      flag = 0; lang = ''; script = '';
+      flag = 0; lang = ''; script = ''; bare = false; here.clear();
       while (i < tokens.length && peek() !== '}') statement(tag, withFlag(top));
       closed('feature', at, tag);
       next(); if (peek() === tag) next(); if (peek() === ';') next();

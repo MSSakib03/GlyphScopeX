@@ -444,7 +444,7 @@ const followMain = (prev, next) => {
 // ---------------------------------------------------------------------------
 
 /** Contours in groups that touch: those that cross, and those that lie in another's ink (a hole lies in its shape, a dot in the hole does not). */
-const touching = (contours) => {
+export const touching = (contours) => {
   const lines = contours.map(asLines); const boxes = contours.map(c => boundsOfContours([c])); const area = contours.map(signedArea); const of = contours.map((_, i) => i);
   const apart = (a, b) => a.xMin > b.xMax || b.xMin > a.xMax || a.yMin > b.yMax || b.yMin > a.yMax;
   const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);

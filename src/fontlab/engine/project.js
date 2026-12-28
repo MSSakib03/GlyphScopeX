@@ -23,6 +23,7 @@ import { kernsByTable } from './kerning';
 import { readSaved } from './savedData';
 import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState, sourceOf } from './source';
 import { forFont, shippedContours } from './layerOps';
+import { withNastaliq } from './nastaliq';
 import { withSetNames } from './setNames';
 
 // Tables that are rebuilt from the project
@@ -324,7 +325,7 @@ const alike = new WeakMap(); // a font's GPOS → the same with forms in it, and
 const withForms = (p) => {
   const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); });
   const of = new Map(); const put = (form, letter) => { if (form !== letter && at.has(form) && at.has(letter) && !of.has(form)) of.set(form, letter); };
-  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); });
+  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, of.get(c.from[i]) || c.from[i]))); });
   const twins = new Map(); p.glyphs.forEach((g, i) => { const l = !g.removed && g.meta?.like; if (l && at.get(g.name) === i && at.has(l.glyph) && at.get(l.glyph) !== i && !of.has(g.name)) twins.set(i, { of: at.get(l.glyph), x: l.x, y: l.y }); });
   if (!of.size && !twins.size) return p;
   const like = new Map([...of].map(([form, letter]) => [at.get(form), at.get(letter)]));
@@ -360,7 +361,7 @@ const quadsOf = (contours) => { let q = quadsFor.get(contours); if (!q) { q = to
  * so the saved project can be opened and edited again; otherwise they are joined into GSUB/GPOS.
  */
 export const compileProject = (p, { dropHinting = false, forStorage = false } = {}) => {
-  if (!forStorage) p = withForms(forFont(p)); // (the saved project keeps every layer; the font gets what they make together)
+  if (!forStorage) p = withForms(withNastaliq(forFont(p))); // (the saved project keeps every layer; the font gets what they make together)
   const n = p.glyphs.length;
   const glyphsChanged = n !== p.originalGlyphCount;
   const cache = new Map();

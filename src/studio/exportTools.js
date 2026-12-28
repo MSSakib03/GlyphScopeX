@@ -24,7 +24,7 @@ export const withoutUndrawn = (p) => {
 /** The font without the empty places only: the characters without a drawing stay, as blank spaces. */
 export const withoutEmptySlots = (p) => { const gone = emptySlots(p); return gone.length ? clearGlyphs(p, gone) : p; };
 
-const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the letter', pre: 'form before the letter', half: 'half form', kinzi: 'kinzi', right: 'form on the right', tall: 'tall form' };
+const FORM_NAMES = { reph: 'reph', below: 'below form', post: 'form after the letter', pre: 'form before the letter', half: 'half form', kinzi: 'kinzi', right: 'form on the right', tall: 'tall form', short: 'short form over another letter' };
 const BANGLA = { '2480 reph': 'reph', '2480 below': 'ra-phala', '2479 post': 'ya-phala' };
 /** Forms that are empty or still the shrunken copy of their letter, once it is drawn: { gid, label: 'র: reph' }. */
 export const formsToDraw = (p) => formsWaiting(p).map(f => ({ ...f, label: `${String.fromCodePoint(f.cp)}: ${BANGLA[`${f.cp} ${f.suffix}`] || FORM_NAMES[f.suffix]}` }));
