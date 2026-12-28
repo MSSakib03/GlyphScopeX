@@ -20,7 +20,7 @@ import { resolveContours, inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
 import { contoursToPath, reverseContour, exactBounds, makeMatrix } from '../fontlab/engine/outline';
 import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, keepSmooth, transformPoints } from '../fontlab/editorOps';
-import { snapTo, rapidContour, meshWarp, meshNodes, meshStands } from '../fontlab/engine/drawTools';
+import { snapTo, rapidContour, keysAfterWarp, meshWarp, meshNodes, meshStands } from '../fontlab/engine/drawTools';
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
 import { combineContours, loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
@@ -85,7 +85,7 @@ import { CanvasRulers, Loupe, MirrorAxis, Note, RulerChip, RulerSign } from './C
 import { pushTextHistory, sourceOf, setSource } from '../fontlab/engine/source';
 import { pairInOrder, parseEditText, layoutEditText, plainText, presetsFor } from '../editor/textLine';
 import { glyphPath, verticalFrame, charOf } from '../fontlab/labUtils';
-import { inkSpans, stemAt, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
+import { inkSpans, stemAt, stemNear, explicitContours, moveEdges, setStemWidth, commonStems, nextStem, thicknessMap, thicknessHue } from '../fontlab/engine/stems';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { ghostText, hasStartWidth, paleOf, setOwnWidth } from './ghost';
 import PaleLetter from './PaleLetter';
@@ -392,7 +392,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const usualStems = useMemo(() => (stemsOf ? commonStems(stemsOf) : { x: [], y: [] }), [stemsOf]);
   const stemLines = useMemo(() => (tool === 'stem' && mode === 'draw' ? explicitContours(contours) : null), [tool, mode, contours]);
   const pickedStem = useMemo(() => (stemLines && stemPick ? stemAt(stemLines, stemPick.x, stemPick.y) : null), [stemLines, stemPick]);
-  const hoverStem = useMemo(() => (stemLines && stemHover ? stemAt(stemLines, stemHover.x, stemHover.y) : null), [stemLines, stemHover]);
+  const hoverStem = useMemo(() => (stemLines && stemHover ? stemNear(stemLines, stemHover.x, stemHover.y, stemHover.reach) : null), [stemLines, stemHover]);
   const heldAs = useMemo(() => (display.thick && mode === 'draw' && g?.meta?.live?.length && !g.components?.length ? strokesOf(g).flatMap(x => nibLines(x.item, project.upm / 32)) : []), [display.thick, mode, g, project.upm]); // (how the nib was held, over the map)
   const thick = useMemo(() => (display.thick && mode === 'draw' && g ? thicknessMap(g.components?.length ? resolveContours(project, current) : contours, Math.max(4, project.upm / 90)) : null), [display.thick, mode, g, contours, project, current]);
   // the mesh covers the selected points, or the whole outline
@@ -1340,7 +1340,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       // the edges of the picked stroke are caught a little outside it too
       const v = pickedStem && (pickedStem.axis === 'x' ? L.gx : L.gy); const across = pickedStem && (pickedStem.axis === 'x' ? L.gy : L.gx);
       const near = pickedStem && Math.abs(across - pickedStem.at) * s < 60 && Math.min(Math.abs(v - pickedStem.lo), Math.abs(v - pickedStem.hi)) * s < reachOf(L, 6, 16);
-      const st = near ? pickedStem : stemAt(stemLines, L.gx, L.gy);
+      const st = near ? pickedStem : stemNear(stemLines, L.gx, L.gy, reachOf(L, 6, 16) / s);
       if (!st) { setStemPick(null); return; }
       const at = st.axis === 'x' ? L.gx : L.gy; const edge = Math.min(st.width * 0.3, 14 / s);
       const part = Math.abs(at - st.lo) <= edge ? 'lo' : Math.abs(at - st.hi) <= edge ? 'hi' : 'move';
@@ -1647,7 +1647,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     setCursorAt({ sx: L.sx, sy: L.sy, px: L.px, py: L.py, touch: L.touch, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, turn: tool === 'brush' ? handHere(e).turn : undefined }); showRing();
     const d = drag.current;
     if (!d) measureAt(L);
-    if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy });
+    if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy, reach: reachOf(L, 6, 16) / s });
     if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
     if (d.kind === 'extra') { extraHand.current?.move(L, e); return; }
     if (d.kind === 'lasso') { setLasso([...d.pts]); return; } // (its places: `sample`)
@@ -1972,7 +1972,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     if (d.kind === 'penclose') { penFinish(d.pull || null); return; }
     if (d.kind === 'pen') { if (draft) commitOutline(draft, 'Drew with the pen'); }
-    if (d.kind === 'warp') { setWarpNodes(null); if (draft) commitOutline(draft, 'Bent with the mesh'); }
+    if (d.kind === 'warp') { setWarpNodes(null); if (draft) { commitOutline(draft, 'Bent with the mesh'); if (pointSel.size) setPointSel(keysAfterWarp(d.base, draft, pointSel)); } }
     if (d.kind === 'eraser') {
       leaveDraft(d);
       const width = rubWide; const band = ledBand(rub, d, own, width, axis, s, true); const had = hadRubbed();

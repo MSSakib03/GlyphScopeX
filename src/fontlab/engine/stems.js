@@ -106,6 +106,12 @@ export const stemAt = (contours, x, y) => {
   return loKeys.size && hiKeys.size ? { axis, lo, hi, width, at, loKeys, hiKeys } : null;
 };
 
+/** The same for a hand that aims at an edge: a place up to `reach` outside the ink still finds the stroke beside it. */
+export const stemNear = (contours, x, y, reach = 0) => stemAt(contours, x, y) || (reach > 0 ? [0.35, 0.7, 1].flatMap(k => [[k, 0], [-k, 0], [0, k], [0, -k]]).reduce((got, [dx, dy]) => {
+  if (got) return got; const st = stemAt(contours, x + dx * reach, y + dy * reach); if (!st) return null;
+  const v = st.axis === 'x' ? x : y; return (v < st.lo || v > st.hi) && Math.min(Math.abs(v - st.lo), Math.abs(v - st.hi)) <= reach ? st : null; // (beside the stroke, not past its end)
+}, null) : null);
+
 /** Contours with the implied points written out, as the stem functions need them. */
 export const explicitContours = (contours) => (contours.some(c => explicitImplied(c).length !== c.length) ? contours.map(explicitImplied) : contours);
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stemAt, setStemWidth, moveEdges, explicitContours, commonStems, nextStem, thicknessMap, thicknessHue } from '../src/fontlab/engine/stems.js';
+import { stemAt, stemNear, setStemWidth, moveEdges, explicitContours, commonStems, nextStem, thicknessMap, thicknessHue } from '../src/fontlab/engine/stems.js';
 import { spacingRef, autoSides, autoPair } from '../src/fontlab/engine/autoSides.js';
 import { autoKernValues } from '../src/fontlab/engine/autoKern.js';
 import { drawGroups, nextToDraw } from '../src/studio/drawingOrder.js';
@@ -118,5 +118,12 @@ describe('letters in drawing groups', () => {
     expect(nextToDraw(groups, id('ন')).ch).toBe('ক');
     expect(nextToDraw(groups, id('ধ')).ch).toBe('র');
     expect(nextToDraw([], 0)).toBe(null);
+  });
+});
+
+describe('a stem aimed at from just outside', () => {
+  it('is found beside its edge, not past its end and not from far', () => {
+    expect(stemAt(L, 134, 400)).toBe(null); expect(stemNear(L, 134, 400, 8)).toMatchObject({ axis: 'x', lo: 50, hi: 130 }); expect(stemNear(L, 45, 400, 8)).toMatchObject({ lo: 50 });
+    expect(stemNear(L, 145, 400, 8)).toBe(null); expect(stemNear(L, 90, 705, 8)).toBe(null); expect(stemNear(L, 90, 400, 8)).toEqual(stemAt(L, 90, 400));
   });
 });
