@@ -1145,7 +1145,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       return;
     }
     if (tool === 'ruler') { rulerDown(L); return; }
-    if (g.components?.length && !['select', 'points'].includes(tool)) { toast('This glyph is built from parts. Decompose it first (Glyph menu) to draw on it.', { id: 'composite' }); return; }
+    if (g.components?.length && !['select', 'points'].includes(tool)) { toast((t) => <span className="flex items-center gap-3"><span>{tr('This glyph is built from parts. Decompose it first (Glyph menu) to draw on it.')}</span><button type="button" className="shrink-0 h-8 px-2.5 rounded-md border border-current text-xs font-semibold" onClick={() => { toast.dismiss(t.id); setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the parts of ${g.name}`); }}>{tr('Draw my own')}</button></span>, { id: 'composite', duration: 8000 }); return; }
 
     if (DRAWS.includes(tool) && refuse()) return;
     if (hand?.kind === 'sketch' && INK_ONLY.includes(tool)) { toast(tr('This tool works in a drawing layer. Pick one in Layers.'), { id: 'layer-closed' }); return; }
