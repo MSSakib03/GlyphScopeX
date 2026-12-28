@@ -74,6 +74,7 @@ import { openPanel } from './folded';
 import AreaShell, { AreaSwitch, ScriptPick } from './AreaShell';
 import { AREAS, PAGE_TYPES, TYPES_IN, areaOf, drawTab, isPage, movedPage, settleAreas } from './areas';
 import HeldHint from './HeldHint';
+import QuietWord from './QuietWord';
 import VersionsPanel from './VersionsPanel';
 import { showSide } from './sidePanel';
 import FontMapPanel from './FontMapPanel';
@@ -1179,7 +1180,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}</SideDock>}
 
       {/* status bar */}
-      {strip1 && <PhoneWords project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
+      {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
       {toolSheet && <ToolSheet part={toolSheet} tool={ui.tool} mode={tab.mode || 'draw'} inText={tab.type === 'text'} onTool={steady.tool} onMode={steady.mode} onText={steady.text} onConjuncts={hasClusters ? steady.conjuncts : null} display={ui.display} onDisplay={steady.display} onClose={closeSheet} onHands={openHands}
         pages={[...(area === 'draw' ? [] : [{ id: 'draw', label: 'The letter', icon: PenTool }]), ...FIXED_TABS.map(f => ({ id: f.id, label: f.label, icon: f.icon || FileText, on: tab.id === f.id })), ...AREAS.filter(a => a.id !== 'draw').map(a => ({ id: a.id, label: a.name, icon: a.icon, on: area === a.id }))]}
@@ -1190,7 +1191,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         {onFontTab && gridSel.size > 1 && <span>{plural(gridSel.size, 'glyph')} selected</span>}
         <span className="flex-1" />
         {!phone && <StatusMessage on={!dialog} />}
-        <span data-steps-aside className="contents">{drawing && desk && deskBar && <HeldHint tool={ui.tool} />}{tab.type === 'text' && desk && <Coords at={coords} />}</span>{/* (they make room for a message) */}
+        <span data-steps-aside className="contents">{drawing && desk && deskBar && <HeldHint tool={ui.tool} rest={<QuietWord project={project} gid={current} on={ui.display?.advice !== false && !master} onShow={() => patchUi(u => ({ tool: 'points', display: { ...u.display, weak: true } }))} />} />}{tab.type === 'text' && desk && <Coords at={coords} />}</span>{/* (they make room for a message) */}
         {masterInfo.masters.length > 0 && (
           <select value={master || ''} onChange={(e) => patchUi({ master: e.target.value || null })} aria-label="Master shown in text tabs" title="The master you draw in text tabs"
             className="h-5 text-[11px] rounded border-0 bg-transparent text-brand-700 dark:text-brand-300 font-medium focus:ring-1 focus:ring-brand-400 py-0 pl-1 pr-5">
