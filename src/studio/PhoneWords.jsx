@@ -19,7 +19,7 @@ const was = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { re
 /** The place in the top row where the button stands (StudioToolbar.jsx). */
 export const WORDS_SLOT = 'phone-words-slot';
 const PhoneWords = ({ advice = false, project, gid, family }) => {
-  const t = useT(); const [told, setTold] = useState(null); const says = told?.g === project.glyphs[gid] ? told.says : null; const [open, setOpen] = useState(was); const [at, setAt] = useState({ gid, k: 0 }); const [place, setPlace] = useState(null); const g = gid === null || gid === undefined ? null : project.glyphs[gid]; const ch = g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '';
+  const t = useT(); const [told, setTold] = useState(null); const says = told && told.g === project.glyphs[gid] ? told.says : null; const [open, setOpen] = useState(was); const [at, setAt] = useState({ gid, k: 0 }); const [place, setPlace] = useState(null); const g = gid === null || gid === undefined ? null : project.glyphs[gid]; const ch = g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '';
   const lines = useMemo(() => { if (!ch.trim()) return []; const w = wordsHolding(project, ch); const all = [...w.start, ...w.middle, ...w.end]; const good = all.filter(x => !lacksIn(project, x, ch)); return [...new Set([lineFor(project, ch), ...(good.length ? good : all), ch.repeat(3)])].filter(Boolean).slice(0, 12); }, [project, ch]);
   const inked = !!(g?.contours?.length || g?.components?.length);
   const k = at.gid === gid ? at.k % Math.max(1, lines.length) : 0; const line = lines[k] || ''; const stands = useStands(line);
