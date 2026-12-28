@@ -1063,7 +1063,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const sidePanels = useMemo(() => ({
     tool: <div ref={setToolSlot} data-tool-panel />, // (filled by the drawing tab: ControlBar.jsx)
     layers: layerPanels, edit: editPanels,
-    glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} guides={ui.display.writing} onGuides={steady.guides} /> : null,
+    glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} italic={project.post?.italicAngle} arabic={mainScriptOf(project) === 'Arab'} guides={ui.display.writing} onGuides={steady.guides} /> : null,
     history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
   return (

@@ -102,7 +102,9 @@ import { overshootFor } from '../fontlab/engine/liveShapes';
 import { getPref, setPref } from '../fontlab/labPrefs';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
-import { guidesOf, nibLadder, nuqtas, penAngleLines, strokeOrder } from '../fontlab/engine/writingGuides';
+import { besideModel, mendOdd, modelStem, oddPlaces } from '../fontlab/engine/oddOnes';
+import { isSlanted, guideThrough, guideOfTwo, alongOf, nearestSlanted, turnTo, startAngle } from '../fontlab/engine/slantedGuides';
+import { guidesOf, slantLines, nuqtaGrid, nibLadder, nuqtas, penAngleLines, strokeOrder } from '../fontlab/engine/writingGuides';
 import VerticalColumn from './VerticalColumn';
 import { useT } from '../fontlab/i18n';
 
@@ -202,13 +204,14 @@ const K = 0.5523;
 
 // What follows the pointer is drawn by these, each from the store it is given: a move draws them again and nothing else.
 /** How thick the ink is under the pointer. `hidden`: asked each time, for a drag begins without the canvas being drawn again. */
-const StemGauge = ({ at, X, Y, hidden }) => {
+const StemGauge = ({ at, X, Y, hidden, model }) => {
   const stem = useLive(at); if (!stem || hidden()) return null;
+  const by = besideModel(model, stem.h[1] - stem.h[0]); // (beside the stem of H, of n, of the letter the script is spaced by)
   return (
     <g className="stroke-pink-500 pointer-events-none" strokeWidth={1}>
       <line x1={X(stem.h[0])} x2={X(stem.h[1])} y1={Y(stem.y)} y2={Y(stem.y)} strokeDasharray="3 2" />
       <line x1={X(stem.x)} x2={X(stem.x)} y1={Y(stem.v[0])} y2={Y(stem.v[1])} strokeDasharray="3 2" />
-      <text x={X(stem.x) + 12} y={Y(stem.y) - 8} stroke="none" className="fill-pink-600 dark:fill-pink-400 text-[11px] font-semibold tabular-nums">↔ {r(stem.h[1] - stem.h[0])}  ↕ {r(stem.v[1] - stem.v[0])}</text>
+      <text x={X(stem.x) + 12} y={Y(stem.y) - 8} stroke="none" className="fill-pink-600 dark:fill-pink-400 text-[11px] font-semibold tabular-nums">↔ {r(stem.h[1] - stem.h[0])}  ↕ {r(stem.v[1] - stem.v[0])}{by && <tspan data-model-stem x={X(stem.x) + 12} dy={14}>{by.ch} {r(by.w)}{by.d ? ` (${by.d > 0 ? '+' : '−'}${Math.abs(by.d)})` : ' ='}</tspan>}</text>
     </g>
   );
 };
@@ -619,7 +622,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const snapPoint = (x, y, exclude, own = null) => {
     // a point set beside a ruler goes to its edge, unless something else is nearer
-    const edge = aids.rulers && !own && ['pen', 'rapid', 'points'].includes(tool) ? nearestEdge(rulers, { x, y }, 8 / s) : null;
+    const ruled = aids.rulers && !own && ['pen', 'rapid', 'points'].includes(tool) ? nearestEdge(rulers, { x, y }, 8 / s) : null;
+    const slanting = snap && !own ? nearestSlanted([...glyphGuides, ...(guidesOff.hide ? [] : fontGuides)], { x, y }, 6 / s) : null; // (and to a guide at an angle)
+    const edge = slanting && (!ruled || slanting.d < ruled.d) ? slanting : ruled;
     if (!snap || snapOff.current) return edge && !snapOff.current ? { x: edge.x, y: edge.y } : { x, y };
     const near = snapLists(exclude, own); const res = snapTo(x, y, near, 6 / s);
     if (edge && !(res.sx && res.sy && Math.hypot(res.x - x, res.y - y) < edge.d)) { setSnapGuide(null); return { x: edge.x, y: edge.y }; }
@@ -631,9 +636,18 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
 
   // guides, anchors, the selection box and the picture under the pointer
+  const slantMoved = (list, i, gd) => (guideDraft && guideDraft.list === list && guideDraft.i === i && guideDraft.to ? guideDraft.to : gd);
+  const TURN = 70; // px from its place to the knob it is turned by
   const guideAt = ({ sx, sy, touch }, locked = false) => { // (`locked`: the locked ones as well, for the menu)
     if (!act || guidesOff.lock) return null;
     const near = (v) => Math.abs(v) <= (touch ? 12 : 4);
+    const p = { x: (sx - SX(act.ox)) / s, y: (SY(act.by) - sy) / s };
+    for (const [list, all] of [['glyph', glyphGuides], ['font', fontGuides]]) {
+      const mine = all.map(gd => (gd?.locked && !locked ? null : gd));
+      const knob = mine.findIndex((gd) => { if (!isSlanted(gd)) return false; const [dx, dy] = alongOf(gd); return Math.hypot(p.x - gd.through[0] - dx * TURN / s, p.y - gd.through[1] - dy * TURN / s) * s <= (touch ? 18 : 7); });
+      if (knob >= 0) return { list, i: knob, axis: 'turn' };
+      const on = nearestSlanted(mine, p, (touch ? 12 : 4) / s); if (on) return { list, i: on.i, axis: 'slant', grab: p };
+    }
     for (let i = glyphGuides.length - 1; i >= 0; i--) {
       const gd = glyphGuides[i]; if (gd.locked && !locked) continue;
       if (Number.isFinite(gd.y) && near(SY(act.by + gd.y) - sy)) return { list: 'glyph', i, axis: 'y' };
@@ -714,8 +728,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const tensions = useMemo(() => (tool === 'points' && mode === 'draw' && g ? tensionLines(contours, pointSel, { set: grown ? null : pick }) : []), [tool, mode, g, contours, pointSel, pick, grown]);
   // the weak spots: worked out anew when a drag has ended, not at every move
   const weakOn = mode === 'draw' && !!g && !!display.weak && !g.components?.length;
-  const weak = useMemo(() => (weakOn ? weakSpots(g.contours, { upm: project.upm, set: pick }) : null), [weakOn, g, project.upm, pick]);
-  const mend = (spot) => { const next = mendSpot(g.contours, spot); if (!next) { toast(tr('This place is as good as whole units allow.'), { id: 'mend' }); return; } setPointSel(new Set()); commitOutline(next, `Mended: ${spot.label.toLowerCase()}`); };
+  const weak = useMemo(() => {
+    if (!weakOn) return null; const w = weakSpots(g.contours, { upm: project.upm, set: pick }); const odd = pick ? [] : oddPlaces(project, current, g.contours);
+    return odd.length ? { spots: [...w.spots.slice(0, 3 - Math.min(2, odd.length)), ...odd].slice(0, 3).map((q, k) => ('ci' in q ? q : { ...q, ci: 'odd', i: k })), all: w.all + odd.length } : w; // (what does not agree with the rest of the font as well)
+  }, [weakOn, g, project, current, pick]);
+  const gaugeModel = useMemo(() => (mode === 'draw' && display.stems !== false && current !== null ? modelStem(project, current) : null), [mode, display.stems, project, current]);
+  const mend = (spot) => { const next = spot.ci === 'odd' ? mendOdd(g.contours, spot) : mendSpot(g.contours, spot); if (!next) { toast(tr('This place is as good as whole units allow.'), { id: 'mend' }); return; } setPointSel(new Set()); commitOutline(next, `Mended: ${tr(spot.label, spot.vars).toLowerCase()}`); };
   /** Where the point in hand is now, for the tag beside it; several at once: how far they went. */
   const flipChosen = (axis) => { const b = boundsOfKeys(g.contours, pointSel); if (!b || refuse()) return; const m = makeMatrix(axis === 'x' ? { sx: -1, ox: (b.xMin + b.xMax) / 2, oy: 0 } : { sy: -1, ox: 0, oy: (b.yMin + b.yMax) / 2 }); const keys = movingSet(g.contours, pointSel); const next = transformPoints(g.contours, keys, m).map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, axis === 'x' ? 'Flipped across' : 'Flipped up and down'); };
   const deleteChosen = () => { const whole = new Set(g.contours.map((_, i) => i).filter(ci => g.contours[ci].every((_, pi) => pointSel.has(keyOf(ci, pi))))); if (!whole.size) { onCommand?.('delete'); return; } setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => !whole.has(i)), whole.size > 1 ? 'Deleted shapes' : 'Deleted a shape'); };
@@ -1562,6 +1580,13 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'lasso') { setLasso([...d.pts]); return; } // (its places: `sample`)
     if (d.kind === 'ladder') { const x = d.at.x + L.gx - d.start.gx; const y = d.at.y + L.gy - d.start.gy; const line = snap && !snapOff.current ? lines.find(l => Math.abs(l.y - y) < 6 / s) : null; setLadderDraft({ x: r(x), y: line ? line.y : r(y) }); return; } // (its foot meets the font's lines)
     if (d.kind === 'guide') {
+      if (d.axis === 'turn' || d.axis === 'slant') {
+        const gd = (d.list === 'glyph' ? glyphGuides : fontGuides)[d.i]; if (!gd) return;
+        const at = d.axis === 'slant' ? snapPoint(gd.through[0] + L.gx - d.grab.x, gd.through[1] + L.gy - d.grab.y, null, d) : null;
+        const to = at ? { ...gd, through: [r(at.x), r(at.y)] } : turnTo(gd, { x: L.gx, y: L.gy }, e.shiftKey ? 15 : 0);
+        if (!at) d.tip = { x: L.sx, y: L.sy, text: `${to.angle}°` };
+        setGuideDraft({ ...d, to, gone: !!at && (L.sy < 18 || L.sx < 18) }); return;
+      }
       const gone = d.axis === 'y' ? L.sy < 18 : L.sx < 18;
       const to = snapPoint(L.gx, L.gy, null, d);
       setGuideDraft({ ...d, v: r(to[d.axis]), gone });
@@ -1747,10 +1772,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (d.kind === 'ladder') { const to = ladderNow.current; setLadderDraft(null); if (to) onDisplay?.('writing', { ...display.writing, ladderX: to.x, ladderY: to.y }); return; }
     if (d.kind === 'guide') {
       const gd = guideDraftNow.current; setGuideDraft(null);
-      if (!gd || (gd.v === undefined && !gd.gone)) return;
+      if (!gd || (gd.v === undefined && !gd.to && !gd.gone)) return;
       const list = gd.list === 'glyph' ? glyphGuides : fontGuides;
-      const next = gd.gone ? list.filter((_, i) => i !== gd.i) : list.map((x, i) => (i === gd.i ? { ...x, [gd.axis]: gd.v } : x));
-      const label = gd.gone ? 'Removed a guide' : 'Moved a guide';
+      const next = gd.gone ? list.filter((_, i) => i !== gd.i) : list.map((x, i) => (i === gd.i ? gd.to || { ...x, [gd.axis]: gd.v } : x));
+      const label = gd.gone ? 'Removed a guide' : gd.axis === 'turn' ? 'Turned a guide' : 'Moved a guide';
       if (gd.list === 'glyph') apply((p) => setMeta(p, [current], { guides: next }), label);
       else apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), label);
       return;
@@ -1979,7 +2004,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const put = (next, label) => (line.list === 'glyph' ? apply((p) => setMeta(p, [current], { guides: next }), label) : apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), label));
       rows = [
         [gd.locked ? 'Unlock the guide' : 'Lock the guide', () => put(list.map((x, i) => (i === line.i ? { ...x, locked: !x.locked } : x)), gd.locked ? 'Unlocked a guide' : 'Locked a guide')],
-        ['Set its place…', () => setPlaceAsk({ ...line, x: L.sx + 8, y: L.sy + 8 }), !!gd.locked], ['Remove the guide', () => put(list.filter((_, i) => i !== line.i), 'Removed a guide')], '-',
+        [isSlanted(gd) ? 'Set its angle…' : 'Set its place…', () => setPlaceAsk({ ...line, axis: isSlanted(gd) ? 'angle' : line.axis, x: L.sx + 8, y: L.sy + 8 }), !!gd.locked], ['Remove the guide', () => put(list.filter((_, i) => i !== line.i), 'Removed a guide')], '-',
       ];
     } else if (key) {
       const [ci, pi] = parseKey(key); const p = g.contours[ci][pi];
@@ -1990,7 +2015,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           ...(n === 1 && cubicOnly(g.contours[ci]) ? [['Slide along the curve', () => canvasDo?.current?.slide(key)]] : []),
           ...(n === 1 ? [['Start the contour here', () => { setPointSel(new Set()); commitOutline(setStartPoint(g.contours, new Set([key])), 'Set the start point'); }]] : [])] : []),
         [!p.on ? 'Remove the handles' : n > 1 ? 'Delete the points, keep the curve' : 'Delete the point, keep the curve', () => removeKept(sel)],
-        ...(n === 2 ? [cmd('Split the shape between the two', 'split')] : []),
+        ...(n === 2 ? [cmd('Split the shape between the two', 'split'), ['Guide through the two points', () => { const gd = guideOfTwo(...[...sel].map(k => g.contours[parseKey(k)[0]]?.[parseKey(k)[1]]).filter(q => q?.on)); if (gd) addGuide(gd); }]] : []),
         ...(n === 4 ? [cmd('Join the two shapes here', 'join-shapes')] : []),
         ...(n > 1 ? ['-', cmd('Align left', 'align-left'), cmd('Align right', 'align-right'), cmd('Align top', 'align-top'), cmd('Align bottom', 'align-bottom'), cmd('Space evenly', 'distribute', n < 3)] : []),
         '-', cmd('Harmonise curves', 'harmonize'), cmd('Rounder curves', 'rounder'), cmd('Squarer curves', 'squarer'), '-',
@@ -2046,7 +2071,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         ['Hide the ruler', () => put({ ...it, hide: true }, 'Hid a ruler')], ['Remove the ruler', () => { saveRulers(laid.filter(q => q.id !== it.id), 'Removed a ruler'); setRulerPick(null); }], '-', ...rows];
     }
     rows.push(['Select all', () => setPointSel(keysIn(g.contours, pick)), !g.contours.length],
-      ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], '-',
+      ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], ['Slanted guide here', () => addGuide(guideThrough(L.gx, L.gy, startAngle(project.post?.italicAngle)))], '-',
       ['Ways to draw…', () => setWays({ gid: current, open: true })], ['Upload a picture', () => onPlaceImage?.()], cmd('Empty this glyph', 'empty-glyph', !g.contours.length && !g.components?.length), cmd('Versions of this glyph…', 'versions'), ['Fit in the window', fitNow]);
     const tall = rows.reduce((h, row) => h + (row === '-' ? 9 : L.touch ? 40 : 32), 12);
     setMenu({ x: Math.max(4, Math.min(L.sx, size.w - 246)), y: Math.max(4, Math.min(L.sy, size.h - tall)), rows, held: L.touch, tall: size.h - 8 });
@@ -2700,6 +2725,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                 if (Number.isFinite(gd.x)) { const x = SX(act.ox + (v ?? gd.x)); return <g key={`gg${i}`} opacity={gone ? 0.3 : 1}><line y1={-size.h} y2={2 * size.h} x1={x} x2={x} className="stroke-cyan-500" strokeWidth={1} /><text x={x + 3} y={size.h - 6} className="fill-cyan-600 text-[10px] tabular-nums">{gd.name || ''} {v ?? gd.x}</text></g>; }
                 return null;
               })}
+              {[['glyph', glyphGuides], ['font', guidesOff.hide ? [] : fontGuides]].flatMap(([list, all]) => all.map((kept, i) => {
+                if (!isSlanted(kept)) return null;
+                const gd = slantMoved(list, i, kept); const gone = guideDraft?.list === list && guideDraft.i === i && guideDraft.gone; const [dx, dy] = alongOf(gd); const x = SX(act.ox + gd.through[0]); const y = SY(act.by + gd.through[1]); const far = Math.abs(x) + Math.abs(y) + size.w + size.h; const own = list === 'glyph';
+                return <g key={`sl${list}${i}`} data-slanted={gd.angle} opacity={gone ? 0.3 : 1}><line x1={x - dx * far} y1={y + dy * far} x2={x + dx * far} y2={y - dy * far} className={own ? 'stroke-cyan-500' : 'stroke-violet-400'} strokeWidth={1} strokeDasharray={own ? undefined : '6 3'} />{!gd.locked && !guidesOff.lock && <circle cx={x + dx * TURN} cy={y - dy * TURN} r={4.5} strokeWidth={1.5} className={cn('fill-white dark:fill-gray-900', own ? 'stroke-cyan-600' : 'stroke-violet-500')}><title>{tr('Drag to turn the guide')}</title></circle>}<text x={x + dx * TURN + 9} y={y - dy * TURN + 4} className={cn('text-[10px] tabular-nums', own ? 'fill-cyan-600' : 'fill-violet-500')}>{gd.name || gd.label || ''} {gd.angle}°</text></g>;
+              }))}
               {fontGuides.map((gd, i) => {
                 if (!Number.isFinite(gd?.x)) return null;
                 const v = guideDraft && guideDraft.list === 'font' && guideDraft.i === i && guideDraft.v !== undefined ? guideDraft.v : gd.x;
@@ -2749,14 +2779,16 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {act && g && (
             <g>
               {mode === 'draw' && !solid && display.writing?.on && (() => {
-                const v = guidesOf(display.writing, project.upm); const lo = -v.down * v.nib; const hi = v.up * v.nib; const wide = Math.max(g.advance, project.upm * 0.4); const ladderAt = ladderDraft || ladderHome(v);
+                const v = guidesOf(display.writing, project.upm, project.post?.italicAngle); const lo = -v.down * v.nib; const hi = v.up * v.nib; const wide = Math.max(g.advance, project.upm * 0.4); const ladderAt = ladderDraft || ladderHome(v);
                 return (
                   <g transform={tf(act)} className="pointer-events-none">
                     {v.angles && penAngleLines({ x0: 0, y0: lo, x1: wide, y1: hi }, v.angle, v.nib).map((q, k) => <line key={k} x1={q[0]} y1={q[1]} x2={q[2]} y2={q[3]} className="stroke-amber-500/40" strokeWidth={1} vectorEffect="non-scaling-stroke" clipPath="url(#nib-room)" />)}
                     <clipPath id="nib-room"><rect x={0} y={lo} width={wide} height={Math.max(1, hi - lo)} /></clipPath>
+                    {v.slants && slantLines({ x0: 0, y0: Math.min(lo, 0), x1: Math.max(g.advance, 1), y1: hi }, v.slant, v.gap).map((q, k) => <line key={`s${k}`} data-slant-line x1={q[0]} y1={q[1]} x2={q[2]} y2={q[3]} className="stroke-sky-500/60" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
                     {v.ladder && nibLadder(ladderAt.x, v.nib, v.up, v.down).map(q => <rect key={q.n} data-ladder x={q.x} y={q.y + ladderAt.y} width={v.nib} height={v.nib} className="fill-amber-500/50" />)}
                     {v.ladder && [hi, lo].map(y => <line key={y} x1={Math.min(ladderAt.x, 0)} x2={wide} y1={y + ladderAt.y} y2={y + ladderAt.y} className="stroke-amber-500" strokeWidth={1} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />)}
-                    {v.dots && nuqtas(wide + v.nib, 0, v.nib, v.up, v.angle).map((q, k) => <polygon key={k} points={q.map(c => c.join(',')).join(' ')} className="fill-amber-500/50" />)}
+                    {v.dots && v.across > 1 && nuqtaGrid(0, 0, v.nib, v.up, v.across, v.angle).map((q, k) => <polygon key={`d${k}`} data-dot-grid points={q.map(c => c.join(',')).join(' ')} fill="none" className="stroke-amber-500/60" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+                    {v.dots && v.across < 2 && nuqtas(wide + v.nib, 0, v.nib, v.up, v.angle).map((q, k) => <polygon key={k} points={q.map(c => c.join(',')).join(' ')} className="fill-amber-500/50" />)}
                   </g>
                 );
               })()}
@@ -2844,7 +2876,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             );
           })()}
           {/* thickness of the ink under the pointer */}
-          {act && !solid && <StemGauge at={gauge} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} hidden={() => !!drag.current} />}
+          {act && !solid && <StemGauge model={gaugeModel} at={gauge} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} hidden={() => !!drag.current} />}
           {act && !solid && tensions.length > 0 && <TensionLines lines={tensions} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} touch={phone || coarse} />}
           {(() => { const tag = placeTag(); return tag && <PlaceTag {...tag} size={size} touch={!!drag.current?.start?.touch} />; })()}
           {act && <ShapeDraft at={shapeNow} contoursOf={shapesDrawn} transform={tf(act)} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
@@ -2945,7 +2977,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         {coarse && history && g && act && mode === 'draw' && !empty && !solid && !pen && !simplify && !menu && !low && <CornerButtons busy={strokeOn} left={hands.left} raise={statusSlot || size.w >= 620 * rem ? 8 : 62} {...history} onFit={fitNow} onDelete={onStroke ? () => dropStroke(picked.id) : !pillShown && pointSel.size && ['points', 'select'].includes(tool) ? deleteChosen : null} />}
         {weak && act && !solid && !draft && ['points', 'select'].includes(tool) && <WeakSpots spots={weak.spots} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} size={size} top={under + 4} onMend={mend} />}
         {simplify && mode === 'draw' && <SimplifyStrip {...simplify} size={size} touch={phone || coarse} onAmount={(v) => simplifyTo(v)} onApply={() => simplifyEnd(true)} onCancel={() => simplifyEnd(false)} />}
-        {placeAsk && (() => { const list = placeAsk.list === 'glyph' ? glyphGuides : fontGuides; const gd = list[placeAsk.i]; if (!gd) return null; const put = (v) => { const next = list.map((q, i) => (i === placeAsk.i ? { ...q, [placeAsk.axis]: v } : q)); if (placeAsk.list === 'glyph') apply((p) => setMeta(p, [current], { guides: next }), 'Moved a guide'); else apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), 'Moved a guide'); }; return <GuidePlace x={placeAsk.x} y={placeAsk.y} size={size} label={placeAsk.axis === 'y' ? tr('Height') : 'X'} value={gd[placeAsk.axis]} onChange={put} onClose={() => setPlaceAsk(null)} />; })()}
+        {placeAsk && (() => { const list = placeAsk.list === 'glyph' ? glyphGuides : fontGuides; const gd = list[placeAsk.i]; if (!gd) return null; const put = (v) => { const next = list.map((q, i) => (i === placeAsk.i ? (placeAsk.axis === 'angle' ? { ...q, ...guideThrough(...q.through, v) } : { ...q, [placeAsk.axis]: v }) : q)); if (placeAsk.list === 'glyph') apply((p) => setMeta(p, [current], { guides: next }), 'Moved a guide'); else apply((p) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), guides: next } }), 'Moved a guide'); }; return <GuidePlace x={placeAsk.x} y={placeAsk.y} size={size} label={placeAsk.axis === 'angle' ? tr('Angle from level °') : placeAsk.axis === 'y' ? tr('Height') : 'X'} value={gd[placeAsk.axis]} onChange={put} onClose={() => setPlaceAsk(null)} />; })()}
         {pillShown && <SelectionPill box={{ x0: SX(act.ox + pillBox.xMin), x1: SX(act.ox + pillBox.xMax), y0: SY(act.by + pillBox.yMax), y1: SY(act.by + pillBox.yMin) }} size={size} top={under} foot={statusSlot ? 8 : 62} touch={phone || coarse} actions={[
           ['copy', Copy, 'Copy', () => onCommand?.('copy')], ['flip-x', FlipHorizontal2, 'Flip across', () => flipChosen('x')], ['flip-y', FlipVertical2, 'Flip up and down', () => flipChosen('y')],
           tool === 'points' ? ['cut', Scissors, 'Cut', () => onCommand?.('cut')] : ['points', Spline, 'Edit its points', () => onTool?.('points')], ...(getCopied()?.kind === 'contours' ? [['paste', ClipboardPaste, 'Paste', () => onCommand?.('paste')]] : []), ['delete', Trash2, 'Delete', () => deleteChosen()]]} />}

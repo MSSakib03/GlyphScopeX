@@ -7,6 +7,7 @@ import { cn } from '../utils/utils';
 import { setMeta, setSource, sourceOf } from '../fontlab/engine/source';
 import { addAnchorClass, anchorsFromFont, readFontAnchors, setAnchors } from '../fontlab/engine/anchors';
 import { anchorWord } from './glyphWords';
+import { isSlanted, guideThrough } from '../fontlab/engine/slantedGuides';
 import { charOf } from '../fontlab/labUtils';
 import { useT } from '../fontlab/i18n';
 import NumberField from './NumberField';
@@ -75,16 +76,16 @@ export const GuidesPanel = ({ project, apply, current }) => {
   const setList = (next, label) => apply((p) => setMeta(p, [current], { guides: next }), label);
   return (
     <Panel id="guides" title="Guides" summary={guides.length ? String(guides.length) : ''} defaultOpen={false}>
-      {!guides.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drag from a ruler to make a guide; drag it back onto the ruler to remove it.')}</p>}
+      {!guides.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Drag from a ruler to make a guide; drag it back onto the ruler to remove it. For one at an angle, right-click the canvas or press long: Slanted guide here.')}</p>}
       <ul className="space-y-1.5">
         {guides.map((gd, i) => {
-          const axis = Number.isFinite(gd.y) ? 'y' : 'x';
+          const axis = Number.isFinite(gd.y) ? 'y' : 'x'; const slanted = isSlanted(gd); const put = (to) => setList(guides.map((x, k) => (k === i ? { ...x, ...to } : x)), t('Moved a guide'));
           return (
             <li key={i} className="flex items-end gap-1.5">
-              <NumberField label={axis === 'y' ? t('Level at y') : t('Upright at x')} value={gd[axis]} onChange={(v) => setList(guides.map((x, k) => (k === i ? { ...x, [axis]: v } : x)), t('Moved a guide'))} className="flex-1" />
+              {slanted ? <><NumberField label={t('Angle °')} round={false} value={gd.angle} onChange={v => put(guideThrough(...gd.through, v))} className="flex-1" /><NumberField label="X" value={gd.through[0]} onChange={v => put({ through: [v, gd.through[1]] })} className="flex-1" /><NumberField label="Y" value={gd.through[1]} onChange={v => put({ through: [gd.through[0], v] })} className="flex-1" /></> : <NumberField label={axis === 'y' ? t('Level at y') : t('Upright at x')} value={gd[axis]} onChange={(v) => setList(guides.map((x, k) => (k === i ? { ...x, [axis]: v } : x)), t('Moved a guide'))} className="flex-1" />}
               <button type="button" onClick={() => apply((p) => {
                 const settings = sourceOf(p).settings || {};
-                const font = [...(settings.guides || []), { [axis]: gd[axis], label: gd.name || 'Guide' }];
+                const font = [...(settings.guides || []), { ...(slanted ? { through: gd.through, angle: gd.angle } : { [axis]: gd[axis] }), label: gd.name || 'Guide' }];
                 return setMeta(setSource(p, { settings: { ...settings, guides: font } }), [current], { guides: guides.filter((_, k) => k !== i) });
               }, t('Made a font guide'))} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline pb-1.5" title={t('Show it in every glyph')}>{t('For the font')}</button>
               <IconBtn icon={Trash2} label="Remove the guide" onClick={() => setList(guides.filter((_, k) => k !== i), t('Removed a guide'))} className="w-6 h-6 mb-0.5" size={13} />
