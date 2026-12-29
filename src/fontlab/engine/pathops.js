@@ -317,17 +317,16 @@ export const findOverlaps = function* (p) {
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect
- * the last one picked is the shape that cuts (or is kept where it overlaps) the others.
+ * the last one picked is the shape that cuts (or is kept where it overlaps) the others; `tools`: the last so many are (a ring and its hole).
  * @returns {number[][]|null} the new contours, or null when there is nothing to do
  */
-export const combineContours = (contours, picked, op) => {
-  const idx = [...new Set(picked)].filter(i => contours[i]).sort((a, b) => a - b);
-  if (op === 'union' ? idx.length < 1 : idx.length < 2) return null;
+export const combineContours = (contours, picked, op, tools = 1) => {
+  const idx = [...new Set(picked)].filter(i => contours[i]);
+  if (op === 'union' ? idx.length < 1 : idx.length <= tools) return null;
   const rest = contours.filter((_, i) => !idx.includes(i));
-  if (op === 'union') return [...rest, ...removeOverlaps(idx.map(i => contours[i]))];
-  const tool = idx[idx.length - 1];
-  const shapes = idx.slice(0, -1).map(i => contours[i]);
-  return [...rest, ...combine(shapes, [contours[tool]], op)];
+  if (op === 'union') return [...rest, ...removeOverlaps(contours.filter((_, i) => idx.includes(i)))];
+  const [shapes, cutter] = [idx.slice(0, -tools), idx.slice(-tools)].map(l => l.map(i => contours[i]));
+  return [...rest, ...combine(shapes, cutter, op)];
 };
 
 /**

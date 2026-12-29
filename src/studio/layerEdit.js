@@ -9,7 +9,7 @@ import { addLayer, layersOf, newLayers, canDrawOn, hiddenShapes, inkOf, lockedSh
 import { keyOf } from '../fontlab/editorOps';
 import { setOutline } from '../fontlab/engine/edits';
 import { masterAsProject } from '../fontlab/engine/masters';
-import { editMaster } from './commands';
+import { editMaster, sameOutline as sameDrawing } from './commands';
 
 const inkLayers = (g) => layersOf(g).filter(l => l.kind === 'ink');
 
@@ -127,6 +127,18 @@ export const editLayerLines = (p, gid, id, make, { master = null } = {}) => onGl
   if (!out?.contours || out.contours === own) return g;
   return setContoursOfLayer(g, id, out.contours, sketch ? { master, open: out.open || [] } : { master });
 });
+/**
+ * What a tool made in the layer in hand (`next`: as for `editLayer`, or with `lines` as for `editLayerLines`), and `after`, what else of the
+ * letter goes with it (its live strokes, its width), done to the project as the master in view shows it. A tool that gives a list of its own asks for
+ * `after` also when every shape in it stands as it did: a stroke that is parted is parted there. A sketch has nothing that goes with it.
+ */
+export const editInHand = (p, gid, layer, next, after, { lines = false, master = null } = {}) => {
+  let asked = false; const id = layer.id;
+  const q = lines ? editLayerLines(p, gid, id, (cs, open) => { const out = next(cs, open); asked = !!out?.contours && out.contours !== cs; return out; }, { master })
+    : editLayer(p, gid, id, (cs) => { const to = next(cs); asked = !!to && to !== cs; return to && sameDrawing(to, cs) ? cs : to; }, { master });
+  if (layer.kind === 'sketch' || (q === p && !asked)) return q;
+  return master ? editMaster(q, master, after).project : after(q);
+};
 /** The project after several layers of a glyph got new contours (`lists`: layer id → contours, from `spreadOutline`). */
 export const editLayers = (p, gid, lists, { master = null } = {}) => onGlyph(p, gid, (g) => { let out = g; lists.forEach((cs, id) => { out = setContoursOfLayer(out, id, cs, { master }); }); return out; });
 
