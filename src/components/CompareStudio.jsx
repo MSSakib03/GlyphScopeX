@@ -13,7 +13,7 @@ import { featureLabel, plainText, safeCanvasScale } from '../utils/typeTester';
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
 import {
-  codepointsOf, featuresOf, scriptNamesOf, splitSets, signedPercent, missingInLine, widestRatio, verticalMetrics, matchScales, glyphMeasures, glyphForCodepoint,
+  codepointsOf, featuresOf, scriptNamesOf, splitSets, signedPercent, missingInLine, widestRatio, verticalMetrics, guideLines, roomFor, matchScales, glyphMeasures, glyphForCodepoint,
   widthDifferences, averageWidthRatio, coverageByBlock, fontFacts, metricRows, compareReportCsv, compareReportJson,
   loadComparePrefs, saveComparePrefs, COMPARE_DEFAULTS, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
@@ -224,7 +224,10 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         const edge = layout === 'overlay' ? Math.max(...out.map(x => x.width)) : o.width;
         o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, r.layout, { fontSize: o.fontSize, coords: o.coords, x: r.rtl ? edge - r.width : 0, baselineY: top + li * pitch })).join('') : '';
       });
-      setShaped({ out, pitch, top, height: top + (lines.length - 1) * pitch + bottom });
+      const height = top + (lines.length - 1) * pitch + bottom;
+      // Letters can reach out of their line (Ễ, the start of ি): shown whole, by the same room for every font
+      const widest = Math.max(...out.map(o => o.width));
+      setShaped({ out, pitch, top, height, room: roomFor(out.map(o => ({ d: o.d, width: layout === 'overlay' ? widest : o.width })), height) });
     }).catch((err) => { console.error(err); if (!cancelled && !isStaleChunkError(err)) toast.error('The text could not be shaped.'); });
     return () => { cancelled = true; };
   }, [mode, tab, textFonts, lines, size, lineHeight, match, layout, variations]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,24 +235,23 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   /** An SVG of shaped text: one font, or several on top of each other. */
   const textSvg = (items) => {
     if (!shaped) return null;
-    const pad = 12;
-    const w = Math.ceil(Math.max(...items.map(o => o.width), 10) + pad * 2);
-    const h = Math.ceil(shaped.height + pad * 2);
+    const { room } = shaped;
+    const w = Math.ceil(Math.max(...items.map(o => o.width), 10) + room.left + room.right);
+    const h = Math.ceil(shaped.height + room.top + room.bottom);
     const overlay = items.length > 1;
-    const guideYs = (o) => [['baseline', 0], ['x-height', o.lines.xHeight], ['cap height', o.lines.capHeight], ['ascender', o.lines.ascender], ['descender', o.lines.descender]].filter(([, v]) => v);
     const body = (
       <>
-        {guides && items.map(o => lines.map((_, li) => guideYs(o).map(([name, v]) => {
-          const y = pad + shaped.top + li * shaped.pitch - v;
+        {guides && items.map(o => lines.map((_, li) => guideLines(o.lines).map(([name, v]) => {
+          const y = room.top + shaped.top + li * shaped.pitch - v;
           return <line key={`${o.i}-${li}-${name}`} x1={0} x2={w} y1={y} y2={y} stroke="currentColor" className={tone(o.i).text} strokeOpacity={name === 'baseline' ? 0.55 : 0.3} strokeDasharray={name === 'baseline' ? undefined : '4 4'} strokeWidth={1} vectorEffect="non-scaling-stroke"><title>{name}</title></line>;
         })))}
         {items.map(o => (
-          <path key={o.i} d={o.d} transform={`translate(${pad} ${pad})`} fill="currentColor" className={tone(o.i).text} fillOpacity={overlay ? opacity : 1} />
+          <path key={o.i} d={o.d} transform={`translate(${room.left} ${room.top})`} fill="currentColor" className={tone(o.i).text} fillOpacity={overlay ? opacity : 1} />
         ))}
       </>
     );
     // Fitted: the widest font fills the panel and every other font is drawn at that same scale
-    const widest = Math.ceil(Math.max(...shaped.out.map(o => o.width), 10) + pad * 2);
+    const widest = Math.ceil(Math.max(...shaped.out.map(o => o.width), 10) + room.left + room.right);
     const sizing = fit ? { style: { width: `min(${w}px, ${(w / widest) * 100}%)`, height: 'auto' } } : { width: w, height: h };
     return <svg {...sizing} viewBox={`0 0 ${w} ${h}`} className="block" role="img" aria-label={`The text set in ${items.map(o => nameOf(o.f)).join(' and ')}`}>{body}</svg>;
   };
@@ -329,18 +331,18 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const exportTextSvg = async (asPng) => {
     if (!shaped) { toast('The text is still being set. Try again in a moment.'); return; }
     const items = layout === 'overlay' ? shaped.out : null;
-    const pad = 12;
+    const { room } = shaped;
     const blocks = items ? [items] : shaped.out.map(o => [o]);
     const parts = blocks.map(group => {
-      const w = Math.ceil(Math.max(...group.map(o => o.width), 10) + pad * 2);
-      const h = Math.ceil(shaped.height + pad * 2);
-      const guideLines = guides ? group.flatMap(o => lines.flatMap((_, li) => [0, o.lines.xHeight, o.lines.capHeight, o.lines.ascender, o.lines.descender].filter((v, k) => k === 0 || v).map((v, k) => {
-        const y = (pad + shaped.top + li * shaped.pitch - v).toFixed(1);
-        return `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="${tone(o.i).hex}" stroke-opacity="${k === 0 ? 0.55 : 0.3}"${k === 0 ? '' : ' stroke-dasharray="4 4"'}/>`;
+      const w = Math.ceil(Math.max(...group.map(o => o.width), 10) + room.left + room.right);
+      const h = Math.ceil(shaped.height + room.top + room.bottom);
+      const lineSvg = guides ? group.flatMap(o => lines.flatMap((_, li) => guideLines(o.lines).map(([name, v]) => {
+        const y = (room.top + shaped.top + li * shaped.pitch - v).toFixed(1);
+        return `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="${tone(o.i).hex}" stroke-opacity="${name === 'baseline' ? 0.55 : 0.3}"${name === 'baseline' ? '' : ' stroke-dasharray="4 4"'}/>`;
       }))).join('') : '';
-      const paths = group.map(o => `<path d="${o.d}" transform="translate(${pad} ${pad})" fill="${tone(o.i).hex}"${group.length > 1 ? ` fill-opacity="${opacity}"` : ''}/>`).join('');
-      const label = group.length === 1 ? `<text x="${pad}" y="${h + 14}" font-family="sans-serif" font-size="12" fill="#6b7280">${escapeXml(nameOf(group[0].f))}</text>` : '';
-      return { w, h: h + (group.length === 1 ? 22 : 0), body: guideLines + paths + label };
+      const paths = group.map(o => `<path d="${o.d}" transform="translate(${room.left} ${room.top})" fill="${tone(o.i).hex}"${group.length > 1 ? ` fill-opacity="${opacity}"` : ''}/>`).join('');
+      const label = group.length === 1 ? `<text x="${room.left}" y="${h + 14}" font-family="sans-serif" font-size="12" fill="#6b7280">${escapeXml(nameOf(group[0].f))}</text>` : '';
+      return { w, h: h + (group.length === 1 ? 22 : 0), body: lineSvg + paths + label };
     });
     // Fonts one under another (side by side would be too wide to read in a file)
     const W = Math.max(...parts.map(p => p.w));
