@@ -253,7 +253,7 @@ export default function useProjectDoc() {
   };
   /** Say what of a damaged project is lost: `words` as openProject gives them. `kept`: the name of the copy that is open, when the damaged one stays as it was. */
   const tellDamaged = (words, kept = null) => { if (words?.length) toast.error(`This project${kept ? '' : ' file'} is damaged. Lost: ${words.join(', ')}. The rest is open${kept ? ` as a copy, “${kept}”; the damaged project stays as it was` : ''}.`, { id: 'studio-damaged', duration: 15000 }); };
-  const TABLES = { GSUB: 'shaping rules (GSUB)', GPOS: 'kerning and mark places (GPOS)' };
+  const TABLES = { GSUB: 'shaping rules (GSUB)', GPOS: 'kerning and mark places (GPOS)', GDEF: 'glyph classes (GDEF)' };
   /** What could not be read of a font or project that was opened. */
   const tellLosses = (project, words = null, kept = null) => {
     tellUnreadable(project); tellDamaged(words, kept);

@@ -343,11 +343,14 @@ const withoutPlainPairs = (p) => {
   const at = index(p); const rules = (p.rules || []).filter((x) => { if (x.kind !== 'sub' || x.feature !== 'rlig' || typeof x.output !== 'string' || x.input.length < 2) return true; const g = p.glyphs[at.name.get(x.output)]; return !(g && !g.contours?.length && g.components?.length === x.input.length && x.input.every(n => g.components.some(c => p.glyphs[c.glyph]?.name === n)) && x.input.some(n => p.glyphs[at.name.get(n)]?.meta?.curs)); });
   return rules.length === (p.rules || []).length ? p : { ...p, rules };
 };
+const joinsUp = (p) => isNastaliq(p) && p.glyphs.some(g => !g.removed && g.meta?.curs);
+/** The project with the letters that stand before their neighbours among its glyphs, and the rule that picks them: for a variable font, whose tables are made before the font is written (masters.js). Any other font comes back as it is. */
+export const withNearForms = (p) => (joinsUp(p) ? withNear(withoutPlainPairs(p)) : p);
 const done = new WeakMap(); const DONE = Symbol('nastaliq');
 /** The project as the font gets it: with the forms before their neighbours and the twins with moved dots behind its own glyphs. Any other font comes back as it is. */
 export const withNastaliq = (p) => {
-  if (!isNastaliq(p) || p[DONE] || !p.glyphs.some(g => !g.removed && g.meta?.curs)) return p; const had = done.get(p.glyphs); if (had && had.rules === p.rules && had.design === p.design) return { ...p, glyphs: had.q.glyphs, rules: had.q.rules, [DONE]: true };
-  const near = withNear(withoutPlainPairs(p)); const q = p.raw?.fvar ? near : withDots(near); // (in a variable font a moved dot would not follow the weights)
+  if (p[DONE] || !joinsUp(p)) return p; const had = done.get(p.glyphs); if (had && had.rules === p.rules && had.design === p.design) return { ...p, glyphs: had.q.glyphs, rules: had.q.rules, [DONE]: true };
+  const near = withNearForms(p); const q = p.raw?.fvar ? near : withDots(near); // (in a variable font a moved dot would not follow the weights)
   done.set(p.glyphs, { rules: p.rules, design: p.design, q }); return { ...q, [DONE]: true };
 };
 /** Pairs whose dots still come too near when all steps are tried: [{ a, b }], names of glyphs. */

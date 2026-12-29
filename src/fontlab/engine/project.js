@@ -203,6 +203,7 @@ export const openProject = async (data, { parseCff, fileName = '', pause = null 
   tables.forEach((bytes, tag) => { if (!REBUILT.has(tag)) raw[tag] = bytes.slice(); });
 
   const damaged = ['GSUB', 'GPOS'].filter(t => raw[t] && !layoutReads(raw[t], t)); // rules that can't be read
+  try { if (raw.GDEF) readGdef(raw.GDEF); } catch { damaged.push('GDEF'); delete raw.GDEF; } // (no app can use it, and everything made here asks it for the marks: the glyphs say which they are)
   const opened = {
     id: newProjectId(),
     source, flavor, fileName,
