@@ -2,7 +2,7 @@
 // letter. In the file it is written once, under a name made from what is in it, and the places that show it hold that name.
 // Files saved before this hold the pictures themselves, and open as they did.
 
-const MARK = '@pic:'; const LEAST = 300; const names = new Map(); // picture → its name, for the ones seen last
+export const MARK = '@pic:'; const LEAST = 300; const names = new Map(); // picture → its name, for the ones seen last
 /** A name made from the content (two different ones cannot get the same: the store looks). */
 const nameOf = (s) => {
   const had = names.get(s); if (had) return had; let a = 2166136261; let b = 5381; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; }

@@ -272,6 +272,8 @@ export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase
 export const familyName = (p) => getName(p.names, 16) || getName(p.names, 1) || 'Untitled';
 export const styleName = (p) => getName(p.names, 17) || getName(p.names, 2) || 'Regular';
 export const fullName = (p) => getName(p.names, 4) || `${familyName(p)} ${styleName(p)}`;
+/** The project without the font's own layout tables that can't be read, for what is made from it: no app can use them. */
+export const withoutDamaged = (p) => { if (!p.damagedTables?.length) return p; const { damagedTables, ...rest } = p; return { ...rest, raw: Object.fromEntries(Object.entries(p.raw).filter(([t]) => !damagedTables.includes(t))) }; };
 export const isVariable = (p) => !!p.raw.fvar;
 
 /**

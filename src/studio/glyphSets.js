@@ -307,13 +307,14 @@ export const targetProgress = (p, targets) => {
 /** A name for a new glyph of a character. */
 export const nameForChar = (cp) => (cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) ? String.fromCharCode(cp) : (cp >= 0x30 && cp <= 0x39) ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][cp - 0x30] : uniName(cp));
 
-/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them. */
+/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them; with `cut: true` when they are more than a font can hold. */
 export const glyphListForCps = (cps, project) => {
   const out = [];
   const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
   cps.forEach((cp) => {
     if (seenCps.has(cp) || cp < 0x20) return;
+    if (out.length + project.glyphs.length >= MOST_GLYPHS) { out.cut = true; return; }
     seenCps.add(cp);
     let name = nameForChar(cp);
     while (seenNames.has(name)) name += '.1';

@@ -9,7 +9,7 @@ import { penGlyph, penPlan } from './penWeight';
 import { boundsOfContours, exactBounds, transformContours } from './outline';
 import { combine, joinedOutline, offsetOutline } from './pathops';
 import { decompose, setOS2, setPost } from './edits';
-import { familyName, isVariable, resolveContours, styleName } from './project';
+import { familyName, isVariable, resolveContours, styleName, withoutDamaged } from './project';
 import { shippedContours } from './layerOps';
 import { inOneLayer } from './layers';
 import { mastersOf, removeMaster } from './masters';
@@ -18,7 +18,9 @@ import { endKind } from './optical';
 import { stemWidth } from './effects';
 import { findZones } from './autohint';
 import { nameInstance } from './variable';
-import { readLayout } from './layoutMerge';
+import { mergeLayout, readLayout } from './layoutMerge';
+import { readFontAnchors, readLigAnchors } from './anchors';
+import { variableMarkSubtables } from './varLayout';
 import { readCoverage } from './layout';
 import { slantSum } from './conjunctBuilder';
 import { followColours, followingLayers, shapeCount } from './color';
@@ -116,19 +118,23 @@ export const changeWeight = (contours, dx, dy) => {
   return { contours: best || contours, eased: true };
 };
 
-/** Every anchor inside a GPOS table moved by `move(gid, x, y)`; the table's layout stays as it is. */
+/**
+ * Every anchor inside a GPOS table moved by `move(gid, x, y)`; the table's layout stays as it is. Where a font keeps one record
+ * for a letter and a mark that now go different ways, that part of the table is written anew, with a record for each.
+ */
 export const moveFontAnchors = (gpos, move) => {
   if (!gpos) return gpos;
-  const b = gpos.slice(); const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const b = gpos.slice(); const v = new DataView(b.buffer, b.byteOffset, b.byteLength); const was = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
   const u16 = (p) => v.getUint16(p);
-  const done = new Set();
+  const done = new Map(); const parted = new Set(); let here = '';
   const at = (p, gid) => {
-    if (done.has(p)) return;
-    done.add(p);
-    const [x, y] = move(gid, v.getInt16(p + 2), v.getInt16(p + 4));
-    v.setInt16(p + 2, r(x)); v.setInt16(p + 4, r(y));
+    const [x, y] = move(gid, was.getInt16(p + 2), was.getInt16(p + 4)).map(r);
+    if (done.has(p)) { if (done.get(p) !== `${x} ${y}`) parted.add(here); return; }
+    done.set(p, `${x} ${y}`);
+    v.setInt16(p + 2, x); v.setInt16(p + 4, y);
   };
-  readLayout(b, 'GPOS').lookups.forEach((look) => look.subtables.forEach((p) => {
+  readLayout(b, 'GPOS').lookups.forEach((look, li) => look.subtables.forEach((p, si) => {
+    here = `${li} ${si}`;
     if (u16(p) !== 1) return;
     if (look.type === 3) {
       readCoverage(b, p + u16(p + 2)).forEach((g, i) => [0, 2].forEach((k) => { const off = u16(p + 6 + i * 4 + k); if (off) at(p + off, g); }));
@@ -145,7 +151,10 @@ export const moveFontAnchors = (gpos, move) => {
       } else for (let c = 0; c < classes; c++) { const off = u16(ba + 2 + (i * classes + c) * 2); if (off) at(ba + off, g); }
     });
   }));
-  return b;
+  if (!parted.size) return b;
+  const place = (g, a) => a && { at: move(g, a[0], a[1]).map(r), inner: null };
+  const anew = new Map([...readFontAnchors(gpos), ...readLigAnchors(gpos)].filter(s => parted.has(`${s.lookup} ${s.sub}`)).map(s => [`${s.lookup} ${s.sub}`, variableMarkSubtables(new Map([...s.marks].map(([g, m]) => [g, { cls: m.cls, ...place(g, m.at) }])), new Map([...s.bases].map(([g, list]) => [g, list.map(a => place(g, a))])), s.classCount, s.kind === 'lig')]));
+  return mergeLayout('GPOS', null, b, { glyphOffset: 0, expand: (_, s, li, si) => anew.get(`${li} ${si}`) || null });
 };
 
 /**
@@ -303,8 +312,8 @@ const finish = (p, glyphs, plan) => {
  * @returns {Promise<{ project, eased: number[] } | null>}  `eased`: glyphs changed less than the
  *   rest, to keep them open; null when stopped
  */
-export const makeStyle = async (p, style, { gids = null, onProgress = null, stop = null } = {}) => {
-  const plan = planStyle(p, style);
+export const makeStyle = async (given, style, { gids = null, onProgress = null, stop = null } = {}) => {
+  const p = withoutDamaged(given); const plan = planStyle(p, style);
   const want = gids ? new Set(gids) : null;
   // a glyph's parts come with it
   if (want) [...want].forEach(function add(gid) { p.glyphs[gid]?.components?.forEach(c => { if (!want.has(c.glyph)) { want.add(c.glyph); add(c.glyph); } }); });

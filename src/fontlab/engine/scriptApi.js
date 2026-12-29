@@ -24,7 +24,7 @@ const named = (name) => { const n = typeof name === 'string' ? name.trim() : nam
 const contoursFrom = (list) => {
   if (!Array.isArray(list) || !list.every(Array.isArray)) throw new Error('setContours needs a list of contours, each a list of points');
   return list.map((c, ci) => {
-    const pts = c.map((pt) => { const on = pt?.on !== false; return { x: Math.round(number(pt?.x, 'x of a point')), y: Math.round(number(pt?.y, 'y of a point')), on, ...(!on && pt.cubic ? { cubic: true } : {}) }; });
+    const pts = c.map((pt) => { const on = pt?.on !== false; return { x: Math.round(number(pt?.x, 'x of a point')), y: Math.round(number(pt?.y, 'y of a point')), on, ...(!on && pt.cubic ? { cubic: true } : {}), ...(on && pt.smooth ? { smooth: true } : {}) }; });
     const at = (i) => pts[(i + pts.length) % pts.length];
     // a cubic curve: a point, two handles, a point
     const paired = (i) => (at(i + 1).cubic && at(i - 1).on && at(i + 2).on) || (at(i - 1).cubic && at(i - 2).on && at(i + 1).on);

@@ -16,7 +16,7 @@ import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
-import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
+import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
 export const parseCff = (buf) => opentype.parse(buf);
@@ -28,18 +28,22 @@ const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
 const RETRY_MS = 15000;
 let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
 let stopAway = null; // ends the watch over a project the Studio was left with
+/** What is typed in a field and counts once the field is left (notes, names, numbers) counts now: the field is left, and taken up again. The page is about to go, and then nothing would leave it. */
+export const endTyping = () => { const at = typeof document === 'undefined' ? null : document.activeElement; if (!at || !['INPUT', 'TEXTAREA'].includes(at.tagName)) return; at.blur(); if (at.isConnected) at.focus({ preventScroll: true }); };
 /** Write the project when the page is hidden, and have the browser ask before it closes one that is not written. */
 const guard = ({ S, isDirty, save, settle = null }) => {
-  const flush = () => { S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
+  const flush = () => { endTyping(); S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const ask = (e) => {
+    endTyping();
     if (!isDirty(S.docRef.current)) return;
     flush(); e.preventDefault(); e.returnValue = '';
     // the desktop app has no such question: it just stays open
     if (isDesktopApp()) { toast(S.failed && !settle ? `“${S.docRef.current.name}” could not be saved on this device. Open the Studio to download it.` : 'The last change is being saved. Close the window again in a moment.', { id: 'studio-close' }); if (S.failed) settle?.(); }
   };
-  window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
-  return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
+  // (Back and Forward take the page away with no press on it)
+  window.addEventListener('popstate', endTyping, true); window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
+  return () => { window.removeEventListener('popstate', endTyping, true); window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
 /** Why a save failed, in words: browsers give a full device no message of its own (Chrome says DataError when the disk is full). */
 export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
@@ -169,7 +173,7 @@ export default function useProjectDoc() {
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
       // a name given to it in another tab counts here too
-      if (meta.renamedTo) { meta = { ...meta, name: meta.renamedTo }; change(cur => (cur.id === meta.id && cur.name === d.name ? { ...cur, name: meta.name } : cur)); }
+      if (meta.renamedTo) { meta = { ...meta, name: meta.renamedTo }; tookName(meta.id, meta.name); change(cur => (cur.id === meta.id && cur.name === d.name ? { ...cur, name: meta.name } : cur)); }
       const now = docRef.current;
       if (!now || now.id === meta.id) S.kept = { id: meta.id, project: d.project, name: meta.name };
       if (now && now.id === meta.id && !isDirty(now)) calm();
@@ -188,7 +192,7 @@ export default function useProjectDoc() {
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
   const settle = useCallback(async () => {
-    endDrawing.current?.();
+    endTyping(); endDrawing.current?.();
     while (isDirty(docRef.current)) {
       const d = docRef.current;
       if (await save(d)) continue;

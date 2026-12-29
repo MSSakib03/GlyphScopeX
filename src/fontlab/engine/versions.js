@@ -6,6 +6,8 @@
 //
 // glyph.meta.versions = [{ id, name, at, advance, contours, components?, meta? }], the oldest first.
 
+import { madeFrom } from './joining';
+
 const r = Math.round;
 /** What goes with the drawing of a glyph, and so with a version of it. */
 export const VERSION_KEYS = ['layers', 'live', 'masters', 'designed', 'headed', 'madeAs'];
@@ -85,8 +87,8 @@ export const dropVersion = (p, gid, id) => { const had = p.glyphs[gid]?.meta?.ve
 export const restoreVersion = (p, gid, id) => {
   const g = p.glyphs[gid]; const v = (g?.meta?.versions || []).find(x => x.id === id); if (!v) return p;
   const meta = { ...(g.meta || {}) }; VERSION_KEYS.forEach((k) => { delete meta[k]; }); Object.assign(meta, unsqueeze(v.meta || {}));
-  // parts that are no longer in the font can't come back
-  const components = (v.components || []).filter(c => p.glyphs[c.glyph] && !p.glyphs[c.glyph].removed && c.glyph !== gid).map(c => ({ ...c }));
+  // parts that are no longer in the font can't come back, nor one that is built from this very letter by now
+  const components = (v.components || []).filter(c => p.glyphs[c.glyph] && !p.glyphs[c.glyph].removed && !madeFrom(p, c.glyph, gid)).map(c => ({ ...c }));
   const glyphs = p.glyphs.slice(); glyphs[gid] = { ...g, contours: unsqueeze(v.contours), advance: v.advance, components, edited: true, instructions: null, vars: null, meta };
   return { ...p, glyphs };
 };

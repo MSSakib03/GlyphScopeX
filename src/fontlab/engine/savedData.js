@@ -2,7 +2,7 @@
 // download, a failing disk, a merge in version control. What is whole is kept piece by piece, a
 // rule, a kerning pair, the data of one glyph, and `lost` says what is not there any more.
 
-import { withPictures } from './pictureStore';
+import { MARK as PICTURE, withPictures } from './pictureStore';
 import { META_KEYS } from './source';
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -65,7 +65,7 @@ const readMap = (s, at, ok, inner = {}) => {
 };
 
 const RULE_KINDS = new Set(['sub', 'alt', 'ctx', 'kern', 'cycle', 'edge', 'fit']);
-const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes']);
+const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes', 'paletteInfo']);
 const STATE_KEYS = new Set(['n', 'names', 'removed', 'had', 'edited', 'outlines']);
 const META = new Set(META_KEYS);
 const byNumber = (k) => /^\d+$/.test(k);
@@ -90,6 +90,8 @@ const mend = (s) => {
     const map = (k) => byNumber(k); const r = readMap(part(4), at[4], (k, v, after) => !after || STATE_KEYS.has(k), { names: map, had: map, outlines: map });
     data.state = r.value; if (r.lost.length) say('some glyph names, curves or which glyphs were deleted');
   }
+  // the pictures the letters show stand by themselves, between the last two parts (pictureStore.js)
+  const pics = s.lastIndexOf(',"pictures":{'); if (pics >= 0) { const r = readMap(at[4] >= 0 ? part(3) ?? s : s, pics + 12, (k, v) => typeof v === 'string' && v.startsWith('data:image')); data.pictures = r.value; if (r.lost.length) say(n(r.lost.length, 'picture')); } else if (s.includes(PICTURE)) { data.pictures = {}; say('the pictures behind letters'); }
   if (at.slice(2).every(i => i < 0)) say('the font’s data and notes');
   return { data, lost };
 };
