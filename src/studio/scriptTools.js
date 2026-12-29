@@ -2,6 +2,7 @@
 // for every script; the rest come with the script (or a Unicode block of it) that is chosen.
 
 import { ask } from './ask';
+import { sameProject } from '../fontlab/engine/equal';
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { perFont } from '../fontlab/engine/perFont';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
@@ -78,9 +79,12 @@ export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';
 
 /**
  * Change the project with a tool that gives { project, … }, and tell the page what it did (`then`
- * gets the tool's answer). When the tool fails, apply has said why and `then` is left out.
+ * gets the tool's answer). When the tool fails, or what it made was given back (a locked layer), apply has said why and `then` is left out.
  */
-export const runTool = (apply, tool, label, then, opts) => { let r; apply((p) => { r = undefined; r = tool(p); return r.project; }, label, opts); setTimeout(() => { if (r) then?.(r); }, 0); };
+export const runTool = (apply, tool, label, then, opts) => {
+  let r; let was; const done = apply((p) => { r = undefined; was = p; r = tool(p); return r.project; }, label, opts);
+  setTimeout(() => { if (r && (done !== false || sameProject(was, r.project))) then?.(r); }, 0);
+};
 
 // Commands that belong to some scripts only: offered in a font that has letters of one of them
 const VIRAMA_SCRIPTS = SCRIPTS.filter(s => s.virama).map(s => s.id);

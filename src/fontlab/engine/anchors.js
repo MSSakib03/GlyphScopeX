@@ -18,7 +18,7 @@ import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
-import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, isBelow, isOver, letterOf, spotFor } from './accentSpots';
+import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -187,17 +187,20 @@ export const setAnchors = (p, id, role, entries, { auto = false } = {}) => withC
   entries.forEach(([name, at]) => { if (at) next[name] = [round(at[0]), round(at[1])]; else delete next[name]; });
   // in a group that follows the outlines, a point set by hand stays where it was put
   const own = c.auto && !auto ? { own: { ...(c.own || {}), [role]: [...new Set([...(c.own?.[role] || []), ...entries.map(([n]) => n)])] } } : {};
-  return { ...c, [role]: next, ...own };
+  // (and is no longer one that a tool put there: scriptHelp.js)
+  const stem = !auto && entries.some(([n]) => c.stem?.[role]?.[n]) ? { stem: { ...c.stem, [role]: Object.fromEntries(Object.entries(c.stem[role]).filter(([n]) => !entries.some(e => e[0] === n))) } } : {};
+  return { ...c, [role]: next, ...own, ...stem };
 });
 
 /**
  * The same place on many bases: `ref` is a base whose anchor is set; each other base gets its
  * anchor at the same distance from its ink (centre for x; top for marks above the x-height, the
- * bottom otherwise), so a mark sits the same way on narrow and wide letters.
+ * bottom otherwise), so a mark sits the same way on narrow and wide letters. In a font that leans they are
+ * compared stood upright, or the mark would drift to the side on taller and lower letters.
  */
-export const spreadAnchor = (p, id, refName, names, inkOf) => {
-  const c = (p.anchors || []).find(x => x.id === id);
-  const at = c?.bases[refName];
+export const spreadAnchor = (p, id, refName, names, inked) => {
+  const c = (p.anchors || []).find(x => x.id === id); const tan = leanOf(p); const inkOf = tan ? uprightInk(p, tan) : inked;
+  const own = c?.bases[refName]; const at = own && [own[0] - tan * own[1], own[1]];
   const ref = inkOf(refName);
   if (!at || !ref) return p;
   const above = at[1] > (ref.yMin + ref.yMax) / 2;
@@ -206,13 +209,13 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
   const entries = names.filter(n => n !== refName).map(n => {
     const b = inkOf(n);
     if (!b) return null;
-    return [n, [(b.xMin + b.xMax) / 2 + dx, (above ? b.yMax : b.yMin) + dy]];
+    const y = (above ? b.yMax : b.yMin) + dy; return [n, [(b.xMin + b.xMax) / 2 + dx + tan * y, y]];
   }).filter(Boolean);
   return setAnchors(p, id, 'bases', entries);
 };
 
 /** How far the letters of a font lean, across for each unit up. */
-export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0; };
+export const leanOf = (p) => { const deg = p.leans ?? sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return (Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0) + designLean(p); };
 const stood = new WeakMap(); // outline → stood upright
 const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); if (had?.tan === tan) return had.made; const made = cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))); stood.set(cs, { tan, made }); return made; };
 /**
@@ -405,9 +408,9 @@ export const scriptsWithMarks = (p) => {
 
 /** After a change: the points of groups that follow the outlines move with the glyphs that changed. */
 export const followMarks = (prev, next, others = {}) => {
-  const autos = (next.anchors || []).filter(c => c.auto);
-  if (!prev || prev.glyphs === next.glyphs || !autos.length) return next;
-  const changed = new Set(); const names = new Set(); let more = prev.glyphs.length !== next.glyphs.length;
+  const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && autos.some(c => c.auto.scripts.some(id => EUROPE.includes(id))) && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
+  if (!prev || !autos.length || (prev.glyphs === next.glyphs && !wider)) return next;
+  const changed = new Set(); const names = new Set(); let more = wider || prev.glyphs.length !== next.glyphs.length;
   next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
   // the reph after an arch stands elsewhere in another master once its signs are drawn there
   const signs = autos.some(c => c.auto.place) ? spotSigns(next) : new Set(); const hooks = signs.size ? new Set([...signs, ...spotMarks(next, 'Beng').reph]) : signs;

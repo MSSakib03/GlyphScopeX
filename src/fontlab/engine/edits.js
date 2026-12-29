@@ -207,7 +207,7 @@ export const renameGlyph = (p, gid, name) => {
       if (r.cases) next.cases = r.cases.map(c => ({ to: swap(c.to), near: c.near.map(swap) }));
       return next;
     }),
-    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.ligs && { ligs: keys(c.ligs) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }) })),
+    anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.ligs && { ligs: keys(c.ligs) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }), ...(c.stem && { stem: Object.fromEntries(Object.entries(c.stem).map(([role, at]) => [role, keys(at)])) }) })),
   }, old, name);
 };
 

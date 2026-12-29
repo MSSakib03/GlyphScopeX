@@ -7,6 +7,7 @@ import { offsetOutline } from './pathops';
 import { resolveContours } from './project';
 import { addGlyph, placeLike } from './edits';
 import { stemWidth } from './effects';
+import { leanOf } from './anchors';
 import { hasMasters, masterDrawnOut, masterProjects, mastersOf, sameShape, setMasterGlyph } from './masters';
 import { matchContours } from './matchmaker';
 import { pushOut } from './inkAxis';
@@ -121,7 +122,7 @@ export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
       if (hasName(q, name)) return;
       const draw = (at) => {
         const contours = small(at); const b = boundsOfContours(contours); if (!b) return null; const dy = suffix === 'sups' ? cap - b.yMax : -r(cap * scale * 0.25) - b.yMin;
-        return { advance: r(at.glyphs[src].advance * scale), contours: contours.map(c => c.map(pt => ({ ...pt, y: r(pt.y + dy) }))) };
+        return { advance: r(at.glyphs[src].advance * scale), contours: contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x + dy * leanOf(at)), y: r(pt.y + dy) }))) }; // (in an italic they rise along its slant)
       };
       q = inMasters(addGlyph(q, { name, ...draw(p) }), q.glyphs.length, src, draw);
       made.push(name);

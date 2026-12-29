@@ -264,7 +264,9 @@ export const scriptsOfDesign = (d) => (!d.for ? (d.not ? `Every script but ${Obj
 /** The first point of an outline (its first contour can be an empty one). */
 const firstOf = (cs) => cs?.find(c => c.length)?.[0] || { x: 0, y: 0 };
 // An outline as a short text, wherever it stands. (Until now it was a number, which stayed the same when a point moved by 13 across and 7 down: fonts saved with one are still known by it.)
-const keyOf = (cs) => { let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; }; const { x: x0, y: y0 } = firstOf(cs); cs.forEach((c) => { mix(c.length); c.forEach((q) => { mix(r(q.x - x0)); mix(r(q.y - y0)); mix(q.on ? 1 : 0); }); }); return h.toString(36); };
+const keys = new WeakMap(); // (asked again for every letter that is added to a font with designs on)
+const keyOf = (cs) => { if (!keys.has(cs)) keys.set(cs, keyIn(cs)); return keys.get(cs); };
+const keyIn = (cs) => { let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; }; const { x: x0, y: y0 } = firstOf(cs); cs.forEach((c) => { mix(c.length); c.forEach((q) => { mix(r(q.x - x0)); mix(r(q.y - y0)); mix(q.on ? 1 : 0); }); }); return h.toString(36); };
 const oldKeyOf = (cs) => { let h = 5381; const x0 = cs[0]?.[0]?.x || 0; const y0 = cs[0]?.[0]?.y || 0; cs.forEach((c) => { h = (Math.imul(h, 33) ^ c.length) >>> 0; c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - x0) * 7 + r(q.y - y0) * 13 + (q.on ? 1 : 0))) >>> 0; }); }); return h; };
 const hasKey = (key, cs) => key === (typeof key === 'number' ? oldKeyOf(cs) : keyOf(cs));
 const shift = (cs, dx, dy) => (dx || dy ? cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : cs);
@@ -311,7 +313,7 @@ export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.for
 
 const scriptOfGlyph = (p, g, main) => { for (const cp of g.unicodes) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; } if (!g.unicodes.length) { const t = g.meta?.conjunct?.text; if (t) { const id = scriptOf([...t][0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; } return scriptOfName(g.name) || main; } return main; };
 /** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). The dotted circle a font comes with is a sign to stand marks on, not a letter: it stays. */
-const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
+const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.built;
 const RAISED = /\.(sc|smcp|c2sc|sups?|subs?|sinf|ordn|numr|dnom|superior|inferior)\b/i; // (forms that do not stand as their letter does)
 const namedIn = new WeakMap();
 /** A glyph with the characters of the letters it is a form of (a.ss01 is an a, f_i an f and an i), for the designs that ask which letter it is. */
@@ -471,7 +473,7 @@ const LIFTS = new Set(['x-height', 'extenders', 'top-height', 'bowl-depth']);
  */
 export const partsPlaced = (p, steps, gids = null) => {
   if (!p.glyphs.some(g => g.meta?.designed) && !steps.length) return p;
-  const own = (g) => !g.removed && g.components?.length && !g.meta?.built && !g.meta?.recipe && !(g.meta?.conjunct && g.meta.conjunct.live !== false); const angle = steps.find(x => x.design.id === 'slant')?.s.angle || 0; const tan = Math.tan((angle * Math.PI) / 180); const lifts = steps.some(x => LIFTS.has(x.design.id));
+  const own = (g) => !g.removed && g.components?.length && !g.meta?.built && !(g.meta?.conjunct && g.meta.conjunct.live !== false); const angle = steps.find(x => x.design.id === 'slant')?.s.angle || 0; const tan = Math.tan((angle * Math.PI) / 180); const lifts = steps.some(x => LIFTS.has(x.design.id));
   const bare = drawnBefore(p); const cache = new Map(); const boxes = new Map(); const boxOf = (i) => { if (!boxes.has(i)) boxes.set(i, exactBounds(resolveContours(bare, i, 0, cache))); return boxes.get(i); };
   const seen = new Map(); const none = { wide: 0, top: 0, foot: 0 };
   /** How much wider a glyph is than it was drawn, and how far its top and its foot went. */

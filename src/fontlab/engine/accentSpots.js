@@ -54,6 +54,7 @@ export const placeOf = (base, mark) => {
   if (mark === 0x3099 || mark === 0x309A) return 'corner';
   if (mark === DAGESH) return DAGESH_LEFT.has(base) ? 'left' : 'in';
   if (isOver(mark)) return 'in';
+  if (mark === 0x05C1 || mark === 0x05C2) return mark === 0x05C1 ? 'shin' : 'sin'; // the dots over the right and the left arm of ש
   if (mark === 0x031B) return 'horn';
   // a cedilla and an ogonek touch their letter; a comma stands free of it
   if (mark === 0x0328) return 'foot';
@@ -63,6 +64,8 @@ export const placeOf = (base, mark) => {
   if (/\p{Mc}/u.test(String.fromCodePoint(mark))) return 'side';
   return isBelow(mark) ? 'below' : 'above';
 };
+/** Vowel signs that stand before the letter they are typed after (ি in কি). */
+export const LEFT_SIGNS = new Set([0x093F, 0x094E, 0x09BF, 0x09C7, 0x09C8, 0x0A3F, 0x0ABF, 0x0B47, 0x0BC6, 0x0BC7, 0x0BC8, 0x0D46, 0x0D47, 0x0D48, 0x0DD9, 0x0DDB, 0x0F3F, 0x1031, 0x1084, 0x17C1, 0x17C2, 0x17C3, 0x1A19, 0x1B3E, 0x1B3F, 0x1BA6, 0xA9BA, 0xA9BB, 0xAA2F, 0xAA30, 0xAAEB, 0xAAEE]);
 /** Whether a combining mark leaves the space over its letter free, so that i and j keep their dot. */
 export const staysAbove = (cp) => !isBelow(cp) && !isOver(cp) && ![0x31B, 0x327, 0x328].includes(cp);
 /** The mark that is drawn when it is not the one Unicode takes the letter apart into: Latvian and Livonian letters have a comma below, ģ a turned one above, and ď ľ Ľ ť an apostrophe at the right. */
@@ -99,6 +102,9 @@ export const letterOf = (p, gid, whole = resolveContours(p, gid), codes = null) 
 // The place
 // ---------------------------------------------------------------------------
 
+const leant = new WeakMap(); // glyphs → whether they show designs
+/** How far the design Lean has the drawings lean, across for each unit up (the font itself still says it is upright). */
+export const designLean = (p) => { const angle = sourceOf(p).settings?.designs?.slant?.angle; if (!angle) return 0; if (!leant.has(p.glyphs)) leant.set(p.glyphs, p.glyphs.some(g => g.meta?.designed?.base)); return leant.get(p.glyphs) ? Math.tan((angle * Math.PI) / 180) : 0; };
 const lines = new WeakMap();
 /** The heights a mark is drawn against, and how far the letters lean (units across for each unit up). */
 const linesOf = (p) => {
@@ -106,7 +112,7 @@ const linesOf = (p) => {
   const topOf = (cp) => { const i = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); return i < 0 ? undefined : boxOf(inkOnly(resolveContours(p, i)))?.yMax; };
   // the drawing counts when it is not what the font says
   const height = (said, cp, share) => { const own = topOf(cp); return said > 0 && (own === undefined || Math.abs(own - said) < p.upm * 0.03) ? said : own > 0 ? own : p.upm * share; };
-  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((-p.post?.italicAngle || 0) * Math.PI) / 180) };
+  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((p.leans ?? (-p.post?.italicAngle || 0)) * Math.PI) / 180) + designLean(p) };
   lines.set(p, out); return out;
 };
 const leaning = perOutline(() => new Map());
@@ -187,6 +193,7 @@ export const spotFor = (p, { whole, letter = whole, advance, mark, at }) => {
     // under the middle, or under the foot next to it where the letter is open there
     const x = nearMiddle(cs, bb, false, 0.5); const far = ([a, b]) => Math.max(0, a - x, x - b); const foot = row.reduce((a, b) => (far(b) < far(a) - 1 ? b : a)); return out((far(foot) ? (foot[0] + foot[1]) / 2 : x) - mid, dy);
   }
+  if (at === 'shin' || at === 'sin') { const [u, v] = [cs, m].map(x => boxOf(upright(x, lean))); const dy = level(bb.yMax, xh, cap) + gapOf(p, mb, true) - mb.yMin; return out((at === 'shin' ? u.xMax - v.xMax : u.xMin - v.xMin) + dy * lean, dy); }
   const up = at === 'above'; const ul = upright(cs, lean); const um = upright(m, lean); const ulb = boxOf(ul); const umb = boxOf(um);
   const x = nearMiddle(ul, ulb, up, 0.5); const hold = nearMiddle(um, umb, !up, 0.25); const place = (y) => out(x - hold + (y - (up ? mb.yMin : mb.yMax)) * lean, y - (up ? mb.yMin : mb.yMax));
   // on a mark that is there already

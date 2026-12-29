@@ -13,6 +13,8 @@ import { setMeta } from './source';
 import { shapeMark } from './counts';
 import { hasDrawing } from './drawn';
 import { combine, pathOpsReady } from './pathops';
+import { drawnInMasters } from './generators';
+import { leanOf } from './anchors';
 
 const r = Math.round;
 const shift = (cs, dx, dy = 0) => cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })));
@@ -75,15 +77,18 @@ const heights = (p) => { const x = p.os2.sxHeight || topOf(p, 'x') || r(p.upm * 
  */
 export const beginningOf = (p, ch, { parent = null } = {}) => {
   const at = (c) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(c.codePointAt(0))); const drawn = (c) => { const i = at(c); return i > 0 && hasDrawing(p, p.glyphs[i]) ? i : -1; };
+  // (stems and cuts are upright: in an italic a letter is stood up for them, and leans again afterwards)
+  const tan = leanOf(p); const lean = (cs, k) => (k ? cs.map(c => c.map(q => ({ ...q, x: q.x + k * q.y }))) : cs);
   const own = MAKE[ch]; const rows = own ? [own] : [];
   for (const [from, how, make] of rows) {
-    const gid = drawn(from); if (gid < 0) continue; const cs = resolveContours(p, gid).map(c => c.map(q => ({ ...q }))); let got = null; try { got = make(cs, heights(p)); } catch { got = null; } if (!got?.cs?.length) continue;
+    const gid = drawn(from); if (gid < 0) continue; const cs = lean(resolveContours(p, gid).map(c => c.map(q => ({ ...q }))), -tan); let got = null; try { got = make(cs, heights(p)); } catch { got = null; } if (!got?.cs?.length) continue;
     const plain = got.cs === cs; const g = p.glyphs[gid];
-    return { from, gid, how, contours: got.cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: Math.max(1, r(g.advance + (got.wider || 0) - (got.narrower || 0))), live: plain && g.meta?.live && !g.components?.length ? g.meta.live : null };
+    return { from, gid, how, contours: lean(got.cs, tan).map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: Math.max(1, r(g.advance + (got.wider || 0) - (got.narrower || 0))), live: plain && g.meta?.live && !g.components?.length ? g.meta.live : null };
   }
-  const order = orderOf(ch); if (order) { const gid = drawn(order.from); if (gid > 0) { const g = p.glyphs[gid]; const cs = resolveContours(p, gid).map(c => c.map(q => ({ ...q }))); let got = null; try { got = order.make(cs); } catch { got = null; } const kept = got?.cs?.length ? got : { cs }; return { from: order.from, gid, how: got?.cs?.length ? order.how : `the strokes of ${order.from}, to change into ${ch}`, contours: kept.cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: r(g.advance + (kept.wider || 0)), live: null }; } }
+  const order = orderOf(ch); if (order) { const gid = drawn(order.from); if (gid > 0) { const g = p.glyphs[gid]; const cs = lean(resolveContours(p, gid).map(c => c.map(q => ({ ...q }))), -tan); let got = null; try { got = order.make(cs); } catch { got = null; } const kept = got?.cs?.length ? got : { cs }; return { from: order.from, gid, how: got?.cs?.length ? order.how : `the strokes of ${order.from}, to change into ${ch}`, contours: lean(kept.cs, tan).map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) }))), advance: r(g.advance + (kept.wider || 0)), live: null }; } }
   const gid = parent && parent !== ch ? drawn(parent) : -1; if (gid < 0) return null; const g = p.glyphs[gid];
   return { from: parent, gid, how: `the strokes of ${parent}, to change into ${ch}`, contours: resolveContours(p, gid).map(c => c.map(q => ({ ...q }))), advance: g.advance, live: !g.components?.length && g.meta?.live?.length ? g.meta.live : null };
 };
-/** Put a beginning into its glyph. A glyph with a drawing is left as it is. */
-export const beginLetter = (p, ch, o) => { const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid < 1 || hasDrawing(p, p.glyphs[gid])) return { project: p, gid }; const b = beginningOf(p, ch, o); if (!b) return { project: p, gid }; const q = setSpacing(setOutline(p, gid, { contours: b.contours, components: [] }), gid, { advance: b.advance }); return { project: setMeta(q, [gid], { begun: shapeMark(q.glyphs[gid].contours), ...(b.live && { live: b.live }) }), gid }; };
+/** Put a beginning into its glyph, in every master from the letter there. A glyph with a drawing is left as it is. */
+export const beginLetter = (p, ch, o) => { const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid < 1 || hasDrawing(p, p.glyphs[gid])) return { project: p, gid }; const b = beginningOf(p, ch, o); if (!b) return { project: p, gid }; let q = setSpacing(setOutline(p, gid, { contours: b.contours, components: [] }), gid, { advance: b.advance });
+  q = drawnInMasters(p)(q, gid, b.gid, (mp) => { const there = mp.glyphs[gid].contours.length ? null : beginningOf(mp, ch, o); return there?.gid === b.gid ? there : null; }); return { project: setMeta(q, [gid], { begun: shapeMark(q.glyphs[gid].contours), ...(b.live && { live: b.live }) }), gid }; };
