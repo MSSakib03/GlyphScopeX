@@ -4,7 +4,7 @@
 import TourOffer from './TourOffer';
 import { useT } from '../fontlab/i18n';
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Pencil, PenTool, BookOpen, Brush, GraduationCap } from 'lucide-react';
+import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Archive, Pencil, PenTool, BookOpen, Brush, GraduationCap } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { menuKeys, useDismiss, useMenuFocus } from './useDismiss';
@@ -44,7 +44,7 @@ const ProjectCard = ({ pr, busy, onOpen, onRename, onDuplicate, onDownload, onDe
   );
 };
 
-const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, onJustDraw, onBasics, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
+const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = null, onBackUp, onNew, onJustDraw, onBasics, onEditFont, onOpenFiles, onOpenProject, onRename, onDuplicate, onDownload, onDelete, onJoin, onVariable, onBatch }) => {
   const t = useT();
   const [pick, setPick] = useState('');
   const chosen = fontList.find(f => String(f.id) === pick) || fontList.find(f => f.id === activeFontId) || fontList[fontList.length - 1] || null;
@@ -106,14 +106,18 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, onNew, 
           )}
           <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className={cn('flex flex-col items-start text-left p-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-brand-400 bg-white/50 dark:bg-gray-900/50 transition-colors', fontList.length ? 'sm:col-span-2' : 'sm:col-span-3')}>
             <FolderOpen size={22} className="text-brand-600 dark:text-brand-400" />
-            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{busy === 'file' && share > 0 ? t('Reading glyphs… {n}%', { n: Math.round(share * 100) }) : t(busy === 'file' ? 'Opening…' : 'Open a file')}</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, or a Studio project (.gsx). Or drop it here.')}</span>
+            <span className="block mt-3 text-base font-semibold text-gray-900 dark:text-white">{busy === 'file' && many ? t('Bringing back {n} of {of}…', many) : busy === 'file' && share > 0 ? t('Reading glyphs… {n}%', { n: Math.round(share * 100) }) : t(busy === 'file' ? 'Opening…' : 'Open a file')}</span>
+            <span className="block text-sm text-gray-500 dark:text-gray-400">{t('A font (TTF, OTF, WOFF, WOFF2), a Glyphs file, a UFO or designspace zip, a Studio project (.gsx) or a backup of all projects (ZIP). Or drop it here.')}</span>
           </button>
           <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.ufoz,.glyphs,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
         </div>
 
         <section>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('Continue')}</h2>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3">
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t('Continue')}</h2>
+            {projects.length > 0 && <Button size="sm" variant="secondary" className="ml-auto" onClick={onBackUp} disabled={!!busy} aria-busy={busy === 'backup' || undefined} title={t('Every project in one ZIP, to keep outside this browser. Open the ZIP here to bring them back.')}>{busy === 'backup' ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />} {busy === 'backup' && many ? t('Backing up {n} of {of}…', many) : t('Back up all')}</Button>}
+          </div>
+          {projects.length > 0 && <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">{t('Projects are kept on this device only. A backup keeps them safe if the browser’s data is cleared.')}</p>}
           {projects.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {projects.map(pr => (

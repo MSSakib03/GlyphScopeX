@@ -16,6 +16,7 @@ import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
+import { keepStorage } from '../fontlab/keepStorage';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -28,6 +29,7 @@ export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.ma
 export const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
 const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
 const RETRY_MS = 15000;
+let askedToKeep = false; // whether the browser was asked to keep the storage since the page was opened
 let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
 let stopAway = null; // ends the watch over a project the Studio was left with
 /** What is typed in a field and counts once the field is left (notes, names, numbers) counts now: the field is left, and taken up again. The page is about to go, and then nothing would leave it. */
@@ -181,6 +183,7 @@ export default function useProjectDoc() {
       if (now && now.id === meta.id && !isDirty(now)) calm();
       else { S.dirtyAt = now ? Date.now() : 0; S.failed = null; setSaveError(null); }
       showList([meta, ...list.current.filter(p => p.id !== meta.id)]);
+      if (d.past?.length && !askedToKeep) { askedToKeep = true; keepStorage(); } // (there is work of a person in it now)
       return true;
     } catch (err) {
       console.error('Project not saved', err);
@@ -376,6 +379,9 @@ export default function useProjectDoc() {
     refreshList();
   }, [refreshList]);
 
+  /** Projects written beside the open one (a backup brought back) join the list. */
+  const addToList = useCallback(async (metas) => { await (listed.current || refreshList()); showList([...metas, ...list.current.filter(p => !metas.some(m => m.id === p.id))].sort((a, b) => b.updatedAt - a.updatedAt)); }, [refreshList, showList]);
+
   // ---------------------------------------------------------------------------
   // Changes, undo and history
   // ---------------------------------------------------------------------------
@@ -415,5 +421,5 @@ export default function useProjectDoc() {
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 
-  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
+  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, addToList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
 }

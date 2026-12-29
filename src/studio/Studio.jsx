@@ -7,6 +7,7 @@ import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
 import { readUfo } from '../fontlab/labExport';
+import { keepStorage } from '../fontlab/keepStorage';
 import { loadProject } from '../fontlab/projectStore';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
@@ -18,6 +19,7 @@ import { START_BASICS, brushInHand } from './basicsStart';
 import { setSource, sourceOf } from '../fontlab/engine/source';
 import { metricsForScripts } from '../fontlab/engine/scripts';
 import { trail } from './trail';
+import { plural } from '../utils/utils';
 
 const NewFontWizard = lazy(() => import('./NewFontWizard'));
 const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
@@ -76,6 +78,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const [openAt, setOpenAt] = useState(null); // a glyph ({ gid }) or a page ({ type, page }) to show once the project is open
   const sourceCache = useRef(new WeakMap());
   const [share, setShare] = useState(0); // how much of a source file is read
+  const [many, setMany] = useState(null); // projects going into a backup or coming out of one: { n, of }
   const [place, setPlace] = useState(null); // where Back or Forward leads inside the project
   const [arriving, setArriving] = useState(!!request); // on the way to what the rest of the app asked for: nothing before it is a place one has been
   const [settled, setSettled] = useState(false); // the place one returned to has been opened
@@ -128,6 +131,32 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   // what a font opens with is for once: the next time it opens where it was left
   useEffect(() => { if (doc) { setStartWith(s => (s?.id === doc.id ? null : s)); setOpenAt(o => (o?.doc === doc.id ? null : o)); } }, [doc?.id, openAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const listed = (failed) => failed.slice(0, 6).map(f => `“${f.name}” (${f.why.replace(/\.+$/, '')})`).join(', ') + (failed.length > 6 ? ` and ${failed.length - 6} more` : '');
+  /** Every project of this device in one ZIP. */
+  const backUp = async () => {
+    setBusy('backup');
+    try {
+      keepStorage({ pressed: true });
+      const [{ backUpAll, backupFileName }, { saveAs }] = await Promise.all([import('./backup'), import('file-saver')]);
+      const { blob, count, failed } = await backUpAll(projects, { onStep: (n, of) => setMany({ n, of }) });
+      if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it outside this browser: on a drive, or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
+      if (failed.length) toast.error(`Not in the backup, since ${failed.length === 1 ? 'it' : 'they'} could not be read: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
+      else if (!blob) toast.error('There are no projects on this device to back up.', { id: 'studio-backup' });
+    } catch (err) { console.error(err); toast.error(`The backup could not be made: ${err?.message || err}`, { id: 'studio-backup' }); }
+    finally { setBusy(false); setMany(null); }
+  };
+  /** The projects of a backup, beside those that are here. */
+  const restore = async (entries) => {
+    try {
+      const { bringBack } = await import('./backup');
+      const { added, here, failed } = await bringBack(entries, projects, { parseCff, onStep: (n, of) => setMany({ n, of }) });
+      if (added.length) await api.addToList(added);
+      const was = here ? `${plural(here, 'project')} ${here === 1 ? 'was' : 'were'} here already, just the same` : '';
+      if (added.length) toast.success(`${plural(added.length, 'project')} brought back.${was ? ` ${was}.` : ''}`, { id: 'studio-backup', duration: 7000 }); else if (was) toast(`Nothing to bring back: ${was}.`, { id: 'studio-backup', duration: 7000 });
+      if (failed.length) toast.error(`Could not be brought back: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
+    } finally { setMany(null); }
+  };
+
   /** Open what was picked or dropped: one project or font in the editor, and say what was left out. */
   const openFiles = async (files) => {
     const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
@@ -135,6 +164,11 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     const gsx = files.filter(f => /\.(gsx|json)$/i.test(f.name));
     const known = new Set([...fonts, ...zips, ...gsx]); const unknown = files.filter(f => !known.has(f));
     if (unknown.length) toast.error(`The Studio can’t open ${unknown.map(f => f.name).join(', ')}. It takes fonts (TTF, OTF, WOFF, WOFF2), Glyphs files, UFO or designspace ZIPs and .gsx projects.`, { id: 'studio-files' });
+    const backup = zips.find(f => /\.zip$/i.test(f.name)); if (backup) { // (a ZIP of Studio projects)
+      setBusy('file');
+      try { const { projectsIn } = await import('./backup'); const entries = await projectsIn(backup); if (entries) { const rest = [...known].filter(f => f !== backup); if (rest.length) toast(`Only ${backup.name} is opened. Open ${rest.map(f => f.name).join(', ')} after it, one at a time.`, { id: 'studio-left', duration: 7000 }); await restore(entries); return; } }
+      finally { setBusy(false); }
+    }
     const opened = zips.length ? [zips[0]] : gsx.length ? [gsx[0]] : fonts;
     const left = [...known].filter(f => !opened.includes(f));
     if (left.length) toast(`Only ${opened[0].name} is opened. Open ${left.map(f => f.name).join(', ')} after it, one at a time.`, { id: 'studio-left', duration: 7000 });
@@ -228,7 +262,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   return (
     <>
       <StudioHome
-        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share}
+        fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share} many={many} onBackUp={backUp}
         onNew={() => setScreen('new')} onJustDraw={justDraw} onBasics={openBasics} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
         onRename={(pr) => setRenaming(pr)}
         onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}

@@ -462,6 +462,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   outline as it was drawn (cubic curves, smooth points), beside its TrueType form. So the project of a font drawn here is larger
   than the font (Kolmi: 1.0 MB for 0.2), and each master, and a design or a headline style on the whole font, adds its outlines
   once more (there about 2 to 3 MB). What is taken out of the project leaves the file.
+- **Backup** (`studio/backup.js`, `utils/zipParts.js`): *Back up all* on the first page puts every project in one ZIP of `.gsx` files,
+  straight from the records of the device (nothing is opened or built), one at a time; the ZIP is written and read in Blobs. A ZIP with
+  `.gsx` files in it that is opened comes back as projects of their own: none is written over, and one that is there just the same is
+  passed over. `fontlab/keepStorage.js` asks the browser to keep the storage: at the first save of a change, and with every backup.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems

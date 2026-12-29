@@ -42,6 +42,9 @@ export const projectMeta = ({ bytes, original, ...rest }) => { const meta = { ..
 /** Every project without its font data, newest first. This reads every font: call it seldom. */
 export const listProjects = async () => ((await tx('readonly', s => s.getAll())) || []).map(projectMeta).sort((a, b) => b.updatedAt - a.updatedAt);
 
+/** The ids of all projects, without reading their fonts. */
+export const projectIds = async () => (await tx('readonly', s => s.getAllKeys())) || [];
+
 // the name this tab knows each project by, to tell a new name given here from one given in another tab
 const knownNames = new Map();
 /** This tab goes by the name another tab gave a project (`renamedTo` of saveProject): what differs from it later is a new name given here. */
@@ -58,10 +61,11 @@ export const changedElsewhere = (was, base, tab = TAB) => !!was && !!was.savedBy
  * Keep a project. With `base` (the date of the record this tab opened) nothing is written when
  * another tab has saved the project since: the error's code is then 'clash'.
  * A name another tab gave the project since stays, unless it was renamed here too: `renamedTo` then tells it.
+ * `at` is the date it gets in the place of now (a project brought back from a backup keeps its own).
  * @returns the record as the list shows it
  */
-export const saveProject = async (record, { base } = {}) => {
-  let rec = { ...record, updatedAt: Date.now(), savedBy: TAB };
+export const saveProject = async (record, { base, at = Date.now() } = {}) => {
+  let rec = { ...record, updatedAt: at, savedBy: TAB };
   if (base === undefined) { await tx('readwrite', s => s.put(rec)); knownNames.set(rec.id, rec.name); return projectMeta(rec); }
   let clash = false;
   await tx('readwrite', (s) => {
