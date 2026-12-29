@@ -200,7 +200,7 @@ export const smoothCurves = (contours, sel = null, { most = 4, set = null } = {}
   let moved = 0; let left = 0; let out = contours;
   meant(contours, sel, set).forEach((ci) => {
     const c = out[ci];
-    if (!cubicOnly(c)) { const keys = sel?.size ? sel : null; const next = balance(harmonize(out, keys), keys); if (next[ci] !== c) { moved += next[ci].filter((p, i) => p.x !== c[i]?.x || p.y !== c[i]?.y).length; out = one(out, ci, next[ci]); } return; }
+    if (!cubicOnly(c)) { const keys = sel?.size ? sel : null; const next = balance(harmonize(out, keys).contours, keys).contours[ci]; const n = next.filter((p, i) => p.x !== c[i].x || p.y !== c[i].y).length; if (n) { moved += n; out = one(out, ci, next); } return; }
     const res = smoothIt(c, { sel: placesOf(sel, ci) || null, most }); left += res.left;
     if (res.moved) { moved += res.moved; out = one(out, ci, res.contour); }
   });
@@ -228,7 +228,7 @@ export const tidyOutline = (contours, sel = null, { tolerance = 1.5, extremes = 
   meant(contours, sel, set).forEach((ci) => {
     const c = out[ci];
     if (!cubicOnly(c)) {
-      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const next = (extremes ? addExtrema(cleaned) : cleaned)[0] || c;
+      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }).contours; const next = (extremes ? addExtrema(cleaned).contours : cleaned)[0] || c;
       const b = c.filter(p => p.on).length; const a = next.filter(p => p.on).length; sum.before += b; sum.after += a; if (a !== b) { out = one(out, ci, next); sum.removed += Math.max(0, b - a); sum.added += Math.max(0, a - b); }
       return;
     }

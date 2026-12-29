@@ -94,7 +94,7 @@ const round = (v) => Math.round(v * 1000) / 1000;
  * @param glyphs  the project's glyphs
  */
 export const packTabs = (ui, glyphs) => ({
-  active: ui.active, current: ui.current ?? null, tool: ui.tool,
+  active: ui.active, current: ui.current ?? null, tool: ui.tool, ...(ui.lastDraw && { lastDraw: ui.lastDraw }), // (left on a page of another area: the tab Draw comes back to)
   tabs: ui.tabs.map((t) => {
     const out = {}; KEPT.forEach((k) => { if (t[k] !== undefined) out[k] = t[k]; });
     if (isGlyphTab(t) && glyphs[t.gid]) out.name = glyphs[t.gid].name;
@@ -136,7 +136,7 @@ export const restoreTabs = (kept, { glyphs, fixed = [], pages = [], tools = [] }
   const active = tabs.some(t => t.id === kept.active) ? kept.active : (fixed[fixed.length - 1] || tabs[0])?.id;
   const front = tabs.find(t => t.id === active);
   const current = isGlyphTab(front) ? front.gid : live(kept.current) ? kept.current : null;
-  return { tabs, active, current, ...(tools.includes(kept.tool) ? { tool: kept.tool } : {}) };
+  return { tabs, active, current, ...(tabs.some(t => t.id === kept.lastDraw) ? { lastDraw: kept.lastDraw } : {}), ...(tools.includes(kept.tool) ? { tool: kept.tool } : {}) };
 };
 
 /** The name the tabs of every project are kept under on this device, and the list with one project's tabs put in (the `most` used last stay). */

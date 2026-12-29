@@ -2,13 +2,13 @@
 // map at the left, the canvas in the middle with the preview under it, panels at the right.
 
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
-import { panelsAtStart } from './viewStart';
+import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { focusStage, useLow, useNarrow } from './useDismiss';
+import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
 import { withProposedSides, sidesByHand, sidesSaid } from '../fontlab/engine/sidesAfterStroke';
@@ -43,7 +43,7 @@ import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
-import { MENUS, commandForKey, canRun, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph } from './commands';
+import { MENUS, commandForKey, canRun, enterTaken, typingIn, copyGlyphs, pasteGlyphs, pasteContours, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph, clearBackground } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterPaint, useStages } from './useWorked';
@@ -98,7 +98,7 @@ import PartsNote from './PartsNote';
 import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
 import { MastersPanel } from './ElementsPanel';
 import LayersPanel from './LayersPanel';
-import { layersOf, addLayer, removeLayer, onGlyph } from '../fontlab/engine/layers';
+import { layersOf, addLayer, onGlyph } from '../fontlab/engine/layers';
 import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
@@ -139,7 +139,7 @@ const PAGE_TABS = {
 };
 // pages of the Info and Features tabs that the search finds by name
 const FOUND_PAGES = [
-  ['info', 'names', 'Names and licence'], ['info', 'type', 'Type of design (serif, sans, Naskh, Mincho…)'], ['info', 'scripts', 'Scripts and guides'], ['info', 'metrics', 'Line spacing'], ['info', 'class', 'Classification'], ['info', 'colors', 'Colours and palettes'], ['info', 'notes', 'Notes'],
+  ['info', 'names', 'Names and licence'], ['info', 'type', 'Type of design (serif, sans, Naskh, Mincho…)'], ['info', 'scripts', 'Scripts and guides'], ['info', 'metrics', 'Line spacing'], ['info', 'measures', 'Measures'], ['info', 'class', 'Classification'], ['info', 'colors', 'Colours and palettes'], ['info', 'notes', 'Notes'],
   ['features', 'rules', 'Rules'], ['features', 'code', 'Feature code'], ['features', 'classes', 'Classes'], ['features', 'marks', 'Marks'], ['features', 'gdef', 'Glyph classes and ligature carets'], ['features', 'trace', 'Shaping trace'], ['features', 'conjuncts', 'Shaping test'],
 ];
 // how the window looks is kept in this browser; which tabs are open and the tool in hand belong to one sitting
@@ -268,6 +268,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [lastId, setLastId] = useState(null); // the command Repeat runs again, on the glyph that is open then
   // an undo can take away glyphs that were selected
   const gridSel = useMemo(() => { const live = [...gridPicked].filter(i => project.glyphs[i] && !project.glyphs[i].removed); return live.length === gridPicked.size ? gridPicked : new Set(live); }, [gridPicked, project.glyphs]);
+  const toShow = useRef(null); const takeShown = useCallback(() => { const gid = toShow.current; toShow.current = null; return gid; }, []); // a glyph the Font tab has still to bring into sight (FontTab.jsx)
   const listedRef = useRef([]); const onListed = useCallback((gids) => { listedRef.current = gids; }, []); // the glyphs the Font tab shows
   const placed = useRef(null);
   // the letter in view: a glyph tab shows its own letter, every other page the one chosen last (glyphTabs.js)
@@ -491,12 +492,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const mapShown = ui.map !== false && !(narrow && ui.inspector);
   // in Full canvas asking for a panel brings the window back, with that panel
   const togglePanel = (id) => patchUi(u => { const on = full && id !== 'help' ? true : id === 'map' ? !mapShown : !u[id]; return { [id]: on, ...(full && id !== 'help' ? { full: false } : {}), ...(id === 'map' && on && narrow ? { inspector: false } : {}) }; });
+  const problemsBeside = !phone && !full && !!ui.inspector && ['font', 'text'].includes(tab.type); // the problems lie over the panel at the right: the preview keeps its room
   // why a panel has no use on this page (its button and its key say so)
-  const noPanel = useMemo(() => ({
-    map: tab.type === 'text' ? null : 'it stands beside a drawing',
-    preview: low ? 'the window is too low for it' : problemsOpen ? 'close the problems first' : ['font', 'text', 'conjunct'].includes(tab.type) ? null : 'it stands under the glyphs, a drawing or a conjunct',
-    inspector: ['font', 'text'].includes(tab.type) ? null : 'they stand beside the glyphs and a drawing',
-  }), [tab.type, low, problemsOpen]);
+  const noPanel = useMemo(() => noPanelOn(tab.type, { low, problems: problemsOpen && !problemsBeside }), [tab.type, low, problemsOpen, problemsBeside]);
   // some of the outline commands also say how much they changed: { contours, added }. `none`: what to say when nothing had to change
   const editContours = (fn, label, { none = 'Nothing to change.', moved = false } = {}) => {
     if (current === null) return;
@@ -594,7 +592,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     const last = () => C.find(c => c.id === lastId);
     add('file', [
       { id: 'home', label: 'All projects', run: onHome },
-      { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : 'Open a letter first'), run: () => setDialog('import-drawing') },
+      { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
@@ -755,7 +753,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (!id) apply((p) => onGlyph(p, current, (x) => { const n = addLayer(x, { kind: 'sketch' }); id = free(n)?.id; return n; }), 'Added a sketch layer');
         if (id) { pickLayer(current, { ink: id }); setPointSel(new Set()); }
       }, noRepeat: true },
-      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
+      { id: 'versions', label: 'Versions of this glyph…', hint: 'Keep the letter as it is under a name, compare, go back', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('history'); patchUi({ inspector: true, full: false }); setTimeout(() => window.dispatchEvent(new CustomEvent('gsx:versions')), 60); }, noRepeat: true },
       { id: 'place-image', label: 'Place a picture to trace…', hint: 'A scan, photo or sketch behind the glyph (or drop or paste it)', when: () => (g ? true : noGlyph), run: () => openPictures([], current) },
       { id: 'import-drawing', label: 'Import SVG or PDF…', names: ['Drawing from Illustrator, Inkscape or Affinity', 'Paste SVG'], hint: 'Shapes drawn in another program, put into this letter', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : noGlyph), run: () => setDialog('import-drawing') },
       { id: 'ref-card', label: 'Reference picture beside the letter', names: ['Reference card', 'Picture to look at'], hint: 'A card with a picture to look at while you draw; it can be laid pale under the letter', run: () => openRefCard() },
@@ -766,12 +764,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'script', label: 'Run a script…', keys: 'Ctrl+Alt+J', hint: 'JavaScript over the whole font, one undo step', run: () => { sayMain(); setDialog('script'); } },
       { id: 'generate', label: 'Generate small caps and figures…', hint: 'Scaled copies that keep the stem weight', when: () => (capsScript ? true : 'For Latin, Greek and Cyrillic fonts'), run: () => { sayMain(); setDialog('generate'); } },
       { id: 'trace-sheet', label: 'Trace a sheet of letters…', hint: 'A scan of many letters: each becomes its glyph', run: () => { sayMain(); setDialog('trace-sheet'); } },
-      { id: 'empty-glyph', label: 'Empty this glyph', names: ['Clear the drawing', 'Erase all', 'Start the letter again', 'Delete the drawing'], hint: 'Takes the drawing of this letter away, to begin it again. Sketches and the picture behind it stay; Undo brings it back', when: () => (!g || tab.type !== 'text' ? noGlyph : g.contours.length || g.components?.length ? true : 'This glyph is empty'), run: () => {
+      { id: 'empty-glyph', label: 'Empty this glyph', names: ['Clear the drawing', 'Erase all', 'Start the letter again', 'Delete the drawing'], hint: 'Takes the drawing of this letter away, to begin it again. Sketches and the picture behind it stay; Undo brings it back', when: () => (!g || tab.type !== 'text' ? noGlyph : g.contours.length || g.components?.length || inView?.contours.length ? true : 'This glyph is empty'), run: () => {
         let kept = 0; setPointSel(new Set());
         apply((p) => { const res = emptyGlyph(p, current); kept = res.kept; return res.project; }, `Emptied ${glyphWord(project, g) || g.name}`);
         toast(tr(kept ? 'Emptied. A locked or hidden layer kept its drawing.' : 'The glyph is empty. Undo brings the drawing back.'), { id: 'empty-glyph' });
       } },
-      { id: 'clear-background', label: 'Clear the background', when: () => (g && layersOf(g).some(l => l.kind === 'sketch' && l.contours.length) ? true : 'The background is empty'), run: () => apply((p) => onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? removeLayer(x, sk.id) : x; }), 'Cleared the background') },
+      { id: 'clear-background', label: 'Clear the background', when: () => { const sk = g ? layersOf(g).filter(l => l.kind === 'sketch' && l.contours.length) : []; return !sk.length ? 'The background is empty' : sk.some(l => !l.lock) ? true : 'The background is locked'; }, run: () => apply((p) => onGlyph(p, current, clearBackground), 'Cleared the background') },
     ]);
     add('contour', [
       { id: 'corner', label: 'Make corner points', when: needPoints(), run: () => editContours(cs => setKindOf(cs, pointSel, false), 'Made corners', { moved: true }) },
@@ -921,8 +919,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       // another way of working was lent: the line comes back as it stood
       const { mode, text, lent: wasLent, view, activeIdx } = h.tab; patchUi({ tool: h.back }); setTab(tab.id, { mode, text, lent: wasLent, view, activeIdx });
     };
-    window.addEventListener('keyup', up);
-    return () => window.removeEventListener('keyup', up);
+    const away = () => { lent.current = null; }; // (let go in another window: nobody hears of it, and the next tap of that key would be taken for it)
+    window.addEventListener('keyup', up); window.addEventListener('blur', away);
+    return () => { window.removeEventListener('keyup', up); window.removeEventListener('blur', away); };
   });
 
   // keys
@@ -936,7 +935,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', ' ', 'Escape'].includes(e.key) && !(e.ctrlKey || e.metaKey)) return;
       if (e.key === '?' && !typingIn(e)) { e.preventDefault(); setDialog('keys'); return; }
       if (e.key === '?' || (tab.type === 'text' && /^[123]$/.test(e.key) && !(e.ctrlKey || e.metaKey || e.altKey))) return;
-      if (e.key === 'Enter' && (!onFontTab || e.target.closest?.('button, a, summary, input'))) return; // there it presses the button
+      if (e.key === 'Enter' && enterTaken(e, onFontTab)) return;
       const c = commandForKey(runnable, e);
       if (!c) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && !onFontTab && !pointSel.size) return;
@@ -990,7 +989,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       // a letter: its tab comes to the front, or it opens as any letter does
       if (place.tab?.glyphWindow && gid !== null && gid !== undefined && project.glyphs[gid] && !project.glyphs[gid].removed) { openGlyph(gid, { stay: ['space', 'kern'].includes(place.tab.mode) }); return; }
       const t = place.tab;
-      if (t) { patchUi(u => ({ active: t.id, current: gid ?? u.current, tabs: u.tabs.some(x => x.id === t.id) ? u.tabs.map(x => (x.id === t.id ? { ...x, mode: t.mode, page: t.page, group: t.group, ...(t.type === 'conjunct' ? { text: t.text } : {}), ...(gid !== u.current ? { view: null, activeIdx: undefined } : {}) } : x)) : [...u.tabs, t] })); if (gid !== null && gid !== undefined) setGridSelState(new Set([gid])); return; }
+      if (t) { patchUi(u => ({ active: t.id, current: gid ?? u.current, tabs: u.tabs.some(x => x.id === t.id) ? u.tabs.map(x => (x.id === t.id ? { ...x, mode: t.mode, page: t.page, group: t.group, ...(t.type === 'conjunct' ? { text: t.text } : {}), ...(gid !== u.current ? { view: null, activeIdx: undefined } : {}) } : x)) : [...u.tabs, t] })); if (gid !== null && gid !== undefined) setGridSelState(s => (s.has(gid) ? s : new Set([gid]))); /* (several that were chosen stay chosen) */ return; }
     }
     const { id, type, mode, page, group, text, glyphWindow } = tab;
     trail.record({ key: hereKey, label: hereLabel, soft: !!glyphWindow, blank: type === 'conjunct' && !text, doc: docKey, tab: { id, type, mode, page, group, text, glyphWindow }, gid: current });
@@ -1004,7 +1003,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // a message can stay on screen while the window goes on: it opens the glyph as things are by then
   const openLater = useRef(null); useEffect(() => { openLater.current = (gid, name) => { if (project.glyphs[gid]?.name === name && !project.glyphs[gid].removed) openGlyph(gid); }; });
 
-  const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); };
+  const showGlyphs = (ids) => { patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); toShow.current = ids[0] ?? null; };
   const gridSelNames = [...gridSel].map(i => project.glyphs[i]?.name).filter(Boolean);
   const statusLine = area === 'draw' && !low && (!full || (desk && tab.type === 'text')) && (!tiny || ['font', 'conjunct'].includes(tab.type) || (tab.type !== 'text' && masterInfo.masters.length > 0)); // (in Full canvas a desk keeps the thin line: the glyph's fields are in it)
   const deskBar = (desk || !phone) && statusLine && tab.type === 'text'; // (a tablet has it too, 40 px high for a finger: only a phone keeps the bar on the canvas)
@@ -1015,7 +1014,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const follows = useDeferredValue(current) === current; // another letter is on the canvas first; the panels at the side and the words under it come after it, in small pieces
   let body = null;
   if (tab.type === 'font') {
-    body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={(gid) => openGlyph(gid, true)} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
+    body = <FontTab project={project} tab={tab} setTab={(patch) => setTab(tab.id, patch)} sel={gridSel} setSel={setGridSel} current={current} onOpen={(gid) => openGlyph(gid, true)} onAddGlyphs={() => setDialog('add')} onAddChars={addChars} order={order} madeHere={madeHere} onListed={onListed} takeShown={takeShown} onSay={setSaid} onScriptTools={(script, page) => openTab('forms', { script, page })} />;
   } else if (tab.type === 'text') {
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={drawn(applyShown)} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
@@ -1164,7 +1163,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}
-          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || (!phone && ui.inspector && ['font', 'text'].includes(tab.type))) && ['font', 'text', 'conjunct'].includes(tab.type) && <Held live={follows}><PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
+          {!full && !low && !strip1 /* (a phone gives the drawing the room; the words are read in the Tester and on the pages) */ && ui.preview && (!problemsOpen || problemsBeside) && ['font', 'text', 'conjunct'].includes(tab.type) && <Held live={follows}><PreviewPanel family={shownCompiled.family || compiled.family} text={ui.previewText} onText={steady.previewText} onClose={steady.previewClose} blank={!previewSample && ui.previewText === undefined} next={tab.type === 'text' ? null : firstUp} pale={tab.type === 'text' ? SCRIPT_BY_ID[mainScriptOf(project)]?.sample || '' : ''} onDraw={steady.draw} project={tab.type === 'text' ? readShown : null} gid={tab.type === 'text' ? current : null} onOpen={steady.open}
             fallback={tab.type === 'conjunct' && tab.text ? conjunctLine(tab.text) : previewSample} /></Held>}
         </div>
         {ui.help && <HelpPanel key={`${tab.type}${panelsOn.inspector}`} phone={phone} project={project} current={current} page={tab.type} tool={ui.tool} mode={tab.mode || 'draw'} onClose={() => patchUi({ help: false })} />}
@@ -1196,7 +1195,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
             <Suspense fallback={<Loading />}>
-              <CheckMode project={project} apply={apply} onShowGlyphs={(ids) => { setProblemsOpen(false); /* (the glyphs asked for are shown: the list makes room for them) */ patchUi({ active: 'font' }); setTab('font', { group: 'all', query: '' }); setGridSelState(new Set(ids)); if (ids[0] !== undefined) setCurrent(ids[0]); }} family={compiled.family} originalFamily={null} buffer={compiled.buffer} onEditGlyph={(...a) => { setProblemsOpen(false); openGlyph(...a); }} madeHere={madeHere} />
+              <CheckMode project={project} apply={apply} onShowGlyphs={(ids) => { setProblemsOpen(false); /* (the glyphs asked for are shown: the list makes room for them) */ showGlyphs(ids); if (ids[0] !== undefined) setCurrent(ids[0]); }} family={compiled.family} originalFamily={null} buffer={compiled.buffer} onEditGlyph={(...a) => { setProblemsOpen(false); openGlyph(...a); }} madeHere={madeHere} />
             </Suspense>
           </div>
         </div>
@@ -1227,7 +1226,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       {tabMenu && ui.tabs.some(t => t.id === tabMenu.id) && <TabMenu at={tabMenu} kept={!!ui.tabs.find(t => t.id === tabMenu.id).pinned} others={ui.tabs.filter(isGlyphTab).length > 1} onKeep={() => patchUi(u => pin(u, tabMenu.id))} onClose={() => closeTab(tabMenu.id)} onOthers={() => patchUi(u => closeOthers(u, tabMenu.id))} onDone={() => setTabMenu(null)} />}
-      {palette && <CommandPalette commands={runnable} ctx={ctx} onRun={run} project={project} onGlyph={(gid) => (onFontTab ? (setGridSelState(new Set([gid])), setCurrent(gid)) : openGlyph(gid))} onClose={() => setPalette(false)} />}
+      {palette && <CommandPalette commands={runnable} ctx={ctx} onRun={run} project={project} onGlyph={(gid) => { if (!onFontTab) { openGlyph(gid); return; } toShow.current = gid; setGridSelState(new Set([gid])); setCurrent(gid); }} onClose={() => setPalette(false)} />}
       {dialog === 'hands' && <Suspense fallback={null}><HandsDialog hands={hands} onHands={setHands} phone={tiny} onClose={() => setDialog(null)} /></Suspense>}
       {dialog === 'import-drawing' && current !== null && <Suspense fallback={null}><ImportDrawing project={seen} apply={applySeen} gid={current} onClose={() => setDialog(null)} /></Suspense>}
       {dialog === 'keys' && <KeysDialog commands={commands} onClose={() => setDialog(null)} />}
@@ -1252,15 +1251,15 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
 /** What can be done with the tab of a letter (right-click on it). */
 const TabMenu = ({ at, kept, others, onKeep, onClose, onOthers, onDone }) => {
-  const tr = useT(); const ref = useRef(null);
+  const tr = useT(); const ref = useRef(null); useMenuFocus(ref);
   useEffect(() => {
-    const away = (e) => { if (!ref.current?.contains(e.target)) onDone(); }; const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } };
-    window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true); ref.current?.querySelector('button:not([disabled])')?.focus();
+    const away = (e) => { if (!ref.current?.contains(e.target)) onDone(); }; const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); document.getElementById(`view-tab-${at.id}`)?.focus(); } };
+    window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
-  }, [onDone]);
+  }, [onDone, at.id]);
   const row = 'block w-full px-3 py-1.5 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800 focus-visible:bg-brand-50 dark:focus-visible:bg-gray-800 disabled:opacity-40';
   return (
-    <div ref={ref} role="menu" aria-label={tr('This tab')} style={{ left: Math.min(at.x, window.innerWidth - 232), top: at.y }} className="fixed z-[70] w-56 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+    <div ref={ref} role="menu" onKeyDown={menuKeys} aria-label={tr('This tab')} style={{ left: Math.min(at.x, window.innerWidth - 232), top: at.y }} className="fixed z-[70] w-56 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
       <button type="button" role="menuitem" disabled={kept} onClick={() => { onDone(); onKeep(); }} className={row}>{tr(kept ? 'This tab is kept' : 'Keep this tab open')}</button>
       <button type="button" role="menuitem" onClick={() => { onDone(); onClose(); }} className={row}>{tr('Close this tab')}</button>
       <button type="button" role="menuitem" disabled={!others} onClick={() => { onDone(); onOthers(); }} className={row}>{tr('Close the other letters’ tabs')}</button>
