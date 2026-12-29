@@ -27,6 +27,7 @@ import { followColours, followingLayers, shapeCount } from './color';
 import { settleBuilt } from './families';
 import { headedBase, headedMeta, headlineBand } from './headline';
 import { shapeKey } from './variants';
+import { barLap } from './sidesAfterStroke';
 import { sourceOf, setSource } from './source';
 
 const r = Math.round;
@@ -180,10 +181,13 @@ export const planStyle = (p, { weight = 400, italic = false, strength = 1, angle
   const tan = Math.tan((lean * Math.PI) / 180);
   const pivot = top / 2;
   // wide glyphs grow by dx on both sides; a mark without a width stays in the middle of what it sits on
-  const shift = (g) => (g.advance > 0 ? dx : -dx);
+  // (round ends of a headline lie further over each other, or a thicker line would show a slit between two letters)
+  const lap = dy ? barLap(p, (stems.y + 2 * dy) / stems.y) : () => ({ left: 0, right: 0 });
+  const shift = (g) => (g.advance > 0 ? dx - lap(g.name).left : -dx);
+  const wide = (g) => { if (!(g.advance > 0)) return g.advance; const { left, right } = lap(g.name); return Math.max(1, r(g.advance + 2 * dx - left - right)); };
   const slant = (x, y) => x + tan * (y - pivot);
   const write = pen && dx ? { ...penPlan({ stems, top, dx, ratio: (stems.x + 2 * dx) / stems.x, slant, shift }), grow: dx } : null; // `write`: strokes of the brush are written again with a thicker or thinner pen (penWeight.js)
-  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, stems, write,
+  return { weight, italic: italic || now.italic, dx, dy, ky, lean, tan, pivot, shift, wide, stems, write,
     point: (g, x, y, up = dy) => { const v = (y + up) * (up === dy ? ky : top / (top + 2 * up)); return [slant(x + shift(g), v), v]; } }; // `up`: how much this letter grew at its level strokes
 };
 
@@ -207,9 +211,9 @@ const hangs = (contours, b, upm, band) => !!band && [0.05, 0.15, 0.3, 0.5, 0.7, 
 /** One glyph in the new style. */
 const styleGlyph = (p, gid, plan) => {
   const g = p.glyphs[gid];
-  const { dx, dy, ky, tan, shift, point } = plan;
+  const { dx, dy, ky, tan, shift, wide, point } = plan;
   if (g.removed || blank(g)) return { glyph: g, eased: false };
-  const advance = g.advance > 0 ? Math.max(1, r(g.advance + 2 * dx)) : g.advance;
+  const advance = wide(g);
   const next = { ...g, advance, edited: true, instructions: null, vars: null };
   if (g.components?.length) {
     // each part has changed in its own glyph already; its place follows

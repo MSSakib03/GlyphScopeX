@@ -1,0 +1,54 @@
+// Faults found by going through the built app as a person does (audit round 2, area 17).
+import { readdirSync, readFileSync } from 'fs';
+import { describe, it, expect, beforeAll } from 'vitest';
+import * as opentype from 'opentype.js';
+import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
+import { loadPathOps } from '../src/fontlab/engine/pathops.js';
+import { makeStyle, penFor } from '../src/fontlab/engine/family.js';
+import { addPiece, strokePiece } from '../src/fontlab/engine/live.js';
+import { brushById } from '../src/fontlab/engine/brushSet.js';
+import { addMaster, masterAsProject } from '../src/fontlab/engine/masters.js';
+import { fitMade, penMaster } from '../src/fontlab/engine/penWeight.js';
+import { openHeadlines, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
+import { setSource } from '../src/fontlab/engine/source.js';
+import { sameToasts, standing } from '../src/toasts.js';
+
+const parseCff = (b) => opentype.parse(b);
+beforeAll(() => loadPathOps());
+
+describe('a heavier style of letters written with a round pen', () => {
+  const at = (p, ch) => p.glyphs.findIndex(g => g.unicodes.includes(ch.codePointAt(0)));
+  const chars = 'কনবল'; let font = null;
+  const line = (pts) => pts.slice(1).flatMap((b, i) => Array.from({ length: 13 }, (_, j) => ({ x: pts[i][0] + ((b[0] - pts[i][0]) * j) / 12, y: pts[i][1] + ((b[1] - pts[i][1]) * j) / 12, t: (i * 13 + j) * 8 })));
+  beforeAll(async () => {
+    let p = await createFont({ family: 'Pen', upm: 1000, metrics: METRIC_PRESETS.bangla, cps: [...chars].map(c => c.codePointAt(0)), opentype, parseCff });
+    p = setSource(p, { settings: { ...(p.design?.settings || {}), headline: 650 } });
+    [...chars].forEach((ch, k) => { [[[20, 610], [500, 610]], [[380, 610], [380, 40]], [[380, 480], [120 + k * 12, 330], [380, 60 + k * 10]]].forEach((l) => { p = addPiece(p, at(p, ch), strokePiece({ line: line(l), size: 80, brush: brushById('round') })); }); });
+    font = withProposedSides(p, [...chars].map(c => at(p, c))).project;
+  }, 60000);
+  const open = (p) => openHeadlines(p).map(x => p.glyphs[x.gid].name);
+
+  it('keeps its headline whole from letter to letter, written again or grown', async () => {
+    expect(open(font)).toEqual([]);
+    for (const style of [{ weight: 700, pen: true }, { weight: 900, pen: true }, { weight: 700 }, { weight: 300, pen: true }]) { const { project } = await makeStyle(font, style); expect(open(project), JSON.stringify(style)).toEqual([]); }
+  }, 60000);
+  it('and so do the masters made from it', async () => {
+    const pen = penFor(font, 700); const withPen = penMaster(addMaster(font, { name: 'Bold', location: { wght: 700 }, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project, 'Bold', pen);
+    expect(open(masterAsProject(withPen, 'Bold'))).toEqual([]);
+    const made = fitMade(font, (await makeStyle(font, { weight: 700, from: 400 })).project, pen);
+    expect(open(masterAsProject(addMaster(font, { name: 'Bold', location: { wght: 700 }, source: made, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project, 'Bold'))).toEqual([]);
+  }, 60000);
+});
+
+describe('messages after the Studio was left', () => {
+  // react-hot-toast 2.6: a hook that goes takes the first listener off the list, not its own; after two parts had gone, the Toaster heard nothing more
+  it('only what is always on the screen listens to the library itself', () => {
+    const files = (d) => readdirSync(d, { withFileTypes: true }).flatMap(x => (x.isDirectory() ? files(`${d}/${x.name}`) : /\.jsx?$/.test(x.name) ? [`${d}/${x.name}`] : []));
+    expect(files('src').filter(f => /\buse(ToasterStore|Toaster)\b/.test(readFileSync(f, 'utf8')))).toEqual(['src/ToastRoom.jsx']);
+  });
+  it('the others hear of each message once, and when it goes', () => {
+    const one = { id: '1', visible: true, type: 'success', message: 'Done', createdAt: 5, dismissed: false }; let told = 0; const off = standing.subscribe(() => { told++; });
+    standing.set([one]); standing.set([{ ...one }]); expect(told).toBe(1); expect(sameToasts([one], [{ ...one, height: 30 }])).toBe(true);
+    standing.set([{ ...one, visible: false }]); expect(told).toBe(2); standing.set([]); expect(told).toBe(3); off();
+  });
+});

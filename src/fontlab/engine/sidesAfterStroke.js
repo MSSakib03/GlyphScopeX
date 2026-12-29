@@ -113,6 +113,22 @@ const measureEnds = (p, gid) => {
 };
 
 /**
+ * How much further the bars of lined letters have to lie over each other when they are written `ratio` times as thick: a bar with
+ * round or slanting ends leaves a deeper slit the thicker it is. For a letter whose bar meets its neighbours now; a letter of
+ * parts goes with the one it is built on.
+ * @returns {(name: string) => { left: number, right: number }}  units each side of this glyph moves in
+ */
+export const barLap = (p, ratio) => {
+  const none = { left: 0, right: 0 }; let at = null; const near = Math.max(3, p.upm * 0.006);
+  return function lap(name) {
+    at ||= new Map(p.glyphs.map((g, i) => [g.name, i])); const gid = at.get(name); const g = p.glyphs[gid]; if (!g || g.removed || !(g.advance > 0)) return none;
+    if (g.components?.length) { const c = g.components[0]; const base = p.glyphs[c.glyph]; return base && c.a === 1 && !c.b && !c.c && c.d === 1 && !c.dx && base.advance === g.advance ? lap(base.name) : none; }
+    const ends = headlineEnds(p, gid); if (!ends) return none; const b = inkBounds(p, gid); const more = (e, side) => (e.joins && e.in > 0 && side <= near - e.in ? r(e.in * (ratio - 1)) : 0);
+    return { left: more(ends.left, b.xMin), right: more(ends.right, g.advance - b.xMax) };
+  };
+};
+
+/**
  * The sides on which a form joins its neighbour: a first form on the side the line goes on to, a last form on the side it comes from,
  * a middle form on both. { left, right }, or null for a glyph that is no such form.
  */
