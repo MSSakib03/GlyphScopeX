@@ -13,6 +13,7 @@ import { gdefWithMarks } from '../src/fontlab/engine/anchors.js';
 import { applyFea, parseFea, projectToFea } from '../src/fontlab/engine/fea.js';
 import { projectToUfo } from '../src/fontlab/engine/ufo.js';
 import { fixAllProblems } from '../src/fontlab/engine/batch.js';
+import { fixOutline, outlineProblems } from '../src/fontlab/engine/outlineChecks.js';
 import { accentsToLook } from '../src/fontlab/engine/fixList.js';
 import { checkProject } from '../src/fontlab/engine/health.js';
 import { unicodeRangeWords } from '../src/fontlab/engine/unicodeRanges.js';
@@ -99,6 +100,10 @@ describe('problems', () => {
     const p = await open(makeTestFontBuffer()); const cps = Array.from({ length: 50 }, (_, i) => (i < 25 ? 0x1780 : 0x0E01 - 25) + i); const letters = cps.map(cp => ({ ...p.glyphs[at(p, 'B')], name: `l${cp}`, unicodes: [cp], edited: true }));
     const q = compileProject({ ...p, glyphs: [...p.glyphs.slice(0, 1), ...letters], raw: {}, os2: { ...p.os2, ulUnicodeRange: unicodeRangeWords(new Set(cps)) }, rules: [] });
     const done = fixAllProblems(await open(q)); expect(checkProject(done).filter(i => i.severity !== 'info' && i.fixes?.length).map(i => i.id)).toEqual([]);
+  });
+  it('straightens a side drawn as several lines in one go', () => {
+    const side = [[[0, 0], [3, 200], [6, 400], [200, 400], [200, 0]].map(([x, y]) => ({ x, y, on: true }))]; expect(outlineProblems(side).filter(x => x.kind === 'straight')).toHaveLength(2);
+    const done = fixOutline(side, 'straight'); expect(outlineProblems(done).filter(x => x.kind === 'straight')).toEqual([]); done[0].forEach((pt, i) => expect(Math.abs(pt.x - side[0][i].x)).toBeLessThan(5));
   });
   it('sees an accent that is a scaled part where it stands', async () => {
     let p = await open(makeTestFontBuffer()); p = addGlyph(p, { name: 'dot', advance: 300, contours: box(0, 500, 100, 100) }); p = addGlyph(p, { name: 'base', advance: 500, contours: box(0, 0, 400, 500) });

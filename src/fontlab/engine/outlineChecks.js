@@ -172,8 +172,8 @@ const same = (a, b) => a.length === b.length && a.every((c, i) => c.length === b
 /** Fix one kind of problem in a glyph's contours. Returns new contours (or the same ones if nothing changed). */
 export const fixOutline = (contours, kind) => {
   let next = fixKind(contours, kind);
-  // turning a handle can bend the next point a little: go round until all lines up
-  if (kind === 'kink') for (let k = 0; k < 8; k++) { const more = fixKind(next, kind); if (same(more, next)) break; next = more; }
+  // turning a handle can bend the next point a little, and a line moves the end of the next one: go round until all lines up
+  if (kind === 'kink' || kind === 'straight') for (let k = 0; k < 8; k++) { const more = fixKind(next, kind); if (same(more, next)) break; next = more; }
   if (next === contours) return contours;
   const tidy = kind === 'extrema' || kind === 'tiny' ? next : dropImplied(next);
   return same(tidy, contours) ? contours : tidy;
