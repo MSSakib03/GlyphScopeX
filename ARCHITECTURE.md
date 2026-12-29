@@ -625,6 +625,27 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   values are 0 plus a VariationIndex device (in GDEF 1.3's store); each mark lookup whose anchors
   differ gets a copy with format 3 anchors placed after it, so it wins.
 
+- **Drawing without waiting**: what a gesture shows is painted by hand on canvases over the scene (`draft.js`,
+  `inkDraft.js`, `DraftLayer.jsx`), so nothing of React runs while the pointer moves. When the hand lifts, the outline is
+  worked out in a worker that stays (`engine/shapeWorker.js`, its tasks in `shapeJobs.js`), and `lifts.js` lets the results land in
+  the order in which they were drawn, also when the next stroke has begun. `still.jsx` keeps the panels as they are during that.
+- **Long work in pieces** (`engine/pieces.js`): a generator yields after each letter and the page draws and answers in
+  between; the same generator run in one go gives the same result. `useWorked.js` is the hook for a figure on a page, `Held.jsx`
+  shows a new page once it is ready, `perFont.js` keeps an answer about a whole font as long as its glyphs are the same,
+  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms.
+- **After a change** (`afterChange.js`): the changed letter is on the page at once; conjuncts, headline styles and marks that hang on
+  it follow in pieces and belong to the same undo step. `engine/lockedLayers.js` runs there too and gives a locked layer its drawing
+  back, whatever changed it, and `engine/equal.js` lets a change that changes nothing be no step.
+- **Room and turning**: `viewStart.js` says which panels stand open at first in a window of a size; `TurnControl.jsx` turns the
+  canvas (`viewTurn.js`) without touching the drawing.
+- **Words beside the drawing**: `engine/foresee.js` says what an aid is about to do, `engine/quietWord.js` names the one thing
+  that agrees least with the rest of the font, `canvasWords.js` tells a screen reader what happened on the canvas.
+- **Keys** (`keySet.js`, `KeysDialog.jsx`): every shortcut is asked for here, so a changed key shows in menus, tips and help.
+  `keyboards.js` and `TypingHelp.jsx` show which key gives which letter on the usual keyboards of a script.
+- **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
+- **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
+  master beside plain kerning and marks.
+
 ## 11. Unicode data
 
 - `src/blocks.js` exports `UNICODE_BLOCKS`, a sorted table of `{ start, end, name }`.
