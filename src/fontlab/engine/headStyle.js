@@ -125,7 +125,10 @@ const styler = (p) => {
     const b = band(null); const from = up(g.contours); let d = null; let one = null; if (ref && b) try { d = decide(from, g.advance, b, how.style); one = d && shapesFor(d, g.advance, b, how); } catch { d = null; }
     const twin = twinsIn(from);
     own.forEach((n) => {
-      const m = g.meta.masters[n]; const bn = band(n) || b; if (!one || !sameShape(g.contours, m.contours)) { out[n] = alone(m.contours, m.advance, how, n); return; }
+      const m = g.meta.masters[n]; const bn = band(n) || b;
+      // the main one has no headline the style fits on (it was made smaller, or moved): it is as drawn, so this one is too, or they would no longer fit
+      if (!one && ref && sameShape(g.contours, m.contours) && sameShape(ref, g.contours)) { out[n] = m.contours; return; }
+      if (!one || !sameShape(g.contours, m.contours)) { out[n] = alone(m.contours, m.advance, how, n); return; }
       const to = up(m.contours); const line = headlineIn(to, bn); const two = shapesFor(line ? { ...d, lo: line.lo - bn.lo, hi: line.hi - bn.hi } : d, m.advance, bn, how, acrossTo(from, to, b), one); const sky = box(-FAR, -FAR, FAR, FAR); const hole = (c) => [sky, c.slice().reverse()];
       // (what is cut away bounds the ink from outside: it runs the other way round, as a hole does)
       const got = carry(up(ref), [{ from, to }, ...one.cuts.map((c, i) => ({ from: hole(c), to: hole(two.cuts[i]) })), ...one.adds.map((c, i) => ({ from: [c], to: [two.adds[i]] }))]); const seen = up(ref);
