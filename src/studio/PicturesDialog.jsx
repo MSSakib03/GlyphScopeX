@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { charOf, verticalFrame } from '../fontlab/labUtils';
+import { verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { putGlyph } from '../fontlab/engine/edits';
 import { putTraced } from './tracedGlyph';
@@ -57,10 +57,10 @@ const shapeTexts = async (project, texts) => {
   return new Map(testConjuncts(await getHarfBuzz(), compileProject(project), project, texts).map(x => [x.text, x]));
 };
 
-const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, onClose, onDone }) => {
+const ManyPictures = ({ project, apply, files, onClose, onDone }) => {
   const t = useT();
   const frame = useMemo(() => verticalFrame(project), [project]);
-  const [items, setItems] = useState([]); // { id, file, target, gid?, im, contours, error, placed, traced }
+  const [items, setItems] = useState([]); // { id, file, target, im, contours, error, placed, traced }
   const [smooth, setSmooth] = useState(2);
   const [auto, setAuto] = useState(true);
   const [level, setLevel] = useState(128);
@@ -68,13 +68,11 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
   const [keep, setKeep] = useState(false);
   const [over, setOver] = useState(false);
   const fileRef = useRef(null);
-  const only = onlyGid !== null ? project.glyphs[onlyGid] : null;
 
   const add = async (given) => {
     let list = given; if (given.some(isPdf)) { const made = await Promise.all(given.map(f => (isPdf(f) ? pdfPicture(f).catch((err) => { toast.error(`${f.name}: ${t(err.message)}`, { duration: 7000 }); return null; }) : f))); list = made.filter(Boolean); if (!list.length) return; }
     const pics = list.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name));
     if (!pics.length) { if (list.length) toast.error(t('That is not a picture.')); return; }
-    if (only) { setItems([{ id: ++seq, file: pics[0], target: charOf(only) || only.name, gid: onlyGid }]); return; }
     setItems(old => [...old, ...pics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map(f => ({ id: ++seq, file: f, target: targetText(project, f.name) }))]);
   };
   const began = useRef(false);
@@ -83,14 +81,13 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
   const [shaped, setShaped] = useState({ project: null, by: new Map() });
   const seenAs = shaped.project === project ? shaped.by : null;
   const resolve = (it) => {
-    if (it.gid !== undefined) return { gid: it.gid, cp: project.glyphs[it.gid].unicodes[0] ?? it.target.codePointAt(0) };
     const to = readTarget(project, it.target);
     if (!to?.text) return to;
     // the glyph it has in the font already, drawn or not
     const have = ensureConjunct(project, to.text, seenAs?.get(to.text) || null);
     return have.project === project && have.gid >= 0 ? { ...to, gid: have.gid } : to;
   };
-  const texts = [...new Set(items.filter(it => it.gid === undefined).map(it => readTarget(project, it.target)?.text).filter(Boolean))];
+  const texts = [...new Set(items.map(it => readTarget(project, it.target)?.text).filter(Boolean))];
   const textKey = texts.join(' ');
   useEffect(() => {
     if (!texts.length || texts.every(tx => seenAs?.has(tx))) return undefined;
@@ -135,7 +132,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
   const double = spots.map((s, i) => s !== null && spots.some((o, k) => k !== i && o === s));
   const doubled = double.includes(true);
   const [leaving, setLeaving] = useState(false);
-  const leave = () => { if (items.length && !only) setLeaving(true); else onClose(); };
+  const leave = () => { if (items.length) setLeaving(true); else onClose(); };
   useEscape(leave);
   const unnamed = items.filter((it, i) => !targets[i] || targets[i].bad).length;
 
@@ -146,7 +143,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
   };
 
   const going = useRef(false); // a second click while the font is asked does nothing
-  const commit = async (trace) => {
+  const commit = async () => {
     if (going.current) return;
     going.current = true;
     let last = -1; let n = 0;
@@ -156,13 +153,13 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
       let p = p0; last = -1; n = 0;
       items.forEach((it, i) => {
         const to = targets[i];
-        if (!to || to.bad || !it.im || (trace && !it.contours?.length)) return;
+        if (!to || to.bad || !it.im || !it.contours?.length) return;
         let { gid } = to; const added = gid < 0 && !to.text;
         if (gid < 0 && to.text) { const res = ensureConjunct(p, to.text, seen.get(to.text)); p = res.project; gid = res.gid; if (gid < 0) return; }
         if (gid < 0) ({ project: p, gid } = putGlyph(p, { unicodes: [to.cp] }));
         // first, so that it moves with the outline when the sides are set
-        if (keep || !trace) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im })); // (a picture layer more: the ones there stay)
-        if (trace) p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
+        if (keep) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im })); // (a picture layer more: the ones there stay)
+        p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
         last = gid; n++;
       });
       return p;
@@ -171,9 +168,9 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
     put(project); // counts, and finds the glyph to show
     if (!n) return;
     const count = n; const show = last;
-    (trace ? apply : applyMeta)(put, trace ? 'Traced pictures' : 'Placed pictures');
-    toast.success(trace ? t('{n} traced.', { n: plural(count, 'letter') }) : t('Picture placed. Move or resize it, then press Trace.'));
-    onDone(show, { traced: trace, count });
+    apply(put, 'Traced pictures');
+    toast.success(t('{n} traced.', { n: plural(count, 'letter') }));
+    onDone(show, { traced: true, count });
   };
 
   const top = frame.top; const h = frame.top - frame.bottom;
@@ -184,7 +181,7 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Letters from pictures')} className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl"
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add([...e.dataTransfer.files]); }}>
         <div className="flex items-center px-4 h-12 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{only ? t('A picture of {n}', { n: charOf(only) || only.name }) : t('Letters from pictures')}</h2>
+          <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Letters from pictures')}</h2>
           <button type="button" onClick={leave} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={16} /></button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
@@ -217,36 +214,31 @@ const ManyPictures = ({ project, apply, applyMeta, files, gid: onlyGid = null, o
                           {[0, span.top].map((y, k) => <line key={k} x1={-5000} x2={9000} y1={-y} y2={-y} className={k ? 'stroke-amber-400' : 'stroke-gray-400'} strokeWidth={h / 300} />)}
                           {it.contours?.length > 0 && <path d={contoursToPath(it.contours, 0)} transform="scale(1,-1)" className="fill-gray-900 dark:fill-gray-100" fillOpacity={0.85} />}
                         </svg>
-                        {!only && <button type="button" onClick={() => setItems(old => old.filter(x => x.id !== it.id))} aria-label={t('Remove')} className="absolute top-1 right-1 p-1 rounded bg-white/80 dark:bg-gray-900/80 text-gray-500 dark:text-gray-400 hover:text-red-600"><X size={13} /></button>}
+                        <button type="button" onClick={() => setItems(old => old.filter(x => x.id !== it.id))} aria-label={t('Remove')} className="absolute top-1 right-1 p-1 rounded bg-white/80 dark:bg-gray-900/80 text-gray-500 dark:text-gray-400 hover:text-red-600"><X size={13} /></button>
                       </div>
                       {it.error && <p className="px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">{it.error}</p>}
                       {double[i] && <p className="px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">{t('Another picture is for this letter too: change one, or remove it.')}</p>}
-                      {!only && (
-                        <div className="flex items-center gap-1.5 p-1.5 border-t border-gray-100 dark:border-gray-800">
-                          <input value={it.target} onChange={(e) => { const v = e.target.value; setItems(old => old.map(x => (x.id === it.id ? { ...x, target: v } : x))); }} placeholder={t('Letter')} aria-label={t('The letter in {n}', { n: it.file.name })} className={cn(fieldCls, 'w-20 text-base text-center py-0.5')} />
-                          <span className="flex-1 min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400" title={it.file.name}>{it.file.name}</span>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1.5 p-1.5 border-t border-gray-100 dark:border-gray-800">
+                        <input value={it.target} onChange={(e) => { const v = e.target.value; setItems(old => old.map(x => (x.id === it.id ? { ...x, target: v } : x))); }} placeholder={t('Letter')} aria-label={t('The letter in {n}', { n: it.file.name })} className={cn(fieldCls, 'w-20 text-base text-center py-0.5')} />
+                        <span className="flex-1 min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400" title={it.file.name}>{it.file.name}</span>
+                      </div>
                     </div>
                   );
                 })}
               </div>
-              {!only && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="xs" variant="secondary" onClick={() => fileRef.current?.click()}><ImagePlus size={13} /> {t('More pictures')}</Button>
-                  {unnamed > 0 && <Button size="xs" variant="secondary" onClick={fillInOrder}><ListOrdered size={13} /> {t('Fill the rest with the next empty letters')}</Button>}
-                  {unnamed > 0 && <span className="text-xs text-amber-700 dark:text-amber-400">{t(unnamed === 1 ? '1 picture has no letter yet: type it under the picture.' : '{n} pictures have no letter yet: type it under the picture.', { n: unnamed })}</span>}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="xs" variant="secondary" onClick={() => fileRef.current?.click()}><ImagePlus size={13} /> {t('More pictures')}</Button>
+                {unnamed > 0 && <Button size="xs" variant="secondary" onClick={fillInOrder}><ListOrdered size={13} /> {t('Fill the rest with the next empty letters')}</Button>}
+                {unnamed > 0 && <span className="text-xs text-amber-700 dark:text-amber-400">{t(unnamed === 1 ? '1 picture has no letter yet: type it under the picture.' : '{n} pictures have no letter yet: type it under the picture.', { n: unnamed })}</span>}
+              </div>
             </>
           )}
-          <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} multiple={!only} className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
+          <input ref={fileRef} type="file" accept={`image/*,${PDF_ACCEPT}`} multiple className="hidden" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} />
         </div>
         <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 shrink-0">
           <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">{replacing > 0 && ready.length > 0 ? (replacing === 1 ? t('This glyph is drawn already; its outline will be replaced (you can undo).') : t('{n} glyphs are drawn already; their outlines will be replaced (you can undo).', { n: replacing })) : ''}</span>
           <Button variant="secondary" onClick={leave}>{t('Cancel')}</Button>
-          {only && items.length > 0 && <Button variant="secondary" onClick={() => commit(false)} disabled={!items[0].im || busy}>{t('Only place it behind')}</Button>}
-          <Button onClick={() => commit(true)} disabled={!ready.length || busy || doubled}><ScanLine size={15} /> {ready.length > 1 ? t('Trace {n} letters', { n: ready.length }) : t('Trace')}</Button>
+          <Button onClick={commit} disabled={!ready.length || busy || doubled}><ScanLine size={15} /> {ready.length > 1 ? t('Trace {n} letters', { n: ready.length }) : t('Trace')}</Button>
         </div>
       </DialogPanel>
     </div>

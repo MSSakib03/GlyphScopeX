@@ -10,6 +10,7 @@
 
 import { inkBounds, partsFirst } from './project';
 import { setSpacing } from './edits';
+import { inkChanged } from './layerOps';
 import { formulaParts, linkCall, linkParts } from './glyphRefs';
 import { mastersOf, masterProjects, setMasterGlyph } from './masters';
 
@@ -24,9 +25,9 @@ const tokenize = (s, known) => formulaParts(s, known).map(x => x.t);
  * Work out every link in one master's drawings and move glyphs to match.
  * @param {object} p project
  * @param {{ only?: number[], keep?: number[] }} [opts] only these glyphs and the ones that follow them; `keep`: stay as they are
- * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[] }}
+ * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[], off: object[] }}  off: the problems of every field, also two of one letter that say the same
  */
-const resolveHere = (p, { only = null, keep = [] } = {}) => {
+const resolveOnce = (p, { only = null, keep = [] } = {}) => {
   const byName = new Map();
   const byChar = new Map();
   p.glyphs.forEach((g, i) => {
@@ -44,7 +45,7 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
 
   const linked = [];
   p.glyphs.forEach((g, i) => { const m = g.meta?.metrics; if (m && ['l', 'r', 'w'].some(k => isLink(m[k]))) linked.push(i); });
-  if (!linked.length) return { project: p, problems: [], changed: [] };
+  if (!linked.length) return { project: p, problems: [], changed: [], off: [] };
 
   const ink = new Map();
   const geo = (gid) => {
@@ -60,6 +61,7 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
   const done = new Map(); // `${gid}:${field}` → value
   const visiting = new Set();
 
+  const inCircle = (gid) => Object.assign(new Error(`Links go round in a circle through ${p.glyphs[gid].name}`), { circle: true });
   const evalExpr = (gid, field, text) => {
     const t = text.trim();
     const other = field === 'l' ? 'r' : field === 'r' ? 'l' : 'w';
@@ -119,9 +121,12 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
     const m = p.glyphs[gid].meta?.metrics || {};
     let v;
     if (isLink(m[field])) {
-      if (visiting.has(key)) throw new Error(`Links go round in a circle through ${p.glyphs[gid].name}`);
+      if (visiting.has(key)) throw inCircle(gid);
       visiting.add(key);
       try { v = evalExpr(gid, field, m[field]); } finally { visiting.delete(key); }
+    } else if (field === 'r' && isLink(m.w)) { // (the right side is what the width it follows leaves: what follows that side takes the new one)
+      if (visiting.has(`${gid}:w`)) throw inCircle(gid);
+      try { v = value(gid, 'w') - value(gid, 'l') - geo(gid).inkW; } catch (err) { if (err.circle) throw err; v = geo(gid).rsb; }
     } else if (field === 'w') {
       v = value(gid, 'l') + geo(gid).inkW + value(gid, 'r');
     } else {
@@ -180,7 +185,21 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
     q = setSpacing(q, gid, { lsb: Math.round(nl), rsb: Math.round(nr) });
     changed.push(gid);
   });
-  return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed };
+  return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed, off: problems };
+};
+
+/** The links that do not work out as the letters stand now: { gid, field, message } for each of them. */
+export const linksOff = (p) => resolveOnce(p).off;
+
+/** The links worked out, and then what follows a glyph that only went along with its letter (é with a linked e). */
+const resolveHere = (p, opts = {}) => {
+  let res = resolveOnce(p, opts); let was = p;
+  for (let n = 0; n < 3 && res.changed.length; n++) { // (a few rounds: links could go in a circle through such glyphs)
+    const own = new Set(res.last || res.changed); const along = res.project.glyphs.flatMap((g, i) => (g !== was.glyphs[i] && !own.has(i) ? [i] : [])); if (!along.length) break;
+    const more = resolveOnce(res.project, { ...opts, only: along }); if (!more.changed.length) break;
+    was = res.project; res = { project: more.project, problems: res.problems, changed: [...new Set([...res.changed, ...more.changed])], last: more.changed };
+  }
+  return { project: res.project, problems: res.problems, changed: res.changed };
 };
 
 /** The links worked out in another master, by the drawings there, and put into it. */
@@ -202,8 +221,8 @@ const hasLinks = (g) => !!g.meta?.metrics && Object.values(g.meta.metrics).some(
 
 /** Whether a glyph is drawn or spaced in another way than it was: in the main master, or in the one called `name`. */
 const redrawn = (was, g, name) => {
-  const main = was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance; if (!name) return main;
-  const a = was.meta?.masters?.[name]; const b = g.meta?.masters?.[name]; return b ? a !== b || (!b.contours.length && was.components !== g.components) : !!a || main;
+  const main = inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance; if (!name) return main;
+  const a = was.meta?.masters?.[name]; const b = g.meta?.masters?.[name]; return b ? a !== b || (!b.contours.length && was.components !== g.components) || (was.meta?.layers !== g.meta?.layers && inkChanged({ ...was, contours: a.contours }, { ...g, contours: b.contours })) : !!a || main;
 };
 /**
  * After a change: glyphs linked to one that changed move with it, in the master it changed in. The changed glyphs themselves

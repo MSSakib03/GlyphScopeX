@@ -19,8 +19,10 @@ import { changePieces, strokesOf } from './live';
 import { inkSpans } from './stems';
 import { spreadDots } from './dotsApart';
 import { scriptOf } from './scripts';
-import { forFont } from './layerOps';
+import { forFont, inkChanged } from './layerOps';
 import { handsOf } from './fontTypes';
+import { readLayout } from './layoutMerge';
+import { readCoverage } from './layout';
 
 const r = Math.round; const ch = (cp) => String.fromCodePoint(cp);
 /** Whether the Arabic letters of a font are Nastaliq. */
@@ -129,12 +131,19 @@ const movedBy = (a, b) => {
   if (!a?.contours?.length || a.contours.length !== b.contours?.length || a.contours.some((c, i) => c.length !== b.contours[i].length)) return null; const dx = b.contours[0][0].x - a.contours[0][0].x; const dy = b.contours[0][0].y - a.contours[0][0].y;
   return a.contours.every((c, i) => c.every((q, k) => Math.abs(b.contours[i][k].x - q.x - dx) < 1.01 && Math.abs(b.contours[i][k].y - q.y - dy) < 1.01)) ? [dx, dy] : null;
 };
+const tabled = new WeakMap(); // a font's GPOS → the glyphs it joins itself
+/** The glyphs that the own table of a variable font joins, by the weight: a place told here would be laid over it, and is the same in every weight. */
+const joinedByFont = (p) => {
+  const gpos = p.raw?.fvar && p.raw.GPOS; if (!gpos) return new Set(); if (tabled.has(gpos)) return tabled.get(gpos); let out = new Set();
+  try { out = new Set(readLayout(gpos, 'GPOS').lookups.filter(l => l.type === 3).flatMap(l => l.subtables.flatMap(s => readCoverage(gpos, s + ((gpos[s + 2] << 8) | gpos[s + 3]))))); } catch { /* damaged: it joins nothing */ }
+  tabled.set(gpos, out); return out;
+};
 /** After a change: the places of every form that was drawn or changed since are proposed again, those set by hand kept (they go along with a letter that is moved). Goes with the change, so one Undo takes both back. */
 export const followEnds = (prev, next) => {
   const was = !!prev && isNastaliq(prev); if (!isNastaliq(next)) return was ? dropEnds(next) : next; if (was && prev.glyphs === next.glyphs) return next;
-  const at = index(next); const list = new Map(formsIn(next, at).map(f => [f.gid, f])); let q = next; const fresh = new Set();
+  const at = index(next); const theirs = joinedByFont(next); const list = new Map(formsIn(next, at).filter(f => !theirs.has(f.gid) || next.glyphs[f.gid].meta?.curs).map(f => [f.gid, f])); let q = next; const fresh = new Set();
   partsFirst(next, [...list.keys()]).forEach((gid) => {
-    const g = q.glyphs[gid]; const old = was ? prev.glyphs[gid] : null; const touched = !old || (old !== next.glyphs[gid] && (old.contours !== g.contours || old.components !== g.components)) || !g.meta?.curs || g.components?.some(c => fresh.has(c.glyph) || prev?.glyphs[c.glyph]?.meta?.curs !== next.glyphs[c.glyph]?.meta?.curs); if (!touched) return;
+    const g = q.glyphs[gid]; const old = was ? prev.glyphs[gid] : null; const touched = !old || (old !== next.glyphs[gid] && (inkChanged(old, g) || old.components !== g.components)) || !g.meta?.curs || g.components?.some(c => fresh.has(c.glyph) || prev?.glyphs[c.glyph]?.meta?.curs !== next.glyphs[c.glyph]?.meta?.curs); if (!touched) return;
     const had = g.meta?.curs || {}; const own = (had.own || []).filter(k => had[k]); const by = own.length && old ? movedBy(old, g) : null; const curs = { ...proposeEnds(q, gid, list.get(gid)) };
     own.forEach((k) => { curs[k] = by ? [r(had[k][0] + by[0]), r(had[k][1] + by[1])] : had[k]; });
     if (same(curs.entry, had.entry) && same(curs.exit, had.exit)) return; q = setMeta(q, [gid], { curs: curs.entry || curs.exit ? { ...curs, by: 'stroke', ...(own.length && { own }) } : undefined }); fresh.add(gid);
@@ -343,11 +352,14 @@ const withoutPlainPairs = (p) => {
   const at = index(p); const rules = (p.rules || []).filter((x) => { if (x.kind !== 'sub' || x.feature !== 'rlig' || typeof x.output !== 'string' || x.input.length < 2) return true; const g = p.glyphs[at.name.get(x.output)]; return !(g && !g.contours?.length && g.components?.length === x.input.length && x.input.every(n => g.components.some(c => p.glyphs[c.glyph]?.name === n)) && x.input.some(n => p.glyphs[at.name.get(n)]?.meta?.curs)); });
   return rules.length === (p.rules || []).length ? p : { ...p, rules };
 };
+const joinsUp = (p) => isNastaliq(p) && p.glyphs.some(g => !g.removed && g.meta?.curs);
+/** The project with the letters that stand before their neighbours among its glyphs, and the rule that picks them: for a variable font, whose tables are made before the font is written (masters.js). Any other font comes back as it is. */
+export const withNearForms = (p) => (joinsUp(p) ? withNear(withoutPlainPairs(p)) : p);
 const done = new WeakMap(); const DONE = Symbol('nastaliq');
 /** The project as the font gets it: with the forms before their neighbours and the twins with moved dots behind its own glyphs. Any other font comes back as it is. */
 export const withNastaliq = (p) => {
-  if (!isNastaliq(p) || p[DONE] || !p.glyphs.some(g => !g.removed && g.meta?.curs)) return p; const had = done.get(p.glyphs); if (had && had.rules === p.rules && had.design === p.design) return { ...p, glyphs: had.q.glyphs, rules: had.q.rules, [DONE]: true };
-  const near = withNear(withoutPlainPairs(p)); const q = p.raw?.fvar ? near : withDots(near); // (in a variable font a moved dot would not follow the weights)
+  if (p[DONE] || !joinsUp(p)) return p; const had = done.get(p.glyphs); if (had && had.rules === p.rules && had.design === p.design) return { ...p, glyphs: had.q.glyphs, rules: had.q.rules, [DONE]: true };
+  const near = withNearForms(p); const q = p.raw?.fvar ? near : withDots(near); // (in a variable font a moved dot would not follow the weights)
   done.set(p.glyphs, { rules: p.rules, design: p.design, q }); return { ...q, [DONE]: true };
 };
 /** Pairs whose dots still come too near when all steps are tried: [{ a, b }], names of glyphs. */

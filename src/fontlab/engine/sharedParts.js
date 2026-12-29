@@ -6,7 +6,7 @@
 import { addGlyph, setOutline } from './edits';
 import { metaOf, setMeta } from './source';
 import { exactBounds } from './outline';
-import { addPiece, livePieces, partPiece } from './live';
+import { addPiece, drawPiece, livePieces, partPiece, placedPiece } from './live';
 
 export const PART_TAG = 'part';
 const partItems = (g) => (metaOf(g).live || []).filter(it => it.kind === 'part');
@@ -24,7 +24,9 @@ export const makePart = (p, gid, idx, name) => {
   const g = p.glyphs[gid]; const set = new Set(idx); const mine = g.contours.filter((_, i) => set.has(i)); const b = mine.length ? exactBounds(mine) : null; if (!b) return { project: p, name: null };
   const part = freeName(p, name); let q = addGlyph(p, { name: part, advance: Math.max(1, Math.round(b.xMax + Math.max(0, b.xMin))), contours: mine.map(c => c.map(pt => ({ ...pt }))) }); q = setMeta(q, [q.glyphs.length - 1], { tags: [PART_TAG], noExport: true });
   const kept = livePieces(g).filter(x => x.idx.every(i => !set.has(i))).map(x => x.item); // (strokes that went into the part are its outline now)
-  q = setMeta(setOutline(q, gid, { contours: g.contours.filter((_, i) => !set.has(i)) }), [gid], { live: kept }); q = addPiece(q, gid, partPiece(q, part, { x: b.xMin, y: b.yMin })); return { project: q, name: part };
+  // (the shapes stay where they are among the others: in their layer, and in the order the other masters have them)
+  const it = partPiece(q, part, { x: b.xMin, y: b.yMin }); const made = drawPiece(q, it); const at = g.contours.flatMap((_, i) => (set.has(i) ? [i] : []));
+  q = setMeta(setOutline(q, gid, { contours: g.contours.map((c, i) => (set.has(i) ? made[at.indexOf(i)] : c)) }), [gid], { live: [...kept, placedPiece(it, made)] }); return { project: q, name: part };
 };
 /** Put a part into letters, where it stands in `like` (a letter that has it) or where it was drawn. Letters that have it, or are built of components, are left. */
 export const usePartIn = (p, name, gids, like = null) => {

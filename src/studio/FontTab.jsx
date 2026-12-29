@@ -9,7 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
-import { matches, oneCode, searchRank, SEARCH_WORDS } from '../editor/glyphSearch';
+import { matches, matchingChars, oneCode, searchRank, SEARCH_WORDS } from '../editor/glyphSearch';
 import { isNameQuery } from '../editor/charNames';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
@@ -18,13 +18,14 @@ import { examplesOf } from './glyphWords';
 import { drawnState } from '../fontlab/engine/counts';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
+import { GROUP_NAMES } from './fontGroups';
 import { IconBtn, Popover } from './ui';
 import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
-import { useLater } from './windowed';
+import { arrowStep, useLater } from './windowed';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 import PageWhat from './PageWhat';
@@ -94,11 +95,10 @@ const useToTidy = (glyphs) => {
 /** How far down each view of the table was. */
 const scrolled = new Map();
 
-const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, takeShown = null, onSay }) => {
   const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const typed = tab.query || ''; const q = useDeferredValue(typed); // the letter typed shows first, then what it finds
-  const group = tab.group || 'all';
   const cell = tab.cell || 72;
   const caption = tab.caption || 'char';
   const view = tab.view || 'grid';
@@ -133,13 +133,13 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     const tags = [...new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.meta?.tags || [])))].sort();
     return {
       main: [
-        { id: 'all', label: 'All glyphs', count: live.length },
-        { id: 'empty', label: 'Not drawn yet', count: count(i => i.waits) },
-        ...(madeHere ? [{ id: 'hand', label: 'Drawn by hand', count: count(i => i.state === 'hand') }, { id: 'made', label: 'Made for you', count: count(i => i.state === 'made') }] : []),
-        ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
-        ...(madeHere ? [] : [{ id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
-        { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
-        { id: 'problems', label: 'Outlines to tidy', count: tidy?.size },
+        { id: 'all', label: GROUP_NAMES.all, count: live.length },
+        { id: 'empty', label: GROUP_NAMES.empty, count: count(i => i.waits) },
+        ...(madeHere ? [{ id: 'hand', label: GROUP_NAMES.hand, count: count(i => i.state === 'hand') }, { id: 'made', label: GROUP_NAMES.made, count: count(i => i.state === 'made') }] : []),
+        ...(ghosts.length ? [{ id: 'missing', label: GROUP_NAMES.missing, count: ghosts.length }] : []),
+        ...(madeHere ? [] : [{ id: 'changed', label: GROUP_NAMES.changed, count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
+        { id: 'components', label: GROUP_NAMES.components, count: count(i => i.composite) },
+        { id: 'problems', label: GROUP_NAMES.problems, count: tidy?.size },
       ],
       scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: byScript.get(s) })),
       sections: [...bySection.keys()].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: bySection.get(id) })).sort((x, y) => x.order - y.order),
@@ -148,6 +148,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
   }, [info, project, tidy, ghosts, blocks, madeHere]);
+  // a group that is gone (the last missing character was added, the last flag taken away) leaves all glyphs, not an empty table
+  const group = tab.group && Object.values(groups).some(rows => rows.some(r => r.id === tab.group)) ? tab.group : 'all';
   const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
   // a script or one of its blocks brings the tools made for it
   const toolScript = useMemo(() => scriptOfGroup(group, blockByName), [group]);
@@ -160,7 +162,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   };
 
   const items = useMemo(() => {
-    if (group === 'missing') return ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` }));
+    if (group === 'missing') return matchingChars(ghosts, q, nameForChar).map(cp => ({ ghost: true, cp, key: `c${cp}` }));
     const inGroup = (i) => {
       if (group === 'all') return true;
       if (group === 'empty') return i.waits;
@@ -211,7 +213,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight })));
+    const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight, known: true })));
     ro.observe(el);
     return () => ro.disconnect();
   }, [view]);
@@ -258,7 +260,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const onKey = (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const at = items.findIndex(it => !it.ghost && it.gid === current);
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: view === 'grid' ? cols : 1, ArrowUp: view === 'grid' ? -cols : -1 }[e.key];
+    const step = arrowStep(e, view === 'grid' ? cols : 1);
     if (step) {
       e.preventDefault();
       // nothing current: the first glyph; where only missing characters follow, one stays
@@ -273,6 +275,12 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const jump = useRef(null);
   const jumpTo = useRef(null); // a glyph to show once all are listed
   useEffect(() => { const gid = jumpTo.current; if (gid === null || q !== typed) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a glyph chosen from elsewhere (the search of commands, “Show” in a list) comes into sight, once the table knows how wide it is
+  useEffect(() => {
+    if (!box.known || q !== typed) return; const gid = takeShown?.() ?? null; if (gid === null) return;
+    const n = items.findIndex(it => it.gid === gid);
+    if (n >= 0) scrollToIndex(n); else if (project.glyphs[gid] && (group !== 'all' || typed)) { jumpTo.current = gid; set({ group: 'all', query: '' }); }
+  });
   useEffect(() => {
     jump.current = (e) => {
       if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
@@ -363,7 +371,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             )}
             {!tight && viewButtons}
             <IconBtn icon={ListChecks} label="Select several: each tap adds a glyph or takes it away" active={many} onClick={() => setMany(m => !m)} className="hidden [@media(pointer:coarse)]:inline-flex" />
-            <IconBtn icon={Plus} label="Add glyphs" keys="Alt+N" onClick={onAddGlyphs} />
+            <IconBtn icon={Plus} label="Add glyphs" of="add-glyphs" keys="Alt+N" onClick={onAddGlyphs} />
           </div>
         </div>
 

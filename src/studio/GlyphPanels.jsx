@@ -14,12 +14,12 @@ import NumberField from './NumberField';
 import { Panel, IconBtn } from './ui';
 import PartsPanel from './PartsPanel';
 
-/** `onMarks` opens Features › Marks. */
-export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
+/** `onMarks` opens Forms › Marks. `seen`, `applySeen`: the font as the master in view draws it: the places are those one sees on its letter. */
+export const AnchorsPanel = ({ project, apply, seen = project, applySeen = apply, current, onMarks = null }) => {
   const t = useT();
   const g = project.glyphs[current];
   const list = [];
-  (project.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) list.push({ c, role, at }); }));
+  (seen.anchors || []).forEach(c => ['bases', 'marks'].forEach(role => { const at = c[role]?.[g.name]; if (at) list.push({ c, role, at }); }));
   // the places the font came with (its GPOS table), left out once they were taken over
   const found = useMemo(() => { try { return readFontAnchors(project.raw.GPOS); } catch { return []; } }, [project.raw.GPOS]);
   const nameOf = (gid) => { const x = project.glyphs[gid]; return x && !x.removed ? charOf(x) || x.name : null; };
@@ -49,9 +49,9 @@ export const AnchorsPanel = ({ project, apply, current, onMarks = null }) => {
           {list.map(({ c, role, at }) => (
             <li key={`${c.id}${role}`} className="flex items-end gap-1.5">
               <span data-anchor-name className={cn('text-xs font-medium w-[4.75rem] shrink-0 break-words leading-tight pb-1', role === 'marks' ? 'text-violet-700 dark:text-violet-300' : 'text-red-700 dark:text-red-300')} title={`${c.name}: ${role === 'marks' ? t('This mark attaches here') : t('Marks attach here')}`}>{role === 'marks' ? `_${anchorWord(c.name, list.map(x => x.c.name))}` : anchorWord(c.name, list.map(x => x.c.name))}</span>
-              <NumberField label="X" ariaLabel={`X of the anchor ${c.name}`} value={at[0]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [v, at[1]]]]), t('Moved an anchor'))} className="flex-1" />
-              <NumberField label="Y" ariaLabel={`Y of the anchor ${c.name}`} value={at[1]} onChange={(v) => apply((p) => setAnchors(p, c.id, role, [[g.name, [at[0], v]]]), t('Moved an anchor'))} className="flex-1" />
-              <IconBtn icon={Trash2} label="Remove the anchor" onClick={() => apply((p) => setAnchors(p, c.id, role, [[g.name, null]]), t('Removed an anchor'))} className="w-6 h-6 mb-0.5" size={13} />
+              <NumberField label="X" ariaLabel={`X of the anchor ${c.name}`} value={at[0]} onChange={(v) => applySeen((p) => setAnchors(p, c.id, role, [[g.name, [v, at[1]]]]), t('Moved an anchor'))} className="flex-1" />
+              <NumberField label="Y" ariaLabel={`Y of the anchor ${c.name}`} value={at[1]} onChange={(v) => applySeen((p) => setAnchors(p, c.id, role, [[g.name, [at[0], v]]]), t('Moved an anchor'))} className="flex-1" />
+              <IconBtn icon={Trash2} label="Remove the anchor" onClick={() => applySeen((p) => setAnchors(p, c.id, role, [[g.name, null]]), t('Removed an anchor'))} className="w-6 h-6 mb-0.5" size={13} />
             </li>
           ))}
         </ul>
@@ -97,8 +97,8 @@ export const GuidesPanel = ({ project, apply, current }) => {
   );
 };
 
-export const PartsLibraryPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) => (
+export const PartsLibraryPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, main = true }) => (
   <Panel id="parts" title="Parts library" defaultOpen={false}>
-    <PartsPanel project={project} apply={apply} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} />
+    <PartsPanel project={project} apply={apply} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} main={main} />
   </Panel>
 );

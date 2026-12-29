@@ -267,16 +267,6 @@ export const largerSet = (id) => {
   return { id: all.id, more, words: !digits ? plural(more, 'less common letter') : digits === more ? `${digits} digits of its own` : `${plural(more - digits, 'less common letter')} and ${digits} digits of its own` };
 };
 
-/** The target set id of a Unicode block ('block:Bengali'). */
-export const blockSetId = (name) => `block:${name}`;
-
-/** A friendly label for a set id in the interface language. */
-export const targetLabel = (id, ui = 'en') => {
-  const m = /^(lang\+?):(.+)$/.exec(id || '');
-  if (m) return languageName(m[2], ui);
-  return targetSet(id)?.label || id;
-};
-
 /** Every character the font aims for (its target sets plus extra characters). */
 export const targetChars = (targets) => {
   if (!targets) return [];
@@ -307,13 +297,14 @@ export const targetProgress = (p, targets) => {
 /** A name for a new glyph of a character. */
 export const nameForChar = (cp) => (cp === 0x20 ? 'space' : cp === 0xA0 ? 'nbspace' : cp === 0x25CC ? 'dottedcircle' : (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) ? String.fromCharCode(cp) : (cp >= 0x30 && cp <= 0x39) ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][cp - 0x30] : uniName(cp));
 
-/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them. */
+/** New glyphs for the characters a font lacks ({ name, unicodes }[]), named as parseGlyphList names them; with `cut: true` when they are more than a font can hold. */
 export const glyphListForCps = (cps, project) => {
   const out = [];
   const seenNames = new Set(project.glyphs.filter(g => !g.removed).map(g => g.name));
   const seenCps = new Set(project.glyphs.filter(g => !g.removed).flatMap(g => g.unicodes));
   cps.forEach((cp) => {
     if (seenCps.has(cp) || cp < 0x20) return;
+    if (out.length + project.glyphs.length >= MOST_GLYPHS) { out.cut = true; return; }
     seenCps.add(cp);
     let name = nameForChar(cp);
     while (seenNames.has(name)) name += '.1';

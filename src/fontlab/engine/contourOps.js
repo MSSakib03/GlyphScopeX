@@ -5,6 +5,7 @@
 // an empty selection means the whole glyph.
 
 import { explicitImplied, segmentsOf, keyOf, parseKey } from '../editorOps';
+import { signedArea } from './outline';
 
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -200,9 +201,9 @@ export const harmonize = (contours, keys = null) => {
       const c1 = c[(i - 1 + n) % n]; const c0 = c[(i - 2 + n) % n]; const c2 = c[(i + 1) % n]; const c3 = c[(i + 2) % n];
       if (!(c1.cubic && c0.cubic && c2.cubic && c3.cubic)) return;
       // only smooth points: handles in line with the point
-      if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1) return;
+      if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1 || (p.x - c1.x) * (c2.x - p.x) + (p.y - c1.y) * (c2.y - p.y) <= 0) return; // (and on either side of it: a tip whose handles go one way is a corner)
       const h1 = lineDist(c0, c1, c2); const h2 = lineDist(c3, c1, c2);
-      if (h1 < 1e-6 && h2 < 1e-6) return;
+      if (h1 < 0.5 || h2 < 0.5) return; // (the curve runs straight into the point on that side: no place would match, the nearest is the end of its handle)
       const k = Math.sqrt(h1) / (Math.sqrt(h1) + Math.sqrt(h2));
       const np = lerp(c1, c2, k);
       if (dist(np, p) >= 0.5) { out[i] = { ...p, x: r(np.x), y: r(np.y) }; moved++; }
@@ -231,7 +232,9 @@ export const balance = (contours, keys = null) => {
       if (d0 < 1e-6 || d3 < 1e-6) continue;
       // the handles must point towards the crossing
       if ((a.x - p0.x) * (x.x - p0.x) + (a.y - p0.y) * (x.y - p0.y) <= 0 || (b.x - p3.x) * (x.x - p3.x) + (b.y - p3.y) * (x.y - p3.y) <= 0) continue;
-      const t = (dist(p0, a) / d0 + dist(p3, b) / d3) / 2;
+      const t1 = dist(p0, a) / d0; const t2 = dist(p3, b) / d3; const t = (t1 + t2) / 2;
+      // a handle far past the crossing (nearly in line with its curve): the other one would be sent as far
+      if (Math.max(t1, t2) > 1.5) continue;
       const na = lerp(p0, x, t); const nb = lerp(p3, x, t);
       out[(i + 1) % n] = { ...a, x: r(na.x), y: r(na.y) };
       out[(i + 2) % n] = { ...b, x: r(nb.x), y: r(nb.y) };
@@ -319,6 +322,24 @@ export const offsetContours = (contours, d) => contours.map((c) => {
  * place count once, except with `every` (for counting how the ink winds).
  */
 export const lineHits = (contours, a, b, steps = 32, every = false) => hitsIn(contours.map(toSegments), a, b, steps, every);
+/** Whether a place lies in a contour. */
+export const holds = (c, x, y) => c.length > 2 && lineHits([c], { x, y }, { x: x + 1e5, y: y + 0.013 }, 32, true).length % 2 === 1; // (every crossing counts, also two close to each other at a narrow tip)
+/** The picked contours by shape: a hole goes with the contour it is cut out of, when that one is picked too. */
+export const wholeShapes = (contours, given) => {
+  const picked = given.filter(ci => contours[ci]?.length);
+  const area = new Map(picked.map(ci => [ci, signedArea(contours[ci])])); const size = (ci) => Math.abs(area.get(ci));
+  const box = new Map(picked.map((ci) => { const xs = contours[ci].map(p => p.x); const ys = contours[ci].map(p => p.y); return [ci, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]]; }));
+  const inIt = (i, o) => { const [x0, y0, x1, y1] = box.get(o); const ons = contours[i].filter(p => p.on); const pts = ons.length ? ons : contours[i]; const near = pts.filter(p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1); return near.length * 2 > pts.length && near.filter(p => holds(contours[o], p.x, p.y)).length * 2 > pts.length; };
+  const ofHole = (i) => {
+    const round = picked.filter(o => o !== i && size(i) < size(o) && inIt(i, o)).sort((a, b) => size(a) - size(b)); const other = round.findIndex(o => area.get(o) * area.get(i) > 0);
+    // with no hole between them, two that both lie round it only lie over each other: it belongs to the one it was drawn after, as contours are written
+    const near = other < 0 ? round : round.slice(0, other); return near.length > 1 ? near.filter(o => o < i).sort((a, b) => b - a)[0] ?? Math.min(...near) : near[0];
+  };
+  // (outer contours run the way the largest one does)
+  const way = picked.length ? Math.sign(area.get(picked.reduce((a, b) => (size(b) > size(a) ? b : a)))) : 0; const by = new Map();
+  picked.forEach((ci) => { const at = Math.sign(area.get(ci)) === -way ? ofHole(ci) ?? ci : ci; if (!by.has(at)) by.set(at, []); by.get(at).push(ci); });
+  return [...by.values()];
+};
 /** The same for an outline that is already in stretches (`contours.map(toSegments)`): for many lines over one letter. */
 export const hitsIn = (lists, a, b, steps = 32, every = false) => {
   const hits = [];

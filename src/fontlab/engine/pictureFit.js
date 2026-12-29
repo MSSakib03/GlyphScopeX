@@ -12,6 +12,12 @@ const INDIC_BELOW = new Set([0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63]);
 const INDIC_ABOVE = new Set([0x00, 0x01, 0x02]);
 const INDIC_TALL = new Set([0x3F, 0x40, 0x4C, 0x57]); // signs with a flourish above the headline
 const INDIC_RINGS = new Set([0x982, 0xC02, 0xC82, 0xD02]); // an anusvara that stands on the baseline: Bangla, Telugu, Kannada, Malayalam
+// …and the signs that do not stand where the others of their place do (as the fonts of these scripts have them)
+const INDIC_OVER = new Set([0x93A, 0x945, 0x946, 0x947, 0x948, 0x951, 0x953, 0x954, 0x955, 0xA47, 0xA48, 0xA4B, 0xA4C, 0xA70, 0xA71, 0xAC5, 0xAC7, 0xAC8, 0xB3F, 0xB56, 0xBC0, 0xBCD, 0xD3B, 0xD3C, 0xD4D]); // wholly above the letter: े ੈ ੱ ે ି ் ്
+const INDIC_UNDER = new Set([0x952, 0x956, 0x957, 0xA51, 0xA75]); // wholly below it
+const INDIC_CREST = new Set([0xC3F, 0xC40, 0xC46, 0xC47, 0xC4D, 0xCBF, 0xCC6, 0xCCD]); // over the letter's shoulder: ి ె ్ ಿ ್
+const INDIC_BESIDE = new Set([0xBC1, 0xBC2, 0xC41, 0xC42, 0xCC1, 0xCC2]); // on the line, beside the letter: ు ು
+const INDIC_WHOLE = new Set([0xD41, 0xD42, 0xD43, 0xD44]); // beside it, with a tail below: ു
 const HIGH = new Set(['"', "'", '*', '`', '^', '°', '‘', '’', '“', '”', '‛', '‟', '′', '″', 'ª', 'º'].map(ch => ch.codePointAt(0)));
 const isIndic = (cp) => cp >= 0x900 && cp < 0xD80;
 
@@ -23,8 +29,11 @@ export const letterSpan = (p, cp) => {
   if (cp === undefined || cp === null) return { bottom: 0, top: head || cap };
   if (isIndic(cp)) {
     const top = head || cap; const at = cp & 0x7F;
-    if (INDIC_BELOW.has(at)) return { bottom: desc * 0.85, top: -0.02 * p.upm };
-    if (INDIC_ABOVE.has(at) && !INDIC_RINGS.has(cp)) return { bottom: top + 0.03 * p.upm, top: Math.max(asc, top + 0.2 * p.upm) };
+    if (INDIC_CREST.has(cp)) return { bottom: 0.6 * top, top: 1.13 * top };
+    if (INDIC_BESIDE.has(cp)) return { bottom: 0, top };
+    if (INDIC_WHOLE.has(cp)) return { bottom: desc * 0.85, top };
+    if (INDIC_UNDER.has(cp) || (INDIC_BELOW.has(at) && !INDIC_OVER.has(cp))) return { bottom: desc * 0.85, top: -0.02 * p.upm };
+    if (INDIC_OVER.has(cp) || (INDIC_ABOVE.has(at) && !INDIC_RINGS.has(cp))) return { bottom: top + 0.03 * p.upm, top: Math.max(asc, top + 0.2 * p.upm) };
     if (INDIC_TALL.has(at)) return { bottom: 0, top: Math.max(asc, top * 1.2) };
     return { bottom: 0, top };
   }

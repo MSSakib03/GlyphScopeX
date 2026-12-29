@@ -157,7 +157,7 @@ const pairs = (rows, bits) => {
 
 /**
  * The adjustments of the default master's GPOS that vary.
- * @param {{ glyphs: { name: string }[], raw: { GPOS?: Uint8Array } }[]} projects  the masters
+ * @param {{ glyphs: { name: string }[], raw: { GPOS?: Uint8Array }, joins?: Map<string, (number|null)[]> }[]} projects  the masters; `joins`: where glyphs join in one, entry and exit, instead of what its table says
  * @param {number} main  the default one
  * @param {(values: number[]) => number|null} rowFor  a value in each master → its row in the variation store, null when it stays
  * @param {Set<string>} still  glyphs whose drawing does not vary: they are moved as in the default
@@ -183,16 +183,16 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
     if (!own) { out.skipped.push(`${name}, which has too many pairs`); return; }
     const KEEP = 'as it is'; const made = new Map(); // which lookup of each master it is → what that gives
     const tableFor = (site) => {
-      const twins = places.map((x, m) => (m === main ? i : x.get(site.key)?.lookup ?? -1)); if (twins.includes(-1)) return null;
+      const joined = (m) => (look.type === 3 && m !== main && projects[m].joins) || null; const twins = places.map((x, m) => (m === main ? i : x.get(site.key)?.lookup ?? (joined(m) ? -2 : -1))); if (twins.includes(-1)) return null;
       const id = twins.join(); if (made.has(id)) return made.get(id);
-      const all = twins.map((j, m) => valuesOf(m, j)); if (all.some(x => !x)) return null;
+      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0] } : valuesOf(m, j))); if (all.some(x => !x)) return null;
       const zero = own.vals.size ? [...own.vals.values()][0].map(() => (look.type === 3 ? null : 0)) : Array(look.type === 2 ? 8 : 4).fill(0);
       const rows = []; let varies = 0; const text = [];
       new Set(all.flatMap(x => [...x.vals.keys()])).forEach((key) => {
         const [l, r] = key.split(' '); if (!gidOf.has(l) || (r && !gidOf.has(r))) return;
         const now = own.vals.get(key) || (look.type === 3 ? null : zero); if (!now) return;
         // (a master without one of the glyphs says nothing of it)
-        const each = all.map((x, m) => (still.has(l) && look.type !== 2 ? now : has[m].has(l) && (!r || has[m].has(r)) ? x.vals.get(key) || (look.type === 3 ? now : zero) : now));
+        const each = all.map((x, m) => (still.has(l) && look.type !== 2 ? now : joined(m)?.get(l) || (has[m].has(l) && (!r || has[m].has(r)) ? x.vals.get(key) || (look.type === 3 ? now : zero) : now)));
         const inner = now.map((n, k) => (n === null ? null : rowFor(each.map(x => x[k] ?? n))));
         if (inner.some(x => x !== null)) { varies++; text.push(`${key} ${inner.join()}`); } else if (!own.vals.has(key)) return;
         rows.push({ l: gidOf.get(l), ...(r && { r: gidOf.get(r) }), now, inner });

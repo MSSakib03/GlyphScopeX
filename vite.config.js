@@ -97,7 +97,7 @@ const shapeToolsFromThePage = () => ({
 });
 
 /**
- * Offline use: sw.js keeps every file of this build (the app is all client-side, about 7 MB),
+ * Offline use: sw.js keeps every file of this build (the app is all client-side, about 12 MB),
  * so the app opens and works without a connection once it has been opened online. A new build
  * gets a new list and a new cache name; src/pwa.js offers the reload.
  */
@@ -107,12 +107,13 @@ const serviceWorker = () => ({
   generateBundle(_, bundle) {
     const pub = path.join(__dirname, 'public');
     const fromPublic = fs.readdirSync(pub).filter(f => fs.statSync(path.join(pub, f)).isFile());
+    const page = site.appPage(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'home') + CSP; // (the built page itself is not in the bundle yet)
     const files = ['./', ...Object.keys(bundle).filter(f => f !== 'index.html'), ...fromPublic.filter(f => f !== 'sw.js')].sort();
     // By name and content: theme-init.js, the manifest and the icons keep their names when they change
     const hash = crypto.createHash('sha256');
     files.forEach(f => {
-      const made = bundle[f === './' ? 'index.html' : f];
-      hash.update(`\n${f}\n`).update(made ? made.code ?? made.source : f === './' ? fs.readFileSync(path.join(__dirname, 'index.html')) : fs.readFileSync(path.join(pub, f)));
+      const made = bundle[f];
+      hash.update(`\n${f}\n`).update(f === './' ? page : made ? made.code ?? made.source : fs.readFileSync(path.join(pub, f)));
     });
     const pictures = fs.readdirSync(path.join(pub, 'guide-img')).map(f => `guide-img/${f}`);
     pictures.forEach(f => hash.update(`\n${f}\n`).update(fs.readFileSync(path.join(pub, f))));

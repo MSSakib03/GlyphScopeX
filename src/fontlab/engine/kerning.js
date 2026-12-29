@@ -26,6 +26,10 @@ const standIns = (p) => {
   (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, (c.of || c.from)[i]))); });
   return of;
 };
+/** A glyph and what it stands in for, step by step, the glyph itself first (two forms that stand in for each other end it). */
+const lineOf = (of, name) => { const line = [name]; for (let up = of.get(name); up !== undefined && !line.includes(up); up = of.get(up)) line.push(up); return line; };
+/** Which of two pairs decides, where forms stand in for letters: the fewer steps up to the letters the sooner, then the glyphs before their groups; lower wins. */
+const stepRank = (i, j, rank) => ((i + j) * 64 + i) * 4 + rank;
 export const pairKey = (l, r) => `${l}|${r}`;
 
 /** Names every font program takes ("|" and "@" mean something in kerning), and the same in words. */
@@ -38,6 +42,9 @@ export const GLYPH_NAME_RULE = 'A glyph name can have the letters A to Z, digits
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
 const NO_KERN = [0, true];
+/** Which marks a lookup looks past: its flags without the one for joins, and the set of marks it goes by. */
+export const laneOf = (l) => ({ flag: l.flag & 0xFF1E, markSet: l.flag & 0x10 ? l.markSet : null });
+export const laneKey = ({ flag, markSet }) => `${flag} ${markSet ?? ''}`;
 const pairReader = (bytes) => {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const u16 = (q) => v.getUint16(q);
   const L = readLayout(bytes, 'GPOS');
@@ -58,7 +65,7 @@ const pairReader = (bytes) => {
       return (a, b) => { const x = c1.get(a) || 0; const y = c2.get(b) || 0; return !cov.has(a) || x >= n1 || y >= n2 ? null : val(st + 16 + (x * n2 + y) * size); };
     });
     // the first subtable that knows the pair decides it
-    return { skips: !!(l.flag & 8), find: (a, b) => { for (const s of subs) { const x = s(a, b); if (x !== null) return x; } return 0; } };
+    return { skips: !!(l.flag & 8), lane: laneOf(l), find: (a, b) => { for (const s of subs) { const x = s(a, b); if (x !== null) return x; } return 0; } };
   };
   const made = new Map(); const get = (i) => { if (!made.has(i)) made.set(i, lookup(L.lookups[i])); return made.get(i); };
   const lists = new Map(); // script tag → its kerning lookups
@@ -70,9 +77,9 @@ const pairReader = (bytes) => {
   const first = lists.get('DFLT') || lists.get('latn') || [...lists.values()][0];
   const all = [...new Map([first, ...lists.values()].map(l => [l.join(), l])).values()];
   const valueIn = (list, a, b) => {
-    let sum = 0; let skips = true;
-    list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; } });
-    return sum ? [sum, skips] : NO_KERN;
+    let sum = 0; let skips = true; let lane = null; let one = true;
+    list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; one &&= !lane || laneKey(lane) === laneKey(l.lane); lane = l.lane; } });
+    return sum ? [sum, skips, one ? lane : undefined] : NO_KERN;
   };
   return (a, b, tags) => {
     if (tags) return valueIn(lists.get(tags.find(t => lists.has(t))) || first, a, b);
@@ -87,13 +94,13 @@ const withOldTable = (raw) => { if (!raw?.GPOS || !raw.kern) return raw; const h
 const readerOf = (font) => {
   const raw = withOldTable(font);
   const read = (bytes, make) => { if (!bytes) return null; if (!readers.has(bytes)) { let r = null; try { r = make(bytes); } catch { /* a damaged table has no kerning */ } readers.set(bytes, r); } return readers.get(bytes); };
-  return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, false] : NO_KERN; } : null; });
+  return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, true] : NO_KERN; } : null; }); // (as kernToGpos writes them, and as text engines read them)
 };
 /** Whether some of the font's text is kerned by its old 'kern' table. */
 export const kernsByTable = (p) => { try { return kernTableUsed(p.raw); } catch { return !!p.raw?.kern; } };
 
 /** The OpenType scripts a pair is written in: by its characters, else by a glyph's name; null when nothing says. */
-const pairTags = (a, b) => {
+export const pairTags = (a, b) => {
   const cp = (g) => g?.unicodes[0]; const byChar = (g) => (cp(g) === undefined ? null : SCRIPT_BY_ID[scriptOf(cp(g))]?.ot);
   const known = byChar(a) || byChar(b); if (known) return known;
   // joining forms, conjuncts and alternates have no character; a plain name that reads as Latin says nothing
@@ -102,7 +109,7 @@ const pairTags = (a, b) => {
 };
 
 /**
- * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks], or null
+ * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks, the lane of its lookup (laneOf) when it has one], or null
  * when it has none. A pair of the project replaces the font's; projects saved when the two were
  * added up (`kernAdds`) keep adding, so they look as they did.
  */
@@ -124,22 +131,28 @@ export const kernFor = (p, leftName, rightName) => {
 };
 const projectKern = (p, leftName, rightName) => {
   const k = sourceOf(p).kerning || {};
-  const lg = leftGroup(p, leftName); const rg = rightGroup(p, rightName);
-  for (const key of [pairKey(leftName, rightName), rg && pairKey(leftName, rg), lg && pairKey(lg, rightName), lg && rg && pairKey(lg, rg)]) {
-    if (key && k[key] !== undefined) return { value: k[key], key };
+  const hit = (l, r) => {
+    const lg = leftGroup(p, l); const rg = rightGroup(p, r); const key = [pairKey(l, r), rg && pairKey(l, rg), lg && pairKey(lg, r), lg && rg && pairKey(lg, rg)].find(x => x && k[x] !== undefined);
+    return key ? { value: k[key], key } : null;
+  };
+  const own = hit(leftName, rightName); if (own) return own;
+  const of = standIns(p);
+  if (of.has(leftName) || of.has(rightName)) {
+    const L = lineOf(of, leftName); const R = lineOf(of, rightName);
+    for (const [i, j] of L.flatMap((_, a) => R.map((__, b) => [a, b])).slice(1).sort((a, b) => stepRank(...a, 0) - stepRank(...b, 0))) { const x = hit(L[i], R[j]); if (x) return x; }
   }
-  const of = standIns(p); if (of.has(leftName) || of.has(rightName)) return projectKern(p, of.get(leftName) || leftName, of.get(rightName) || rightName);
   return { value: 0, key: null };
 };
 
 /** Put a kerning table in, marked as one whose pairs replace the font's own (see ownKern). */
 export const setKerning = (p, kerning) => setSource(p, { kerning, ...(!sourceOf(p).kernAdds && { kernOver: true }) });
 
-const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
+/** How plain a pair is: glyph and glyph 0, glyph and group 1, group and glyph 2, two groups 3. */
+export const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
 
 /** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the key that decides the pair now is changed (an exception stays one); a new pair goes on the glyphs' groups when they have them. */
 export const setKern = (p, left, right, value, { exception = false } = {}) => {
-  const of = standIns(p); const wide = (n, group) => { const name = of.get(n) || n; return group(p, name) || name; };
+  const of = standIns(p); const wide = (n, group) => { const name = lineOf(of, n).pop(); return group(p, name) || name; };
   const now = exception ? pairKey(left, right) : projectKern(p, left, right).key;
   const [l, r] = now ? now.split('|') : [wide(left, leftGroup), wide(right, rightGroup)];
   const kerning = { ...(sourceOf(p).kerning || {}) };
@@ -149,7 +162,7 @@ export const setKern = (p, left, right, value, { exception = false } = {}) => {
     const { [key]: _, ...without } = kerning;
     const bare = setKerning(p, without); const rest = projectKern(bare, left, right);
     const members = (n) => (n.startsWith('@') ? groupsOf(p)[n] || [] : [n]);
-    const under = rest.key ? rest.value && rankOf(rest.key) >= rankOf(key) : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
+    const under = rest.key ? rest.value : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
     if (!under) return bare;
   }
   return setKerning(p, kerning);
@@ -164,7 +177,7 @@ export const setKerns = (p, items, pairOf) => {
   items.forEach((item) => {
     const pair = pairOf(q, item); if (!pair) return; const [left, right, value] = pair; const v = Math.round(value) || 0;
     if (!v) { q = setKern(q, left, right, 0); kerning = null; return; }
-    const of = standIns(q); const key = projectKern(q, left, right).key || pairKey(...[[left, leftGroup], [right, rightGroup]].map(([n, group]) => { const name = of.get(n) || n; return group(q, name) || name; }));
+    const of = standIns(q); const key = projectKern(q, left, right).key || pairKey(...[[left, leftGroup], [right, rightGroup]].map(([n, group]) => { const name = lineOf(of, n).pop(); return group(q, name) || name; }));
     if (!kerning) { kerning = { ...(sourceOf(q).kerning || {}) }; q = setKerning(q, kerning); }
     kerning[key] = v;
   });
@@ -176,7 +189,9 @@ export const flattenKerning = (p, { zeros = false } = {}) => {
   const k = sourceOf(p).kerning || {};
   const groups = groupsOf(p);
   const ids = idsOf(p);
-  const expand = (n) => (n.startsWith('@') ? (groups[n] || []) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
+  // (a file can have a glyph in two groups of one side: the first counts, as in kernFor)
+  const inGroup = (n) => { const side = /^@kern[12]\./.exec(n)?.[0]; return side ? (groups[n] || []).filter(x => groupOf(p, x, side) === n) : groups[n] || []; };
+  const expand = (n) => (n.startsWith('@') ? inGroup(n) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
   const best = new Map(); // "l,r" → [rank, value]
   Object.entries(k).forEach(([key, v]) => {
     const [l, r] = key.split('|');
@@ -187,11 +202,12 @@ export const flattenKerning = (p, { zeros = false } = {}) => {
       if (!cur || rk < cur[0]) best.set(id, [rk, v]);
     }));
   });
-  const forms = [...standIns(p)].map(([f, l]) => [ids.get(f), ids.get(l)]).filter(x => x[0] !== undefined && x[1] !== undefined);
-  if (forms.length && best.size) {
-    const by = new Map(); forms.forEach(([f, l]) => (by.get(l) || by.set(l, []).get(l)).push(f));
-    [...best].forEach(([id, [rk, v]]) => { const [a, b] = id.split(',').map(Number); [a, ...(by.get(a) || [])].forEach(x => [b, ...(by.get(b) || [])].forEach((y) => { const to = `${x},${y}`; const cur = best.get(to); if (!cur || cur[0] > rk + 4) best.set(to, [rk + 4, v]); })); });
-  }
+  const of = standIns(p); const by = new Map(); // a letter → the forms that stand in for it, with how many steps they are from it
+  if (best.size) of.forEach((_, f) => { const form = ids.get(f); if (form !== undefined) lineOf(of, f).forEach((n, i) => { const l = ids.get(n); if (i && l !== undefined) (by.get(l) || by.set(l, []).get(l)).push([form, i]); }); });
+  if (by.size) [...best].forEach(([id, [rk, v]]) => {
+    const [a, b] = id.split(',').map(Number); const with0 = (g) => [[g, 0], ...(by.get(g) || [])];
+    with0(a).forEach(([x, i]) => with0(b).forEach(([y, j]) => { if (!i && !j) return; const to = `${x},${y}`; const rank = stepRank(i, j, rk); const cur = best.get(to); if (!cur || cur[0] > rank) best.set(to, [rank, v]); }));
+  });
   const out = new Map();
   best.forEach(([, v], id) => { if (!v && !zeros) return; const [a, b] = id.split(',').map(Number); (out.get(a) || out.set(a, []).get(a)).push([b, v]); });
   return out;

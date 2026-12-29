@@ -45,9 +45,9 @@ export const namedBy = (cp, query) => {
   if (words.length === 1 && words[0].length < 3) return has[has.length - 1] === words[0];
   const plain = (list) => list.every((w, i) => has.includes(w) || (i === list.length - 1 && w.length > 2 && has.some(h => h.startsWith(w))));
   if (plain(words)) return true;
-  const said = words.map(w => SAID[w]); return said.some(Boolean) && plain(words.flatMap((w, i) => (said[i] || w).split(' ')));
+  const said = words.map(w => (Object.hasOwn(SAID, w) ? SAID[w] : undefined)); // ("constructor" is a word like any other)
+  return said.some(Boolean) && plain(words.flatMap((w, i) => (said[i] || w).split(' ')));
 };
-/** How well a name fits: 0 the name is just these words (after its script and kind), 1 they are in it. For putting the plain letter before those built on it. */
 let wordsOfNames = null;
 /**
  * Whether these are words of the names of characters at all (in this font or not): then they are a name, and not
@@ -57,4 +57,5 @@ export const namesAnything = (query) => {
   if (!wordsOfNames) { if (!table) table = build(); wordsOfNames = new Set([...Object.keys(SAID), ...SIGN_WORDS]); table.forEach((name) => name.split(/[\s-]+/).forEach(w => wordsOfNames.add(w))); }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean); return words.length > 0 && words.every(w => wordsOfNames.has(w));
 };
+/** How well a name fits: 0 the name is just these words (after its script and kind), 1 they are in it. For putting the plain letter before those built on it. */
 export const nameRank = (cp, query) => { const q = query.toLowerCase().trim(); const name = charName(cp); return !name.includes(' with ') && (name === q || name.endsWith(` ${q}`) || name.replace(/ (accent|sign|mark)$/, '').endsWith(q)) ? 0 : 1; };

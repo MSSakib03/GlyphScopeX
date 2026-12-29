@@ -11,8 +11,10 @@ const MAX_GLYPH_INDEX = 1 << 20;
 /** The browser's storage, or null where site data is blocked: there even asking for it throws. */
 export const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
-/** The key a font's edits are kept under: the same as the font store's key (utils/fontStore). */
-export const fontEditsKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+/** The key the edits of a font built in the Studio were kept under before it had its project in it, or null for another font. */
+export const olderEditsKey = (f) => (f.projectId ? `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}` : null);
+/** The key a font's edits are kept under: the same as the font store's key (utils/fontStore), so two projects with files of one name and size stay apart. */
+export const fontEditsKey = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}${f.projectId ? `|${f.projectId}` : ''}`;
 
 const isIndex = (n) => Number.isInteger(n) && n >= 0 && n < MAX_GLYPH_INDEX;
 const okValue = (def, v) => typeof v === typeof def && (typeof v !== 'number' || Number.isFinite(v));
@@ -150,7 +152,7 @@ export const takeStoredEdits = (fonts, edits, positioning) => {
   const fixes = [];
   const axes = [];
   fonts.forEach((f) => {
-    const e = edits.get(fontEditsKey(f));
+    const e = edits.get(fontEditsKey(f)) || edits.get(olderEditsKey(f));
     if (!e) return;
     // The axis positions last chosen, for axes this font still has
     const known = new Map((f.fontObj?.tables?.fvar?.axes || []).map(a => [a.tag, a]));

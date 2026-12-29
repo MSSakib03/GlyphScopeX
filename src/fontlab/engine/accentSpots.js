@@ -17,14 +17,44 @@ export const markStyle = (p) => ({ gap: 0.5, between: 0.15, ...(sourceOf(p).sett
 // Which place, by the characters
 // ---------------------------------------------------------------------------
 
+/** The Hebrew dot in the letter. */
+export const DAGESH = 0x05BC;
 /** The dot under Indic letters: it stands beside the foot of a stem (র, য়), under the ink that is over it. */
 export const NUKTA = new Set([0x093C, 0x09BC, 0x0A3C, 0x0ABC, 0x0B3C, 0x110BA]);
-const isBelow = (cp) => NUKTA.has(cp) || (cp >= 0x316 && cp <= 0x319) || (cp >= 0x31C && cp <= 0x320) || (cp >= 0x323 && cp <= 0x333) || (cp >= 0x339 && cp <= 0x33C) || cp === 0x345 || (cp >= 0x347 && cp <= 0x349) || cp === 0x34D || cp === 0x34E || (cp >= 0x353 && cp <= 0x356) || cp === 0x359 || cp === 0x35A || cp === 0x0655 || (cp >= 0x05B0 && cp <= 0x05B8) || cp === 0x05BB;
+// Which side of the letter a mark goes on when it isn't drawn yet. Indic blocks share one layout
+// (ISCII), so the below signs sit at the same offsets in each block.
+const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
+// where a block differs from that: the viramas of the south stand above, some signs of single scripts below
+const INDIC_ABOVE_TOO = new Set([0x0BCD, 0x0C4D, 0x0CCD, 0x0D3C, 0x0D4D]); const INDIC_BELOW_TOO = new Set([0x0952, 0x0956, 0x0957, 0x0A51, 0x0A75, 0x0C56, 0x0DD4, 0x0DD6]);
+const BELOW_SETS = [
+  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], [0x035C, 0x035C], [0x035F, 0x035F], [0x0362, 0x0362], // combining marks
+  [0x1AB5, 0x1ABA], [0x1ABD, 0x1ABD], [0x1ABF, 0x1AC0], [0x1AC3, 0x1AC4], [0x1ACA, 0x1ACA], [0x1DC2, 0x1DC2], [0x1DCA, 0x1DCA], [0x1DCF, 0x1DD0], [0x1DF9, 0x1DF9], [0x1DFC, 0x1DFD], [0x1DFF, 0x1DFF], [0x20E8, 0x20E8], [0x20EC, 0x20EF], [0xFE27, 0xFE2D],
+  [0x1CD5, 0x1CD9], [0x1CDC, 0x1CDF], [0x1CED, 0x1CED], // Vedic
+  [0x0591, 0x0591], [0x0596, 0x0596], [0x059B, 0x059B], [0x05A2, 0x05A7], [0x05AA, 0x05AA], [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], [0x05C7, 0x05C7], // Hebrew
+  [0x061A, 0x061A], [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], [0x06E3, 0x06E3], [0x06EA, 0x06EA], [0x06ED, 0x06ED], [0x0899, 0x089B], [0x08CF, 0x08D3], [0x08E3, 0x08E3], [0x08E6, 0x08E6], [0x08E9, 0x08E9], [0x08ED, 0x08EF], [0x08F6, 0x08F6], [0x08F9, 0x08FA], [0x10EFD, 0x10EFF], // Arabic
+  [0x0731, 0x0731], [0x0734, 0x0734], [0x0737, 0x0739], [0x073B, 0x073C], [0x073E, 0x073E], [0x0742, 0x0742], [0x0744, 0x0744], [0x0746, 0x0746], [0x0748, 0x0748], // Syriac
+  [0x07A8, 0x07A9], [0x07F2, 0x07F2], [0x07FD, 0x07FD], [0x0859, 0x085B], [0x10A0D, 0x10A0D], [0x10A3A, 0x10A3A], [0x10AE6, 0x10AE6], [0x10F46, 0x10F47], [0x10F4B, 0x10F4B], [0x10F4D, 0x10F50], [0x10F83, 0x10F83], [0x10F85, 0x10F85], // Thaana, N'Ko, Mandaic, Kharoshthi, Manichaean, Sogdian, Old Uyghur
+  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBA], [0x0EBC, 0x0EBC], // Thai, Lao
+  [0x0F18, 0x0F19], [0x0F35, 0x0F35], [0x0F37, 0x0F37], [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F84, 0x0F84], [0x0F8D, 0x0FBC], [0x0FC6, 0x0FC6], // Tibetan, with its subjoined letters
+  [0x102F, 0x1030], [0x1037, 0x1037], [0x103D, 0x103E], [0x1058, 0x1059], [0x105E, 0x1060], [0x1082, 0x1082], [0x108D, 0x108D], // Myanmar
+  [0x1713, 0x1714], [0x1733, 0x1734], [0x1753, 0x1753], [0x1773, 0x1773], [0x17BB, 0x17BD], [0x1922, 0x1922], [0x193B, 0x193B], [0x1A18, 0x1A18], // Philippine scripts, Khmer, Limbu, Buginese
+  [0x1A56, 0x1A56], [0x1A5B, 0x1A5E], [0x1A69, 0x1A6A], [0x1A6C, 0x1A6C], [0x1A7F, 0x1A7F], // Tai Tham
+  [0x1B38, 0x1B3A], [0x1B6C, 0x1B6C], [0x1BA2, 0x1BA3], [0x1BA5, 0x1BA5], [0x1BAC, 0x1BAD], [0x1C37, 0x1C37], [0xA9B8, 0xA9B9], [0xA9BD, 0xA9BD], [0xAA2D, 0xAA2D], [0xAA32, 0xAA32], [0xAA35, 0xAA36], [0xAAB4, 0xAAB4], [0xABE8, 0xABE8], [0xABED, 0xABED], // Balinese, Sundanese, Lepcha, Javanese, Cham, Tai Viet, Meetei
+  [0xA825, 0xA825], [0xA82C, 0xA82C], [0xA8C4, 0xA8C4], [0xA92B, 0xA92D], // Syloti Nagri, Saurashtra, Kayah Li
+  [0x1103C, 0x11041], [0x110B3, 0x110B4], [0x110B9, 0x110BA], [0x1112A, 0x1112B], [0x11131, 0x11132], [0x111B6, 0x111BB], [0x111CA, 0x111CA], [0x1122F, 0x1122F], [0x112E3, 0x112E4], [0x1133C, 0x1133C], [0x11438, 0x1143D], [0x11442, 0x11442], [0x11446, 0x11446], [0x114B3, 0x114B8], [0x114C2, 0x114C3], [0x115B2, 0x115B5], [0x115BF, 0x115C0],
+  [0x11633, 0x11638], [0x1163F, 0x1163F], [0x116B0, 0x116B1], [0x116B7, 0x116B7], [0x11724, 0x11725], [0x1182F, 0x11832], [0x11839, 0x1183A], [0x11F36, 0x11F3A], [0x1E4EE, 0x1E4EE], // Brahmi, Kaithi, Chakma, Sharada, Khojki, Khudawadi, Grantha, Newa, Tirhuta, Siddham, Modi, Takri, Ahom, Dogra, Kawi, Nag Mundari
+];
+/** Whether a combining mark stands under its letter. */
+export const isBelow = (cp) => NUKTA.has(cp) || INDIC_BELOW_TOO.has(cp) || (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F) && !INDIC_ABOVE_TOO.has(cp)) || BELOW_SETS.some(([a, b]) => cp >= a && cp <= b);
+/** Whether a combining mark lies over its letter (the stroke of o̸) or goes round it (the ring of a⃝): its middle is the letter's. */
+export const isOver = (cp) => (cp >= 0x0334 && cp <= 0x0338) || cp === 0x20D2 || cp === 0x20D3 || (cp >= 0x20D8 && cp <= 0x20DA) || cp === 0x20E5 || cp === 0x20E6 || cp === 0x20EA || cp === 0x20EB || /\p{Me}/u.test(String.fromCodePoint(cp));
 const GREEK_CAPITAL = new Set([0x391, 0x395, 0x397, 0x399, 0x39F, 0x3A1, 0x3A5, 0x3A9]);
 /** Where a mark goes on a letter. */
 export const placeOf = (base, mark) => {
   if (mark === 0x3099 || mark === 0x309A) return 'corner';
-  if (mark === 0x05BC) return DAGESH_LEFT.has(base) ? 'left' : 'in';
+  if (mark === DAGESH) return DAGESH_LEFT.has(base) ? 'left' : 'in';
+  if (isOver(mark)) return 'in';
+  if (mark === 0x05C1 || mark === 0x05C2) return mark === 0x05C1 ? 'shin' : 'sin'; // the dots over the right and the left arm of ש
   if (mark === 0x031B) return 'horn';
   // a cedilla and an ogonek touch their letter; a comma stands free of it
   if (mark === 0x0328) return 'foot';
@@ -34,8 +64,10 @@ export const placeOf = (base, mark) => {
   if (/\p{Mc}/u.test(String.fromCodePoint(mark))) return 'side';
   return isBelow(mark) ? 'below' : 'above';
 };
+/** Vowel signs that stand before the letter they are typed after (ি in কি). */
+export const LEFT_SIGNS = new Set([0x093F, 0x094E, 0x09BF, 0x09C7, 0x09C8, 0x0A3F, 0x0ABF, 0x0B47, 0x0BC6, 0x0BC7, 0x0BC8, 0x0D46, 0x0D47, 0x0D48, 0x0DD9, 0x0DDB, 0x0F3F, 0x1031, 0x1084, 0x17C1, 0x17C2, 0x17C3, 0x1A19, 0x1B3E, 0x1B3F, 0x1BA6, 0xA9BA, 0xA9BB, 0xAA2F, 0xAA30, 0xAAEB, 0xAAEE]);
 /** Whether a combining mark leaves the space over its letter free, so that i and j keep their dot. */
-export const staysAbove = (cp) => !isBelow(cp) && ![0x31B, 0x327, 0x328, 0x321, 0x322, 0x334, 0x335, 0x336, 0x337, 0x338].includes(cp);
+export const staysAbove = (cp) => !isBelow(cp) && !isOver(cp) && ![0x31B, 0x327, 0x328].includes(cp);
 /** The mark that is drawn when it is not the one Unicode takes the letter apart into: Latvian and Livonian letters have a comma below, ģ a turned one above, and ď ľ Ľ ť an apostrophe at the right. */
 const COMMA = new Set([0x122, 0x136, 0x137, 0x13B, 0x13C, 0x145, 0x146, 0x156, 0x157, 0x1E10, 0x1E11]);
 const APOSTROPHE = new Set([0x10F, 0x13D, 0x13E, 0x165]);
@@ -70,6 +102,9 @@ export const letterOf = (p, gid, whole = resolveContours(p, gid), codes = null) 
 // The place
 // ---------------------------------------------------------------------------
 
+const leant = new WeakMap(); // glyphs → whether they show designs
+/** How far the design Lean has the drawings lean, across for each unit up (the font itself still says it is upright). */
+export const designLean = (p) => { const angle = sourceOf(p).settings?.designs?.slant?.angle; if (!angle) return 0; if (!leant.has(p.glyphs)) leant.set(p.glyphs, p.glyphs.some(g => g.meta?.designed?.base)); return leant.get(p.glyphs) ? Math.tan((angle * Math.PI) / 180) : 0; };
 const lines = new WeakMap();
 /** The heights a mark is drawn against, and how far the letters lean (units across for each unit up). */
 const linesOf = (p) => {
@@ -77,7 +112,7 @@ const linesOf = (p) => {
   const topOf = (cp) => { const i = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); return i < 0 ? undefined : boxOf(inkOnly(resolveContours(p, i)))?.yMax; };
   // the drawing counts when it is not what the font says
   const height = (said, cp, share) => { const own = topOf(cp); return said > 0 && (own === undefined || Math.abs(own - said) < p.upm * 0.03) ? said : own > 0 ? own : p.upm * share; };
-  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((-p.post?.italicAngle || 0) * Math.PI) / 180) };
+  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((p.leans ?? (-p.post?.italicAngle || 0)) * Math.PI) / 180) + designLean(p) };
   lines.set(p, out); return out;
 };
 const leaning = perOutline(() => new Map());
@@ -136,6 +171,7 @@ export const spotFor = (p, { whole, letter = whole, advance, mark, at }) => {
   const level = (y, ...on) => on.find(l => Math.abs(y - l) <= em * 0.02) ?? y;
   const wider = (dx) => ({ advance: Math.max(advance, r(mb.xMax + dx)) });
   if (at === 'side') return out(advance, 0);
+  if (at === 'in') return out((bb.xMin + bb.xMax) / 2 - mid, (bb.yMin + bb.yMax) / 2 - midY);
   if (at === 'corner') return out(advance - em * 0.03 - mb.xMax, Math.max(ab.yMax, em * 0.8) - mb.yMax);
   if (at === 'left') return out(ab.xMin - clear - w / 2 - mid, (ab.yMin + ab.yMax) / 2 - midY);
   if (at === 'before') { // the letter makes room at its left for the mark, less where it leans away from it
@@ -157,6 +193,7 @@ export const spotFor = (p, { whole, letter = whole, advance, mark, at }) => {
     // under the middle, or under the foot next to it where the letter is open there
     const x = nearMiddle(cs, bb, false, 0.5); const far = ([a, b]) => Math.max(0, a - x, x - b); const foot = row.reduce((a, b) => (far(b) < far(a) - 1 ? b : a)); return out((far(foot) ? (foot[0] + foot[1]) / 2 : x) - mid, dy);
   }
+  if (at === 'shin' || at === 'sin') { const [u, v] = [cs, m].map(x => boxOf(upright(x, lean))); const dy = level(bb.yMax, xh, cap) + gapOf(p, mb, true) - mb.yMin; return out((at === 'shin' ? u.xMax - v.xMax : u.xMin - v.xMin) + dy * lean, dy); }
   const up = at === 'above'; const ul = upright(cs, lean); const um = upright(m, lean); const ulb = boxOf(ul); const umb = boxOf(um);
   const x = nearMiddle(ul, ulb, up, 0.5); const hold = nearMiddle(um, umb, !up, 0.25); const place = (y) => out(x - hold + (y - (up ? mb.yMin : mb.yMax)) * lean, y - (up ? mb.yMin : mb.yMax));
   // on a mark that is there already

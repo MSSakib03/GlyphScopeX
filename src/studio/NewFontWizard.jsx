@@ -13,6 +13,7 @@ import { familyName } from '../fontlab/engine/project';
 import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
+import { kindOfTypes } from './typeFacts';
 import { startFor } from '../fontlab/engine/scriptProfiles';
 import { typeBeside, typeById, typeScript, typeScriptOf, typesFor, typesOf } from '../fontlab/engine/fontTypes';
 import { penScript, usualPenText } from './brushList';
@@ -94,12 +95,12 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const [quick, setQuick] = useState(!long); // the one-screen start; the steps are the long way (`long`: begin there)
   const [start, setStart] = useState(null); // what opens with the font: 'pictures' | 'sheet'
   const [step, setStep] = useState(0);
-  useBackCloses(step > 0, () => setStep(0));
-  useBackCloses(step > 1, () => setStep(1));
+  useBackCloses(!quick && step > 0, () => setStep(0)); // (in the short form there is no step to go back from)
+  useBackCloses(!quick && step > 1, () => setStep(1));
   // the last step has no field to begin in: its heading takes the focus and says where one is
   const heading = useRef(null);
   useEffect(() => { if (step === 2) heading.current?.focus(); }, [step]);
-  const [kind, setKind] = useState('text');
+  const [kind, setKind] = useState('text'); const [ownKind, setOwnKind] = useState(false); // chosen by itself in the steps, not with a type
   const [picks, setPicks] = useState(lastPicks);
   const [query, setQuery] = useState(''); const phone = useNarrow(640);
   const [showScripts, setShowScripts] = useState(false);
@@ -127,7 +128,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   // the type of design of each script (fontTypes.js): what was chosen, else the usual first one; beside a script that has one, the type that goes with it
   const [chosenTypes, setChosenTypes] = useState({});
   const types = typesNow(scripts, chosenTypes, picks);
-  const chooseType = (s, id) => { const own = { ...chosenTypes, [s]: id }; setChosenTypes(own); const all = typesNow(scripts, own, picks); if (!touched) setMetrics(m => ({ ...metricsForScripts(scripts, heightsOf(all)), lineGap: m.lineGap })); if (!typedClusters) setClusters(seedsFor(scripts, all)); setKind(typeById(s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s, all[s === 'Latn' && scripts.length > 1 ? Object.keys(all)[0] : s])?.kind || 'text'); };
+  const chooseType = (s, id) => { const own = { ...chosenTypes, [s]: id }; setChosenTypes(own); const all = typesNow(scripts, own, picks); if (!touched) setMetrics(m => ({ ...metricsForScripts(scripts, heightsOf(all)), lineGap: m.lineGap })); if (!typedClusters) setClusters(seedsFor(scripts, all)); setKind(kindOfTypes(all, s)); setOwnKind(false); };
 
   const setPickList = (next) => {
     setPicks(next);
@@ -138,6 +139,8 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
     const kept = gone.length ? clusters.split(/\s+/).filter(c => !scriptsOfText(c).some(id => gone.includes(id))).join(' ') : clusters;
     setClusters(typedClusters ? [kept, seedsFor(ids.filter(id => !scripts.includes(id)))].filter(s => s.trim()).join(' ') : seedsFor(ids, typesNow(ids, chosenTypes, next)));
   };
+  // in the short form the type says what kind of font it is: with other scripts (or letters after icons) that is another type
+  const pickQuick = (next) => { setPickList(next); if (!ownKind || kind === 'icons') setKind(kindOfTypes(typesNow(scriptsOf(next), chosenTypes, next))); };
   const addPick = (id) => { if (!picks.includes(id) && targetSet(id)) setPickList([...picks, id]); setQuery(''); };
   const removePick = (id) => setPickList(picks.filter(x => x !== id));
   // a language's less common letters (Hebrew points, Persian harakat): with them or without
@@ -199,10 +202,11 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
       const sty = style.trim() || 'Regular';
       const src = begin === 'copy' ? await openSource(baseId) : null;
       if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
-      const { project: p, notes } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types });
+      const { project: p, notes, left } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types });
       if (picks.length) setPref(LAST_PICKS, picks);
       await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start: start || (quick && begin === 'empty' ? 'draw' : null) });
       toast.success(window.innerWidth < 640 ? `${fam} is ready.` : `${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`); // (on a phone it lies over the tools: a word is enough)
+      if (left) toast(left, { id: 'svg-left', duration: 12000 });
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
@@ -219,7 +223,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
 
   if (quick) {
     return (
-      <QuickStart types={types} setTypes={chooseType} metrics={metrics} onIcons={() => { setKind('icons'); setPickList([]); setQuick(false); setStep(1); }} family={family} setFamily={setFamily} picks={picks} onPicks={setPickList} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
+      <QuickStart types={types} setTypes={chooseType} metrics={metrics} onIcons={() => { setKind('icons'); setPickList([]); setQuick(false); setStep(1); }} family={family} setFamily={setFamily} picks={picks} onPicks={pickQuick} begin={begin} setBegin={setBegin} start={start} setStart={setStart}
         fontList={fontList} onOpenFonts={onOpenFonts} baseId={baseId} setBaseId={setBaseId} svgCount={svgs.length} onSvgs={chooseSvgs} busy={busy} count={cps.length} lacks={lacks}
         onCreate={create} onMore={() => setQuick(false)} onBack={onBack} />
     );
@@ -310,7 +314,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                 <span className={labelCls}>{t('Kind of font')}</span>
                 <div className="mt-1 grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {KINDS.map(k => (
-                    <button key={k.id} type="button" onClick={() => setKind(k.id)} aria-pressed={kind === k.id}
+                    <button key={k.id} type="button" onClick={() => { setKind(k.id); setOwnKind(true); }} aria-pressed={kind === k.id}
                       className={cn('text-left p-2.5 rounded-lg border transition-colors', kind === k.id ? 'border-brand-500 ring-2 ring-brand-500/25 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}>
                       <k.icon size={16} className="text-brand-600 dark:text-brand-400" />
                       <span className="block mt-1 text-sm font-medium text-gray-900 dark:text-white">{t(k.label)}</span>
@@ -334,7 +338,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
               <div>
                 <div className="flex flex-wrap items-center gap-2 justify-between"><span className={labelCls}>{t('Proportions, in units of 1000')}</span>
                   <div className="flex items-center gap-2">
-                    {touched && <button type="button" onClick={() => { setTouched(false); setMetrics(metricsForScripts(scripts)); }} className="text-xs text-brand-700 dark:text-brand-300 hover:underline">{t('Back to the scripts’ proportions')}</button>}
+                    {touched && <button type="button" onClick={() => { setTouched(false); setMetrics(metricsForScripts(scripts, heightsOf(types))); }} className="text-xs text-brand-700 dark:text-brand-300 hover:underline">{t('Back to the scripts’ proportions')}</button>}
                     {fontList.length > 0 && <select value="" onChange={(e) => e.target.value && copyFrom(e.target.value)} aria-label="Copy proportions from an open font" className={cn(fieldCls, 'w-52')}><option value="">Copy from an open font…</option>{fontList.map(f => <option key={f.id} value={String(f.id)}>{f.name}</option>)}</select>}
                   </div>
                 </div>
@@ -385,7 +389,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                 <span className={labelCls}>{t('Begin with')}</span>
                 <div className="mt-2 grid sm:grid-cols-3 gap-2">
                   {[['empty', 'Empty glyphs', 'Draw every letter yourself.'], ['copy', 'Shapes from a font', 'The letters and widths of a font you have, without its kerning, rules and other glyphs (check its licence).'], ['svg', 'SVG drawings', 'Files named after their letter: a.svg, ক.svg, uni0628.svg.']].map(([id, title, text]) => (
-                    <button key={id} type="button" onClick={() => setBegin(id)} disabled={id === 'copy' && !fontList.length && !onOpenFonts} aria-pressed={begin === id}
+                    <button key={id} type="button" onClick={() => { setBegin(id); setStart(null); }} disabled={id === 'copy' && !fontList.length && !onOpenFonts} aria-pressed={begin === id}
                       className={cn('text-left p-3 rounded-lg border disabled:opacity-40', begin === id ? 'border-brand-500 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 hover:border-brand-300')}>
                       <span className="block text-sm font-medium text-gray-900 dark:text-white">{t(title)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(text)}{id === 'copy' && !fontList.length && !onOpenFonts && ` ${t('Open a font first.')}`}</span>
                     </button>

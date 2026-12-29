@@ -11,8 +11,8 @@ import { loadPathOps } from '../fontlab/engine/pathops';
 import { verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
-import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
-import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
+import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, setHeadline, signScripts } from '../fontlab/engine/headline';
+import { drawnOf, headlineMaker, headlineTrial } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
 import { breath, growing } from '../fontlab/engine/pieces';
 import { useWorked } from './useWorked';
@@ -31,6 +31,7 @@ import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, j
 import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
 import { ORNAMENTS, addOrnaments, drawOrnamentBy, ornamentGid } from '../fontlab/engine/ornaments';
+import { underDesigns } from '../fontlab/engine/designs';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
@@ -48,15 +49,16 @@ const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => 
 
 const styledOf = new WeakMap();
 /** A letter with a headline style, made once; null when it stays as drawn. */
-const styled = (g, band, id, a) => {
-  if (id === 'plain') return null; const by = styledOf.get(g.contours) || new Map(); styledOf.set(g.contours, by); const key = JSON.stringify([id, a, g.advance, band]);
-  if (!by.has(key)) { if (by.size > 40) by.clear(); let cs = null; try { cs = restyleHeadline(g.contours, g.advance, band, id, a); } catch { /* shown as drawn */ } by.set(key, cs); } return by.get(key);
+const styled = (g, make, id, a) => {
+  if (id === 'plain') return null; const by = styledOf.get(g) || new Map(); styledOf.set(g, by); const key = JSON.stringify([id, a, make.key]);
+  if (!by.has(key)) { if (by.size > 40) by.clear(); let cs = null; try { cs = make(g, { style: id, amount: a }); } catch { /* shown as drawn */ } by.set(key, cs); } return by.get(key);
 };
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
   const drawn = useMemo(() => drawnOf(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
   // the letters as they are drawn at once, then each style on them, a letter at a time
-  const [made] = useWorked(() => (ready && band ? growing(HEADLINE_STYLES.flatMap(s => some.map(g => [s, g])), ([s, g]) => styled(g, { ...band, upm: project.upm }, s.id, amounts[s.id] ?? s.amount?.[1])) : null), [ready, band, some, amounts, project.upm], { part: true });
+  const trial = useMemo(() => headlineTrial(drawn), [drawn]);
+  const [made] = useWorked(() => (ready && band ? growing(HEADLINE_STYLES.flatMap(s => some.map(g => [s, g])), ([s, g]) => styled(g, trial, s.id, amounts[s.id] ?? s.amount?.[1])) : null), [ready, band, some, amounts, trial], { part: true });
   const tiles = band ? HEADLINE_STYLES.map((s, k) => ({ ...s, items: some.map((g, i) => ({ advance: g.advance, contours: made?.[k * some.length + i] || g.contours })) })) : [];
   const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const go = async () => { // a few letters at a time, so that the page never stops
@@ -90,7 +92,7 @@ const SIGN_SAMPLE = { Beng: 'রি কি মি ক্ষি জ্ঞি র�
 const signSample = (p) => { const names = signScripts(p); const ids = Object.keys(SIGN_SAMPLE).filter(id => names.includes(SCRIPT_BY_ID[id].name)); const main = mainScriptOf(p); return SIGN_SAMPLE[ids.includes(main) ? main : ids[0]] || ''; };
 const Signs = ({ project, apply, family }) => {
   const t = useT(); const [steps, setSteps] = useState(4); const rules = (project.rules || []).filter(r => r.kind === 'fit'); const [short, setShort] = useState([]);
-  const go = async () => (await mayReplace(t, project, makeSignWidths(project, { steps }).project)) && runTool(apply, (p) => { const res = makeSignWidths(p, { steps }); return res.made ? res : { ...res, project: p }; }, 'Made sign widths', (res) => { setShort(res.short); if (res.made) toast.success(`${plural(res.made, 'width')} for ${res.signs.join(' ')}`, { id: 'design' }); else toast('No sign needed another width.', { id: 'design' }); });
+  const go = async () => (await mayReplace(t, project, makeSignWidths(project, { steps }).project)) && runTool(apply, (p) => { const res = makeSignWidths(p, { steps }); return res; }, 'Made sign widths', (res) => { setShort(res.short); if (res.made) toast.success(`${plural(res.made, 'width')} for ${res.signs.join(' ')}`, { id: 'design' }); else toast('No sign needed another width.', { id: 'design' }); });
   return (
     <Card title={t('Signs as wide as their letter')} text={t('The arch of a vowel sign reaches over its letter. These make narrow and wide versions of it and the font picks the one that fits, for conjuncts too.')}>
       <Range label={t('How many widths')} value={steps} min={2} max={8} onChange={setSteps} />
@@ -192,7 +194,7 @@ const LookOver = ({ project, apply, onOpen, gridNames, onShow }) => {
     <Card title={t('Look over the letters')} text={t('Five things a trained eye looks for. They are hints, not faults: a design may want any of them.')}>
       <Which {...{ gridNames, only, setOnly }} /><Button size="sm" disabled={busy !== null || !gids.length} onClick={go}>{busy !== null ? `${t('Looking…')} ${Math.round(busy * 100)}%` : res ? t('Look again') : t('Look them over')}</Button>
       {stale && <p className="text-xs text-amber-700 dark:text-amber-300">{t('The font changed since. Look again to see how it is now.')}</p>}
-      {res && OPTICAL_KINDS.map((k) => { const rows = res.rows.filter(x => x.kind === k.id).sort((a, b) => Math.abs(b.by) - Math.abs(a.by)); return <div key={k.id} className="pt-2 border-t border-gray-100 dark:border-gray-800"><div className="flex items-center gap-2 text-xs"><span className="font-semibold text-gray-800 dark:text-gray-100">{t(k.name)}</span><span className="text-gray-500 dark:text-gray-400">{rows.length || t('none')}</span>{rows.length > 0 && <button type="button" onClick={() => onShow(rows.map(x => x.gid))} className="text-brand-700 dark:text-brand-300 hover:underline">{t('Show in the font table')}</button>}{k.fix && rows.length > 0 && !stale && <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => { apply(p => fixOvershoot(p, rows).project, 'Round letters pass the line'); toast.success(`${plural(rows.length, 'curve')} moved`, { id: 'design' }); }}>{t(k.fix)}</button>}</div><p className="text-[11px] text-gray-500 dark:text-gray-400">{t(k.about)}</p>
+      {res && OPTICAL_KINDS.map((k) => { const rows = res.rows.filter(x => x.kind === k.id && project.glyphs[x.gid] && !project.glyphs[x.gid].removed).sort((a, b) => Math.abs(b.by) - Math.abs(a.by)); return <div key={k.id} className="pt-2 border-t border-gray-100 dark:border-gray-800"><div className="flex items-center gap-2 text-xs"><span className="font-semibold text-gray-800 dark:text-gray-100">{t(k.name)}</span><span className="text-gray-500 dark:text-gray-400">{rows.length || t('none')}</span>{rows.length > 0 && <button type="button" onClick={() => onShow(rows.map(x => x.gid))} className="text-brand-700 dark:text-brand-300 hover:underline">{t('Show in the font table')}</button>}{k.fix && rows.length > 0 && !stale && <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => { let fixed = 0; apply(p => underDesigns(p, (d) => { const res = fixOvershoot(d, rows); ({ fixed } = res); return res.project; }).project, 'Round letters pass the line'); toast.success(`${plural(fixed, 'curve')} moved`, { id: 'design' }); }}>{t(k.fix)}</button>}</div><p className="text-[11px] text-gray-500 dark:text-gray-400">{t(k.about)}</p>
         <div className="mt-1.5 flex flex-wrap gap-1">{rows.slice(0, 60).map((x, i) => { const g = project.glyphs[x.gid]; return <button key={i} type="button" title={`${g.name}: ${x.by}${['dark', 'stress'].includes(k.id) ? '%' : ' units'}`} onClick={() => onOpen(g.name)} className="min-w-8 h-8 px-1.5 rounded border border-gray-200 dark:border-gray-700 text-base text-gray-900 dark:text-gray-100 hover:border-brand-500">{g.unicodes[0] ? String.fromCodePoint(g.unicodes[0]) : g.name}</button>; })}</div></div>; })}
     </Card>
   );

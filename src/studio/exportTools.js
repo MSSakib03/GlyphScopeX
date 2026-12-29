@@ -5,7 +5,7 @@ import { clearGlyphs } from '../fontlab/engine/edits';
 import { formsWaiting } from '../fontlab/engine/conjuncts';
 import { needsDrawing } from '../fontlab/engine/drawn';
 import { blankDots } from '../fontlab/engine/rules';
-import { shapeMark } from '../fontlab/engine/counts';
+import { stillBegun } from '../fontlab/engine/counts';
 import { breather } from '../fontlab/engine/pieces';
 import { sameOutline } from './commands';
 
@@ -32,7 +32,7 @@ export const formsToDraw = (p) => formsWaiting(p).map(f => ({ ...f, label: `${St
 
 const BEGUN_FORMS = /\.(init|medi|fina|less)$/;
 /** Forms of a letter that were begun for the font maker and are still as they were made: joining forms, Thai letters without the foot. [{ gid, name }] */
-export const beginningsLeft = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && BEGUN_FORMS.test(g.name) && g.meta?.begun && g.meta.begun === shapeMark(g.contours) ? [{ gid, name: g.name }] : []));
+export const beginningsLeft = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && BEGUN_FORMS.test(g.name) && stillBegun(g) ? [{ gid, name: g.name }] : []));
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /** Whether an opened font was changed and still has the name it came with. `original` is the file it came from. */

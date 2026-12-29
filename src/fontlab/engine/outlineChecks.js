@@ -7,6 +7,7 @@ import { livePieces } from './live';
 import { explicitImplied, segmentsOf } from '../editorOps';
 import { addExtrema, cleanUp } from './contourOps';
 import { pointedTops, roundTop } from './extremeFaults';
+import { leftOutContours } from './layerRuns';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const lineDist = (p, a, b) => { const L = dist(a, b); return L < 1e-9 ? dist(p, a) : Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / L; };
@@ -169,13 +170,13 @@ const dropImplied = (contours) => contours.map((c) => {
 });
 const same = (a, b) => a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((p, k) => p.x === b[i][k].x && p.y === b[i][k].y && p.on === b[i][k].on));
 
-/** Fix one kind of problem in a glyph's contours. Returns new contours (or the same ones if nothing changed). */
-export const fixOutline = (contours, kind) => {
+/** Fix one kind of problem in a glyph's contours. Returns new contours (or the same ones if nothing changed). `keep`: with the points that TrueType would imply. */
+export const fixOutline = (contours, kind, { keep = false } = {}) => {
   let next = fixKind(contours, kind);
-  // turning a handle can bend the next point a little: go round until all lines up
-  if (kind === 'kink') for (let k = 0; k < 8; k++) { const more = fixKind(next, kind); if (same(more, next)) break; next = more; }
+  // turning a handle can bend the next point a little, and a line moves the end of the next one: go round until all lines up
+  if (kind === 'kink' || kind === 'straight') for (let k = 0; k < 8; k++) { const more = fixKind(next, kind); if (same(more, next)) break; next = more; }
   if (next === contours) return contours;
-  const tidy = kind === 'extrema' || kind === 'tiny' ? next : dropImplied(next);
+  const tidy = keep || kind === 'extrema' || kind === 'tiny' ? next : dropImplied(next);
   return same(tidy, contours) ? contours : tidy;
 };
 
@@ -256,6 +257,6 @@ export const glyphOutlineProblems = (g, off = null) => {
   const key = off ? [...off].sort().join(',') : '';
   let byKey = cache.get(g);
   if (!byKey) { byKey = new Map(); cache.set(g, byKey); }
-  if (!byKey.has(key)) { const list = outlineProblems(g.contours, off); const own = list.length && g.meta?.live?.length ? new Set(livePieces(g).flatMap(x => x.idx)) : null; byKey.set(key, own?.size ? list.filter(x => !own.has(x.ci) || !BY_PEN.has(x.kind)) : list); }
+  if (!byKey.has(key)) { const list = outlineProblems(g.contours, off); const own = list.length && g.meta?.live?.length ? new Set(livePieces(g).flatMap(x => x.idx)) : null; const out = list.length && g.meta?.layers ? leftOutContours(g) : null; byKey.set(key, own?.size || out?.size ? list.filter(x => (!own?.has(x.ci) || !BY_PEN.has(x.kind)) && !out?.has(x.ci)) : list); }
   return byKey.get(key);
 };

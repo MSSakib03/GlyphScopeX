@@ -14,6 +14,7 @@ import { besideLatin, inUnits, measuring } from '../fontlab/engine/measureFont';
 import { inPieces } from '../fontlab/engine/pieces';
 import { useWorked } from './useWorked';
 import { BRUSHES, rememberBrush, saveOwnBrush } from '../fontlab/engine/brushes';
+import { decodeFontFile } from '../utils/fontLoader';
 import { parseCff } from './useProjectDoc';
 import { Card } from './pageBits';
 
@@ -27,7 +28,7 @@ const ROWS = [
 const MeasurePage = ({ project, apply }) => {
   const [mine = null] = useWorked(() => measuring(project), [project]); const [other, setOther] = useState(null); const [busy, setBusy] = useState(false); const file = useRef(null);
   const theirs = useMemo(() => (other ? inUnits(other.m, project.upm) : null), [other, project.upm]); const beside = useMemo(() => (mine ? besideLatin(project, mine) : null), [project, mine]);
-  const load = async (f) => { if (!f) return; setBusy(true); await new Promise((ok) => { setTimeout(ok, 30); }); try { const p = await openProject(await f.arrayBuffer(), { parseCff }); setOther({ name: familyName(p) || f.name, m: await inPieces(measuring(p)) }); } catch (err) { console.error(err); toast.error(`${f.name} could not be read as a font.`); } finally { setBusy(false); } };
+  const load = async (f) => { if (!f) return; setBusy(true); await new Promise((ok) => { setTimeout(ok, 30); }); try { const [face] = await decodeFontFile(await f.arrayBuffer()); const p = await openProject(face.buffer, { parseCff }); setOther({ name: familyName(p) || f.name, m: await inPieces(measuring(p)) }); } catch (err) { console.error(err); toast.error(`${f.name} could not be read as a font.`); } finally { setBusy(false); } };
   const settings = (p, patch) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), ...patch } });
   const take = { x: v => apply(p => setOS2(p, { sxHeight: v }), `x-height ${v}`), cap: v => apply(p => setOS2(p, { sCapHeight: v }), `Capital height ${v}`), head: v => apply(p => settings(p, { headline: v }), `Headline at ${v}`), thick: v => apply(p => settings(p, { headThick: v }), `Headline ${v} thick`),
     pen: () => { const made = saveOwnBrush(`Pen of ${other.name}`, { ...BRUSHES.find(b => b.id === 'broad'), thin: Math.max(4, Math.round((theirs.pen.thin / theirs.pen.wide) * 100)), angle: theirs.pen.angle > 90 ? theirs.pen.angle - 180 : theirs.pen.angle }); if (!made) { toast.error('The brush could not be kept in this browser.'); return; } rememberBrush(made, theirs.pen.wide, project.upm); toast.success(`“${made.name}” is among your own brushes, ${theirs.pen.wide} units wide.`); } };

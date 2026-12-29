@@ -124,11 +124,11 @@ const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => p
  * @param {object[]} written  the outlines written in the file; one is put back only while it still fits
  */
 export const encodeGlyphState = (p, names, written) => {
-  const state = { n: p.glyphs.length, names: {}, removed: [], had: {}, edited: [], outlines: {} };
+  const state = { n: p.glyphs.length, names: {}, removed: [], had: {}, edited: [], widths: [], outlines: {} };
   p.glyphs.forEach((g, i) => {
     if (g.name !== names[i]) state.names[i] = g.name;
     if (g.removed) { state.removed.push(i); if (g.had) state.had[i] = g.had; }
-    if (g.edited) state.edited.push(i);
+    if (g.edited) state[g.edited === 'width' ? 'widths' : 'edited'].push(i);
     const k = keyOf(written[i]);
     if (g.components?.length) { if (!written[i].components?.length && !p.gvarInfo) state.outlines[i] = { k, parts: g.components }; }
     else { const c = packedOf(g.contours); if (c) state.outlines[i] = { k, c }; }
@@ -139,14 +139,14 @@ export const encodeGlyphState = (p, names, written) => {
 /** Put it back on a freshly opened project (glyph numbers don't move between saving and opening). */
 export const applyGlyphState = (p, state) => {
   if (!state || state.n !== p.glyphs.length) return p;
-  const removed = new Set(state.removed); const edited = new Set(state.edited);
+  const removed = new Set(state.removed); const edited = new Set(state.edited); const widths = new Set(state.widths);
   return {
     ...p,
     glyphs: p.glyphs.map((g, i) => {
       const o = state.outlines?.[i]; const fits = o && o.k === structureKey(g);
       return {
         ...g, name: state.names?.[i] ?? g.name,
-        ...(edited.has(i) && { edited: true }), ...(removed.has(i) && { removed: true, ...(state.had?.[i] && { had: state.had[i] }) }),
+        ...(edited.has(i) && { edited: true }), ...(widths.has(i) && { edited: 'width' }), ...(removed.has(i) && { removed: true, ...(state.had?.[i] && { had: state.had[i] }) }),
         ...(fits && (o.parts ? { contours: [], components: o.parts } : { contours: o.c.map(openContour) })),
       };
     }),
@@ -156,7 +156,6 @@ export const applyGlyphState = (p, state) => {
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
 // (each picture once: pictureStore.js)
 export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
-export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
 // Edits
@@ -164,16 +163,17 @@ export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDec
 
 const withGlyph = (p, gid, g) => { const glyphs = p.glyphs.slice(); glyphs[gid] = g; return { ...p, glyphs }; };
 
-/** Change some meta fields of glyphs (undefined or '' removes a field). */
+/** Change some meta fields of glyphs (undefined or '' removes a field). `patch`: the fields, or a function that gives those of each glyph (g, gid), null for none. */
 export const setMeta = (p, gids, patch) => {
   const glyphs = p.glyphs.slice(); let changed = false;
   gids.forEach((gid) => {
     const g = glyphs[gid];
     if (!g) return;
-    const next = cleanMeta({ ...(g.meta || {}), ...patch });
+    const own = typeof patch === 'function' ? patch(g, gid) : patch; if (!own) return;
+    const next = cleanMeta({ ...(g.meta || {}), ...own });
     // what is there already is no change: no undo step, and the steps to redo stay. A new object with the same
     // content does count: followConjuncts takes a conjunct's new description for a sign that it was just built
-    if (Object.keys(patch).every(k => Object.is(next?.[k], g.meta?.[k]))) return;
+    if (Object.keys(own).every(k => Object.is(next?.[k], g.meta?.[k]))) return;
     changed = true; glyphs[gid] = { ...g, meta: next || undefined };
   });
   return changed ? { ...p, glyphs } : p;
@@ -206,20 +206,34 @@ export const renameInSource = (p, oldName, newName) => {
   const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); names.add(oldName);
   const fixLink = (e) => (typeof e === 'string' && e.includes(oldName) ? renameInLink(e, oldName, newName, n => names.has(n)) : e);
+  // strokes and shared parts say which letter they use; so do those that rest under a layer's effects, sleep beside an outline or are kept in a version. The same list where it is not named
+  const picked = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
+  const mapped = (list, fn) => { if (!Array.isArray(list)) return list; let same = true; const out = list.map((x) => { const y = x && typeof x === 'object' ? fn(x) : x; if (y !== x) same = false; return y; }); return same ? list : out; };
+  const again = (it) => {
+    const next = { ...(it.items && { items: relive(it.items) }), ...(it.part && { part: swap(it.part) }), ...(it.slides && { slides: it.slides.some(([n]) => n === oldName) ? it.slides.map(([n, v]) => [swap(n), v]) : it.slides }), ...(it.brush?.motif && { brush: picked(it.brush.motif) === it.brush.motif ? it.brush : { ...it.brush, motif: picked(it.brush.motif) } }), ...(it.ends && { ends: mapped(it.ends, e => (picked(e.end) === e.end ? e : { ...e, end: picked(e.end) })) }) };
+    return Object.keys(next).some(k => next[k] !== it[k]) ? { ...it, ...next } : it;
+  };
+  const relive = (list) => mapped(list, again);
+  const inLayers = (list) => mapped(list, (l) => { const now = relive(l.live); const under = relive(l.fx?.live); return now === l.live && under === l.fx?.live ? l : { ...l, ...(now && { live: now }), ...(under && { fx: { ...l.fx, live: under } }) }; });
+  // (a design and a headline style keep the layers of the drawing in their note)
+  const inNote = (note) => { const layers = inLayers(note?.layers); return layers === note?.layers ? note : { ...note, layers }; };
+  const inDrawing = (m) => { const now = { live: relive(m?.live), layers: inLayers(m?.layers), designed: inNote(m?.designed), headed: inNote(m?.headed) }; const other = Object.entries(now).filter(([k, v]) => v !== m?.[k]); return other.length ? { ...m, ...Object.fromEntries(other) } : m; };
+  const kept = (list) => mapped(list, (v) => { const meta = inDrawing(v.meta); return meta === v.meta ? v : { ...v, meta }; });
   const glyphs = p.glyphs.map((g) => {
-    const m = g.meta;
-    if (!m) return g;
+    if (!g.meta) return g;
+    const m = inDrawing(g.meta);
     const links = m.metrics && Object.entries(m.metrics).map(([k, v]) => [k, fixLink(v)]); const metrics = links?.some(([k, v]) => v !== m.metrics[k]) ? Object.fromEntries(links) : m.metrics;
     const recipe = typeof m.recipe === 'string' && m.recipe.includes(oldName) ? renameInRecipe(m.recipe, oldName, newName) : m.recipe;
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
-    const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
-    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(function again(it) { return { ...it, ...(it.items ? { items: it.items.map(again) } : {}), ...(it.part ? { part: swap(it.part) } : {}), ...(it.slides ? { slides: it.slides.map(([n, v]) => [swap(n), v]) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) }; }) : m.live;
-    const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) } : m.conjunct;
+    const asleep = relive(m.asleep); const versions = kept(m.versions);
+    // (the rules of a conjunct shown with its sign are kept with it: conjunctStyle.js)
+    const named = (x) => x.output === oldName || x.input?.some(n => n === oldName); const aside = m.conjunct?.aside?.some(named) ? m.conjunct.aside.map(x => (named(x) ? { ...x, input: x.input.map(swap), output: swap(x.output) } : x)) : m.conjunct?.aside;
+    const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) || aside !== m.conjunct?.aside ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)), ...(aside && { aside }) } : m.conjunct;
     const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
     const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like; const sliders = m.sliders?.some(x => x.glyph === oldName) ? m.sliders.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) : m.sliders;
-    if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
-    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };
+    if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && m === g.meta && asleep === m.asleep && versions === m.versions && paints === m.paints) return g;
+    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(asleep ? { asleep } : {}), ...(versions ? { versions } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };
   });
   // the kerning and mark places another master brought go by name too
   const keys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [swap(k), v]));
@@ -228,7 +242,12 @@ export const renameInSource = (p, oldName, newName) => {
     ...(q.rules && { rules: q.rules.map(x => ({ ...x, input: x.input.map(swap) })) }), ...(q.curs && { curs: keys(q.curs) }), ...(q.anchors && { anchors: q.anchors.map(c => ({ ...c, marks: keys(c.marks || {}), bases: keys(c.bases || {}), ...(c.ligs && { ligs: keys(c.ligs) }) })) }),
   });
   const masters = s?.masters?.some(m => m.layout) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap), ...(m.layout.since && { since: since(m.layout.since) }) } } : m)) : s?.masters;
-  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}) } } : {}) };
+  // and so do the rulers laid in a letter, the kerning by height and the pairs still to be looked at
+  const { rulers, heightKern, kernProposal } = s?.settings || {}; const own = {
+    ...(Array.isArray(rulers) && { rulers: rulers.map(r => (r?.of === oldName ? { ...r, of: newName } : r)) }), ...(heightKern?.rows && { heightKern: { ...heightKern, rows: heightKern.rows.map(r => ({ ...r, left: swap(r.left) })) } }),
+    ...(Array.isArray(kernProposal?.pairs) && { kernProposal: { ...kernProposal, pairs: kernProposal.pairs.map(([l, r, ...more]) => [swap(l), swap(r), ...more]), ...(Array.isArray(kernProposal.names) && { names: kernProposal.names.map(swap) }) } }),
+  };
+  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}), ...(Object.keys(own).length && { settings: { ...s.settings, ...own } }) } } : {}) };
 };
 
 /** Kerning group of a glyph on one side ('left' = the glyph is on the left of the pair). */
@@ -248,7 +267,7 @@ export const setKernGroup = (p, name, side, group) => {
     const rest = groups[k].filter(n => n !== name);
     if (rest.length) groups[k] = rest; else delete groups[k];
   });
-  const g = (group || '').trim().replace(/^@/, '');
+  const g = (group || '').trim().replace(/^@/, '').replace(/\|/g, '_'); // (a pair is kept as "left|right")
   if (g) groups[prefix + g] = [...(groups[prefix + g] || []), name];
   return setSource(p, { groups });
 };

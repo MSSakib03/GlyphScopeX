@@ -42,7 +42,7 @@ const Words = ({ project, buffer }) => {
 
 /** A form with its entry and its exit to drag. */
 const EndsStage = ({ project, apply, gid, onOpen }) => {
-  const g = project.glyphs[gid]; const curs = g.meta?.curs || {}; const [d, setD] = useState(null); const svg = useRef(null); const cs = resolveContours(project, gid);
+  const g = project.glyphs[gid]; const curs = g.meta?.curs || {}; const [d, draw] = useState(null); const now = useRef(null); const setD = (v) => { now.current = v; draw(v); }; /* (the pointer can be lifted before the last move is drawn; a palm or a second finger does not take the place that is being dragged) */ const svg = useRef(null); const cs = resolveContours(project, gid);
   const b = exactBounds(cs) || { xMin: 0, xMax: g.advance, yMin: 0, yMax: project.upm * 0.4 }; const pad = project.upm * 0.12; const x0 = b.xMin - pad; const w = b.xMax - b.xMin + pad * 2; const h = b.yMax - b.yMin + pad * 2; const dot = Math.max(w, h) / 34;
   const where = (e) => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current.getScreenCTM().inverse()); return [Math.round(q.x), Math.round(-q.y)]; };
   const put = (role, to, opts) => apply(p => moveEnd(p, gid, role, to), to ? `Moved the ${role} of ${glyphWord(project, g)}` : `Put the ${role} back`, opts);
@@ -55,9 +55,9 @@ const EndsStage = ({ project, apply, gid, onOpen }) => {
           <path d={contoursToPath(cs, 1)} className="fill-gray-500 dark:fill-gray-400" />
           {['entry', 'exit'].map((role) => { const at = d?.role === role ? d.at : curs[role]; return at && (
             <g key={role} tabIndex={0} role="button" aria-label={`${ENDS[role]}: drag it, or move it with the arrow keys`} data-end={role} className="cursor-move focus:outline-none group"
-              onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setD({ role, at, from: where(e), was: at }); }}
-              onPointerMove={(e) => { if (d?.role !== role) return; const q = where(e); setD({ ...d, at: [d.was[0] + q[0] - d.from[0], d.was[1] + q[1] - d.from[1]] }); }}
-              onPointerUp={() => { if (d?.role !== role) return; setD(null); if (d.at[0] !== d.was[0] || d.at[1] !== d.was[1]) put(role, d.at); }} onPointerCancel={() => setD(null)} onKeyDown={key(role)}>
+              onPointerDown={(e) => { if (e.button || now.current) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setD({ id: e.pointerId, role, at, from: where(e), was: at }); }}
+              onPointerMove={(e) => { const c = now.current; if (c?.id !== e.pointerId) return; const q = where(e); setD({ ...c, at: [c.was[0] + q[0] - c.from[0], c.was[1] + q[1] - c.from[1]] }); }}
+              onPointerUp={(e) => { const c = now.current; if (c?.id !== e.pointerId) return; setD(null); if (c.at[0] !== c.was[0] || c.at[1] !== c.was[1]) put(role, c.at); }} onPointerCancel={(e) => { if (now.current?.id === e.pointerId) setD(null); }} onKeyDown={key(role)}>
               <circle cx={at[0]} cy={at[1]} r={dot * 2.4} fill="transparent" /><circle cx={at[0]} cy={at[1]} r={dot} strokeWidth={2} vectorEffect="non-scaling-stroke" className={cn('stroke-white dark:stroke-gray-950 group-focus-visible:stroke-gray-900 dark:group-focus-visible:stroke-white', role === 'entry' ? 'fill-emerald-600' : 'fill-red-600')} />
             </g>); })}
         </g>
@@ -72,7 +72,7 @@ const EndsStage = ({ project, apply, gid, onOpen }) => {
   );
 };
 
-const NastaliqForms = ({ project, apply, buffer, onOpen, ready }) => {
+const NastaliqForms = ({ project, apply, buffer, fresh = false, onOpen, ready }) => {
   const [pick, setPick] = useState(null); const [all, setAll] = useState(false);
   const forms = useMemo(() => joiningEnds(project), [project]); const shown = pick !== null && forms.some(f => f.gid === pick) ? pick : forms[0]?.gid; const tips = useMemo(() => tipsToOpen(project), [project]);
   const worth = useMemo(() => { const at = new Map(project.glyphs.map((g, i) => [g.removed ? '' : g.name, i])); return nearWorth().map((x) => { const gid = at.get(nearGlyphName(project, x)); return { ...x, gid, drawn: gid !== undefined && hasInk(project, project.glyphs[gid]) }; }); }, [project]);
@@ -104,7 +104,7 @@ const NastaliqForms = ({ project, apply, buffer, onOpen, ready }) => {
         <p className="text-xs text-gray-800 dark:text-gray-100" role="status">{project.raw?.fvar ? 'In a variable font dots stay where you drew them.' : `${dots.twins ? `${plural(dots.twins, 'letter form')} with moved dots go into the font. ` : 'No dot has to move. '}${dots.left.length ? `In some words no step clears these, so give them more room${tipsToOpen(project) ? ', or let the strokes run on where they join (above)' : ''}:` : ''}`}</p>
         {dots.left.length > 0 && <ul className="flex flex-wrap gap-1.5 text-xs text-gray-700 dark:text-gray-200">{dots.left.slice(0, 12).map(x => <li key={`${x.a} ${x.b}`} className="rounded-md border border-gray-200 dark:border-gray-700 px-2 py-1">{named(x.a)}, then {named(x.b)}</li>)}{dots.left.length > 12 && <li className="px-2 py-1">and {dots.left.length - 12} more</li>}</ul>}
       </Card>}
-      {forms.length > 0 && <LineRoom project={project} apply={apply} buffer={buffer} words={[...LONG, ...WORDS]} title="Room for long words" text="A long word begins high above the line. The slope is not made flatter for it, since the letters would no longer meet; the line is made high enough instead." />}
+      {forms.length > 0 && <LineRoom project={project} apply={apply} buffer={fresh ? buffer : null} words={[...LONG, ...WORDS]} title="Room for long words" text="A long word begins high above the line. The slope is not made flatter for it, since the letters would no longer meet; the line is made high enough instead." />}
     </>
   );
 };

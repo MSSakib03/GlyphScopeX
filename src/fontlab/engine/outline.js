@@ -44,6 +44,9 @@ export const signedArea = (c) => {
   return a / 2;
 };
 
+/** A contour turned to the TrueType direction of an outer edge (clockwise), or of a hole. */
+export const directed = (c, outer) => ((signedArea(c) < 0) === outer ? c : reverseContour(c));
+
 export const boundsOfContours = (contours) => {
   let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
   contours.forEach(c => c.forEach(p => {
@@ -101,8 +104,6 @@ export const exactBounds = (contours) => {
   });
   return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
 };
-
-export const hasCubic = (contours) => contours.some(c => c.some(p => p.cubic));
 
 /** Replace cubic segments with quadratic splines (TrueType can only store quadratics). */
 export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
@@ -273,7 +274,34 @@ export const wrongDirection = (contours) => {
   });
   return wrong;
 };
-
+/** How often the contours (as numbers) run round a place, `turned` ones the other way. */
+const windingAt = (x, y, lines, turned) => {
+  let sum = 0;
+  lines.forEach((v, k) => { let n = 0; for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) { const ay = v[j + 1]; const by = v[i + 1]; if ((ay > y) !== (by > y) && x < ((v[i] - v[j]) * (y - ay)) / (by - ay) + v[j]) n += by > ay ? 1 : -1; } sum += turned.has(k) ? -n : n; });
+  return sum;
+};
+/**
+ * Of the contours that run the wrong way round those that can be turned without a change of what the letter shows. A counter
+ * that reaches a little out of its shape stays white, and a stroke that lies inside another stays ink.
+ * `holes`: such a shape inside another becomes a hole, as one means who draws an o of two ovals.
+ */
+export const wrongToTurn = (contours, { holes = false } = {}) => {
+  const turn = new Set(wrongDirection(contours)); if (!turn.size) return [];
+  const lines = contours.map(c => (c.length < 3 ? [] : asNumbers(c)));
+  // places on both sides of each line, near enough to tell what it parts
+  const beside = lines.map((v) => { const n = v.length / 2; const step = Math.max(1, Math.floor(n / 16)); const out = []; for (let i = 0; i < n; i += step) { const j = (i + 1) % n; const dx = v[j * 2] - v[i * 2]; const dy = v[j * 2 + 1] - v[i * 2 + 1]; const l = Math.hypot(dx, dy); if (l > 0.5) [2, -2].forEach(d => out.push([(v[i * 2] + v[j * 2]) / 2 - (dy / l) * d, (v[i * 2 + 1] + v[j * 2 + 1]) / 2 + (dx / l) * d])); } return out; });
+  const none = new Set(); const own = lines.map(v => [v]); const all = beside.flatMap((l, k) => l.map(([x, y], i) => ({ x, y, k, inner: i % 2 === (signedArea(contours[k]) < 0 ? 1 : 0), was: windingAt(x, y, lines, none) !== 0 })));
+  while (turn.size) {
+    all.forEach((q) => { q.now = windingAt(q.x, q.y, lines, turn) !== 0; }); const other = all.filter(q => q.now !== q.was);
+    const off = [...turn].filter((k) => {
+      const mine = all.filter(q => q.k === k && q.inner); const emptied = mine.filter(q => q.was && !q.now).length;
+      if (holes && emptied && emptied >= mine.length * 0.85) return false; // (a hole now, all of it)
+      return other.some(q => (q.k === k || windingAt(q.x, q.y, own[k], none)) && !(holes && q.k !== k && !q.now));
+    });
+    if (!off.length) return [...turn].sort((a, b) => a - b); off.forEach(k => turn.delete(k));
+  }
+  return [];
+};
 
 /** The same contours, each turned to the TrueType direction (outer clockwise, holes counter-clockwise). */
 export const correctDirections = (contours) => {

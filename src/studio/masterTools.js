@@ -2,17 +2,23 @@
 // and places changed after the fact, one master as a font of its own, and which glyphs vary.
 
 import { checkMasters, nameInstance } from '../fontlab/engine/variable';
-import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, masterProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
+import { addMaster, mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, fittingProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
 import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
-import { matchContours } from '../fontlab/engine/matchmaker';
+import { forFont } from '../fontlab/engine/layerOps';
+import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
 import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
-import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
+import { drawnBefore, masterWithDesigns } from '../fontlab/engine/designs';
+import { penFor } from '../fontlab/engine/family';
+import { penMaster } from '../fontlab/engine/penWeight';
+import { contoursToPath } from '../fontlab/engine/outline';
+
+export { samePoints };
 
 /** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
 export const PLACES = {
@@ -35,10 +41,17 @@ export const renameMaster = (p, from, to) => {
   if (info.all.some(m => m.name === name)) throw new Error(`There is already a master called ${name}.`);
   if (info.mainName === from) return setSource(p, { mainMaster: name });
   const q = setSource(p, { masters: info.masters.map(m => (m.name === from ? { ...m, name } : m)) });
+  const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
+  const layersNamed = (o) => (o.layers?.some?.(l => l?.fx?.from?.[from]) ? { layers: o.layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) } : {}); // (also the layers that rest under a design or a headline style)
+  const renamed = (meta) => {
+    const { masters: own, conjunct, headed, designed, layers } = meta; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from] && !layers?.some?.(l => l?.fx?.from?.[from])) return meta;
+    return { ...meta, ...(own && { masters: named(own) }), ...layersNamed(meta), ...(meta.penMade && { penMade: named(meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, ...layersNamed(headed), masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, ...layersNamed(designed), masters: named(designed.masters) } }) };
+  };
   return { ...q, glyphs: q.glyphs.map((g) => {
-    const own = g.meta?.masters; const { conjunct, headed, designed } = g.meta || {}; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from] && !g.meta?.layers?.some?.(l => l?.fx?.from?.[from])) return g;
-    const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
-    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(g.meta.layers?.some?.(l => l?.fx?.from?.[from]) && { layers: g.meta.layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) }), ...(g.meta.penMade && { penMade: named(g.meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) } };
+    if (!g.meta) return g; let meta = renamed(g.meta);
+    // the kept versions of a letter have its drawings in every master
+    const versions = meta.versions?.map((v) => { const now = v.meta && renamed(v.meta); return now === v.meta ? v : { ...v, meta: now }; }); if (versions?.some((v, i) => v !== meta.versions[i])) meta = { ...meta, versions };
+    return meta === g.meta ? g : { ...g, meta };
   }) };
 };
 
@@ -63,9 +76,10 @@ export const moveMaster = (p, name, tag, value) => {
 };
 
 /** Glyphs that stay as the main master has them everywhere in the variable font: their points or parts differ, or no other master has them. */
-export const stayingGlyphs = (p) => {
+export const stayingGlyphs = (made) => {
+  const p = forFont(made); // (what a layer cuts out can have other points in another master)
   const info = mastersOf(p); if (!info.masters.length) return [];
-  const stay = new Set(checkMasters(masterProjects(p)).problems.map(x => x.gid));
+  const stay = new Set(checkMasters(fittingProjects(p)).problems.map(x => x.gid));
   p.glyphs.forEach((g, gid) => {
     if (g.removed) return;
     if (g.contours?.length && !g.components?.length && !info.masters.some(m => g.meta?.masters?.[m.name])) stay.add(gid);
@@ -81,6 +95,13 @@ const alone = (p) => {
   return [...names].reduce(removeMaster, bare);
 };
 
+/** What a made master is made from: the main one's letters as drawn. The designs and headline styles that are on go on the new master as on the main one, once it is there. */
+export const plainFont = (p) => drawnBefore(drawnOf(alone(p)));
+/** A new master (`o` as addMaster takes it) of weight `weight`, the main one's strokes written with a thicker or thinner pen. `from`: the weight of the main one. */
+export const addPenMaster = (p, o, weight, from) => {
+  const pen = penFor(plainFont(p), weight, from); return masterWithDesigns(p, (q) => { const res = addMaster(q, o); return { ...res, project: penMaster(res.project, o.name.trim(), pen) }; });
+};
+
 /** One of the other masters as a static font of its own, named `style` in the family. */
 export const masterFont = (p, name, style = name, weight = null) => {
   const info = mastersOf(p); const m = info.masters.find(x => x.name === name); if (!m) return p;
@@ -89,7 +110,7 @@ export const masterFont = (p, name, style = name, weight = null) => {
   const at = Object.fromEntries(info.axes.map(a => [a.tag, m.location[a.tag] ?? a.default]));
   // what was made from other glyphs goes on following them, from where it stands in this master
   const glyphs = layersAlone(p, conjunctsAlone(p, own.glyphs, name));
-  let q = alone({ ...own, raw, glyphs: glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
+  let q = alone({ ...own, leans: undefined, raw, glyphs: glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
   q = nameInstance(q, familyName(p), style, { ...(at.wdth !== undefined && { wdth: at.wdth }), wght: weight ?? at.wght ?? p.os2.usWeightClass ?? 400 });
   return settleBuilt(at.slnt ? setPost(q, { italicAngle: at.slnt }) : q);
 };
@@ -118,51 +139,6 @@ export const styleMasters = (p, now) => {
 };
 /** The master somebody drew for a style: the one that sits there, else the one of that name. */
 export const masterForStyle = (list, s) => list.find(m => m.weight === s.weight && m.italic === s.italic) || list.find(m => plain(m.name) === plain(s.name) && !list.some(x => x !== m && x.weight === s.weight && x.italic === s.italic)) || null;
-
-/** Where on a segment a point stands: { t, d }, d = how far off it is. */
-const nearestOn = (seg, q) => {
-  const off = (t) => { const w = ptAt(seg, t); return Math.hypot(w.x - q.x, w.y - q.y); };
-  let t = 0; let d = Infinity; let step = 1 / 24;
-  for (let k = 0; k <= 24; k++) { const e = off(k * step); if (e < d) { d = e; t = k * step; } }
-  for (; step > 1e-4; step /= 2) for (const u of [t - step, t + step]) if (u > 0 && u < 1) { const e = off(u); if (e < d) { d = e; t = u; } }
-  return { t, d };
-};
-const near = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
-const kind = (q) => (q.on ? 'o' : q.cubic ? 'c' : 'q');
-/**
- * A change that only gave an outline points on its curves, or took needless ones away, made in another
- * master too: the same points on the same part of the same curve. Null when the change did more than that.
- */
-export const samePoints = (before, after, other) => {
-  if (before.length !== after.length || !sameShape(before, other)) return null;
-  const out = [];
-  for (const [ci, now] of after.entries()) {
-    if (sameShape([before[ci]], [now]) && now.every((q, i) => near(q, before[ci][i]))) { out.push(other[ci]); continue; }
-    const was = toSegments(before[ci]); const there = toSegments(other[ci]);
-    if (!was.length || was.length !== there.length) return null;
-    const cuts = was.map(() => []);
-    for (const q of now) {
-      if (!q.on || was.some(s => near(s.P[0], q))) continue;
-      let best = null; was.forEach((s, i) => { const e = nearestOn(s, q); if (!best || e.d < best.d) best = { i, ...e }; });
-      if (best.d > 1) return null;
-      cuts[best.i].push(best.t);
-    }
-    const cut = (segs) => fromSegments(segs.flatMap((s, i) => (cuts[i].length ? splitAny(s, cuts[i]) : [s])));
-    const full = cut(was); const twin = cut(there); if (full.length !== twin.length) return null;
-    // the points that are left, in their order round the contour
-    const n = full.length; const fits = (q, i) => kind(q) === kind(full[i]) && near(q, full[i]);
-    let got = null;
-    for (let from = 0; from < n && !got; from++) {
-      if (!fits(now[0], from)) continue;
-      const take = []; let k = 0;
-      for (const q of now) { while (k < n && !fits(q, (from + k) % n)) k++; if (k === n) break; take.push((from + k) % n); k++; }
-      if (take.length === now.length) got = take;
-    }
-    if (!got) return null;
-    out.push(got.map((i, k) => ({ ...now[k], x: Math.round(twin[i].x), y: Math.round(twin[i].y) })));
-  }
-  return out;
-};
 
 /**
  * A list of actions, on glyphs that have other masters too. Points that only came or went on the curves come and go
@@ -214,4 +190,10 @@ const runDrawn = (p, steps, gids, whole) => {
     res.changed.forEach((i) => { if (p.glyphs[i] && fitted(i, name) && outlined(i) && !fits(q, i, name)) lost.add(i); });
   });
   return { ...res, project: q, failed: [...failed], lost: [...lost], also: names, not: [] };
+};
+
+/** The drawings of a word set side by side: { items: { x, d }[], width }. `letters`: { contours, advance } in the order they are read, a space without contours; `rtl`: that order runs to the left. */
+export const wordLine = (letters, rtl) => {
+  let x = 0; const width = letters.reduce((s, m) => s + m.advance, 0);
+  return { width, items: letters.flatMap((m) => { const at = rtl ? width - x - m.advance : x; x += m.advance; return m.contours ? [{ x: at, d: contoursToPath(m.contours, 1) }] : []; }) };
 };

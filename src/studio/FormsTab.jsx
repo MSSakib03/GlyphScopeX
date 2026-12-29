@@ -103,7 +103,7 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
           <p>{t('Drag the blue marks to where they should sit.')} <span className="for-keys">{t('Arrow keys move them by 1, Shift by 10.')}</span></p>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} className="accent-brand-600" />{t('Move them on every letter of this shape')}</label>
           {(built.dx || built.dy) && <button type="button" onClick={() => move(0, 0)} className="flex items-center gap-1 text-brand-700 dark:text-brand-300 hover:underline"><RotateCcw size={12} /> {t('Put them back')}</button>}
-        </> : <p>{built ? t('This form is the shape itself, without marks.') : t('This glyph is drawn by hand. It does not follow the shape.')}</p>}
+        </> : <p>{built ? t('This form is the shape itself, without marks.') : parts.length ? t('This glyph is put together from other glyphs, but not here: it follows those, and its marks stay where they are.') : t('This glyph is drawn by hand. It does not follow the shape.')}</p>}
         {!built && g.unicodes.length > 0 && <Button size="sm" onClick={() => onRemake(g.unicodes[0], g.name)}>{t('Make it from the shape instead')}</Button>}
         <Button size="sm" variant="ghost" onClick={() => onOpen(built ? parts[0].glyph : gid)}><PenTool size={13} /> {built ? t('Edit the shape') : t('Edit')}</Button>
       </div>
@@ -123,7 +123,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
   const arab = script === 'Arab'; const style = markStyle(project); const dot = at.name.get(MARKS.dot.name); const dotDrawing = dot !== undefined ? resolveContours(project, dot) : []; const dotBox = exactBounds(dotDrawing); const shape = dotBox ? dotKind(dotDrawing) : 'diamond'; const dotSize = dotBox ? Math.round(dotBox.yMax - dotBox.yMin) : Math.round(project.upm * 0.1);
   const picked = pick !== null && project.glyphs[pick] && !project.glyphs[pick].removed ? pick : null; const extra = useMemo(() => (arab && more ? moreLetters(project) : []), [arab, more, project]);
   const letterGid = picked === null ? undefined : letterOf(project, picked, at); const pickedRow = rows.find(f => f.letters.some(l => l.gid !== undefined && l.gid === letterGid))?.base; // beside its own shape
-  const make = (cps, redo = false) => runTool(apply, p => buildLetters(p, cps, { redo }), 'Built letters from shared shapes', (r) => { if (r.waits.length) toast(`${r.built ? `${plural(r.built, 'glyph')} made. ` : ''}Draw first: ${r.waits.join(' ')}`, { id: 'forms', duration: 6000 }); else toast.success(`${plural(r.built, 'glyph')} made${r.kept.length ? `; ${r.kept.length} drawn by hand left alone` : ''}`, { id: 'forms' }); });
+  const make = (cps, redo = false) => runTool(apply, p => buildLetters(p, cps, { redo }), 'Built letters from shared shapes', (r) => { if (r.waits.length) toast(`${r.built ? `${plural(r.built, 'glyph')} made. ` : ''}Draw first: ${r.waits.join(' ')}`, { id: 'forms', duration: 6000 }); else toast.success(`${plural(r.built, 'glyph')} made${r.kept.length ? `; ${r.kept.length} drawn by hand or put together otherwise left alone` : ''}`, { id: 'forms' }); });
   const openChar = (cp) => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else runTool(apply, addChar(cp, Math.round(project.upm * 0.8)), `Added ${ch(cp)}`, r => onOpen(r.gid)); };
   const openMark = (k) => runTool(apply, p => ensureMark(p, k), `Added the ${MARKS[k].label.toLowerCase()}`, r => onOpen(r.gid));
   const used = arab ? Object.keys(MARKS).filter(k => rows.some(f => f.letters.some(l => l.how.mark === k || l.how.narrow?.mark === k || l.how.also?.mark === k))) : [];
@@ -411,7 +411,7 @@ const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, 
   return (
     <div className="touch-40 h-full flex min-h-0">
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
-        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}<KashidaLink script={script} page={page} onOpen={onKashida} /></div></KeptScroll>
+        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} fresh={compiled.of === project} onOpen={onOpenGlyph} />}<KashidaLink script={script} page={page} onOpen={onKashida} /></div></KeptScroll>
     </div>
   );
 };

@@ -118,7 +118,8 @@ const GlyphInspector = ({
     }
   };
 
-  const svgDataUri = () => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(exported.svg)))}`;
+  // (a picture by its address has no CSS colour to follow: the chosen colours are written out, as in the preview)
+  const svgDataUri = () => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(exported.rasterSvg)))}`;
 
   const componentName = () => {
     const base = hasUnicode(g) ? `Glyph${toHex(g.unicode)}` : `Glyph${(g.name || g.index).toString().replace(/[^A-Za-z0-9]/g, '')}`;

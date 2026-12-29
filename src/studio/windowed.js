@@ -12,6 +12,9 @@ export const windowOf = (count, rowHeight, top, height, over = 6) => {
   return { from, to, before: from * rowHeight, after: (count - to) * rowHeight };
 };
 
+/** How many places an arrow key goes in a table of `cols` columns; 0 for other keys, and with Alt, Ctrl or ⌘ (Alt and an arrow go back and forward in the Studio). */
+export const arrowStep = (e, cols = 1) => (e.altKey || e.ctrlKey || e.metaKey ? 0 : { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key] || 0);
+
 /** Where a list must be scrolled to so that a row is in view (`head`: a heading that stays on top of the rows). */
 export const scrollFor = (index, rowHeight, top, height, head = 0) => {
   const y0 = index * rowHeight; const y1 = y0 + rowHeight + head;

@@ -2,7 +2,7 @@
 // row of squares says which form and page it is, and every cell is cut out as a small grey picture, ready to be traced where it
 // stands. No picture leaves the device and nothing but this file is needed.
 
-import { CODE, CORNERS, GRID, MARK, PAGE, PER_PAGE, cellAt, readCode } from './sheetForm';
+import { CODE, CORNERS, MARK, cellAt, readCode } from './sheetForm';
 
 /** Grey, 0 black to 255 white, of { data, width, height } with four bytes a pixel. */
 export const greyOf = ({ data, width, height }) => { const g = new Uint8Array(width * height); for (let i = 0; i < g.length; i++) g[i] = (data[i * 4] * 77 + data[i * 4 + 1] * 151 + data[i * 4 + 2] * 28) >> 8; return g; };
@@ -65,4 +65,3 @@ export const cellPicture = ({ grey, width: w, height: h }, at, i, px = 14) => {
 };
 /** Where the picture of a cell stands in the glyph, in font units, as the tracer wants it: { x, y, width, height } (y: its bottom). */
 export const cellPlace = (pic, frame) => { const u = 1 / (frame.k * pic.px); const w = pic.width * u; const h = pic.height * u; return { x: (pic.edge - frame.left) / frame.k, y: (frame.base - pic.edge) / frame.k - h, width: w, height: h }; };
-export const FORM_SIZE = { PAGE, GRID, PER_PAGE };

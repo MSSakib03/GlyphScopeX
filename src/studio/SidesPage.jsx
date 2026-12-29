@@ -28,7 +28,7 @@ const SideDrawing = ({ project, gid, frame, className }) => {
     <svg viewBox={`${x0} ${-frame.top} ${x1 - x0} ${h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {b && <><rect x={Math.min(0, b.xMin)} y={-frame.top} width={Math.abs(b.xMin)} height={h} className="fill-brand-500/15" /><rect x={Math.min(b.xMax, g.advance)} y={-frame.top} width={Math.abs(g.advance - b.xMax)} height={h} className="fill-brand-500/15" /></>}
       <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill="currentColor" />
-      {[0, g.advance].map(x => <line key={x} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} strokeWidth={w * 2} className="stroke-brand-600" />)}
+      {[0, g.advance].map((x, i) => <line key={i} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} strokeWidth={w * 2} className="stroke-brand-600" />)}
       <line x1={x0} x2={x1} y1={0} y2={0} strokeWidth={w} className="stroke-gray-400/60" />
     </svg>
   );
@@ -107,7 +107,7 @@ const SidesPage = ({ project, apply, onOpenGlyph = null }) => {
                 <div className="flex flex-wrap gap-1.5"><button type="button" onClick={() => answer(true)} className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700')}>{from} and all like it</button><button type="button" onClick={() => answer(false)} className={cn(btn, 'border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:bg-white dark:hover:bg-gray-800')}>Only {me}, no longer linked</button><button type="button" onClick={() => setAsked(null)} className={cn(btn, 'text-gray-600 dark:text-gray-300 hover:underline')}>Leave it</button></div>
               </div>
             ); })()}
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">{follow.get(gid) ? <><Link2 size={11} className="inline mr-1" />{plural(follow.get(gid), 'glyph')} follow {refOf(g)}: change its sides and theirs change with them. </> : null}A linked side keeps the value of its letter. Give it another value and you are asked whether all of them change or only this one.{now.links.w && ` The width is linked too (${now.links.w}).`}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">{follow.get(gid) ? <><Link2 size={11} className="inline mr-1" />{follow.get(gid) === 1 ? `1 glyph follows ${refOf(g)}: change its sides and those of the other change with them. ` : `${plural(follow.get(gid), 'glyph')} follow ${refOf(g)}: change its sides and theirs change with them. `}</> : null}A linked side keeps the value of its letter. Give it another value and you are asked whether all of them change or only this one.{now.links.w && ` The width is linked too (${now.links.w}).`}</p>
           </div>
         </div>
       )}

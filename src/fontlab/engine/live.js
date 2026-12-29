@@ -21,12 +21,13 @@ import { pathOpsReady, removeOverlaps } from './pathops';
 import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
-import { ENDS, putEnds } from './stemEnds';
+import { putEnds } from './stemEnds';
 import { chorded, squared } from './capEnds';
 import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
 import { modelled } from './modelLine';
 import { REST } from './inkPool';
+import { runsAfter } from './layerRuns';
 
 const r = Math.round;
 let seq = 0;
@@ -56,7 +57,6 @@ export const livePieces = (g) => {
   });
   return out;
 };
-export const hasLive = (p) => p.glyphs.some(g => !g.removed && g.meta?.live?.length);
 
 const shift = (c, dx, dy) => (dx || dy ? c.map(p => ({ ...p, x: p.x + dx, y: p.y + dy })) : c);
 const shiftLine = (l, dx, dy) => (dx || dy ? l.map(([x, y, ...more]) => [x + dx, y + dy, ...more]) : l);
@@ -72,19 +72,19 @@ export const pieceNow = ({ item, dx, dy }) => {
 // --- strokes -----------------------------------------------------------------------------------------
 
 const one = (v) => Math.round(v * 10) / 10;
-/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner]. `corner` (1) only where the hand planted one (pauseCorners.js); 2 on the first place: the line is steadied by its course (modelLine.js). */
-export const packLine = (pts, tol = 0.6) => {
+/** A hand's line with only the places that matter, small enough to keep: [x, y, pressure, ms, turn, corner, pace]. `corner` (1) only where the hand planted one (pauseCorners.js); 2 on the first place: the line is steadied by its course (modelLine.js). `pace` only on the first place of a piece of a longer line: the hand's usual pace along all of it (nibMoves.js `usualPace`). `every`: of a line with times each so many-th place is kept (1: all of them, for one that was packed before). */
+export const packLine = (pts, tol = 0.6, every = Math.max(1, Math.min(6, pts.length >> 3))) => {
   // pressure counts as a third direction, so a place where it changes is kept
   const keep = new Set(simplifyLine(pts.map((p, i) => ({ ...p, i })), tol).map(p => p.i));
   if (pts.some(p => p.p != null)) { let last = pts[0].p; pts.forEach((p, i) => { if (Math.abs((p.p ?? 0) - (last ?? 0)) > 0.04) { keep.add(i); last = p.p; } }); }
-  if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % 6 === 0) keep.add(i); });
+  if (pts.some(p => p.t)) pts.forEach((_, i) => { if (i % every === 0) keep.add(i); });
   pts.forEach((p, i) => { if (p.corner === true) keep.add(i); });
   pts.forEach((p, i) => { if (i && (p.t || 0) - (pts[i - 1].t || 0) > REST) { keep.add(i - 1); keep.add(i); } }); // (a rest of the hand: ink may pool there)
   const t0 = pts[0].t || 0; const timed = pts.some(p => p.t);
   // only what is unknown is left off the end: a pressure or turn of 0 is said
-  return pts.filter((_, i) => keep.has(i)).map(p => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : p.way === 2 ? 2 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
+  return pts.filter((_, i) => keep.has(i)).map((p, i) => { const a = [one(p.x), one(p.y), p.p == null ? null : Math.round(p.p * 100) / 100, timed ? r((p.t || t0) - t0) : null, p.turn == null ? null : r(p.turn), p.corner === true ? 1 : p.way === 2 ? 2 : null, !i && p.pace > 0 ? Math.round(p.pace * 1000) / 1000 : null]; while (a.length > 2 && a[a.length - 1] === null) a.pop(); return a; });
 };
-export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner === 2 ? { way: 2 } : corner ? { corner: true } : {}) }));
+export const openLine = (l) => l.map(([x, y, p = null, t = 0, turn = null, corner = null, pace = null]) => ({ x, y, t: t || 0, ...(p !== null ? { p } : {}), ...(turn !== null ? { turn } : {}), ...(corner === 2 ? { way: 2 } : corner ? { corner: true } : {}), ...(pace ? { pace } : {}) }));
 
 /** A stroke to be painted and kept. PathKit must have loaded for `drawPiece`. `exact`: a line made by a ruler or a true shape, kept to a tenth of a unit. */
 export const strokePiece = ({ line, raw, size, brush, steadyBy = 0, tolerance = 1.5, exact = false }) => {
@@ -104,7 +104,7 @@ export const strokeKnots = (item) => {
   const all = new Set([...found.map(p => p.i).filter(i => !(item.curled || []).some(([a, z]) => (i > a && i < z) || (i !== 0 && i !== pts.length - 1 && [a, z].some(q => q !== i && pts[q] && Math.hypot(pts[q].x - pts[i].x, pts[q].y - pts[i].y) < span * 0.12)))), ...(item.bends || [])]);
   return pts.filter(p => all.has(p.i));
 };
-/** Bend a stroke's line: the knot goes along, its neighbours stay, what lies between follows softly. */
+/** Bend a stroke's line: the knot goes along, its neighbours stay, what lies between follows softly. (What the pen said, `raw` of a straight stroke, is read by shares of the way and stays.) */
 export const bendStroke = (item, knots, k, dx, dy) => {
   const l = item.line; const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]));
   // in a ring the start is also the end, and the last knot's neighbour
@@ -113,17 +113,17 @@ export const bendStroke = (item, knots, k, dx, dy) => {
   const back = ring && k === 0 && knots.length > 1 ? knots[knots.length - 1].i : -1; // from here on the line runs back to the start
   // a straight stroke gets places in between, or it could not bend
   const weight = (i) => { if (i === at) return 1; if (back >= 0 && i > back) { const t = (s[i] - s[back]) / (s[end] - s[back] || 1); return t * t * (3 - 2 * t); } const [from, to] = i < at ? [lo, at] : [hi, at]; if (from === to || (i < at ? i <= from : i >= from)) return 0; const t = (s[i] - s[from]) / (s[to] - s[from] || 1); return t * t * (3 - 2 * t); };
-  return { ...item, raw: undefined, line: l.map(([x, y, ...more], i) => { const w = weight(i); return [one(x + dx * w), one(y + dy * w), ...more]; }) };
+  return { ...item, line: l.map(([x, y, ...more], i) => { const w = weight(i); return [one(x + dx * w), one(y + dy * w), ...more]; }) };
 };
 /** A line with a new place in its longest straight stretch near (x, y), so it can be bent there. */
 export const addKnot = (item, x, y) => {
   const l = item.line; let best = null;
   for (let i = 0; i < l.length - 1; i++) { const [ax, ay] = l[i]; const [bx, by] = l[i + 1]; const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1; const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); const d = Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y); if (!best || d < best.d) best = { i, t, d }; }
   if (!best) return item;
-  const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - a[k]) * best.t));
+  const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - (k === 4 ? Math.round((b[k] - a[k]) / 180) * 180 : 0) - a[k]) * best.t)); // (a nib is the same after half a turn: from 175° to 5° it is ten degrees)
   // on the line itself, wherever in the stroke's width the pointer was: the stroke looks as before
   const n = best.i + 1;
-  return { ...item, raw: undefined, ...(item.curled ? { curled: item.curled.map(q => q.map(i => (i >= n ? i + 1 : i))) } : {}), bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };
+  return { ...item, ...(item.curled ? { curled: item.curled.map(q => q.map(i => (i >= n ? i + 1 : i))) } : {}), bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };
 };
 
 // --- parts that stretch ------------------------------------------------------------------------------
@@ -227,9 +227,11 @@ export const changePieces = (p, gids, fn) => {
       any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
     });
     if (!any) return;
+    // (each stroke stays in its layer, also where its outline has more shapes now, or fewer)
+    const layers = put.size ? runsAfter(g, contours.map((_, i) => put.get(i)?.length ?? (gone.has(i) ? 0 : 1))) : g.meta.layers;
     if (put.size) contours = contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c]));
     if (put.size) q = setOutline(q, gid, { contours });
-    q = setMeta(q, [gid], { live: items });
+    q = setMeta(q, [gid], { live: items, ...(layers !== g.meta.layers && { layers }) });
   });
   return q;
 };
@@ -308,9 +310,6 @@ export const setEnds = (p, gid, spots, { end, size = 100, flip = false, corner =
   });
   return any ? setMeta(setOutline(p, gid, { contours }), [gid], { live: items }) : p;
 };
-export const endsById = (id) => ENDS.find(e => e.id === id) || null;
-/** Glyphs that have live pieces of a kind. */
-export const glyphsWithPieces = (p, kind) => p.glyphs.flatMap((g, i) => (!g.removed && g.meta?.live?.some(it => it.kind === kind) ? [i] : []));
 
 /** When a glyph others are made from changes, they follow. Goes after every change to the project. */
 export const followLive = (prev, next) => {
@@ -326,7 +325,7 @@ export const followLive = (prev, next) => {
   const byHand = new Set(changed); let q = next;
   order.filter(i => !byHand.has(next.glyphs[i].name)).forEach((i) => {
     const before = q.glyphs[i];
-    q = changePieces(q, [i], it => (madeFrom(it).some(n => changed.has(n)) && (it.kind !== 'stroke' || pathOpsReady()) ? { ...it } : it));
+    q = changePieces(q, [i], it => (madeFrom(it).some(n => changed.has(n)) && ((it.kind !== 'stroke' && it.kind !== 'join') || pathOpsReady()) ? { ...it } : it));
     if (q.glyphs[i].contours !== before.contours) changed.add(before.name);
   });
   return q;

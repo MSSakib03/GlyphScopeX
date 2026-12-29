@@ -5,6 +5,7 @@
 import { openLine, strokeKnots } from '../fontlab/engine/live';
 import { brushStops, isNewBrush, readBrush } from '../fontlab/engine/brushes';
 import { nibSizeFor, nibStops } from '../fontlab/engine/strokeOutline';
+import { profileNibs } from '../fontlab/engine/strokeEnds';
 import { addOverride, cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -84,6 +85,8 @@ export const evenWidth = (item) => {
   const plain = { ...item }; delete plain.nibs;
   return rest.length ? { ...plain, nibs: rest } : plain;
 };
+/** The places of a stroke with its widths as a graph has them ([[at, share of the size], …]); the nibs and angles set at its dots stay. */
+export const graphNibs = (item, profile) => cleanNibs([...(evenWidth(item).nibs || []), ...profileNibs(profile, item.size)]);
 /** A stroke with another size, brush or both: widths set by hand grow and shrink with the size. */
 export const restyled = (item, patch) => {
   const next = { ...item, ...patch };

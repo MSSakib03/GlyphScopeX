@@ -13,9 +13,14 @@
 
 import { replaceGlyphs, decompose } from './edits';
 import { resolveContours, inkBounds, hasInk } from './project';
-import { NUKTA, SPACING, drawnMark, letterOf, placeOf, spotFor, staysAbove } from './accentSpots';
+import { DAGESH, LEFT_SIGNS, NUKTA, SPACING, drawnMark, letterOf, placeOf, spotFor, staysAbove } from './accentSpots';
 import { layoutBuilt } from './families';
+import { exactBounds } from './outline';
+import { leanOf } from './anchors';
 import { scriptOf } from './scripts';
+import { masterAsProject, masterGlyph, masterProjects, mastersOf } from './masters';
+import { designsOn, drawnBefore, partsPlaced, underDesigns, withDesigns } from './designs';
+import { drawnOf } from './headStyle';
 
 /** Names of combining marks, for glyphs without a character. */
 const MARK_NAMES = { 0x300: 'grave', 0x301: 'acute', 0x302: 'circumflex', 0x303: 'tilde', 0x304: 'macron', 0x306: 'breve', 0x307: 'dotaccent', 0x308: 'dieresis', 0x30A: 'ring', 0x30B: 'hungarumlaut', 0x30C: 'caron', 0x327: 'cedilla', 0x328: 'ogonek', 0x326: 'commaaccent', 0x323: 'dotbelow', 0x312: 'commaturnedabove', 0x31B: 'horn' };
@@ -36,12 +41,13 @@ export const parseRecipe = (text) => {
   const w = /(?<!\+)\^\s*(-?\d+)\s*$/.exec(s);
   if (w) { width = Number(w[1]); s = s.slice(0, w.index).trim(); }
   const parts = [];
-  const re = /(\+[\^_]|[+&])?\s*([^\s+&]+)/g;
-  let m; let first = true;
-  while ((m = re.exec(s))) {
-    const join = m[1] || (first ? '&' : null);
-    if (!join) return { error: 'Join parts with + (mark on the base) or & (side by side).' };
-    let ref = m[2]; let dx = 0; let dy = 0;
+  // (+ and & by themselves, where a part is due, are the characters: ± from + and −)
+  const joinAt = /(\+[\^_]|[+&])?\s*/y; const partAt = /[+&](?:\*(?:xy|x|y))?(?:@-?\d+,-?\d+)?(?=\s|$)|[^\s+&]+/y;
+  let at0 = 0; let first = true;
+  while (at0 < s.length) {
+    let join = '&'; if (!first) { joinAt.lastIndex = at0; const j = joinAt.exec(s); [, join] = j; at0 += j[0].length; if (!join) return { error: 'Join parts with + (mark on the base) or & (side by side).' }; }
+    partAt.lastIndex = at0; const m = partAt.exec(s); if (!m) return { error: 'A part has no name.' }; at0 = partAt.lastIndex; while (/\s/.test(s[at0] || '')) at0++;
+    let [ref] = m; let dx = 0; let dy = 0;
     const at = /@(-?\d+),(-?\d+)$/.exec(ref);
     if (at) { dx = Number(at[1]); dy = Number(at[2]); ref = ref.slice(0, at.index); }
     const turned = /^(.+)\*(xy|x|y)$/.exec(ref); if (turned) [, ref] = turned;
@@ -85,8 +91,8 @@ const anchorOffset = (p, baseGid, markGid, kinds = ['base', 'mark']) => {
 
 /** A part mirrored within its own width (x) and its own ink (y), as the numbers of a component. */
 const mirrorOf = (p, gid, flip) => { if (!flip) return null; const b = inkBounds(p, gid); const x = flip.includes('x'); const y = flip.includes('y'); return { a: x ? -1 : 1, d: y ? -1 : 1, mx: x ? p.glyphs[gid].advance : 0, my: y && b ? Math.round(b.yMin + b.yMax) : 0 }; };
-/** The ink of a component where it stands. */
-const inkOf = (p, c) => { const b = inkBounds(p, c.glyph); if (!b) return null; const xs = [b.xMin, b.xMax].map(v => v * (c.a ?? 1) + c.dx); const ys = [b.yMin, b.yMax].map(v => v * (c.d ?? 1) + c.dy); return { xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys) }; };
+/** The ink of a component where it stands; in a font that leans (`tan`), with all of it stood upright. */
+const inkOf = (p, c, tan) => { if (tan) return exactBounds(resolveContours(p, c.glyph).map(l => l.map((q) => { const y = q.y * (c.d ?? 1) + c.dy; return { ...q, x: q.x * (c.a ?? 1) + c.dx - tan * y, y }; }))); const b = inkBounds(p, c.glyph); if (!b) return null; const xs = [b.xMin, b.xMax].map(v => v * (c.a ?? 1) + c.dx); const ys = [b.yMin, b.yMax].map(v => v * (c.d ?? 1) + c.dy); return { xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys) }; };
 
 /**
  * Lay out a recipe: the components with their offsets and the width.
@@ -95,71 +101,87 @@ const inkOf = (p, c) => { const b = inkBounds(p, c.glyph); if (!b) return null; 
 export const layoutRecipe = (p, recipe, { names, codes } = mapsOf(p)) => {
   const r = typeof recipe === 'string' ? parseRecipe(recipe) : recipe;
   if (r.error) return r;
-  const missing = [];
+  const missing = []; const tan = leanOf(p);
   const comps = []; const placed = [];
-  let x = 0; let base = null; let seat = null; let baseX = 0; let on = []; // seat: the base's component; on: those of the marks it has so far
+  let x = 0; let base = null; let seat = null; let baseX = 0; let off = [0, 0]; let turned = false; let on = []; // seat: the base's component; off: how far it was moved by hand, which its marks go along with; on: those of the marks it has so far
   const mark = (gid, dx, dy, how) => { const c = { glyph: gid, dx, dy }; comps.push(c); on.push(c); placed.push(how); };
   r.parts.forEach((part) => {
     const gid = resolveRef(p, part.ref, names, codes);
     if (gid === null) { missing.push(part.ref); return; }
     const g = p.glyphs[gid]; const turn = mirrorOf(p, gid, part.flip);
     if (base !== null && (part.join === '+^' || part.join === '+_')) { // over or under the ink of what is there, in its middle
-      const there = [seat, ...on].map(c => inkOf(p, c)).filter(Boolean); const c = { glyph: gid, dx: turn?.mx || 0, dy: turn?.my || 0, ...(turn && { a: turn.a, d: turn.d }) }; const own = inkOf(p, c); const gap = Math.round(p.upm * 0.04);
-      if (own && there.length) { const l = Math.min(...there.map(b => b.xMin)); const h = Math.max(...there.map(b => b.xMax)); c.dx += Math.round((l + h) / 2 - (own.xMin + own.xMax) / 2); c.dy += Math.round(part.join === '+^' ? Math.max(...there.map(b => b.yMax)) + gap - own.yMin : Math.min(...there.map(b => b.yMin)) - gap - own.yMax); }
+      const there = [seat, ...on].map(c => inkOf(p, c, tan)).filter(Boolean); const c = { glyph: gid, dx: turn?.mx || 0, dy: turn?.my || 0, ...(turn && { a: turn.a, d: turn.d }) }; const own = inkOf(p, c, tan); const gap = Math.round(p.upm * 0.04);
+      if (own && there.length) { const l = Math.min(...there.map(b => b.xMin)); const h = Math.max(...there.map(b => b.xMax)); const up = Math.round(part.join === '+^' ? Math.max(...there.map(b => b.yMax)) + gap - own.yMin : Math.min(...there.map(b => b.yMin)) - gap - own.yMax); c.dx += Math.round((l + h) / 2 - (own.xMin + own.xMax) / 2 + tan * up); c.dy += up; }
       c.dx += part.dx; c.dy += part.dy; comps.push(c); on.push(c); placed.push('centred'); return;
     }
     if (part.join === '&' || base === null) {
       seat = { glyph: gid, dx: Math.round(x + part.dx + (turn?.mx || 0)), dy: part.dy + (turn?.my || 0), ...(turn && { a: turn.a, d: turn.d }) }; comps.push(seat);
       placed.push('side');
-      base = gid; baseX = x; on = [];
+      base = gid; baseX = x; off = [part.dx, part.dy]; turned = !!turn; on = [];
       x += g.advance;
       return;
     }
     const moved = part.dx || part.dy; // placed by hand, counted from where it stands on the base
     // a second mark: on the anchor of the mark before it
     if (!moved) for (const m of on.slice().reverse()) { const to = anchorOffset(p, m.glyph, gid, ['mark']); if (to) { mark(gid, Math.round(m.dx + to[0]), Math.round(m.dy + to[1]), 'anchor'); return; } }
-    const at = anchorOffset(p, base, gid);
+    const at = turned ? null : anchorOffset(p, base, gid); // (the points of a letter are not where a mirrored one has its top)
     if (at) {
-      const mx = Math.round(baseX + at[0] + part.dx); let my = Math.round(at[1] + part.dy); const mb = inkBounds(p, gid); const bb = inkBounds(p, base);
+      let mx = Math.round(baseX + off[0] + at[0] + part.dx); let my = Math.round(off[1] + at[1] + part.dy); const at0 = my; const mb = inkBounds(p, gid); const bb = inkBounds(p, base);
       // two marks on one anchor: the second goes clear of the first
-      if (!moved && mb && bb) { const up = my + (mb.yMin + mb.yMax) / 2 > (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04); on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
+      if (!moved && mb && bb) { const up = my + (mb.yMin + mb.yMax) / 2 > off[1] + (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04); on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
         if (mx + mb.xMax <= m.dx + b.xMin || mx + mb.xMin >= m.dx + b.xMax || my + mb.yMax <= m.dy + b.yMin || my + mb.yMin >= m.dy + b.yMax) return;
         my = Math.round(up ? m.dy + b.yMax + gap - mb.yMin : m.dy + b.yMin - gap - mb.yMax);
-      }); }
+      }); mx += Math.round(tan * (my - at0)); }
       mark(gid, mx, my, 'anchor'); return;
     }
     // else by the ink, clear of the marks there are
-    const where = placeOn(p, base, gid); const name = (i) => p.glyphs[i].name; const plain = resolveContours(p, base); const m = resolveContours(p, gid);
-    const inBowl = (p.glyphs[base].unicodes.some(cp => scriptOf(cp) === 'Arab') || p.glyphs[gid].unicodes.some(cp => NUKTA.has(cp))) && !on.length ? layoutBuilt(p, { base: name(base), mark: name(gid), n: 1, at: where })?.components[1] : null;
-    const whole = moved || !on.length ? plain : [...plain, ...on.flatMap(o => resolveContours(p, o.glyph).map(c => c.map(q => ({ ...q, x: q.x + o.dx - baseX, y: q.y + o.dy }))))];
-    const letter = on.length && !moved ? letterOf(p, base, plain, codes) : letterOf(p, base, whole, codes); const { advance } = p.glyphs[base];
-    const s = inBowl ? { ...inBowl, by: 0, advance } : spotFor(p, { whole, letter, advance, mark: m, at: where }) || { dx: 0, dy: 0, by: 0, advance };
+    const where = placeOn(p, base, gid); const name = (i) => p.glyphs[i].name; const plain = turned ? resolveContours(p, base).map(c => c.map(q => ({ ...q, x: q.x * seat.a + seat.dx - baseX - off[0], y: q.y * seat.d + seat.dy - off[1] }))) : resolveContours(p, base); const m = resolveContours(p, gid);
+    const inBowl = (p.glyphs[base].unicodes.some(cp => scriptOf(cp) === 'Arab') || p.glyphs[gid].unicodes.some(cp => NUKTA.has(cp) || cp === DAGESH)) && !on.length && !turned ? layoutBuilt(p, { base: name(base), mark: name(gid), n: 1, at: where })?.components[1] : null;
+    const whole = moved || !on.length ? plain : [...plain, ...on.flatMap(o => resolveContours(p, o.glyph).map(c => c.map(q => ({ ...q, x: q.x + o.dx - baseX - off[0], y: q.y + o.dy - off[1] }))))];
+    const letter = turned ? plain : on.length && !moved ? letterOf(p, base, plain, codes) : letterOf(p, base, whole, codes); const { advance } = p.glyphs[base];
+    const front = where === 'side' && p.glyphs[gid].unicodes.some(cp => LEFT_SIGNS.has(cp)) ? p.glyphs[gid].advance : 0; // (কি: the letter makes room for the sign before it)
+    const s = front ? { dx: 0, dy: 0, by: front, advance } : inBowl ? { ...inBowl, by: 0, advance } : spotFor(p, { whole, letter, advance, mark: m, at: where }) || { dx: 0, dy: 0, by: 0, advance };
     if (s.by) { comps.forEach((c) => { if (c === seat || on.includes(c)) c.dx += s.by; }); baseX += s.by; }
     x = Math.max(x + s.by, baseX - s.by + s.advance + (where === 'side' ? p.glyphs[gid].advance : 0));
-    mark(gid, Math.round(baseX - s.by + s.dx + part.dx), Math.round(s.dy + part.dy), 'centred');
+    mark(gid, Math.round(baseX - s.by + off[0] + s.dx + part.dx), Math.round(off[1] + s.dy + part.dy), 'centred');
   });
   if (missing.length) return { error: `Not in the font: ${missing.join(', ')}`, missing };
-  return { components: comps, width: r.width ?? Math.round(x), placed };
+  return { components: comps, width: Math.max(0, r.width ?? Math.round(x)), placed };
 };
 
 /** Whether glyph `from` is drawn with glyph `gid` somewhere among its parts. */
 const madeOf = (p, from, gid, seen = new Set()) => from === gid || (!seen.has(from) && !!seen.add(from) && (p.glyphs[from]?.components || []).some(c => madeOf(p, c.glyph, gid, seen)));
 
+/** Where the parts of a recipe stand and how wide it is in the other masters, by the drawings there: name → { contours, advance, parts }. A master where it is as in the main one is left out: it goes by that one. */
+const placesInMasters = (p, recipe, lay) => {
+  const { masters } = mastersOf(p); if (!masters.length) return {}; const there = masterProjects(p); const names = new Set(lay.components.map(c => p.glyphs[c.glyph].name));
+  const hand = (p.anchors || []).some(c => c.auto && [...(c.own?.bases || []), ...(c.own?.marks || [])].some(n => names.has(n))); // (a place set by hand is elsewhere there)
+  return Object.fromEntries(masters.flatMap(({ name, adjust }, i) => {
+    if (adjust) return []; const own = layoutRecipe(hand ? masterAsProject(p, name) : there[i + 1], recipe);
+    if (own.error || own.components.length !== lay.components.length || (own.width === lay.width && own.components.every((c, k) => c.dx === lay.components[k].dx && c.dy === lay.components[k].dy))) return [];
+    return [[name, { contours: [], advance: own.width, parts: own.components.map(({ dx, dy }) => ({ dx, dy })) }]];
+  }));
+};
+
 /**
  * Build glyph `gid` from its recipe. Linked keeps components (the glyph follows its parts);
- * otherwise the outlines are copied in.
+ * otherwise the outlines are copied in. In a font with other masters the parts stand in each as
+ * its drawings ask for; a drawing the glyph had there goes with the main one.
  */
 export const buildFromRecipe = (p, gid, recipe, { linked = true } = {}) => {
-  const lay = layoutRecipe(p, recipe);
+  // with designs on it is put together of the drawings, and goes with the designs like its letters, there and back
+  const bare = drawnBefore(p); const lay = layoutRecipe(bare, recipe);
   if (lay.error) return { project: p, error: lay.error };
   if (lay.components.some(c => c.glyph === gid)) return { project: p, error: 'A glyph can’t be built from itself.' };
   const round = lay.components.find(c => madeOf(p, c.glyph, gid));
   if (round) return { project: p, error: `${p.glyphs[round.glyph].name} is itself built from this glyph.` };
   const g = p.glyphs[gid];
   const components = lay.components.map(c => ({ glyph: c.glyph, dx: c.dx, dy: c.dy, a: c.a ?? 1, b: 0, c: 0, d: c.d ?? 1, flags: 0x0004, match: null }));
-  const meta = { ...(g.meta || {}), recipe: typeof recipe === 'string' ? recipe.trim() : undefined };
+  const drawn = g.contours?.length ? [] : Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length); const masters = { ...placesInMasters(bare, recipe, lay), ...Object.fromEntries(drawn) };
+  const { masters: _, designed: _was, ...rest } = g.meta || {}; const meta = { ...rest, recipe: typeof recipe === 'string' ? recipe.trim() : undefined, ...(Object.keys(masters).length && { masters }) };
   let next = replaceGlyphs(p, new Map([[gid, { ...g, contours: [], components, advance: lay.width, edited: true, instructions: null, vars: null, meta }]]));
-  if (!linked) next = decompose(next, gid);
+  if (bare === p) { if (!linked) next = decompose(next, gid); } else if (linked) next = partsPlaced(next, designsOn(p), [gid]);
+  else next = withDesigns(replaceGlyphs(next, new Map([[gid, decompose(drawnBefore(next), gid).glyphs[gid]]])), [gid]).project;
   return { project: next, placed: lay.placed };
 };
 
@@ -257,16 +279,17 @@ const contourKey = (c) => { const o = c[0]; return c.map(pt => `${pt.x - o.x},${
 
 /**
  * Glyphs whose whole outline is made of exact, moved copies of other glyphs' outlines
- * (FontLab "Detect composites"). Returns [{ gid, parts: [{ glyph, dx, dy }] }]. None in a variable
- * font: the places of the parts would no longer vary.
+ * (FontLab "Detect composites"). Returns [{ gid, parts: [{ glyph, dx, dy }], masters? }]. None in a variable
+ * font: the places of the parts would no longer vary. In a font with other masters it has to be made of the same
+ * copies in each (`masters`: where they stand there), or it would vary no more.
  */
-export const detectComposites = (p) => {
-  if (p.gvarInfo) return [];
+export const detectComposites = (shown) => {
+  if (shown.gvarInfo) return []; const p = drawnBefore(drawnOf(shown)); // (looked for in the drawings: designs and headline styles are put on afterwards)
   const simple = p.glyphs.map((g, i) => (!g.removed && !g.components?.length && g.contours.length ? i : -1)).filter(i => i >= 0);
   // index: key of a source's first contour → sources
   const byFirst = new Map();
   simple.forEach((i) => { const k = contourKey(p.glyphs[i].contours[0]); (byFirst.get(k) || byFirst.set(k, []).get(k)).push(i); });
-  const out = [];
+  const others = mastersOf(p).masters; const out = [];
   simple.forEach((gid) => {
     const g = p.glyphs[gid];
     if (g.contours.length < 2) return;
@@ -289,15 +312,22 @@ export const detectComposites = (p) => {
           hits.push(hit);
         }
         hits.forEach(h => { used[h] = true; });
-        parts.push({ glyph: s, dx, dy });
+        parts.push({ glyph: s, dx, dy, hits });
       });
     });
-    if (parts.length && used.every(Boolean)) out.push({ gid, parts });
+    if (!parts.length || !used.every(Boolean)) return;
+    const masters = {}; const same = others.every(({ name, adjust }) => {
+      const own = masterGlyph(p, gid, name); if (!own.own) return adjust || parts.every(x => !masterGlyph(p, x.glyph, name).own); if (own.contours.length !== g.contours.length) return false;
+      const places = parts.map(({ glyph, hits }) => { const from = masterGlyph(p, glyph, name).contours; const [a, b] = [own.contours[hits[0]][0], from[0]?.[0]]; return b && from.length === hits.length && { dx: a.x - b.x, dy: a.y - b.y }; });
+      if (!places.every((at, k) => at && parts[k].hits.every((h, j) => { const [a, b] = [own.contours[h], masterGlyph(p, parts[k].glyph, name).contours[j]]; return contourKey(a) === contourKey(b) && a[0].x - b[0].x === at.dx && a[0].y - b[0].y === at.dy; }))) return false;
+      masters[name] = { contours: [], advance: own.advance, parts: places }; return true;
+    });
+    if (same) out.push({ gid, parts: parts.map(({ glyph, dx, dy }) => ({ glyph, dx, dy })), ...(Object.keys(masters).length && { masters }) });
   });
   return out;
 };
 
 /** Replace the outlines of detected glyphs with components. */
-export const toComponents = (p, found) => replaceGlyphs(p, new Map(found.map(({ gid, parts }) => [gid, {
-  ...p.glyphs[gid], contours: [], components: parts.map(x => ({ glyph: x.glyph, dx: x.dx, dy: x.dy, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null })), edited: true, instructions: null, vars: null,
-}])));
+export const toComponents = (shown, found) => underDesigns(shown, p => replaceGlyphs(p, new Map(found.map(({ gid, parts, masters }) => [gid, {
+  ...p.glyphs[gid], ...(masters && { meta: { ...p.glyphs[gid].meta, masters } }), contours: [], components: parts.map(x => ({ glyph: x.glyph, dx: x.dx, dy: x.dy, a: 1, b: 0, c: 0, d: 1, flags: 0x0004, match: null })), edited: true, instructions: null, vars: null,
+}])))).project;

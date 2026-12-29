@@ -40,9 +40,9 @@ export const readAids = (v) => {
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 
-/** Points of a shape with the pressure and time the hand had at the same part of its way. */
-export const withHandOf = (pts, raw) => {
-  if (pts.length < 2 || raw.length < 2 || !raw.some(p => p.p != null || p.turn != null)) return pts;
+/** Points of a shape with the pressure and time the hand had at the same part of its way. `timed`: also for a hand that gave its times and nothing more (a mouse). */
+export const withHandOf = (pts, raw, timed = false) => {
+  if (pts.length < 2 || raw.length < 2 || !raw.some(p => p.p != null || p.turn != null || (timed && p.t))) return pts;
   const way = (l) => { const s = [0]; for (let i = 1; i < l.length; i++) s.push(s[i - 1] + Math.hypot(l[i].x - l[i - 1].x, l[i].y - l[i - 1].y)); const all = s[s.length - 1] || 1; return s.map(v => v / all); };
   const at = way(pts); const from = way(raw); let k = 0;
   return pts.map((p, i) => { while (k < raw.length - 2 && from[k + 1] < at[i]) k++; const a = raw[k]; const b = raw[k + 1]; const t = Math.max(0, Math.min(1, (at[i] - from[k]) / (from[k + 1] - from[k] || 1))); const mix = (key) => (a[key] == null || b[key] == null ? {} : { [key]: a[key] + (b[key] - a[key]) * t }); return { ...p, ...mix('p'), ...mix('t'), ...(a.turn == null ? {} : { turn: a.turn }) }; });

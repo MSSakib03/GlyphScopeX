@@ -89,7 +89,8 @@ describe('kerning by height', () => {
   it('letters on one line get none', async () => { const p = await latin(); const got = measureHeightKern(p, { bottom: -200, top: 800 }); expect(got.rows).toEqual([]); expect(heightKernOf(got.project)).toBe(null); });
   it('is in the font: a shaper sets the letter nearer the longer the group after it', async () => {
     const { project } = measureHeightKern(await nastaliq(), { bottom: -300, top: 900 }); const by = heightKernOf(project).rows[0].by; const t = buildRuleTables(project); expect(t.GPOS).toBeTruthy(); expect(t.kerns).toBe(true);
-    const buffer = compileProject(project); const hb = await getHarfBuzz(); const ra = project.glyphs.findIndex(g => g.unicodes.includes(0x631)); const got = shapeWords(hb, buffer, ['ر', 'ربب', 'رببب', 'ربببب', 'رببببب']); const adv = got.map(w => w.advance - w.glyphs.find(g => g.gid === ra).x);
-    expect(adv.slice(1).map(a => a - adv[0])).toEqual([by[0], by[1], by[2], by[2]]);
+    const buffer = compileProject(project); const hb = await getHarfBuzz(); const ra = project.glyphs.findIndex(g => g.unicodes.includes(0x631)); const words = ['ربب', 'رببب', 'ربببب', 'رببببب']; const place = (file) => shapeWords(hb, file, words).map(w => w.glyphs.find(g => g.gid === ra).x); const plainly = place(compileProject(setHeightKern(project, null)));
+    // (the group stands at the left end: the letter itself moves towards it)
+    expect(place(buffer).map((x, i) => x - plainly[i])).toEqual([by[0], by[1], by[2], by[2]]);
   });
 });

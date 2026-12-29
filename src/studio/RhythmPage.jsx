@@ -13,9 +13,9 @@ import { SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { greyOf } from '../fontlab/engine/optical';
 import { findWhites, rhythmInMasters, withRhythm, wordSpace } from '../fontlab/engine/rhythm';
 import { useWorked } from './useWorked';
-import { staleSides, withProposedSides } from '../fontlab/engine/sidesAfterStroke';
 import { sourceOf } from '../fontlab/engine/source';
 import { editMaster } from './commands';
+import { proposedAsDrawn, staleAsDrawn } from './beneathDesigns';
 import { fieldCls } from './styles';
 import { glyphWord } from './glyphWords';
 import { sampleFor, writerOf } from './proofTexts';
@@ -88,8 +88,8 @@ const RhythmPage = ({ project, apply, compiled = null, onOpenGlyph = null }) => 
     if (apply(p => rhythmInMasters(p, want, (q, name, fn) => editMaster(q, name, fn).project), `Spacing of the whole font: ${said}`) !== false) { reset(); toast.success(`The whole font is spaced again: ${said}. Undo brings it back.`, { id: 'rhythm' }); }
   };
   const [whites = null] = useWorked(() => (cell ? null : findWhites(project)), [project, cell]); const byHand = whites ? [...whites.values()].filter(w => w.hand).length : 0; const joined = whites ? [...whites.values()].filter(w => w.stayL || w.stayR).length : 0;
-  const stale = useMemo(() => staleSides(project), [project]); const lacks = lacking(line);
-  const again = () => apply(p => withProposedSides(p, stale.map(x => x.gid)).project, `Spaced ${plural(stale.length, 'letter')} again`);
+  const stale = useMemo(() => staleAsDrawn(project), [project]); const lacks = lacking(line);
+  const again = () => apply(p => proposedAsDrawn(p, stale.map(x => x.gid)).project, `Side bearings set for ${plural(stale.length, 'letter')}`) /* (a proposal by its label, StudioEditor.jsx SIDES_LABEL: it is measured again when more letters are there) */;
   const px = 'text-4xl sm:text-5xl';
   return (
     <div className="h-full overflow-y-auto custom-scrollbar"><div className="max-w-4xl mx-auto p-4 space-y-4">

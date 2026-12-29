@@ -5,6 +5,7 @@
 
 import { Writer } from './binary';
 import { readClassDef } from './layout';
+import { readGdef } from './layoutMerge';
 
 export const GDEF_CLASSES = [
   { id: 'base', label: 'Letter (base)', value: 1 },
@@ -28,7 +29,8 @@ export const glyphClassOf = (p, gid, fontClasses) => {
   return GDEF_CLASSES.find(c => c.value === v)?.id || null;
 };
 
-const classDefBytes = (map) => {
+/** A class list (ClassDef format 2) from a Map of glyph → class. */
+export const classDefBytes = (map) => {
   const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);
   const ranges = [];
   gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
@@ -37,7 +39,7 @@ const classDefBytes = (map) => {
   return w.toBytes();
 };
 
-/** LigCaretList: coverage of the ligatures, then each one's carets as plain x coordinates. */
+/** LigCaretList: coverage of the ligatures, then each one's carets as plain x coordinates (or as a point of the outline, where the font had it so). */
 const caretListBytes = (entries) => {
   const n = entries.length;
   const head = 4 + n * 2;
@@ -51,16 +53,33 @@ const caretListBytes = (entries) => {
     const k = e.carets.length;
     w.u16(k);
     for (let i = 0; i < k; i++) w.u16(2 + k * 2 + i * 4);
-    e.carets.forEach(x => w.u16(1).i16(x));
+    e.carets.forEach(c => (c.point === undefined ? w.u16(1).i16(c.at ?? c) : w.u16(2).u16(c.point)));
   });
   w.u16(1).u16(n); entries.forEach(e => w.u16(e.gid));
   return w.toBytes();
 };
 
 /**
+ * A GDEF with other lists in it: { header offset of the list → its bytes }. They stand right after the header, where a
+ * 16-bit offset reaches them however long the table is (a variable font keeps its variation data here too); the rest
+ * moves along behind them.
+ * @returns {Uint8Array|null} null when there is no room for them
+ */
+export const gdefWithLists = (gdef, lists) => {
+  const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength); const minor = v.getUint16(2); const head = minor >= 3 ? 18 : minor >= 2 ? 14 : 12;
+  const w = new Writer(gdef.length + 1024); w.bytes(gdef.subarray(0, head)); const at = {};
+  Object.entries(lists).forEach(([k, bytes]) => { w.pad(2); at[k] = w.pos; w.bytes(bytes); });
+  w.pad(4); const by = w.pos - head; w.bytes(gdef.subarray(head));
+  const offsets = (head >= 14 ? [4, 6, 8, 10, 12] : [4, 6, 8, 10]).map(k => [k, at[k] ?? (v.getUint16(k) && v.getUint16(k) + by)]);
+  if (offsets.some(([, o]) => o > 0xFFFF)) return null;
+  offsets.forEach(([k, o]) => w.setU16(k, o)); if (head === 18 && v.getUint32(14)) w.setU32(14, v.getUint32(14) + by);
+  return w.toBytes();
+};
+
+/**
  * GDEF with the designer's glyph classes and ligature carets. Everything else in the table is
- * kept: the new class list and caret list go at its end. A font without a class list gets one from
- * its characters first: with a list, shapers no longer work the marks out for themselves.
+ * kept (see gdefWithLists). A font without a class list gets one from its characters first: with a
+ * list, shapers no longer work the marks out for themselves.
  * @returns {Uint8Array|null} the new table, or null to keep the old one
  */
 export const gdefWithDesign = (p, gdef) => {
@@ -72,17 +91,9 @@ export const gdefWithDesign = (p, gdef) => {
   p.glyphs.forEach((g, i) => { if (!g.removed && g.meta?.gdef && VALUE[g.meta.gdef]) classes.set(i, VALUE[g.meta.gdef]); });
   const carets = p.glyphs.map((g, gid) => ({ gid, carets: (g.removed ? [] : g.meta?.carets || []).filter(Number.isFinite).map(Math.round).sort((a, b) => a - b) })).filter(e => e.carets.length);
   carets.forEach(e => { if (!classes.has(e.gid) || (!listed && !p.glyphs[e.gid].meta?.gdef)) classes.set(e.gid, 2); });
-  const cd = classDefBytes(classes);
-  const cl = carets.length ? caretListBytes(carets) : null;
-  const start = base.length + (base.length % 2);
-  const clAt = start + cd.length + (cd.length % 2);
-  if ((cl ? clAt : start) > 0xFFFF) return null; // offsets are 16-bit
-  const out = new Uint8Array(cl ? clAt + cl.length : start + cd.length);
-  out.set(base); out.set(cd, start);
-  const dv = new DataView(out.buffer);
-  dv.setUint16(4, start);
-  if (cl) { out.set(cl, clAt); dv.setUint16(8, clAt); }
-  return out;
+  // the font's own carets stay in the ligatures that got none here
+  const all = carets.length ? [...carets, ...[...readGdef(gdef).carets].filter(([gid]) => p.glyphs[gid] && !p.glyphs[gid].removed && !p.glyphs[gid].meta?.carets).map(([gid, list]) => ({ gid, carets: list }))].sort((a, b) => a.gid - b.gid) : [];
+  return gdefWithLists(base, { 4: classDefBytes(classes), ...(all.length && { 8: caretListBytes(all) }) });
 };
 
 /** Read a GDEF's ligature carets: gid → x positions (format 1 values only; others are skipped). */

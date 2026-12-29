@@ -7,8 +7,6 @@ import { compileProject, familyName, styleName, isVariable } from './engine/proj
 import { readyForFont } from './engine/layerOps';
 import { guessDesignSpace, checkMasters, buildVariable, styleForLocation, WEIGHT_NAMES, WIDTH_CLASS_PERCENT, AXIS_NAMES } from './engine/variable';
 import { matchMasters } from './engine/matchmaker';
-import { setNames } from './engine/edits';
-import { getName, uniqueName } from './engine/tables/name';
 import { charOf, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 import StaticsNeeded from './StaticsNeeded';
 import { useOpenProjects, revOf } from './useOpenProjects';
@@ -148,9 +146,8 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       const fam = family.trim() || variableFamily(familyName(masters[design.defaultIndex].project));
       const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.filter(([u, d]) => u !== '' && d !== '').map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => Number.isFinite(u) && Number.isFinite(d))]));
       const { project, report } = buildVariable(matched.projects, { axes: design.axes, locations: design.locations, defaultIndex: design.defaultIndex, instances: picked.map(s => ({ name: s.name, location: s.location })), family: fam, avar, layout: perMaster });
-      // the unique ID of the default font belongs to that font
       await readyForFont(project);
-      const bytes = compileProject(setNames(project, { 3: uniqueName(project, getName(project.names, 6)) }));
+      const bytes = compileProject(project);
       await onBuilt(bytes, { name: variableFamily(fam), sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
       const changes = [lay.kerning && plural(lay.kerning, 'kerning pair'), lay.anchors && plural(lay.anchors, 'mark group'), lay.adjustments && plural(lay.adjustments, 'other adjustment')].filter(Boolean); const parts = changes.length > 1 ? `${changes.slice(0, -1).join(', ')} and ${changes[changes.length - 1]}` : changes[0];

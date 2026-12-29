@@ -7,13 +7,14 @@ import { boundsOfContours, exactBounds, correctDirections, transformContours, ma
 import { offsetOutline, strokeContours, combine, removeOverlaps, joinedOutline, pathOpsReady } from './pathops';
 import { addExtrema, cleanUp, harmonize, roundPoints, lineHits, toSegments, splitAny } from './contourOps';
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
-import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
+import { editedWidth, setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
 import { followingLayers } from './color';
 import { keepLean, keepLinks } from './conjunctBuilder';
 import { shippedContours } from './layerOps';
 import { inOneLayer } from './layers';
+import { holesIn, turnInMasters, wrongWay } from './tidyMasters';
 
 const r = Math.round;
 
@@ -210,11 +211,14 @@ export const runAction = (p, action, settings, gids) => {
   if (!s) return { project: p, changed: [], failed };
   // colour layers whose letter is in the run too are made again from what that becomes (followColours), not changed by themselves
   const layers = followingLayers(p, gids); const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed && !layers.has(gid));
-  if (action.id === 'overlaps' && hasMasters(p)) { // in every master at once, so that the glyph still varies
+  if (action.id === 'overlaps' && (hasMasters(p) || live.some(gid => p.glyphs[gid].meta?.layers))) { // in every master at once, so that the glyph still varies, and beside the layers that are cut out
     try {
       const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
       res.changed.forEach(gid => changes.set(gid, res.project.glyphs[gid])); failed.push(...res.left);
     } catch { failed.push(...live); }
+  } else if (action.id === 'directions') { // in every master too, and only where the letter goes on showing the same
+    const ready = live.reduce((q, gid) => { if (!q.glyphs[gid].components?.length) return q; const flat = decompose(q, gid); return wrongWay(flat.glyphs[gid], undefined, holesIn(p, p.glyphs[gid])).length ? flat : q; }, p);
+    const q = turnInMasters(ready, live); live.forEach((gid) => { if (q.glyphs[gid] !== p.glyphs[gid]) changes.set(gid, q.glyphs[gid]); });
   } else if (action.kind === 'glyph') {
     const made = new Map(live.map(gid => [gid, glyphAction(p, gid, action.id, s)]).filter(([, m]) => m));
     made.forEach(({ g, m }, gid) => {
@@ -283,7 +287,7 @@ const glyphAction = (p, gid, id, s) => {
   }
   if (id === 'width') {
     const w = Math.max(0, r(s.width));
-    if (!b || !s.centre) return { g: { ...g, advance: w, edited: true }, m: IDENTITY };
+    if (!b || !s.centre) return { g: { ...g, advance: w, edited: editedWidth(g) }, m: IDENTITY };
     return spaced({ lsb: r((w - (b.xMax - b.xMin)) / 2), advance: w });
   }
   return !b || (s.lsb === undefined && s.rsb === undefined) ? null : spaced({ lsb: s.lsb, rsb: s.rsb });

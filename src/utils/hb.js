@@ -297,9 +297,11 @@ const codes = (s) => Array.from(s, ch => ch.codePointAt(0));
 /**
  * The characters a text needs in its font: the ones asked for, those they are shaped as (ো is set
  * as ে + া), and the font's single characters for letters and marks asked for apart (ড + ় → ড়).
+ * A `symbol` font sets plain letters with those of U+F020 to F0FF (see withSymbolText).
  */
-const shapedAs = (unicodes, inFont) => {
+const shapedAs = (unicodes, inFont, symbol) => {
   const asked = new Set(unicodes); const all = new Set(asked);
+  if (symbol) asked.forEach((cp) => { const other = symbolCode(cp); if (!inFont.has(cp) && inFont.has(other)) all.add(other); });
   asked.forEach((cp) => {
     if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF || (cp >= 0xAC00 && cp <= 0xD7A3 && inFont.has(cp))) return; // a Hangul syllable the font has is set whole
     [...codes(String.fromCodePoint(cp).normalize('NFD')), ...(SPLIT.get(cp) || [])].forEach((c) => { if (inFont.has(c)) all.add(c); });
@@ -321,7 +323,7 @@ export const subsetFont = async (buffer, { split = true, ...opts } = {}) => {
   // anchors that point outside the font's variation data don't vary; HarfBuzz would drop them whole
   if (tables.has('fvar') && tables.has('GPOS')) try { const mended = dropLostVariations(own.get('GPOS'), own.get('GDEF')); if (mended) { own.set('GPOS', mended); source = writeSfnt(own, kind); } } catch { /* unreadable: as it is */ }
   const cmap = own.has('cmap') ? readCmap(own.get('cmap')) : null;
-  if (split && cmap && !opts.all && opts.unicodes) opts = { ...opts, unicodes: shapedAs(opts.unicodes, cmap.map) };
+  if (split && cmap && !opts.all && opts.unicodes) opts = { ...opts, unicodes: shapedAs(opts.unicodes, cmap.map, cmap.symbol) };
   const place = newDefault(own, opts); const colored = tables.has('COLR') && tables.has('CPAL');
   const pictured = ['sbix', 'CBDT', 'SVG '].some(t => own.has(t)); const widths = !!place && own.has('CFF2') && own.has('HVAR');
   if (!colored && !pictured && !widths) {

@@ -11,6 +11,9 @@
 // Whole sides that two bricks share are left out, so bricks laid side by side are one shape without a seam. That is
 // counted on the squares themselves and needs no shape tools.
 
+import { toSegments } from './contourOps';
+import { exactBounds } from './outline';
+
 const K = 0.5522847498; const r = Math.round;
 const on = (x, y, smooth) => ({ x, y, on: true, ...(smooth && { smooth: true }) }); const off = (x, y) => ({ x, y, on: false, cubic: true });
 // in a cell of 1 × 1, clockwise from the lower left
@@ -33,9 +36,11 @@ const turned = (p, n) => { let { x, y } = p; for (let i = 0; i < n; i++) [x, y] 
 
 /** One's own bricks, by name: [{ name, contours in a cell of 1000 × 1000 }]. */
 export const ownBricks = (settings) => (Array.isArray(settings?.bricks) ? settings.bricks.filter(b => b && typeof b.name === 'string' && b.name && Array.isArray(b.contours) && b.contours.length && b.contours.every(c => Array.isArray(c) && c.length > 1 && c.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)))) : []);
+/** A contour with the curves of a TrueType outline (one handle) as the bricks have them (two). */
+const twoHandled = (c) => (c.some(p => !p.on && !p.cubic) ? toSegments(c).flatMap(({ kind, P }) => [P[0], ...(kind === 'quad' ? [P[0], P[2]].map(e => off(e.x + ((P[1].x - e.x) * 2) / 3, e.y + ((P[1].y - e.y) * 2) / 3)) : P.slice(1, -1))]) : c);
 /** A brick made of shapes: fitted into the cell as large as it goes, in the middle, in its own proportions. Null when there is nothing to make it of. */
 export const brickFrom = (contours, name) => {
-  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity; const cs = contours.filter(c => c.length > 2); cs.forEach(c => c.forEach((p) => { if (!p.on) return; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }));
+  const cs = contours.filter(c => c.length > 2).map(twoHandled); const b = exactBounds(cs); if (!b) return null; const { xMin: x0, yMin: y0, xMax: x1, yMax: y1 } = b;
   const side = Math.max(x1 - x0, y1 - y0); if (!(side > 1)) return null; const k = 1000 / side; const dx = (1000 - (x1 - x0) * k) / 2; const dy = (1000 - (y1 - y0) * k) / 2;
   return { name, contours: cs.map(c => c.map(p => ({ x: r((p.x - x0) * k + dx), y: r((p.y - y0) * k + dy), on: !!p.on, ...(p.on ? p.smooth && { smooth: true } : { cubic: true }) }))) };
 };

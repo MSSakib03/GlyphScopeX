@@ -5,6 +5,7 @@
 import { replaceGlyphs } from './edits';
 import { hasInk, uniName } from './project';
 import { addNamed, madeFrom } from './joining';
+import { designsOn, drawnBefore, partsPlaced } from './designs';
 
 /** The arrangements: how many parts, and their boxes ([x0, y0, x1, y1] of the em box) for a share k of the first part; `most`: the largest share that leaves the middle part room. */
 export const LAYOUTS = [
@@ -37,7 +38,9 @@ export const composeCharacter = (p, char, layout, parts, { share, redo = false }
   const cp = char.codePointAt(0); let gid = by.get(cp); if (parts.includes(char) || (gid !== undefined && ids.some(i => madeFrom(p, i, gid)))) return { project: p, error: 'A character can’t be built from itself.' };
   if (gid !== undefined && p.glyphs[gid].contours?.length && !redo) return { project: p, drawn: true, error: `${char} is drawn by hand.` };
   let q = p; const u = p.upm; if (gid === undefined) ({ project: q, gid } = addNamed(q, { name: uniName(cp), unicodes: [cp], advance: u }));
-  const k = Math.min(share ?? lay.share, lay.most ?? 1);
-  const components = lay.boxes(k).map(([x0, y0, x1, y1], i) => { const a = ((x1 - x0) * u) / (p.glyphs[ids[i]].advance || u); const d = y1 - y0; return { glyph: ids[i], a: +a.toFixed(4), b: 0, c: 0, d: +d.toFixed(4), dx: Math.round(x0 * u), dy: Math.round((y0 - 0.12) * u + 0.12 * u * d) }; });
-  return { project: replaceGlyphs(q, new Map([[gid, { ...q.glyphs[gid], contours: [], components, advance: u, edited: true }]])), gid };
+  const k = Math.min(share ?? lay.share, lay.most ?? 1); const bare = drawnBefore(p); // (sized by the drawings: with designs on it goes with them like its parts, there and back)
+  const components = lay.boxes(k).map(([x0, y0, x1, y1], i) => { const a = ((x1 - x0) * u) / (bare.glyphs[ids[i]].advance || u); const d = y1 - y0; return { glyph: ids[i], a: +a.toFixed(4), b: 0, c: 0, d: +d.toFixed(4), dx: Math.round(x0 * u), dy: Math.round((y0 - 0.12) * u + 0.12 * u * d) }; });
+  const { masters: _, designed: _was, recipe: _old, ...meta } = q.glyphs[gid].meta || {}; // (the parts stand alike in every master, so what it had of its own there goes)
+  q = replaceGlyphs(q, new Map([[gid, { ...q.glyphs[gid], meta, contours: [], components, advance: u, edited: true }]]));
+  return { project: bare === p ? q : partsPlaced(q, designsOn(p), [gid]), gid };
 };

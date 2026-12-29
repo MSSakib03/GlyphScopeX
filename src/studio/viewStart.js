@@ -5,3 +5,9 @@ export const panelsAtStart = (v, w, h, touch = false) => ({
   inspector: w >= 768 && (v.inspector ?? !(touch && w < 1200)),
   map: v.map ?? w >= 1400,
 });
+/** Why a panel has no use on a page of this `type` (its button and its key say so), or null. `low`: a low window; `problems`: the list of problems stands where the preview would; `phone` and `tiny`: a window under 768 and under 640. */
+export const noPanelOn = (type, { low = false, problems = false, phone = false, tiny = false } = {}) => ({
+  map: phone ? 'a phone has no room for it beside the drawing' : type === 'text' ? null : 'it stands beside a drawing',
+  preview: low ? 'the window is too low for it' : tiny && type === 'text' ? 'a phone gives the drawing the room' : problems ? 'close the problems first' : ['font', 'text', 'conjunct'].includes(type) ? null : 'it stands under the glyphs, a drawing or a conjunct',
+  inspector: ['font', 'text'].includes(type) ? null : 'they stand beside the glyphs and a drawing',
+});

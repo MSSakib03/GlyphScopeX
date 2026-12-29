@@ -12,13 +12,15 @@ import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
 import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptOf, scriptOfName } from './scripts';
-import { charClasses } from './gdef';
+import { charClasses, classDefBytes, gdefWithLists } from './gdef';
 import { addNamed, joinsPastMarks } from './joining';
 import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
+import { inkChanged } from './layerOps';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
-import { ACCENT_SPOTS, accentHold, accentMarks, accentOnMark, letterOf, spotFor } from './accentSpots';
+import { stemPoints } from './scriptHelp';
+import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -26,43 +28,9 @@ export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 
 let nextClass = 1;
 export const newAnchorClass = (name, kind = 'base') => ({ id: `a${Date.now().toString(36)}${(nextClass++).toString(36)}`, name, kind, marks: {}, bases: {} });
 
-/** Bangla marks that sit above or below a letter, for the quick starts. */
-export const BANGLA_MARKS = {
-  above: ['\u0981'], // chandrabindu
-  below: ['\u09C1', '\u09C2', '\u09C3', '\u09C4', '\u09CD', '\u09BC'], // u, uu, ri, rri, hasanta, nukta
-};
-/** Bangla letters (independent vowels, consonants, khanda ta, ড় ঢ় য়) as bases for the quick starts. */
-const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-export const BANGLA_BASES = [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), 0x9CE, 0x9DC, 0x9DD, 0x9DF]
-  .map(cp => String.fromCodePoint(cp)).join('');
-
-// Which side of the letter a mark goes on when it isn't drawn yet. Indic blocks share one layout
-// (ISCII), so the below signs sit at the same offsets in each block.
-const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
-// where a block differs from that: the viramas of the south stand above, some signs of single scripts below
-const INDIC_ABOVE_TOO = new Set([0x0BCD, 0x0C4D, 0x0CCD, 0x0D3C, 0x0D4D]); const INDIC_BELOW_TOO = new Set([0x0952, 0x0956, 0x0957, 0x0A51, 0x0A75, 0x0C56, 0x0DD4, 0x0DD6]);
-const DAGESH = 0x05BC;
-const BELOW_SETS = [
-  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], [0x035C, 0x035C], [0x035F, 0x035F], [0x0362, 0x0362], // combining marks
-  [0x1AB5, 0x1ABA], [0x1ABD, 0x1ABD], [0x1ABF, 0x1AC0], [0x1DC2, 0x1DC2], [0x1DCA, 0x1DCA], [0x1DCF, 0x1DCF], [0x1DF9, 0x1DF9], [0x1DFD, 0x1DFD], [0x1DFF, 0x1DFF],
-  [0x0591, 0x0591], [0x0596, 0x0596], [0x059B, 0x059B], [0x05A2, 0x05A7], [0x05AA, 0x05AA], [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], [0x05C7, 0x05C7], // Hebrew
-  [0x061A, 0x061A], [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], [0x06E3, 0x06E3], [0x06EA, 0x06EA], [0x06ED, 0x06ED], [0x0899, 0x089B], [0x08CF, 0x08D3], [0x08E3, 0x08E3], [0x08E6, 0x08E6], [0x08E9, 0x08E9], [0x08ED, 0x08EF], [0x08F6, 0x08F6], [0x08F9, 0x08FA], // Arabic
-  [0x0731, 0x0731], [0x0734, 0x0734], [0x0737, 0x0739], [0x073B, 0x073C], [0x073E, 0x073E], [0x0742, 0x0742], [0x0744, 0x0744], [0x0746, 0x0746], [0x0748, 0x0748], // Syriac
-  [0x07A8, 0x07A9], [0x07F2, 0x07F2], [0x0859, 0x085B], // Thaana, N'Ko, Mandaic
-  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBA], [0x0EBC, 0x0EBC], // Thai, Lao
-  [0x0F18, 0x0F19], [0x0F35, 0x0F35], [0x0F37, 0x0F37], [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F84, 0x0F84], [0x0F8D, 0x0FBC], [0x0FC6, 0x0FC6], // Tibetan, with its subjoined letters
-  [0x102F, 0x1030], [0x1037, 0x1037], [0x103D, 0x103E], [0x1058, 0x1059], [0x105E, 0x1060], [0x1082, 0x1082], [0x108D, 0x108D], // Myanmar
-  [0x1713, 0x1714], [0x1733, 0x1734], [0x1753, 0x1753], [0x1773, 0x1773], [0x17BB, 0x17BD], [0x1922, 0x1922], [0x193B, 0x193B], [0x1A18, 0x1A18], // Philippine scripts, Khmer, Limbu, Buginese
-  [0x1A56, 0x1A56], [0x1A5B, 0x1A5E], [0x1A69, 0x1A6A], [0x1A6C, 0x1A6C], [0x1A7F, 0x1A7F], // Tai Tham
-  [0x1B38, 0x1B3A], [0x1B6C, 0x1B6C], [0x1BA2, 0x1BA3], [0x1BA5, 0x1BA5], [0x1BAC, 0x1BAD], [0x1C37, 0x1C37], [0xA9B8, 0xA9B9], [0xA9BD, 0xA9BD], [0xAA2D, 0xAA2D], [0xAA32, 0xAA32], [0xAA35, 0xAA36], [0xAAB4, 0xAAB4], [0xABE8, 0xABE8], [0xABED, 0xABED], // Balinese, Sundanese, Lepcha, Javanese, Cham, Tai Viet, Meetei
-  [0xA825, 0xA825], [0xA82C, 0xA82C], [0xA8C4, 0xA8C4], [0xA92B, 0xA92D], // Syloti Nagri, Saurashtra, Kayah Li
-  [0x1103C, 0x11041], [0x110B3, 0x110B4], [0x110B9, 0x110BA], [0x1112A, 0x1112B], [0x11131, 0x11132], [0x111B6, 0x111BB], [0x111CA, 0x111CA], [0x1122F, 0x1122F], [0x112E3, 0x112E4], [0x1133C, 0x1133C], [0x11438, 0x1143D], [0x11442, 0x11442], [0x11446, 0x11446], [0x114B3, 0x114B8], [0x114C2, 0x114C3], [0x115B2, 0x115B5], [0x115BF, 0x115C0],
-  [0x11633, 0x11638], [0x1163F, 0x1163F], [0x116B0, 0x116B1], [0x116B7, 0x116B7], [0x11724, 0x11725], [0x1182F, 0x11832], [0x11839, 0x1183A], [0x11F36, 0x11F3A], // Brahmi, Kaithi, Chakma, Sharada, Khojki, Khudawadi, Grantha, Newa, Tirhuta, Siddham, Modi, Takri, Ahom, Dogra, Kawi
-];
-
 /**
  * Whether a mark sits above or below: from its drawing when it has one (its middle against
- * half the x-height), else from the tables above.
+ * half the x-height), else from its character (accentSpots.js).
  * @returns {'above'|'below'}
  */
 export const markSide = (p, gid) => {
@@ -75,18 +43,18 @@ export const markSide = (p, gid) => {
   }
   const cp = g?.unicodes?.[0];
   if (cp === undefined) return 'above';
-  if (INDIC_BELOW_TOO.has(cp)) return 'below';
-  if (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F)) return INDIC_ABOVE_TOO.has(cp) ? 'above' : 'below';
-  return BELOW_SETS.some(([a, b]) => cp >= a && cp <= b) ? 'below' : 'above';
+  return isBelow(cp) ? 'below' : 'above';
 };
 
 /**
  * Marks and letters of one script, for a quick start: { above: names[], below: names[], inside: names[], bases: names[] }
- * (inside: the Hebrew dagesh).
+ * (inside: the Hebrew dagesh, the strokes drawn over a letter and the rings around one). A mark that spans two letters
+ * (the tie of t͡s) stands between them and is in none of these.
  * Marks are combining characters of the script (or shared marks for Latin, Greek and Cyrillic);
  * letters are its encoded letters that aren't marks, and the glyphs made from them (joining forms,
  * conjuncts). Forms without a width of their own (below forms, a reph) count as marks.
  */
+const SPANS_TWO = (cp) => (cp >= 0x035C && cp <= 0x0362) || cp === 0x1DCD || cp === 0x1DFC;
 const CLUSTER_MARK = { below: 'below', reph: 'above', kinzi: 'above' };
 export const scriptMarksAndBases = (p, scriptId) => {
   const above = []; const below = []; const inside = []; const bases = [];
@@ -102,7 +70,7 @@ export const scriptMarksAndBases = (p, scriptId) => {
     }
     const cp = g.unicodes[0]; const ch = String.fromCodePoint(cp);
     const sc = scriptOf(cp);
-    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) (cp === DAGESH ? inside : markSide(p, gid) === 'below' ? below : above).push(g.name); }
+    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) { if (!SPANS_TWO(cp)) (cp === DAGESH || isOver(cp) ? inside : markSide(p, gid) === 'below' ? below : above).push(g.name); } }
     // vowel signs with a width of their own (ा া) carry marks like letters do
     else if (sc === scriptId && /[\p{L}\p{Mc}]/u.test(ch)) bases.push(g.name);
   });
@@ -221,17 +189,20 @@ export const setAnchors = (p, id, role, entries, { auto = false } = {}) => withC
   entries.forEach(([name, at]) => { if (at) next[name] = [round(at[0]), round(at[1])]; else delete next[name]; });
   // in a group that follows the outlines, a point set by hand stays where it was put
   const own = c.auto && !auto ? { own: { ...(c.own || {}), [role]: [...new Set([...(c.own?.[role] || []), ...entries.map(([n]) => n)])] } } : {};
-  return { ...c, [role]: next, ...own };
+  // (and is no longer one that a tool put there: scriptHelp.js)
+  const stem = !auto && entries.some(([n]) => c.stem?.[role]?.[n]) ? { stem: { ...c.stem, [role]: Object.fromEntries(Object.entries(c.stem[role]).filter(([n]) => !entries.some(e => e[0] === n))) } } : {};
+  return { ...c, [role]: next, ...own, ...stem };
 });
 
 /**
  * The same place on many bases: `ref` is a base whose anchor is set; each other base gets its
  * anchor at the same distance from its ink (centre for x; top for marks above the x-height, the
- * bottom otherwise), so a mark sits the same way on narrow and wide letters.
+ * bottom otherwise), so a mark sits the same way on narrow and wide letters. In a font that leans they are
+ * compared stood upright, or the mark would drift to the side on taller and lower letters.
  */
-export const spreadAnchor = (p, id, refName, names, inkOf) => {
-  const c = (p.anchors || []).find(x => x.id === id);
-  const at = c?.bases[refName];
+export const spreadAnchor = (p, id, refName, names, inked) => {
+  const c = (p.anchors || []).find(x => x.id === id); const tan = leanOf(p); const inkOf = tan ? uprightInk(p, tan) : inked;
+  const own = c?.bases[refName]; const at = own && [own[0] - tan * own[1], own[1]];
   const ref = inkOf(refName);
   if (!at || !ref) return p;
   const above = at[1] > (ref.yMin + ref.yMax) / 2;
@@ -240,13 +211,13 @@ export const spreadAnchor = (p, id, refName, names, inkOf) => {
   const entries = names.filter(n => n !== refName).map(n => {
     const b = inkOf(n);
     if (!b) return null;
-    return [n, [(b.xMin + b.xMax) / 2 + dx, (above ? b.yMax : b.yMin) + dy]];
+    const y = (above ? b.yMax : b.yMin) + dy; return [n, [(b.xMin + b.xMax) / 2 + dx + tan * y, y]];
   }).filter(Boolean);
   return setAnchors(p, id, 'bases', entries);
 };
 
 /** How far the letters of a font lean, across for each unit up. */
-export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0; };
+export const leanOf = (p) => { const deg = p.leans ?? sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return (Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0) + designLean(p); };
 const stood = new WeakMap(); // outline → stood upright
 const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); if (had?.tan === tan) return had.made; const made = cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))); stood.set(cs, { tan, made }); return made; };
 /**
@@ -292,6 +263,8 @@ export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}
   };
   const names = (role) => Object.keys(c[role]).filter(n => (!only || only.has(n)) && !(only || side ? c.own?.[role]?.includes(n) : false));
   let q = setAnchors(p, id, 'marks', names('marks').map(n => place(n, 'marks')), { auto: true });
+  // every point asked for: none of them was put there by hand any more (one taken out of the group stays out)
+  if (!only && !side && c.own) q = withClass(q, id, x => ({ ...x, stem: undefined, own: Object.fromEntries(['marks', 'bases'].map(role => [role, (x.own[role] || []).filter(n => !x[role][n])])) }));
   q = setAnchors(q, id, 'bases', names('bases').map(n => place(n, 'bases')), { auto: true });
   return q;
 };
@@ -312,7 +285,8 @@ const accentPlaces = (p, c, below, gid, marks) => {
   return (n, role) => {
     if (role === 'marks') return accentHold(p, drawn(n), at, { onMark });
     if (onMark) return accentOnMark(p, drawn(n), at);
-    const i = gid.get(n); const whole = drawn(n); const s = spotFor(p, { whole, letter: letterOf(p, i, whole, codes), advance: p.glyphs[i].advance, mark, at }); return [hold[0] + s.dx, hold[1] + s.dy];
+    const i = gid.get(n); const whole = drawn(n); const by = (letter) => spotFor(p, { whole, letter, advance: p.glyphs[i].advance, mark, at });
+    const s = by(letterOf(p, i, whole, codes)) || by(whole) || { dx: 0, dy: 0 }; /* (the letter it is built from is not drawn, or no longer: the place goes by what is there) */ return [hold[0] + s.dx, hold[1] + s.dy];
   };
 };
 
@@ -341,17 +315,23 @@ export const markMove = (p, letters, mark, { on, ink, drawn = null, mark: outlin
 };
 
 /** Where the points set by hand in a group would be if they followed the outlines of `p`: { marks, bases }. */
-const workedOut = (p, c) => autoPlaceAnchors({ ...p, anchors: [{ ...c, own: undefined }] }, c.id, inkByName(p), { only: new Set(ROLES.flatMap(role => c.own?.[role] || [])), side: c.auto.side }).anchors[0];
+const workedOut = (p, c) => { const at = autoPlaceAnchors({ ...p, anchors: [{ ...c, own: undefined }] }, c.id, inkByName(p), { only: new Set(ROLES.flatMap(role => c.own?.[role] || [])), side: c.auto.side }).anchors[0]; if (!c.stem) return at; const stem = stemPoints(p, c); return { ...at, marks: { ...at.marks, ...stem.marks }, bases: { ...at.bases, ...stem.bases } }; }; // (those of the Thai proposal go by the right stem, not by the middle)
 const ROLES = ['marks', 'bases'];
-/** The points set by hand in a group, each as far from the place the outlines give it: role → name → [x, y]. */
+/** The points set by hand in a group, each as far from the place the outlines give it: role → name → [x, y]. (In a font that leans, counted along its lean.) */
 const byHand = (p, c) => {
-  if (!ROLES.some(role => c.own?.[role]?.length)) return null; const from = workedOut(p, c);
-  return Object.fromEntries(ROLES.map(role => [role, new Map((c.own[role] || []).filter(n => c[role][n] && from[role][n]).map(n => [n, [c[role][n][0] - from[role][n][0], c[role][n][1] - from[role][n][1]]]))]));
+  if (!ROLES.some(role => c.own?.[role]?.length)) return null; const from = workedOut(p, c); const tan = leanOf(p);
+  return Object.fromEntries(ROLES.map(role => [role, new Map((c.own[role] || []).filter(n => c[role][n] && from[role][n]).map(n => { const y = c[role][n][1] - from[role][n][1]; return [n, [c[role][n][0] - from[role][n][0] - tan * y, y]]; }))]));
 };
 /** A group with these points moved off the places the outlines of `p` give them. */
 const withHand = (p, c, hand) => {
-  const own = Object.fromEntries(ROLES.map(role => [role, [...hand[role].keys()].filter(n => c[role][n])])); if (!own.marks.length && !own.bases.length) return c; const from = workedOut(p, { ...c, own });
-  return { ...c, own: Object.fromEntries(ROLES.map(role => [role, [...new Set([...(c.own?.[role] || []), ...own[role]])]])), ...Object.fromEntries(ROLES.map(role => [role, { ...c[role], ...Object.fromEntries(own[role].map((n) => { const [x, y] = hand[role].get(n); return [n, [round(from[role][n][0] + x), round(from[role][n][1] + y)]]; })) }])) };
+  const own = Object.fromEntries(ROLES.map(role => [role, [...hand[role].keys()].filter(n => c[role][n])])); if (!own.marks.length && !own.bases.length) return c; const from = workedOut(p, { ...c, own }); const tan = leanOf(p);
+  return { ...c, own: Object.fromEntries(ROLES.map(role => [role, [...new Set([...(c.own?.[role] || []), ...own[role]])]])), ...Object.fromEntries(ROLES.map(role => [role, { ...c[role], ...Object.fromEntries(own[role].map((n) => { const [x, y] = hand[role].get(n); return [n, [round(from[role][n][0] + x + tan * y), round(from[role][n][1] + y)]]; })) }])) };
+};
+/** A letter's point in a group that follows the outlines, moved by hand, back where the outlines put it, to follow them again. */
+export const letGoOfPoint = (p, id, name) => {
+  const c = (p.anchors || []).find(x => x.id === id); if (!c?.auto) return p; const stem = Object.keys(c.stem?.bases || {}).length > 0; // (in a group of the Thai proposal it is one of the proposal's again)
+  const bases = (c.own?.bases || []).filter(n => n !== name); const held = { ...c, own: { ...c.own, bases: [name] }, ...(stem && { stem: { ...c.stem, bases: { ...c.stem.bases, [name]: c.bases[name] } } }) }; const at = workedOut(p, held).bases[name]; if (!at) return p;
+  return withClass(p, id, () => ({ ...held, own: { ...c.own, bases: stem ? [...bases, name] : bases }, bases: { ...c.bases, [name]: at }, ...(stem && { stem: { ...held.stem, bases: { ...held.stem.bases, [name]: at } } }) }));
 };
 /** The groups of a project with the places that follow the outlines worked out on the drawings of `mp`, the same project as another master draws it. One moved by hand is moved as far there. */
 export const placesThere = (p, mp) => (p.anchors || []).filter(c => c.auto).reduce((q, c) => { const hand = byHand(p, c); const there = autoPlaceAnchors(q, c.id, inkByName(mp), { side: c.auto.side }); return hand ? withClass(there, c.id, x => withHand(mp, x, hand)) : there; }, { ...mp, anchors: p.anchors }).anchors;
@@ -378,8 +358,11 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
   const placed = new Set((p.anchors || []).filter(c => c.id.startsWith('auto-European-')).flatMap(c => c.auto?.scripts || []));
   const europe = ids.some(id => EUROPE.includes(id)) ? EUROPE.filter(id => ids.includes(id) || placed.has(id)) : [];
   const sets = [...(europe.length ? [{ key: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
+  let known = new Set(); const inFont = (n) => p.glyphs.some(g => !g.removed && g.name === n);
   /** A group with these marks on these letters, its points worked out; what was set by hand in it is kept. */
-  const put = (id, group, names, on) => {
+  const put = (id, group, its, letters) => {
+    // (and what was put in it by hand though it is no letter or mark of the script, a figure for one)
+    const there = q.anchors?.find(c => c.id === id); const more = (role) => (there?.own?.[role] || []).filter(n => there[role][n] && !known.has(n) && inFont(n)); const names = [...its, ...more('marks')]; const on = [...letters, ...more('bases')];
     // marks that were in a group with others until now take along what was moved by hand there, their own points and those of the letters
     const { kind, auto } = group; const fresh = !(q.anchors || []).some(c => c.id === id); const from = fresh && auto.place && q.anchors?.find(c => c.auto && !c.auto.place && c.kind === kind && c.auto.side === auto.side && names.every(n => c.marks[n] || c.own?.marks?.includes(n)) && c.auto.scripts.some(s => auto.scripts.includes(s))); const hand = from && byHand(q, from);
     if (fresh) q = addAnchorClass(q, { id, marks: {}, bases: {}, ...group });
@@ -390,7 +373,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     q = autoPlaceAnchors(q, id, inkOf, { side: group.auto.side }); if (hand) q = withClass(q, id, c => withHand(q, c, hand));
   };
   sets.forEach(({ key, ids: list }) => {
-    const found = list.map(id => scriptMarksAndBases(q, id));
+    const found = list.map(id => scriptMarksAndBases(q, id)); known = new Set(found.flatMap(f => [...f.above, ...f.below, ...f.inside, ...f.bases]));
     const all = (what) => [...new Set(found.flatMap(f => f[what]))];
     // the dotted circle and the kashida carry marks too
     const letters = all('bases'); p.glyphs.forEach((g) => { if (!g.removed && (g.unicodes.includes(0x25CC) || (g.unicodes.includes(0x0640) && list.includes('Arab'))) && !letters.includes(g.name)) letters.push(g.name); });
@@ -434,12 +417,20 @@ export const scriptsWithMarks = (p) => {
   return [...letters].filter(id => SCRIPT_BY_ID[id] && (marks.has(id) || (EUROPE.includes(id) && (marks.has('Zinh') || marks.has('Zyyy')))));
 };
 
-/** After a change: the points of groups that follow the outlines move with the glyphs that changed. */
+/** After a change: the points of groups that follow the outlines move with the glyphs that changed. One set by hand stays, unless designs were put on its glyph or taken back: then it is as far from where it would be as it was. */
 export const followMarks = (prev, next, others = {}) => {
-  const autos = (next.anchors || []).filter(c => c.auto);
-  if (!prev || prev.glyphs === next.glyphs || !autos.length) return next;
-  const changed = new Set(); const names = new Set(); let more = prev.glyphs.length !== next.glyphs.length;
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
+  const q = followed(prev, next, others); if (!prev || prev.glyphs === q.glyphs || !q.anchors?.some(c => c.auto && ROLES.some(role => c.own?.[role]?.length))) return q;
+  const names = new Set(q.glyphs.flatMap((g, i) => { const was = prev.glyphs[i]; return was && was !== g && !g.removed && was.name === g.name && was.meta?.designed !== g.meta?.designed && (was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) ? [g.name] : []; })); if (!names.size) return q;
+  return { ...q, anchors: q.anchors.map((c) => {
+    const was = c.auto && prev.anchors?.find(x => x.id === c.id); if (!was || !ROLES.some(role => c.own?.[role]?.some(n => names.has(n)))) return c;
+    const hand = byHand(prev, was); return hand ? withHand(q, c, Object.fromEntries(ROLES.map(role => [role, new Map([...hand[role]].filter(([n]) => names.has(n) && String(c[role][n]) === String(was[role][n])))]))) : c;
+  }) };
+};
+const followed = (prev, next, others) => {
+  const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && autos.some(c => c.auto.scripts.some(id => EUROPE.includes(id))) && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
+  if (!prev || !autos.length || (prev.glyphs === next.glyphs && !wider)) return next;
+  const changed = new Set(); const names = new Set(); let more = wider || prev.glyphs.length !== next.glyphs.length;
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
   // the reph after an arch stands elsewhere in another master once its signs are drawn there
   const signs = autos.some(c => c.auto.place) ? spotSigns(next) : new Set(); const hooks = signs.size ? new Set([...signs, ...spotMarks(next, 'Beng').reph]) : signs;
   if (others.there && hooks.size && next.glyphs.some((g, i) => hooks.has(g.name) && prev.glyphs[i]?.meta?.masters !== g.meta?.masters)) next = withSignForms(next, prev, others.there, others.setThere);
@@ -536,6 +527,7 @@ export const markReach = (p, inkOf) => {
 // Building the lookups
 // ---------------------------------------------------------------------------
 
+const MOST_BASES = 4000;
 const writeCoverage = (w, gids) => { w.u16(1).u16(gids.length); gids.forEach(g => w.u16(g)); };
 
 /**
@@ -630,7 +622,7 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
     if (!marks.size || !bases.size) return;
     if (c.kind === 'base') bases.forEach((_, g) => allBases.add(g));
     marks.forEach((_, g) => allMarks.add(g));
-    const put = (type, subtable) => { const index = lookupStart + lookups.length; lookups.push({ type, subtables: [subtable] }); (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index)); };
+    const put = (type, ...subtables) => { const index = lookupStart + lookups.length; lookups.push({ type, subtables }); (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index)); };
     // a ligature holds the marks of each letter in a place of its own: the one its source gave, where the
     // letter it is put together from has it (unless it was moved by hand), or over the letter's part of the ink
     const ligs = new Map(); if (c.kind === 'base') [...bases].forEach(([g, [x, y]]) => {
@@ -639,7 +631,8 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
       ligs.set(g, own || (parts ? parts.map((q) => { const [ax, ay] = c.bases[p.glyphs[q.glyph].name]; return [q.a * ax + q.c * ay + q.dx, q.b * ax + q.d * ay + q.dy].map(Math.round); }) : lig.by.map(d => [x + d, y])));
       bases.delete(g);
     });
-    if (bases.size) put(c.kind === 'mark' ? 6 : 4, markAttachSubtable(marks, bases));
+    // (a table holds 64 KB: the letters of a very large group go in several, one after the other)
+    const all = [...bases]; if (all.length) put(c.kind === 'mark' ? 6 : 4, ...Array.from({ length: Math.ceil(all.length / MOST_BASES) }, (_, i) => markAttachSubtable(marks, new Map(all.slice(i * MOST_BASES, (i + 1) * MOST_BASES)))));
     if (ligs.size) put(5, markLigSubtable(marks, ligs));
   });
   const features = [...byFeature].map(([tag, idx]) => ({ tag, lookups: idx }));
@@ -652,19 +645,10 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
 
 const isMarkChar = (cp) => /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
 
-const classDefBytes = (map) => {
-  const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);
-  const ranges = [];
-  gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
-  const w = new Writer(8 + ranges.length * 6);
-  w.u16(2).u16(ranges.length); ranges.forEach(r => w.u16(r.start).u16(r.end).u16(r.c));
-  return w.toBytes();
-};
-
 /**
  * GDEF with the anchor groups' marks classed as marks and their bases as bases (glyphs the font
  * already classes keep their class, except a glyph used as a mark). Everything else in the table
- * is kept: the new class list goes at its end. With no GDEF, one is made with every glyph classed
+ * is kept. With no GDEF, one is made with every glyph classed
  * from its character, as shapers do for a font without one.
  * @returns {Uint8Array|null} the new table, or null to keep the old one
  */
@@ -685,13 +669,7 @@ export const gdefWithMarks = (p, gdef, marks, bases) => {
   marks.forEach(g => { if (classes.get(g) !== 3) { classes.set(g, 3); changed = true; } });
   bases.forEach(g => { if (!classes.has(g)) { classes.set(g, 1); changed = true; } });
   if (!changed) return null;
-  const cd = classDefBytes(classes);
-  const start = gdef.length + (gdef.length % 2);
-  if (start > 0xFFFF) return null; // the class list must be within a 16-bit offset
-  const out = new Uint8Array(start + cd.length);
-  out.set(gdef); out.set(cd, start);
-  new DataView(out.buffer).setUint16(4, start);
-  return out;
+  return gdefWithLists(gdef, { 4: classDefBytes(classes) });
 };
 
 /** Glyph ids the font classes as marks (GDEF), or by their characters when it has no GDEF. */

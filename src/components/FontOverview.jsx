@@ -3,7 +3,7 @@ import { BarChart3, Globe2, Layers, Type, Copy, Check, ChevronRight } from 'luci
 import toast from 'react-hot-toast';
 import { buildGlyphSources } from '../utils/ligatures';
 import { colorNote, featureLabel } from '../utils/typeTester';
-import { cn, capAndXHeight, fontVersion, formatBytes, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
+import { cn, capAndXHeight, embeddingLabel, fontVersion, formatBytes, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
 import { NOTDEF_FAMILY, loadNotdefFace } from '../utils/notdefFont';
 import { afterPaint } from '../studio/useWorked';
 import StyleChip from './StyleChip';
@@ -108,10 +108,6 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
     const gpos = featureTags(font.tables.gpos);
     const hasKern = gpos.includes('kern') || !!font.tables.kern;
 
-    const t = font.tables;
-    const fsType = t.os2?.fsType ?? 0;
-    const embedding = (fsType & 0x0002) ? 'Restricted' : (fsType & 0x0004) ? 'Preview & print' : (fsType & 0x0008) ? 'Editable' : 'Installable';
-
     let identified = 0;
     try { identified = buildGlyphSources(font).size; } catch { /* no usable GSUB */ }
 
@@ -134,7 +130,6 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
       specimens,
       features: [...new Set([...gsub, ...gpos])].sort(),
       gsub, gpos, hasKern,
-      embedding,
       format: font.outlinesFormat === 'cff' ? 'OpenType (CFF outlines)' : 'TrueType outlines',
     };
   }, [font, unicodeBlocks]);
@@ -175,7 +170,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
     ['Weight class', m.usWeightClass ?? '—'],
     ['Width class', m.usWidthClass ?? '—'],
     ['Italic angle', font.tables.post?.italicAngle ?? 0],
-    ['Embedding', data.embedding],
+    ['Embedding', embeddingLabel(font)],
   ];
 
   return (

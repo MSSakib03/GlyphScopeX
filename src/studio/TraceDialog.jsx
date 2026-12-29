@@ -24,7 +24,7 @@ import { addTraced } from './tracedGlyph';
 import { layerInHand, whyNot } from './layerEdit';
 import { useEscape } from './toolHelpers';
 import { keyText } from './commands';
-import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
+import { newestWins, sliderLevel, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Choice, PictureStage, CropHandles, CornerHandles } from './traceUi';
 import { greyToPng } from './traceCanvas';
 import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
@@ -43,6 +43,9 @@ const inkOf = (made) => {
   return { x0: box.x0 + x0, x1: box.x0 + x1, y0: box.y1 - y1, y1: box.y1 - y0 };
 };
 
+/** The line of a pen stroke for SVG: a ring comes back to where it began, and a dot (one point) goes to itself, or nothing of it would be seen. */
+const linePoints = (st) => (st.closed || st.pts.length === 1 ? [...st.pts, st.pts[0]] : st.pts).map(p => `${p.x},${p.y}`).join(' ');
+
 const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = null, hand = null, master = null, apply, onClose, onDone }) => {
   const t = useT();
   const view = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
@@ -54,7 +57,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
   const [image, setImage] = useState(null); // the picture as it came: { data, width, height }
   const [found, setFound] = useState(0); // how far the engine would turn it
   const [ready, setReady] = useState(false);
-  const [turn, setTurn] = useState(0);
+  const [turn, setTurn] = useState(0); const byHand = useRef(false);
   const [corners, setCorners] = useState(null); // the paper's corners in the picture as it came, once used
   const [pull, setPull] = useState(null); // the corners while they are being put
   const [crop, setCrop] = useState(WHOLE);
@@ -87,17 +90,21 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
   useEffect(() => {
     if (!source) return undefined;
     let live = true;
-    setImage(null); setPrep(null); setMade(null); setReady(false); setError(null); setCorners(null); setPull(null); setCrop(WHOLE);
+    setImage(null); setPrep(null); setMade(null); setReady(false); setError(null); setCorners(null); setPull(null); setCrop(WHOLE); byHand.current = false;
     (async () => {
       try {
-        const data = await pixelsOf(source, SIDE); if (!live) return;
-        setImage(data);
-        const look = await runTrace('look', { image: data, invert }); if (!live) return;
-        const by = turnFor(look); setFound(by); setTurn(by); setReady(true);
+        const data = await pixelsOf(source, SIDE); if (live) setImage(data);
       } catch (err) { if (live) setError(err?.message || String(err)); }
     })();
     return () => { live = false; };
-  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source]);
+  // how far the writing is turned, asked again when ink and paper change places: a turn set by hand stays
+  useEffect(() => {
+    if (!image) return undefined;
+    let live = true;
+    runTrace('look', { image, invert }).then((look) => { if (!live) return; const by = turnFor(look); setFound(by); if (!byHand.current) setTurn(by); setReady(true); }, (err) => { if (live) setError(err?.message || String(err)); });
+    return () => { live = false; };
+  }, [image, invert]);
 
   useEffect(() => {
     if (!image || !ready) return;
@@ -108,21 +115,23 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
     );
   }, [image, ready, invert, corners, turn]);
 
+  const edge = sharp && mode === 'outline'; // (pen strokes have no corners to keep: the box for it is not there, and the specks go as asked)
   useEffect(() => {
     if (!prep) return;
     const box = cropPixels(crop, prep.width, prep.height);
     setTracing(true);
     queues.current.trace.ask(async () => {
       const cut = cropTo(prep.grey, prep.width, prep.height, box, 0);
-      const m = await runTrace('mask', { grey: cut.data, width: cut.width, height: cut.height, level: auto ? 'auto' : level, weight, despeckle: clean && !sharp });
+      const m = await runTrace('mask', { grey: cut.data, width: cut.width, height: cut.height, level: auto ? 'auto' : level, weight, despeckle: clean && !edge });
       const out = mode === 'centre'
         ? await runTrace('centre', { mask: m.mask, width: cut.width, height: cut.height })
-        : await runTrace('outline', { mask: m.mask, grey: cut.data, width: cut.width, height: cut.height, level: m.level, smooth: smooth / 2, ...(sharp ? { edge: true, minArea: 4 } : {}) });
-      return { prep, box, level: m.level, mask: m.mask, cut, contours: out.contours || null, strokes: out.strokes || null };
-    }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else setMade(out); });
-  }, [prep, crop, auto, level, weight, clean, sharp, smooth, mode]);
+        : await runTrace('outline', { mask: m.mask, grey: cut.data, width: cut.width, height: cut.height, level: m.level, smooth: smooth / 2, ...(edge ? { edge: true, minArea: 4 } : {}) });
+      return { prep, box, level: m.level, weight, mask: m.mask, cut, contours: out.contours || null, strokes: out.strokes || null };
+    }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else { setError(null); setMade(out); } });
+  }, [prep, crop, auto, level, weight, clean, edge, smooth, mode]);
 
-  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { pdfPicture(pdf).then(setFile, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
+  const asked = useRef(0); // (a PDF takes a while: a picture chosen meanwhile stays)
+  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { const mine = ++asked.current; pdfPicture(pdf).then(f => { if (mine === asked.current) setFile(f); }, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) { asked.current++; setFile(f); } else if (list?.length) toast.error(t('That is not a picture.')); };
   const takeRef = useRef(take); useEffect(() => { takeRef.current = take; });
   useEffect(() => {
     if (picture) return undefined;
@@ -230,7 +239,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                           {fresh.contours && <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-brand-500/30 stroke-brand-600 dark:stroke-brand-400" strokeWidth={1.6 * u} />}
                           {fresh.contours && count <= 400 && fresh.contours.flatMap((c, ci) => c.filter(p => p.on !== false).map((p, pi) => <rect key={`${ci}-${pi}`} x={p.x - 2 * u} y={p.y - 2 * u} width={4 * u} height={4 * u} className="fill-white stroke-brand-700" strokeWidth={u} />))}
                           {fresh.strokes && fresh.strokes.map((st, i) => {
-                            const pts = st.pts.map(p => `${p.x},${p.y}`).join(' ') + (st.closed ? ` ${st.pts[0].x},${st.pts[0].y}` : ''); const ws = st.pts.map(p => p.w).sort((a, b) => a - b); const w = ws[ws.length >> 1] || 2;
+                            const pts = linePoints(st); const ws = st.pts.map(p => p.w).sort((a, b) => a - b); const w = ws[ws.length >> 1] || 2;
                             return <g key={i}><polyline points={pts} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-brand-500/35" strokeWidth={w} /><polyline points={pts} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-brand-700 dark:stroke-brand-300" strokeWidth={2 * u} /></g>;
                           })}
                         </g>
@@ -247,7 +256,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
             {two && fresh && !pull && (
               <div className="relative flex-1 min-h-0" data-trace-after>
                 <PictureStage pic={blank} label={t('What it will be: the letter as it is traced')}>
-                  {() => <g transform={`translate(${fresh.box.x0} ${fresh.box.y1}) scale(1 -1)`} className="pointer-events-none">{fresh.contours ? <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-gray-900" /> : fresh.strokes.map((st, i) => { const ws = st.pts.map(p => p.w).sort((a, b) => a - b); return <polyline key={i} points={st.pts.map(p => `${p.x},${p.y}`).join(' ') + (st.closed ? ` ${st.pts[0].x},${st.pts[0].y}` : '')} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-900" strokeWidth={ws[ws.length >> 1] || 2} />; })}</g>}
+                  {() => <g transform={`translate(${fresh.box.x0} ${fresh.box.y1}) scale(1 -1)`} className="pointer-events-none">{fresh.contours ? <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-gray-900" /> : fresh.strokes.map((st, i) => { const ws = st.pts.map(p => p.w).sort((a, b) => a - b); return <polyline key={i} points={linePoints(st)} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-900" strokeWidth={ws[ws.length >> 1] || 2} />; })}</g>}
                 </PictureStage>
                 <span className="absolute bottom-1.5 left-2 px-1.5 rounded bg-white/90 dark:bg-gray-900/90 text-[11px] text-gray-700 dark:text-gray-200">{t('After')}</span>
               </div>
@@ -263,17 +272,17 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                 <div className="space-y-2">
                   <Note tone="plain">{t('Put the four rings on the four corners of the paper. What lies between them is pulled square.')}</Note>
                   <div className="flex gap-2">
-                    <BigButton size="sm" onClick={() => { setCorners(pull); setPull(null); setTurn(0); setCrop(WHOLE); }} disabled={!cornersFit(pull)}>{t('Use these corners')}</BigButton>
+                    <BigButton size="sm" onClick={() => { setCorners(pull); setPull(null); byHand.current = true; setTurn(0); setCrop(WHOLE); }} disabled={!cornersFit(pull)}>{t('Use these corners')}</BigButton>
                     <BigButton size="sm" variant="secondary" onClick={() => setPull(null)}>{t('Back')}</BigButton>
                   </div>
                 </div>
               ) : (
                 <>
-                  <Slide label={t('Turn')} value={turn} min={-20} max={20} step={0.1} onChange={setTurn} show={`${turn > 0 ? '+' : ''}${turn.toFixed(1)}°`} disabled={!ready}
-                    after={<button type="button" onClick={() => setTurn(found)} disabled={turn === found} title={t('Back to the turn that was found')} aria-label={t('Reset the turn')} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30"><RotateCcw size={15} /></button>} />
+                  <Slide label={t('Turn')} value={turn} min={-20} max={20} step={0.1} onChange={(v) => { byHand.current = true; setTurn(v); }} show={`${turn > 0 ? '+' : ''}${turn.toFixed(1)}°`} disabled={!ready}
+                    after={<button type="button" onClick={() => { byHand.current = false; setTurn(found); }} disabled={turn === found} title={t('Back to the turn that was found')} aria-label={t('Reset the turn')} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30"><RotateCcw size={15} /></button>} />
                   <div className="flex flex-wrap gap-2">
                     <BigButton size="sm" variant="secondary" onClick={() => setPull(corners || cornersOf(image.width, image.height))} disabled={!image}>{corners ? t('Move the corners') : t('Pull the corners square')}</BigButton>
-                    {corners && <BigButton size="sm" variant="secondary" onClick={() => { setCorners(null); setCrop(WHOLE); setTurn(found); }}>{t('Corners as they were')}</BigButton>}
+                    {corners && <BigButton size="sm" variant="secondary" onClick={() => { setCorners(null); setCrop(WHOLE); byHand.current = false; setTurn(found); }}>{t('Corners as they were')}</BigButton>}
                     {!isWhole(crop) && <BigButton size="sm" variant="secondary" onClick={() => setCrop(WHOLE)}>{t('Whole picture')}</BigButton>}
                   </div>
                 </>
@@ -281,12 +290,12 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
             </Step>
 
             <Step n={2} title={t('Ink')} hint={t('The coloured shape over the photo is the outline it will make.')}>
-              <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && fresh) setLevel(Math.round(fresh.level)); }}>{t('Find the ink automatically')}</Tick>
-              <Slide label={t('Ink and paper')} value={auto && fresh ? Math.round(fresh.level) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
+              <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && fresh) setLevel(sliderLevel(fresh.level, fresh.weight)); }}>{t('Find the ink automatically')}</Tick>
+              <Slide label={t('Ink and paper')} value={auto && fresh ? sliderLevel(fresh.level, fresh.weight) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
               <Slide label={t('Ink weight')} value={weight} min={-60} max={60} onChange={setWeight} show={weight > 0 ? `+${weight}` : weight} />
               {mode === 'outline' && <Slide label={t('Smoothing')} value={smooth} min={0} max={6} onChange={setSmooth} disabled={sharp} />}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-x-3">
-                <Tick checked={clean && !sharp} onChange={setClean} disabled={sharp}>{t('Leave specks out')}</Tick>
+                <Tick checked={clean && !edge} onChange={setClean} disabled={edge}>{t('Leave specks out')}</Tick>
                 <Tick checked={invert} onChange={setInvert}>{t('Light letters on a dark ground')}</Tick>
                 {mode === 'outline' && <Tick checked={sharp} onChange={setSharp}>{t('Keep every corner (pixel art)')}</Tick>}
               </div>

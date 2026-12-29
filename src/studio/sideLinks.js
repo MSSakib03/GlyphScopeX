@@ -6,9 +6,10 @@
 import { hasInk, inkBounds } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
-import { isLink, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
+import { isLink, linksOff, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { spacingRef } from '../fontlab/engine/autoSides';
 import { linkParts } from '../fontlab/engine/glyphRefs';
+import { setOwnWidth } from './ghost';
 
 export const SIDE_NAME = { l: 'left side', r: 'right side' };
 const charOf = (g) => (g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '');
@@ -22,6 +23,9 @@ export const linkKind = (text) => {
   const m = t.startsWith('=') ? null : linkParts(t);
   return m && !m[2] && m[1] !== '|' ? 'like' : 'formula';
 };
+
+/** The glyph a link means, as metricsExpr.js finds it: by its name first, then by any of its characters. */
+const finder = (p) => { const ids = new Map(); const put = (key, i) => ids.has(key) || ids.set(key, i); const live = p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g, i]])); live.forEach(([g, i]) => put(g.name, i)); live.forEach(([g, i]) => g.unicodes?.forEach(cp => put(String.fromCodePoint(cp), i))); return (text) => ids.get(text.trim().replace(/^["']|["']$/g, '')); };
 
 /** The two sides of a glyph as they are now, with their links. */
 export const sidesOf = (p, gid) => {
@@ -60,13 +64,33 @@ export const setSideLink = (p, gid, field, text) => {
   return text ? resolveMetrics(q, { only: [gid] }).project : q;
 };
 
-/** Set a side by a number: a link on it is taken off, as a number typed over a link means. */
-export const setSideValue = (p, gid, field, value) => {
-  const g = p.glyphs[gid]; const freed = isLink(g.meta?.metrics?.[field]) ? setMeta(p, [gid], { metrics: { ...g.meta.metrics, [field]: undefined } }) : p;
-  const now = sidesOf(freed, gid);
-  const set = setSpacing(freed, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
+/** The links on these fields of a glyph taken off. */
+const freed = (p, gid, fields) => { const m = p.glyphs[gid].meta?.metrics; const on = fields.filter(f => isLink(m?.[f])); return on.length ? setMeta(p, [gid], { metrics: { ...m, ...Object.fromEntries(on.map(f => [f, undefined])) } }) : p; };
+
+/**
+ * Set a side by a number: a link on it is taken off, as a number typed over a link means. The right side makes the width, so a link
+ * on the width goes too: it would put the old side back.
+ */
+export const setSideValue = (was, gid, field, value) => {
+  const p = freed(was, gid, field === 'r' ? ['r', 'w'] : ['l']);
+  const now = sidesOf(p, gid);
+  const set = setSpacing(p, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
   // its other side may mirror this one: a glyph's own links are worked out here (what follows other glyphs comes with every change)
   return ['l', 'r', 'w'].some(f => isLink(set.glyphs[gid].meta?.metrics?.[f])) ? resolveMetrics(set, { only: [gid] }).project : set;
+};
+
+/**
+ * What was typed in the glyph's bar at the foot (glyphStatus.js `spacingPatch`) or in the Glyph panel: a width, or both sides with one of them new.
+ * The link on what was typed is taken off, or the next "Update spacing links" would put the old value back; the link of the other side stays.
+ * A width typed is a right side as well, and the other way round, so one takes the place of the other's link too.
+ */
+export const typedSides = (p, gid, { advance, lsb, rsb }) => {
+  const now = sidesOf(p, gid);
+  if (advance !== undefined) {
+    const wide = setOwnWidth(freed(p, gid, ['r', 'w']), gid, advance); if (now.links.l !== '|' || !now.ink) return wide;
+    return setSpacing(wide, gid, { lsb: Math.floor((advance - (now.advance - now.lsb - now.rsb)) / 2), advance }); // (a left side that mirrors the right one: the ink stands in the middle)
+  }
+  return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(p, gid, 'r', rsb) : p;
 };
 
 /**
@@ -75,8 +99,7 @@ export const setSideValue = (p, gid, field, value) => {
  * @returns {{ gid: number, also: number }|null}  null when the side follows no letter as it is; also: the other glyphs that follow the same side
  */
 export const linkedTo = (p, gid, field) => {
-  const ids = new Map(); p.glyphs.forEach((g, i) => { if (g.removed) return; if (!ids.has(g.name)) ids.set(g.name, i); const ch = charOf(g); if (ch && !ids.has(ch)) ids.set(ch, i); });
-  const next = (i) => { const t = p.glyphs[i]?.meta?.metrics?.[field]; return linkKind(t) === 'like' ? ids.get(t.trim()) : undefined; };
+  const find = finder(p); const next = (i) => { const t = p.glyphs[i]?.meta?.metrics?.[field]; return linkKind(t) === 'like' ? find(t) : undefined; };
   const root = (i) => { let at = i; for (let k = 0; k < 16; k++) { const to = next(at); if (to === undefined || to === gid) return at; at = to; } return at; };
   const to = root(gid); if (to === gid) return null;
   return { gid: to, also: p.glyphs.filter((g, i) => i !== gid && i !== to && !g.removed && isLink(g.meta?.metrics?.[field]) && root(i) === to).length };
@@ -84,14 +107,16 @@ export const linkedTo = (p, gid, field) => {
 /** Set a linked side by changing the letter it follows: that letter and everything like it change together. */
 export const setSideOfAll = (p, gid, field, value) => { const to = linkedTo(p, gid, field); return setSideValue(p, to ? to.gid : gid, field, value); };
 
+/** A link that takes the glyph's own other side: "|", "|+5", "=r()+5". */
+const OWN_OTHER = { l: /\||\b(rsb|r)\(\s*\)/, r: /\||\b(lsb|l)\(\s*\)/ };
 /** Links that do not work now (the glyph they name is gone, they go round in a circle …): gid → { l?: message, r?: message, w?: message }. */
 export const brokenLinks = (p) => {
   const out = new Map();
   if (!p.glyphs.some(g => g.meta?.metrics && Object.values(g.meta.metrics).some(isLink))) return out;
-  // each linked side is asked by itself: one broken link must not hide another
-  p.glyphs.forEach((g, gid) => {
-    const m = g.meta?.metrics; if (!m || g.removed) return;
-    const round = linkKind(m.l) === 'mirror' && linkKind(m.r) === 'mirror'; // each side waits for the other
+  // each linked side that does not work out is asked by itself: one broken link must not hide another, nor make the other side look broken
+  new Set(linksOff(p).map(x => x.gid)).forEach((gid) => {
+    const m = p.glyphs[gid].meta.metrics; if (p.glyphs[gid].removed) return;
+    const round = isLink(m.l) && isLink(m.r) && OWN_OTHER.l.test(m.l) && OWN_OTHER.r.test(m.r); // each side waits for the other
     ['l', 'r', 'w'].forEach((f) => { if (!isLink(m[f])) return; const r = round && f !== 'w' ? { error: 'Both sides mirror each other' } : previewLink(p, gid, f, m[f]); if (r?.error) out.set(gid, { ...(out.get(gid) || {}), [f]: r.error }); });
   });
   return out;
@@ -99,11 +124,10 @@ export const brokenLinks = (p) => {
 
 /** How many glyphs follow each glyph with a side: gid → count. */
 export const followersOf = (p) => {
-  const by = new Map(); const ids = new Map();
-  p.glyphs.forEach((g, i) => { if (g.removed) return; if (!ids.has(g.name)) ids.set(g.name, i); const ch = charOf(g); if (ch && !ids.has(ch)) ids.set(ch, i); });
+  const by = new Map(); const find = finder(p);
   p.glyphs.forEach((g, gid) => {
     const m = g.meta?.metrics; if (!m || g.removed) return; const seen = new Set();
-    ['l', 'r', 'w'].forEach((f) => { if (linkKind(m[f]) !== 'like') return; const to = ids.get(m[f].trim()); if (to !== undefined && to !== gid) seen.add(to); });
+    ['l', 'r', 'w'].forEach((f) => { if (linkKind(m[f]) !== 'like') return; const to = find(m[f]); if (to !== undefined && to !== gid) seen.add(to); });
     seen.forEach(to => by.set(to, (by.get(to) || 0) + 1));
   });
   return by;
@@ -116,7 +140,7 @@ export const sideRows = (p, { q = '', only = 'all', broken = null } = {}) => {
     if (!gid || !hasInk(p, g)) return [];
     const m = g.meta?.metrics || {}; const linked = ['l', 'r'].some(f => isLink(m[f]));
     if (only === 'linked' && !linked) return []; if (only === 'broken' && !bad.has(gid)) return [];
-    if (s && !(charOf(g) === s || g.name === s || ([...s].length > 1 && g.name.toLowerCase().startsWith(low)))) return [];
+    if (s && !(g.unicodes?.some(cp => String.fromCodePoint(cp) === s) || g.name === s || ([...s].length > 1 && g.name.toLowerCase().startsWith(low)))) return [];
     return [gid];
   });
 };

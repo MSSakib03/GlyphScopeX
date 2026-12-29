@@ -1,7 +1,7 @@
 import { useT } from '../fontlab/i18n';
 import React, { useRef, useState } from 'react';
 import { cn } from '../utils/utils';
-import { readNumber } from '../editor/numberMath';
+import { keyboardFor, readNumber } from '../editor/numberMath';
 import { fieldCls, labelCls } from '../fontlab/labUtils';
 import { still } from './still';
 
@@ -26,7 +26,7 @@ const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infini
   const [typed, setTyped] = useState(false); // something is written here that is not applied yet
   const [was, setWas] = useState(shown);
   if (was !== shown && !(focused && typed)) { setWas(shown); setText(shown); }
-  const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : v));
+  const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : +v.toFixed(4))); // (tenths added up make 15.299999999999999)
   const cancelled = useRef(false);
   const commit = () => {
     const t = text.trim(); const skip = cancelled.current || !typed;
@@ -40,19 +40,20 @@ const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infini
   };
 
   // drag the label to change the value
-  const drag = useRef(null);
+  const drag = useRef(null); const dragged = useRef(false);
   const onLabelDown = (e) => {
     if (disabled || e.button !== 0) return;
-    e.preventDefault();
+    e.preventDefault(); dragged.current = false;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { x: e.clientX, start: Number(value) || 0, moved: false };
+    const written = typed ? readNumber(text, value || 0) : NaN; // (a number written here and not applied yet is where the drag begins)
+    drag.current = { x: e.clientX, start: Number.isFinite(written) ? written : Number(value) || 0, moved: false };
   };
   const onLabelMove = (e) => {
     const d = drag.current;
     if (!d) return;
     const dx = e.clientX - d.x;
     if (Math.abs(dx) < 2 && !d.moved) return;
-    d.moved = true;
+    d.moved = true; dragged.current = true;
     const k = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
     setText(String(clamp(d.start + Math.round(dx / 2) * step * k)));
   };
@@ -61,7 +62,7 @@ const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infini
     if (!d?.moved) return;
     const v = readNumber(text, d.start);
     setTyped(false); setText(shown);
-    if (Number.isFinite(v) && v !== d.start) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); } // (a number takes the link's place, as when it is typed)
+    if (Number.isFinite(v) && v !== (Number(value) || 0)) { if (allowLink && link) onLink?.(''); onChange(clamp(v)); } // (a number takes the link's place, as when it is typed)
   };
   const onLabelCancel = () => { if (drag.current?.moved) setText(shown); drag.current = null; };
 
@@ -71,11 +72,12 @@ const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infini
         <span
           className={cn(labelCls, 'flex items-center gap-1 select-none', !disabled && 'cursor-ew-resize')}
           onPointerDown={onLabelDown} onPointerMove={onLabelMove} onPointerUp={onLabelUp} onPointerCancel={onLabelCancel}
+          onClick={(e) => { if (dragged.current) e.preventDefault(); /* (a drag is over when it ends: with the keys in the field the next tool key would be typed there) */ dragged.current = false; }}
         >{tr(label)}{allowLink && link && linkHint && <span className={cn('ml-auto tabular-nums', linkHint.error ? 'text-red-600 dark:text-red-400' : 'text-brand-600 dark:text-brand-400')} title={linkHint.error || 'What the link works out to'}>{linkHint.error ? '!' : linkHint.value}</span>}</span>
       )}
       <span className="relative block">
         <input
-          type="text" inputMode={allowLink ? 'text' : 'decimal'} value={text} disabled={disabled} aria-label={ariaLabel || label}
+          type="text" inputMode={allowLink ? 'text' : keyboardFor(min)} value={text} disabled={disabled} aria-label={ariaLabel || label}
           onFocus={(e) => { cancelled.current = false; setFocused(true); e.target.select(); }}
           onBlur={() => { setFocused(false); commit(); }}
           onChange={(e) => { setTyped(true); setText(e.target.value); }}

@@ -24,7 +24,7 @@ export const endKind = (contours, which, tol) => {
   const b = exactBounds(contours); if (!b) return null; const y = which === 'top' ? b.yMax : b.yMin; const dir = which === 'top' ? -1 : 1;
   const wide = (d) => { const s = inkSpans(contours, 'x', y + dir * d); return s.reduce((m, q) => Math.max(m, q[1] - q[0]), 0); };
   const a = wide(Math.max(0.6, tol * 0.12)); const c = wide(tol); if (!c) return null;
-  if (a > c * 0.86) return 'flat';
+  if (a > c * 0.64) return 'flat'; // (B, D, P and R have a level edge that goes over into a bowl: 0.69 to 0.95 of the width in good fonts; a round letter has 0.4, or 0.6 with a square bowl)
   // a curve widens quickly at first and then slowly; a point evenly
   return c > tol * 5 && wide(tol * 0.25) > c * 0.4 ? 'round' : 'point'; // the round end of one stroke is not a bowl
 };

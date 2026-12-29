@@ -8,7 +8,7 @@
 // keep a square or a fixed width stay as they are.
 
 import { hasInk, partsFirst } from './project';
-import { sourceOf } from './source';
+import { inEveryMaster } from './masters';
 import { isLink, resolveMetrics } from './metricsExpr';
 import { setSpacing } from './edits';
 import { fixedWidth } from './newFont';
@@ -20,7 +20,8 @@ import { headlineEnds, keepsSquare, sidesSetByHand } from './sidesAfterStroke';
 const r = Math.round;
 export const SPACES = [0x20, 0xA0]; // the space and the one that keeps two words together
 
-const kept = new WeakMap(); // glyphs of a project → its whites: a slider asks many times about the same drawing
+const kept = new WeakMap(); // glyphs of a project → its whites, and what else they were measured by: a slider asks many times about the same drawing
+const measuredBy = (p) => [p.os2, p.anchors, p.raw, p.design?.settings];
 /**
  * The white on each side of every glyph the sliders can move: gid → { lsb, rsb, l, r, stayL, stayR }.
  * l, r: the whole white of the side; stay: the side must stay where it is (it joins its neighbour, or it is linked).
@@ -28,7 +29,7 @@ const kept = new WeakMap(); // glyphs of a project → its whites: a slider asks
 export const whitesOf = (p) => inOneGo(findWhites(p));
 /** The same letter by letter, for `inPieces`. */
 export const findWhites = function* (p) {
-  if (kept.has(p.glyphs)) return kept.get(p.glyphs);
+  const by = measuredBy(p); const had = kept.get(p.glyphs); if (had && had.by.every((x, i) => x === by[i])) return had.out;
   const out = new Map(); const { mark, over } = hangersOf(p); const zone = spacingZone(p); const cap = r(p.upm * 0.12); const near = p.upm * 0.012;
   for (let gid = 1; gid < p.glyphs.length; gid++) {
     const g = p.glyphs[gid]; if (g.removed || !hasInk(p, g) || g.advance <= 0 || keepsSquare(g) || g.unicodes.includes(0x25CC) || mark(gid)) continue;
@@ -42,7 +43,7 @@ export const findWhites = function* (p) {
       hand: sidesSetByHand(g),
     });
   }
-  kept.set(p.glyphs, out); return out;
+  kept.set(p.glyphs, { by, out }); return out;
 };
 
 /** The width of the space between words, or null when the font has none. */
@@ -76,4 +77,4 @@ export const withRhythm = (p, { tight = 1, letters = 0, word = null, hand = true
 };
 
 /** The same change in every master of a font with several: `edit(p, name, fn)` changes one of them. */
-export const rhythmInMasters = (p, want, edit) => (sourceOf(p).masters || []).reduce((q, m) => edit(q, m.name, x => withRhythm(x, want).project), withRhythm(p, want).project);
+export const rhythmInMasters = (p, want, edit) => inEveryMaster(p, x => withRhythm(x, want).project, edit);

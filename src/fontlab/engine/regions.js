@@ -26,7 +26,7 @@ const cross = (a, b, c, d) => { const rx = b.x - a.x; const ry = b.y - a.y; cons
  * crosses none, or when more than half of it would go. @returns {object|null} the stroke, cut
  */
 export const trimEnd = (item, end, others) => {
-  if (item.kind !== 'stroke' || item.brush?.stamp != null) return null; const line = nibLine(item); let s = 0; const at = [];
+  if (item.kind !== 'stroke' || item.brush?.stamp != null || item.brush?.motif) return null; const line = nibLine(item); let s = 0; const at = [];
   for (let i = 0; i + 1 < line.length; i++) {
     const a = line[i]; const b = line[i + 1]; const d = Math.hypot(b.x - a.x, b.y - a.y);
     others.forEach((o) => { if (o.id === item.id || o.kind !== 'stroke') return; const l = nibLine(o); for (let k = 0; k + 1 < l.length; k++) { const t = cross(a, b, l[k], l[k + 1]); if (t !== null) at.push(s + t * d); } }); s += d;

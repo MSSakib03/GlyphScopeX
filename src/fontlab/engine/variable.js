@@ -6,7 +6,7 @@ import { Reader, Writer } from './binary';
 import { getName, setName, psName, familyNames, uniqueName } from './tables/name';
 import { encodeGlyphVariations } from './gvar';
 import { cubicsToQuadratic } from './cu2qu';
-import { familyName, resolveContours, styleName } from './project';
+import { familyName, resolveContours, styleName, withoutDamaged } from './project';
 import { buildMvar, buildAvar } from './varStore';
 import { buildVariableLayout } from './varLayout';
 import { foldsBetween } from './matchmaker';
@@ -318,7 +318,7 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
 
 /**
  * Build a variable font from static masters.
- * @param {object[]} projects      the masters (opened static TrueType or CFF fonts)
+ * @param {object[]} given      the masters (opened static TrueType or CFF fonts)
  * @param {object} spec
  * @param {{tag, name, min, default, max}[]} spec.axes   user values
  * @param {Object<string, number>[]} spec.locations     each master's user location
@@ -330,8 +330,8 @@ const nextNameID = (names) => Math.max(255, ...names.map(r => r.nameID)) + 1;
  * @param {boolean} [spec.layout]  vary kerning and mark positions between masters (default true)
  * @returns {{ project, report }}  report.hinting: the default master had hinting, which was left out
  */
-export const buildVariable = (masters, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null, layoutAt = null }) => {
-  const base = masters[defaultIndex];
+export const buildVariable = (given, { axes, locations, defaultIndex, instances, family, avar = {}, layout = true, layouts = null, layoutAt = null }) => {
+  const masters = given.map(withoutDamaged); const base = masters[defaultIndex];
   const projects = masters.map(p => atUpm(p, base.upm));
   const tags = axes.map(a => a.tag);
   const places = locations.map(l => axes.map(a => l[a.tag] ?? a.default).join());
@@ -354,6 +354,8 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
     let values;
     if (mt.composite) {
       values = gs.map(g => [...g.components.flatMap(c => [c.dx, c.dy]), 0, 0, g.advance, 0, 0, 0, 0, 0]);
+      // "use this part's width" only while the widths agree in every master, as in a static font (project.js)
+      glyphs[mt.gid].components = glyphs[mt.gid].components.map((c, k) => (c.flags & 0x0200 && gs.some((g, m) => g.advance !== projects[m].glyphs[g.components[k].glyph]?.advance) ? { ...c, flags: c.flags & ~0x0200 } : c));
     } else {
       const sets = gs.some(g => g.contours.some(c => c.some(p => p.cubic))) ? compatibleQuadratic(gs.map(g => g.contours)) : gs.map(g => g.contours);
       glyphs[mt.gid] = { ...glyphs[mt.gid], contours: sets[defaultIndex].map(c => c.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), on: p.on }))) };
@@ -369,8 +371,10 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
   const fam = family || familyName(base);
   let id = nextNameID(names);
   const named = new Map();
+  // an italic font is the italic of its family, beside the upright one
+  const usual = base.os2.fsSelection & 1 && !tags.some(t => t === 'ital' || t === 'slnt') ? 'Italic' : 'Regular';
   const nameFor = (text) => {
-    if (text === 'Regular') return 2;
+    if (text === usual) return 2;
     if (!named.has(text)) { names = setName(names, id, text); named.set(text, id++); }
     return named.get(text);
   };
@@ -381,19 +385,20 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
     return {
       tag: a.tag, nameID: fvarAxes.find(f => f.tag === a.tag).nameID,
       values: stops.map(v => {
-        const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : String(v);
+        const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : a.tag === 'ital' && v === 1 ? 'Italic' : a.tag === 'ital' && v === 0 ? 'Roman' : String(v);
         // apps leave an elidable name out, so of weights and widths only the normal one is
         const elidable = v === a.default && (!['wght', 'wdth'].includes(a.tag) || text === 'Regular' || text === 'Normal');
-        return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? 2 : nameFor(text === 'Normal' ? 'Normal' : text), elidable };
+        return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? nameFor('Regular') : nameFor(text), elidable };
       }),
     };
   });
   const defStyle = styleName(base);
-  names = setName(names, 1, fam); names = setName(names, 2, 'Regular');
+  names = setName(names, 1, fam); names = setName(names, 2, usual);
   names = setName(names, 16, ''); names = setName(names, 17, '');
   names = setName(names, 4, defStyle === 'Regular' ? fam : `${fam} ${defStyle}`);
   names = setName(names, 6, psName(fam, defStyle));
   names = setName(names, 25, psName(fam));
+  names = setName(names, 3, uniqueName(base, psName(fam, defStyle))); // (that of the default font belongs to that font)
 
   const raw = { ...base.raw };
   ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar', 'hdmx', 'LTSH', 'VDMX', 'DSIG', ...HINTS].forEach(t => delete raw[t]);
@@ -448,7 +453,7 @@ const namesInUse = (raw) => {
  */
 export const nameInstance = (p, family, style, location, { varies = false } = {}) => {
   const { names: styled, bold, italic } = familyNames(family, style);
-  const used = varies ? null : namesInUse(p.raw);
+  const used = varies ? null : namesInUse(withoutDamaged(p).raw);
   let names = varies ? p.names : p.names.filter(r => r.nameID < 256 || r.nameID > 32767 || used.has(r.nameID));
   Object.entries({ ...styled, 3: uniqueName(p, styled[6]), ...(!varies && { 25: '' }) }).forEach(([nid, v]) => { names = setName(names, Number(nid), v); });
   const FS_ITALIC = 1; const FS_BOLD = 32; const FS_REGULAR = 64;

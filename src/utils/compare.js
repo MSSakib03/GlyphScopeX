@@ -1,7 +1,7 @@
 // The facts the Compare page puts side by side: which characters, features and scripts each
 // font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
 // Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
-import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils';
+import { capAndXHeight, fontVersion, getFontName, variedWidth } from './utils';
 import { missingChars } from './typeTester';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
@@ -103,6 +103,25 @@ export const verticalMetrics = (font) => {
   };
 };
 
+/** The guide lines of a font set in a text, as [name, height above the baseline]; a height it doesn't give is left out. */
+export const guideLines = ({ xHeight, capHeight, ascender, descender }) => [['baseline', 0], ['x-height', xHeight], ['cap height', capHeight], ['ascender', ascender], ['descender', descender]]
+  .filter(([name, v]) => name === 'baseline' || v);
+
+/** Room round a text that is `width` × `height`, as { left, right, top, bottom }: `pad`, and more where the outline (path data) reaches out of it. */
+export const roomFor = (items, height, pad = 12) => {
+  const room = { left: pad, right: pad, top: pad, bottom: pad }; const spare = 2;
+  items.forEach(({ d, width }) => {
+    let isX = true;
+    for (const [n] of d.matchAll(/-?\d+(?:\.\d+)?/g)) {
+      const v = Number(n);
+      if (isX) { if (v < 0) room.left = Math.max(room.left, Math.ceil(spare - v)); else if (v > width) room.right = Math.max(room.right, Math.ceil(v - width + spare)); }
+      else if (v < 0) room.top = Math.max(room.top, Math.ceil(spare - v)); else if (v > height) room.bottom = Math.max(room.bottom, Math.ceil(v - height + spare));
+      isX = !isX;
+    }
+  });
+  return room;
+};
+
 /**
  * How much bigger to set each font so a chosen measure matches the first font's:
  * 'em' sets every font at the same size, 'x' matches the x-heights, 'cap' the cap heights.
@@ -162,11 +181,9 @@ export const glyphForCodepoint = (font, cp) => {
  * they are (B minus A). Sorted by code point. `coords`: the axis values each font is set to.
  */
 export const widthDifferences = (a, b, cps, coords = [null, null]) => cps.map(cp => {
-  const glyphIn = (f, at) => { const g = glyphForCodepoint(f, cp); return g && getVariedGlyph(f, g, at); };
-  const ga = glyphIn(a, coords[0]);
-  const gb = glyphIn(b, coords[1]);
-  const wa = ga ? Math.round((ga.advanceWidth || 0) * 1000 / a.unitsPerEm) : null;
-  const wb = gb ? Math.round((gb.advanceWidth || 0) * 1000 / b.unitsPerEm) : null;
+  const widthIn = (f, at) => { const g = glyphForCodepoint(f, cp); return g ? Math.round(variedWidth(f, g, at) * 1000 / f.unitsPerEm) : null; };
+  const wa = widthIn(a, coords[0]);
+  const wb = widthIn(b, coords[1]);
   return { cp, a: wa, b: wb, diff: wa !== null && wb !== null ? wb - wa : null };
 });
 

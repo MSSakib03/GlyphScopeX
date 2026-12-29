@@ -7,9 +7,11 @@ import { offsetOutline } from './pathops';
 import { resolveContours } from './project';
 import { addGlyph, placeLike } from './edits';
 import { stemWidth } from './effects';
+import { leanOf } from './anchors';
 import { hasMasters, masterDrawnOut, masterProjects, mastersOf, sameShape, setMasterGlyph } from './masters';
 import { matchContours } from './matchmaker';
 import { pushOut } from './inkAxis';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round;
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -67,7 +69,8 @@ const hasName = (p, n) => p.glyphs.some(g => !g.removed && g.name === n);
  * the x-height), with smcp (a → a.sc) and c2sc (A → a.sc) rules. Needs PathKit loaded.
  * @returns {{ project, made: string[] }}
  */
-export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
+export const makeSmallCaps = (p, o) => toolUnderDesigns(p, d => smallCapsMade(d, o));
+const smallCapsMade = (p, { height = null, compensate = 0.85 } = {}) => {
   const cap = capHeight(p); const xh = p.os2.sxHeight || topOf(p, 0x78) || r(p.upm * 0.5);
   const target = height || r(xh + (cap - xh) * 0.15);
   const k = target / cap;
@@ -105,7 +108,8 @@ export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
  * size, with sups and subs rules. Superiors stand with their top at the cap height; inferiors
  * hang below the baseline. Needs PathKit loaded.
  */
-export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
+export const makeFigures = (p, o) => toolUnderDesigns(p, d => figuresMade(d, o));
+const figuresMade = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
   const cap = capHeight(p);
   let q = p; const made = []; const rules = [];
   const zero = glyphByCode(p, 0x30);
@@ -121,7 +125,7 @@ export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
       if (hasName(q, name)) return;
       const draw = (at) => {
         const contours = small(at); const b = boundsOfContours(contours); if (!b) return null; const dy = suffix === 'sups' ? cap - b.yMax : -r(cap * scale * 0.25) - b.yMin;
-        return { advance: r(at.glyphs[src].advance * scale), contours: contours.map(c => c.map(pt => ({ ...pt, y: r(pt.y + dy) }))) };
+        return { advance: r(at.glyphs[src].advance * scale), contours: contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x + dy * leanOf(at)), y: r(pt.y + dy) }))) }; // (in an italic they rise along its slant)
       };
       q = inMasters(addGlyph(q, { name, ...draw(p) }), q.glyphs.length, src, draw);
       made.push(name);

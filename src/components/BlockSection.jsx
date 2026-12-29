@@ -24,7 +24,7 @@ const BlockSection = ({
         <button type="button" onClick={onToggleCollapse} aria-expanded={!isCollapsed} className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 self-stretch text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
           <span className="text-gray-500 dark:text-gray-400">{isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
           <span className="min-w-0 sm:flex sm:items-baseline sm:gap-3">
-            <span className={cn("font-semibold leading-5 flex items-center gap-2 truncate min-w-0", hasError ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100")}>{block.name}{hasError && <AlertTriangle size={14} className="shrink-0" />}</span>
+            <span className={cn("font-semibold leading-5 flex items-center gap-2 truncate min-w-0", hasError ? "text-red-700 dark:text-red-400" : "text-gray-900 dark:text-gray-100")}>{block.name}{hasError && <AlertTriangle size={14} className="shrink-0" />}</span>
             <span className="block sm:inline text-[11px] leading-4 text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
               {formatRange(wholeBlock.start, wholeBlock.end)} · {block.isPartial ? `${block.count.toLocaleString()} of ${wholeBlock.count.toLocaleString()} glyphs` : `${block.count.toLocaleString()} glyph${block.count === 1 ? '' : 's'}`}
             </span>

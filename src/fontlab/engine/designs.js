@@ -12,21 +12,25 @@
 //   make     it adds glyphs for you to redraw (`make`)
 //   link     it points to the page of the Design tab that does the work
 
-import { sourceOf } from './source';
+import { setMeta, sourceOf } from './source';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
 import { designsFor, typeOf } from './fontTypes';
 import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
 import { headlineBand, headlineIn } from './headline';
 import { toolOnDrawings } from './headStyle';
-import { masterAsProject, sameShape } from './masters';
+import { masterAsProject, masterDrawnOut, mastersOf, sameShape } from './masters';
 import { matchContours } from './matchmaker';
-import { livePieces, pieceNow, drawPiece } from './live';
+import { livePieces, pieceNow, drawPiece, strokesOf } from './live';
 import { addGlyph } from './edits';
+import { drawnInMasters } from './generators';
 import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
 import { breath, inOneGo } from './pieces';
+import { exactBounds } from './outline';
+import { resolveContours } from './project';
 import { finish, notches, stepTeeth } from './finishOps';
+import { asInFont, keepKnown, knownOf, layersBack, layersToKeep, shownInOne, stillKnown } from './layersKept';
 
 const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
@@ -35,6 +39,8 @@ const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
 /** The lines the ends of a letter stand on: the baseline, and at the head those of the alphabets. */
 const standOf = (c) => ({ foot: 0, heads: ALPHA.includes(c?.script) ? [c.m?.xHeight, c.m?.capHeight, c.m?.ascender] : [] });
 const lower = (g) => (g.unicodes || []).some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
+/** An accent by itself (a mark, or a sign such as ´): it is no letter with stems. */
+const accent = (g) => (g.unicodes || []).length > 0 && g.unicodes.every(cp => /[\p{M}\p{Sk}]/u.test(String.fromCodePoint(cp)));
 const edgesOf = (cs) => { let lo = Infinity; let hi = -Infinity; cs.forEach(c => c.forEach((pt) => { if (pt.x < lo) lo = pt.x; if (pt.x > hi) hi = pt.x; })); return Number.isFinite(lo) ? [lo, hi] : null; };
 /**
  * Room for what a design added at the sides of a letter (serifs): the drawing is moved right by what it grew to the
@@ -59,7 +65,7 @@ const LOCAL_FORMS = {
 
 /** Sin, shin and the letters with their body (ص has another), alone and in their joining forms. */
 const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
-const isSin = (g) => (g.unicodes || []).some(cp => SIN.has(cp)) || SIN.has(parseInt(/^uni([0-9A-F]{4})\.(init|medi|fina)$/.exec(g.name || '')?.[1] || '0', 16)) || /^(seen|sheen)(-ar)?\.(init|medi|fina)$/.test(g.name || '');
+const isSin = (g) => (g.unicodes || []).some(cp => SIN.has(cp) || (cp >= 0xFEB1 && cp <= 0xFEB8)) || SIN.has(parseInt(/^uni([0-9A-F]{4})\.(init|medi|fina)$/.exec(g.name || '')?.[1] || '0', 16)) || /^(seen|sheen)(-ar)?\.(init|medi|fina)$/.test(g.name || '');
 
 /** The letters that carry a crown in a Torah scroll (שעטנז גץ), with their forms at the end of a word. */
 const CROWNED = new Set([...'שעטנזגץןצ'].map(c => c.codePointAt(0)));
@@ -68,7 +74,7 @@ export const DESIGNS = [
   // --- for every script ---
   { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
-    run: (cs, s, c) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : { ...s, stand: standOf(c) }) }, // an accent gets no ball
+    run: (cs, s, c) => (s.shape === 'ball' && c?.accent ? cs : ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : { ...s, stand: standOf(c) })) }, // an accent gets no ball
   { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
     controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
     run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
@@ -155,7 +161,7 @@ export const DESIGNS = [
   { id: 'tail-link', group: 'joined', how: 'link', for: { scripts: ['Arab', 'Syrc', 'Mong'] }, page: 'words', name: 'A longer tail on the last letter', about: 'Forms for the end of a word are made on the page Word starts and ends.' },
 
   // --- letters on a baseline ---
-  { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
+  { id: 'serifs', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: g => !accent(g), name: 'Serifs', about: 'Serifs on the ends of straight upright strokes: at the feet, the heads or both. Curved and slanted strokes are left for you.',
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['auto', 'As each letter wants'], ['both', 'On both sides'], ['left', 'To the left only']], 'auto', { when: s => s.where !== 'feet' })],
     // a small letter's stem begins with a serif to the left only (n, i, l); a capital has them on both sides. The serifs grow out of
     // the letter, so its width grows with them and its sides stay what they were (see roomFor)
@@ -175,7 +181,7 @@ export const DESIGNS = [
   { id: 'arab-forms', group: 'joined', how: 'make', for: { scripts: ['Arab'] }, name: 'Urdu figures', about: 'Persian and Urdu share the codes of their figures, but Urdu draws ۴ ۶ ۷ its own way. This makes a second glyph of each, to be redrawn. Urdu text shows them by itself, any other through stylistic set 1.',
     controls: [choice('which', 'Forms', [['urdu', 'Urdu (stylistic set 1)']], 'urdu')] },
   { id: 'tonos', group: 'alphabetic', how: 'outline', for: { scripts: ['Grek'] }, only: g => g.unicodes.some(cp => TONOS.has(cp)), name: 'Greek tonos: upright or leaning', about: 'The accent of ά έ ή ί ό ύ ώ stands upright or leans to the right. Only the accent turns.',
-    controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s) => turnMark(cs, s.angle) },
+    controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s, c) => turnMark(cs, s.angle, !!c?.accent) },
 
   // --- loops ---
   { id: 'loops', group: 'loop', how: 'guided', for: { scripts: ['Thai', 'Laoo'] }, name: 'With loops or without', about: 'A guided setting: it notes whether the letters begin with a loop (the traditional form) or are loopless (the modern one). Loopless letters must be drawn so: no outline is changed.',
@@ -205,11 +211,11 @@ export const DESIGNS = [
 ];
 
 const TONOS = new Set([0x384, 0x386, 0x388, 0x389, 0x38A, 0x38C, 0x38E, 0x38F, 0x3AC, 0x3AD, 0x3AE, 0x3AF, 0x3CC, 0x3CD, 0x3CE]);
-/** The smallest separate shape of a letter (its accent) turned so that it leans `angle` degrees to the right of upright. */
-const turnMark = (cs, angle) => {
-  const base = ops.joined(cs); if (base.length < 2) return cs;
+/** The smallest separate shape of a letter (its accent) turned so that it leans `angle` degrees to the right of upright. `alone`: the drawing is the accent by itself, for letters built with it. */
+const turnMark = (cs, angle, alone = false) => {
+  const base = ops.joined(cs); if (base.length < 2 && !(alone && base.length)) return cs;
   const lines = base.map(c => ops.dense([c], 6)[0]); const areas = lines.map(l => (l ? ops.areaOf(l) : 0)); const way = Math.sign(areas.reduce((a, b) => a + b, 0)) || 1;
-  const outer = areas.map((a, i) => [Math.abs(a), i]).filter(([, i]) => Math.sign(areas[i]) === way).sort((a, b) => a[0] - b[0]); if (outer.length < 2 || outer[0][0] > outer[outer.length - 1][0] * 0.3) return cs;
+  const outer = areas.map((a, i) => [Math.abs(a), i]).filter(([, i]) => Math.sign(areas[i]) === way).sort((a, b) => a[0] - b[0]); if (alone ? outer.length !== 1 : outer.length < 2 || outer[0][0] > outer[outer.length - 1][0] * 0.3) return cs;
   const i = outer[0][1]; const l = lines[i]; const cx = l.reduce((s, p) => s + p.x, 0) / l.length; const cy = l.reduce((s, p) => s + p.y, 0) / l.length;
   let sxx = 0; let syy = 0; let sxy = 0; l.forEach((p) => { sxx += (p.x - cx) ** 2; syy += (p.y - cy) ** 2; sxy += (p.x - cx) * (p.y - cy); });
   let now = (0.5 * Math.atan2(2 * sxy, sxx - syy) * 180) / Math.PI; if (now < 0) now += 180; // the way its long side points, 0…180
@@ -256,7 +262,14 @@ export const scriptsOfDesign = (d) => (!d.for ? (d.not ? `Every script but ${Obj
 
 // --- what is kept -----------------------------------------------------------------------------------
 
-const keyOf = (cs) => { let h = 5381; const x0 = cs[0]?.[0]?.x || 0; const y0 = cs[0]?.[0]?.y || 0; cs.forEach((c) => { h = (Math.imul(h, 33) ^ c.length) >>> 0; c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - x0) * 7 + r(q.y - y0) * 13 + (q.on ? 1 : 0))) >>> 0; }); }); return h; };
+/** The first point of an outline (its first contour can be an empty one). */
+const firstOf = (cs) => cs?.find(c => c.length)?.[0] || { x: 0, y: 0 };
+// An outline as a short text, wherever it stands. (Until now it was a number, which stayed the same when a point moved by 13 across and 7 down: fonts saved with one are still known by it.)
+const keys = new WeakMap(); // (asked again for every letter that is added to a font with designs on)
+const keyOf = (cs) => { if (!keys.has(cs)) keys.set(cs, keyIn(cs)); return keys.get(cs); };
+const keyIn = (cs) => { let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; }; const { x: x0, y: y0 } = firstOf(cs); cs.forEach((c) => { mix(c.length); c.forEach((q) => { mix(r(q.x - x0)); mix(r(q.y - y0)); mix(q.on ? 1 : 0); }); }); return h.toString(36); };
+const oldKeyOf = (cs) => { let h = 5381; const x0 = cs[0]?.[0]?.x || 0; const y0 = cs[0]?.[0]?.y || 0; cs.forEach((c) => { h = (Math.imul(h, 33) ^ c.length) >>> 0; c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - x0) * 7 + r(q.y - y0) * 13 + (q.on ? 1 : 0))) >>> 0; }); }); return h; };
+const hasKey = (key, cs) => key === (typeof key === 'number' ? oldKeyOf(cs) : keyOf(cs));
 const shift = (cs, dx, dy) => (dx || dy ? cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : cs);
 const same = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x === b[i][k].x && q.y === b[i][k].y && !q.on === !b[i][k].on)));
 /**
@@ -265,21 +278,46 @@ const same = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.
  */
 export const designedBase = (g, master = null) => {
   const m = master ? g?.meta?.designed?.masters?.[master] : g?.meta?.designed; const now = master ? g?.meta?.masters?.[master] : g;
-  if (!m?.base?.length || !now?.contours?.length || m.key !== keyOf(now.contours)) return null;
-  const dx = now.contours[0][0].x - m.at[0]; const dy = now.contours[0][0].y - m.at[1];
-  return { contours: shift(m.base, dx, dy), advance: m.adv + (now.advance - m.made) };
+  if (!m?.base?.length || !now?.contours?.length || !hasKey(m.key, now.contours)) return null;
+  const { x, y } = firstOf(now.contours); const dx = x - m.at[0]; const dy = y - m.at[1];
+  return { contours: stillKnown(m.base, shift(m.base, dx, dy)), advance: m.adv + (now.advance - m.made) };
 };
-const noteOf = (base, out) => ({ base: base.contours, adv: base.advance, made: out.advance, key: keyOf(out.contours), at: [out.contours[0][0].x, out.contours[0][0].y] });
+const noteOf = (base, out) => ({ base: base.contours, adv: base.advance, made: out.advance, key: keyOf(out.contours), at: [firstOf(out.contours).x, firstOf(out.contours).y] });
+/** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
+const noteOfParts = (p, gid) => {
+  const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
+  const masters = Object.fromEntries(mastersOf(p).masters.flatMap(({ name }) => { const [a, b] = [masterDrawnOut(bare, gid, name), masterDrawnOut(p, gid, name)]; return a?.contours.length && b?.contours.length && !same(a.contours, b.contours) ? [[name, noteOf(a, b)]] : []; }));
+  return { ...noteOf(base, out), ...(Object.keys(masters).length && { masters }) };
+};
+/** After a change: a letter built from others that was made plain outlines (Decompose, or a letter it stood on was deleted) shows the designs of its parts, and goes on having the drawing under them. */
+export const followParts = (prev, next) => {
+  if (prev.glyphs === next.glyphs) return next; let glyphs = null; let any = null;
+  next.glyphs.forEach((g, i) => {
+    const was = prev.glyphs[i]; if (g === was || g.removed || !was?.components?.length || g.components?.length || !g.contours?.length || g.meta?.designed?.base) return; any ??= prev.glyphs.some(x => x.meta?.designed?.base); if (!any) return;
+    const note = noteOfParts(prev, i); if (!note || !hasKey(note.key, g.contours)) return;
+    const { masters, ...own } = note; const there = Object.entries(masters || {}).filter(([n, o]) => g.meta?.masters?.[n]?.contours?.length && hasKey(o.key, g.meta.masters[n].contours)); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...own, ...(there.length && { masters: Object.fromEntries(there) }) } } };
+  });
+  return glyphs ? { ...next, glyphs } : next;
+};
+/** A letter built from others with its parts and its width moved by what a note says (`sign` −1: back again): { parts: [[dx, dy], …], wide, masters: { [name]: the same } }. */
+const partsMoved = (g, note, sign = 1) => {
+  if (!note?.parts || note.parts.length !== g.components.length) return g; const put = (l, by) => l.map((c, i) => ({ ...c, dx: c.dx + sign * by[i][0], dy: c.dy + sign * by[i][1] })); let { masters } = g.meta || {};
+  Object.entries(note.masters || {}).forEach(([n, o]) => { const m = masters?.[n]; if (m) masters = { ...masters, [n]: { ...m, advance: Math.max(0, m.advance + sign * o.wide), ...(m.parts && o.parts?.length === m.parts.length && { parts: put(m.parts, o.parts) }) } }; });
+  return { ...g, components: put(g.components, note.parts), advance: Math.max(0, g.advance + sign * note.wide), edited: true, instructions: null, vars: null, ...(masters !== g.meta?.masters && { meta: { ...g.meta, masters } }) };
+};
 /** The masters of a glyph as they were drawn: those that show a design get their drawing back, the others are the very ones they were. */
 const bareMasters = (g) => {
   const all = g.meta?.masters; const notes = g.meta?.designed?.masters; if (!all || !notes) return all;
   let any = false; const out = Object.fromEntries(Object.entries(all).map(([n, m]) => { const b = notes[n] && designedBase(g, n); if (!b) return [n, m]; any = true; return [n, { ...m, contours: b.contours, advance: b.advance }]; }));
   return any ? out : all;
 };
-/** A glyph without its designs: the drawing where it shows one (in every master), itself where it was drawn on since. */
+/** How far the drawings of a glyph moved since its designs were put on, in every master: { '': [dx, dy], [master]: … }. */
+const movesOf = (g) => { const m = g.meta.designed; const by = (at, cs) => (at && cs ? [firstOf(cs).x - at[0], firstOf(cs).y - at[1]] : [0, 0]); return { '': by(m.at, g.contours), ...Object.fromEntries(Object.entries(m.masters || {}).map(([n, o]) => [n, by(o.at, g.meta.masters?.[n]?.contours)])) }; };
+/** A glyph without its designs: the drawing where it shows one (in every master), itself where it was drawn on since; parts back where they stood. */
 const undesigned = (g, { edited = false } = {}) => {
-  const b = designedBase(g); const { designed: _, ...meta } = g.meta; const masters = bareMasters(g); if (masters) meta.masters = masters;
-  return { ...g, ...(b && { contours: b.contours, advance: b.advance }), ...(edited && (b || masters !== g.meta.masters) && { edited: true, instructions: null, vars: null }), meta: Object.keys(meta).length ? meta : undefined };
+  const { designed: note, ...meta } = g.meta; if (g.components?.length) return { ...partsMoved({ ...g, meta }, note, -1), ...(!Object.keys(meta).length && { meta: undefined }) };
+  const b = designedBase(g); const masters = bareMasters(g); if (masters) meta.masters = masters; if (b && note.layers) meta.layers = layersBack(meta.layers, note.layers, movesOf(g));
+  return { ...g, ...(b && { contours: b.contours, advance: b.advance }), ...(edited && (b || masters !== g.meta.masters) && { edited: true, instructions: null, vars: null }), ...(b && knownOf(b.contours)), meta: Object.keys(meta).length ? meta : undefined };
 };
 /** The designs that are on in a font and redraw its letters: [{ design, s }], in the order they are put on. */
 export const designsOn = (p) => { const on = sourceOf(p).settings?.designs || {}; const pen = profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen; return [...DESIGNS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).filter(d => on[d.id] && (d.how === 'outline' || d.how === 'pen')).map(d => ({ design: d, s: cleanSettings(d, on[d.id], pen) })); };
@@ -288,11 +326,19 @@ export const designsCount = (p) => Object.keys(sourceOf(p).settings?.designs || 
 /** Whether a design is on, and with which settings (null when it is off). */
 export const designNow = (p, id) => sourceOf(p).settings?.designs?.[id] || null;
 /** How many glyphs show a design now, and how many were drawn on since (they show their drawing and want the designs put on again). */
-export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.forEach((g) => { if (g.removed || !g.meta?.designed) return; if (designedBase(g)) shown++; else stale++; }); return { shown, stale }; };
+export const designedCount = (p) => { let shown = 0; let stale = 0; p.glyphs.forEach((g) => { if (g.removed || !g.meta?.designed || g.components?.length) return; if (designedBase(g)) shown++; else stale++; }); return { shown, stale }; };
 
 const scriptOfGlyph = (p, g, main) => { for (const cp of g.unicodes) { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') return id; } if (!g.unicodes.length) { const t = g.meta?.conjunct?.text; if (t) { const id = scriptOf([...t][0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; } return scriptOfName(g.name) || main; } return main; };
 /** Glyphs a design can redraw: drawn as contours, and not built from other letters (those follow their letters). The dotted circle a font comes with is a sign to stand marks on, not a letter: it stays. */
-const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.recipe && !g.meta?.built;
+const drawable = (g, i) => i > 0 && !g.removed && g.contours?.length > 0 && !g.unicodes.includes(0x25CC) && !g.components?.length && !(g.meta?.conjunct && g.meta.conjunct.live !== false) && !g.meta?.built;
+const RAISED = /\.(sc|smcp|c2sc|sups?|subs?|sinf|ordn|numr|dnom|superior|inferior)\b/i; // (forms that do not stand as their letter does)
+const namedIn = new WeakMap();
+/** A glyph with the characters of the letters it is a form of (a.ss01 is an a, f_i an f and an i), for the designs that ask which letter it is. */
+const asLetter = (p, g) => {
+  if (g.unicodes?.length || !/[^.][._]/.test(g.name || '') || RAISED.test(g.name)) return g;
+  if (!namedIn.has(p.glyphs)) namedIn.set(p.glyphs, new Map(p.glyphs.flatMap(x => (!x.removed && x.unicodes?.length ? [[x.name, x]] : [])))); const by = namedIn.get(p.glyphs);
+  const of = g.name.split('.')[0].split('_').map(n => by.get(n)); return of.every(Boolean) && of.every(x => lower(x) === lower(of[0])) ? { ...g, unicodes: of.flatMap(x => x.unicodes) } : g;
+};
 const applies = (d, g, script) => fits(d, script) && !notFor(d, script) && (!d.only || d.only(g));
 
 /** What a design needs to know about a font. `band`: its headline, read from the drawings. */
@@ -301,16 +347,17 @@ const fontContext = (p, bare) => {
   let weight = null; const weigh = () => { weight = weight || { stems: fontStems(bare), top: topOf(bare) }; return weight; }; // (asked by few designs: measured once, when it is)
   return { upm: p.upm, k: p.upm / 1000, m, band, main, weigh };
 };
-const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, lower: lower(g), seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
+const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, lower: lower(g), accent: accent(g), seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
 
 /** Strokes drawn with the brush, written again with another pen: the glyph's contours, or null when it has no such strokes. */
 const repen = (p, g, s) => {
   const long = (it) => { const l = it.line || []; let d = 0; for (let i = 1; i < l.length; i++) d += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return d > (it.size || 0) * 0.6; }; // a dot stays a dot
-  const pieces = livePieces(g).filter(x => x.item.kind === 'stroke' && !x.item.brush?.motif && long(x.item)); if (!pieces.length || !pathOpsReady()) return null;
+  const ours = (it) => it.kind === 'stroke' && !it.brush?.motif && long(it); const pieces = livePieces(g).filter(x => ours(x.item) || (x.item.kind === 'join' && x.item.items.some(ours))); if (!pieces.length || !pathOpsReady()) return null;
+  const again = (it) => ({ ...it, size: Math.max(2, r((it.size * s.size) / 100)), brush: { ...it.brush, ...(s.pen === 'round' ? PEN_KINDS.round : { ...PEN_KINDS.flat, thin: s.thin, angle: brushAngle(s.angle), edge: Math.min(it.brush?.edge ?? 10, 25) }) } });
   const put = new Map(); const gone = new Set();
   pieces.forEach((x) => {
-    const it = pieceNow(x); const patch = s.pen === 'round' ? PEN_KINDS.round : { ...PEN_KINDS.flat, thin: s.thin, angle: brushAngle(s.angle), edge: Math.min(it.brush?.edge ?? 10, 25) };
-    try { const made = drawPiece(p, { ...it, size: Math.max(2, r((it.size * s.size) / 100)), brush: { ...it.brush, ...patch } }); if (!made.length) return; put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i)); } catch { /* this stroke stays as drawn */ }
+    const it = pieceNow(x); // (strokes joined into one shape are each written again, and the shape made of them)
+    try { const made = drawPiece(p, it.kind === 'join' ? { ...it, items: it.items.map(q => (ours(q) ? again(q) : q)) } : again(it)); if (!made.length) return; put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i)); } catch { /* this stroke stays as drawn */ }
   });
   return put.size ? g.contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c])) : null;
 };
@@ -323,14 +370,15 @@ export const designed = (contours, advance, steps, c, { p = null, g = null } = {
       if (d.how === 'pen') { const out = p && g ? repen(p, { ...g, contours: cur.contours }, s) : null; if (out) cur = { ...cur, contours: out }; return; }
       if (d.how !== 'outline') return;
       const out = d.run(cur.contours, s, c); const cs = Array.isArray(out) ? out : out?.contours; if (!cs?.length) return;
-      cur = { contours: cs, advance: cur.advance + (Array.isArray(out) ? 0 : out.grew || 0) };
+      // (a mark takes no room before or after: it grows about its middle)
+      const grew = Array.isArray(out) ? 0 : out.grew || 0; cur = cur.advance > 0 ? { contours: cs, advance: Math.max(0, cur.advance + grew) } : { contours: shift(cs, -r(grew / 2), 0), advance: cur.advance };
     } catch { /* a design that fails on a letter leaves it as it was */ }
   });
   return cur;
 };
 /** What `designed` needs, as plain data for the worker (shapeJobs.js, job `design`); not for a pen, which needs the strokes of the font. */
 const WEIGHS = new Set(['weight', 'finish', 'crowns']); // (the designs that ask how heavy the font is)
-export const designAsk = (contours, advance, steps, c) => ({ contours, advance, steps: steps.map(x => ({ id: x.design.id, s: x.s })), c: { upm: c.upm, k: c.k, m: c.m, band: c.band, main: c.main, script: c.script, advance: c.advance, lower: c.lower, seed: c.seed, weight: steps.some(x => WEIGHS.has(x.design.id)) ? c.weigh() : null } });
+export const designAsk = (contours, advance, steps, c) => ({ contours, advance, steps: steps.map(x => ({ id: x.design.id, s: x.s })), c: { upm: c.upm, k: c.k, m: c.m, band: c.band, main: c.main, script: c.script, advance: c.advance, lower: c.lower, accent: c.accent, seed: c.seed, weight: steps.some(x => WEIGHS.has(x.design.id)) ? c.weigh() : null } });
 export const designAnswer = ({ contours, advance, steps, c: { weight, ...c } }) => {
   const out = designed(contours, advance, steps.map(x => ({ design: DESIGN_BY_ID[x.id], s: x.s })), { ...c, weigh: () => weight, head: (cs) => (c.band ? headlineIn(cs, c.band) : null) });
   return { contours: out.contours === contours ? null : out.contours, advance: out.advance };
@@ -340,7 +388,7 @@ const designedBy = (run, contours, advance, steps, c, opts) => run('design', des
 const previewer = (p, id, settings) => {
   const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return null;
   const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen); const steps = [{ design: d, s }];
-  const about = (it) => glyphContext(font, it.g || { advance: it.advance, unicodes: [], contours: it.contours }, it.script || font.main, it.gid || 0);
+  const about = (it) => glyphContext(font, it.g ? asLetter(bare, it.g) : { advance: it.advance, unicodes: [], contours: it.contours }, it.script || font.main, it.gid || 0);
   return {
     here: (it) => ({ ...it, ...designed(it.contours, it.advance, steps, about(it), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }) }),
     by: d.how === 'pen' ? null : async (run, it, opts) => ({ ...it, ...await designedBy(run, it.contours, it.advance, steps, about(it), opts) }),
@@ -360,11 +408,26 @@ export const previewingDesign = function* (p, items, id, settings) {
   const out = []; for (const it of items) { out.push(by.here(it)); yield out.length; } return out;
 };
 
+const known = new WeakMap();
+/**
+ * A copy of a letter that shows designs (another form of it begins as one) shows them too, and was made from the drawing of
+ * the letter: it gets the letter's note, so that no design is put on it a second time and each can be taken back.
+ */
+const withCopies = (p) => {
+  if (!p.glyphs.some(g => g.meta?.designed?.base)) return p; const had = known.get(p.glyphs); if (had) return had === p.glyphs ? p : { ...p, glyphs: had };
+  const by = new Map(); p.glyphs.forEach((g) => { if (!g.removed && designedBase(g)) by.set(keyOf(g.contours), g); }); let any = false;
+  const glyphs = p.glyphs.map((g, i) => {
+    if (g.meta?.designed || !drawable(g, i) || !g.contours[0]?.length) return g; const from = by.get(keyOf(g.contours)); if (!from || !sameShape(from.contours, g.contours)) return g;
+    const { masters, layers: _, ...note } = from.meta.designed; const there = Object.fromEntries(Object.entries(masters || {}).filter(([n]) => { const a = from.meta.masters?.[n]; const b = g.meta?.masters?.[n]; return !!a?.contours.length && !!b?.contours.length && designedBase(from, n) && hasKey(masters[n].key, b.contours) && sameShape(a.contours, b.contours); }));
+    any = true; return { ...g, meta: { ...g.meta, designed: { ...note, ...(Object.keys(there).length && { masters: there }) } } };
+  });
+  known.set(p.glyphs, any ? glyphs : p.glyphs); if (any) known.set(glyphs, glyphs); return any ? { ...p, glyphs } : p;
+};
 const bareOf = new WeakMap();
 /** The font as it was drawn, before any design (headline styles are another matter: see headStyle.js). */
 export const drawnBefore = (p) => {
   if (!p.glyphs.some(g => g.meta?.designed)) return p;
-  if (!bareOf.has(p.glyphs)) bareOf.set(p.glyphs, p.glyphs.map(g => (g.meta?.designed ? undesigned(g) : g)));
+  if (!bareOf.has(p.glyphs)) bareOf.set(p.glyphs, withCopies(p).glyphs.map(g => (g.meta?.designed ? undesigned(g) : g)));
   return { ...p, glyphs: bareOf.get(p.glyphs) };
 };
 
@@ -374,17 +437,17 @@ export const drawnBefore = (p) => {
  * (no headline styles): see `withDesigns`. `given`: what the worker made of some of them already (number → { contours,
  * advance }); `put.by(run, gid)` asks it, see `putBy`.
  */
-export const designMaker = (p, steps) => {
-  const bare = drawnBefore(p); const font = fontContext(p, bare);
+export const designMaker = (p0, steps) => {
+  const p = withCopies(p0); const bare = drawnBefore(p); const font = fontContext(p, bare);
   // another master has its own lines and its own headline: read from its drawings, once
   const there = new Map(); const fontIn = (name) => { if (!there.has(name)) { const q = masterAsProject(bare, name); there.set(name, { q, font: fontContext(q, q) }); } return there.get(name); };
   /** The other masters of a glyph with the same designs on: { masters, notes } (both null when the glyph has no drawing there). */
-  const inMasters = (g, gid, mine, script, main) => {
+  const inMasters = (g, gid, mine, script, main, inFont) => {
     const all = g.meta?.masters; const names = Object.keys(all || {}).filter(n => all[n]?.contours?.length); if (!names.length) return { masters: all, notes: null };
     const masters = { ...all }; const notes = {}; const outline = mine.filter(x => x.design.how === 'outline'); // (the strokes a pen writes again are the main master's)
     names.forEach((n) => {
       const m = all[n]; const base = designedBase(g, n) || { contours: m.contours, advance: m.advance }; const f = fontIn(n);
-      let out = outline.length ? designed(base.contours, base.advance, outline, glyphContext(f.font, { ...g, advance: base.advance }, script, gid), { p: f.q, g: null }) : base;
+      const from = (inFont && inFont.meta?.masters?.[n]?.contours) || base.contours; let out = outline.length ? designed(from, base.advance, outline, glyphContext(f.font, { ...asLetter(p, g), advance: base.advance }, script, gid), { p: f.q, g: null }) : { contours: from, advance: base.advance };
       if (same(out.contours, base.contours) && out.advance === base.advance) { if (base.contours !== m.contours) masters[n] = { ...m, contours: base.contours, advance: base.advance }; return; }
       // so that the masters can still vary between each other: the same points in the same order, where the shapes allow it
       if (main && !sameShape(out.contours, main)) { try { const cs = matchContours(main, out.contours)?.contours; if (cs && sameShape(cs, main)) out = { ...out, contours: cs }; } catch { /* as it was made */ } }
@@ -394,26 +457,73 @@ export const designMaker = (p, steps) => {
     });
     return { masters, notes: Object.keys(notes).length ? notes : null };
   };
-  const mineOf = (g, script) => steps.filter(x => applies(x.design, g, script)); const baseOf = g => designedBase(g) || { contours: g.contours, advance: g.advance };
+  const mineOf = (g, script) => { const l = asLetter(p, g); return steps.filter(x => applies(x.design, l, script)); };
+  /** What a glyph's designs are made from: { base: its drawing, and `inFont`: that drawing as the font has it (its layers together) }. */
+  const baseOf = (g) => { const base = g.meta?.designed ? undesigned(g) : g; return { base, inFont: asInFont(base) }; }; const contextOf = (g, base, script, gid) => glyphContext(font, { ...asLetter(p, g), advance: base.advance }, script, gid);
   const put = (gids, given = null) => gids.flatMap((gid) => {
-    const g = p.glyphs[gid]; if (!g || g.removed) return [];
-    const stale = !!g.meta?.designed && !designedBase(g); const base = baseOf(g);
+    const g = p.glyphs[gid]; if (!g || g.removed || g.components?.length) return []; // (letters built from others follow: partsPlaced)
+    const stale = !!g.meta?.designed && !designedBase(g); const { base, inFont } = baseOf(g);
     const back = () => (g.meta?.designed ? [[gid, undesigned(g, { edited: true })]] : []);
     if (!drawable(g, gid)) return back();
     const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script); if (!mine.length) return back();
-    const out = given?.get(gid) || designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
-    if (same(out.contours, base.contours) && out.advance === base.advance) return back();
-    const { masters, notes } = inMasters(g, gid, mine, script, out.contours);
+    const out = given?.get(gid) || designed(inFont.contours, base.advance, mine, contextOf(g, base, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: inFont.contours } });
+    if (same(out.contours, inFont.contours) && out.advance === base.advance) return back();
+    const { masters, notes } = inMasters(g, gid, mine, script, out.contours, inFont === base ? null : inFont); const layers = layersToKeep(base, out.contours);
     const { masters: _had, ...ownNote } = g.meta?.designed || {}; const kept = g.meta?.designed && !stale && same(out.contours, g.contours) && out.advance === g.advance; const was = g.meta?.designed?.masters || null;
-    if (kept && (!g.meta.masters || Object.keys(g.meta.masters).every(n => masters[n] === g.meta.masters[n])) && Object.keys({ ...was, ...notes }).every(n => was?.[n] === notes?.[n])) return [];
-    return [[gid, { ...g, contours: kept ? g.contours : out.contours, advance: out.advance, edited: true, instructions: null, vars: null, meta: { ...g.meta, ...(masters && { masters }), designed: { ...(kept ? ownNote : noteOf(base, out)), ...(notes && { masters: notes }) } } }]];
+    if (kept && g === p0.glyphs[gid] && (!g.meta.masters || Object.keys(g.meta.masters).every(n => masters[n] === g.meta.masters[n])) && Object.keys({ ...was, ...notes }).every(n => was?.[n] === notes?.[n])) return [];
+    if (!g.meta?.designed) keepKnown(g); const { designed: _note, ...meta } = g.meta || {}; if (!kept && base.meta?.layers) meta.layers = base.meta.layers;
+    const next = { ...g, contours: kept ? g.contours : out.contours, advance: out.advance, edited: true, instructions: null, vars: null, meta: { ...meta, ...(masters && { masters }), designed: { ...(kept ? ownNote : { ...noteOf(base, out), ...(layers && { layers }) }), ...(notes && { masters: notes }) } } };
+    return [[gid, kept ? next : shownInOne(next, layers)]];
   });
   /** A promise of the drawing with the designs on, made by the worker; null where there is nothing for it to do. */
   put.by = (run, gid, opts) => {
     const g = p.glyphs[gid]; if (!g || g.removed || !drawable(g, gid)) return null; const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script);
-    if (!mine.length || mine.some(x => x.design.how === 'pen')) return null; const base = baseOf(g); return designedBy(run, base.contours, base.advance, mine, glyphContext(font, g, script, gid), opts);
+    if (!mine.length || mine.some(x => x.design.how === 'pen')) return null; const { base, inFont } = baseOf(g); return designedBy(run, inFont.contours, base.advance, mine, contextOf(g, base, script, gid), opts);
   };
   return put;
+};
+// the designs that move heights: what stands above or below a letter goes with its top or its foot
+const LIFTS = new Set(['x-height', 'extenders', 'top-height', 'bowl-depth']);
+/**
+ * Letters built from others (Á of A and an accent), after the designs `steps` were put on the letters: an accent goes with
+ * the middle and the top of the letter it stands on, a part beside another with its width, and the whole is as wide as its
+ * parts are now. What was moved is noted, so that it goes back with the designs. `gids`: only these.
+ */
+export const partsPlaced = (p, steps, gids = null) => {
+  if (!p.glyphs.some(g => g.meta?.designed) && !steps.length) return p;
+  const own = (g) => !g.removed && g.components?.length && !g.meta?.built && !(g.meta?.conjunct && g.meta.conjunct.live !== false); const angle = steps.find(x => x.design.id === 'slant')?.s.angle || 0; const tan = Math.tan((angle * Math.PI) / 180); const lifts = steps.some(x => LIFTS.has(x.design.id));
+  const bare = drawnBefore(p); const cache = new Map(); const boxes = new Map(); const boxOf = (i) => { if (!boxes.has(i)) boxes.set(i, exactBounds(resolveContours(bare, i, 0, cache))); return boxes.get(i); };
+  const seen = new Map(); const none = { wide: 0, top: 0, foot: 0 };
+  /** How much wider a glyph is than it was drawn, and how far its top and its foot went. */
+  const grew = (i, n, deep) => {
+    const key = `${n || ''} ${i}`; if (seen.has(key)) return seen.get(key); seen.set(key, none); const g = p.glyphs[i]; let got = none; // (a glyph that has nothing of its own in a master is there as it is in the main one)
+    if (n && g && !g.meta?.masters?.[n]) got = grew(i, null, deep);
+    else if (g && own(g)) { const by = deep < 8 && byOf(i, n, deep + 1); if (by) { const on = grew(g.components[by.on].glyph, n, deep + 1); got = { wide: by.wide, top: on.top, foot: on.foot }; } } else if (g?.meta?.designed) {
+      const was = designedBase(g, n); const now = n ? g.meta.masters[n] : g; if (was) { const a = lifts && exactBounds(was.contours); const b = lifts && exactBounds(now.contours); got = { wide: now.advance - was.advance, top: a && b ? r(b.yMax - a.yMax) : 0, foot: a && b ? r(b.yMin - a.yMin) : 0 }; }
+    }
+    seen.set(key, got); return got;
+  };
+  /** Where the parts of a glyph go: { parts, wide, on: the part the others stand on }. */
+  const byOf = (gid, n, deep = 0) => {
+    const g = bare.glyphs[gid]; const there = n ? g.meta.masters[n] : null; if (there?.contours?.length) return null; const cs = there?.parts?.length === g.components.length ? g.components.map((c, i) => ({ ...c, ...there.parts[i] })) : g.components;
+    const list = cs.map((c) => { const q = bare.glyphs[c.glyph]; const b = q && boxOf(c.glyph); if (!b) return null; const xs = [b.xMin, b.xMax].flatMap(x => [b.yMin, b.yMax].map(y => c.a * x + c.c * y)); const ys = [b.xMin, b.xMax].flatMap(x => [b.yMin, b.yMax].map(y => c.b * x + c.d * y)); return { x: (Math.min(...xs) + Math.max(...xs)) / 2 + c.dx, y: (Math.min(...ys) + Math.max(...ys)) / 2 + c.dy, low: Math.min(...ys) + c.dy, high: Math.max(...ys) + c.dy, adv: q.advance, mark: !(q.advance > 0) || accent(q), k: Math.abs(c.a) }; });
+    const on = Math.max(0, list.findIndex(o => o && !o.mark)); const base = list[on]; const by = cs.map((c, i) => (list[i] ? grew(c.glyph, n, deep) : none)); if (!base) return { parts: cs.map(() => [0, 0]), wide: 0, on };
+    const left = cs[on].a < 0 ? cs[on].dx - base.adv * base.k : cs[on].dx; const over = list.map((o, i) => i !== on && !!o && (!(o.adv > 0) || (o.x >= left && o.x <= left + base.adv * base.k)));
+    const beside = (x) => list.reduce((s, o, i) => (o && !over[i] && o.x < x ? s + by[i].wide * o.k : s), 0);
+    const parts = cs.map((c, i) => {
+      const o = list[i]; if (!o) return [0, 0]; const w = o.adv > 0 ? by[i].wide * o.k : 0; const turned = c.a < 0 ? w : 0; const lean = c.dy * tan; if (!over[i]) return [r(beside(o.x) + turned + lean), 0];
+      return [r(beside(base.x) + (by[on].wide * base.k - w) / 2 + turned + lean), !lifts ? 0 : o.y > base.high ? r(by[on].top * Math.abs(cs[on].d) - by[i].foot * Math.abs(c.d)) : o.y < base.low ? r(by[on].foot * Math.abs(cs[on].d) - by[i].top * Math.abs(c.d)) : 0];
+    });
+    return { parts, wide: (there || g).advance > 0 ? r(list.reduce((s, o, i) => (o && !over[i] ? s + by[i].wide * o.k : s), 0)) : 0, on };
+  };
+  const still = (o) => !o.wide && o.parts.every(([x, y]) => !x && !y); let glyphs = null;
+  (gids || p.glyphs.map((_, i) => i)).forEach((gid) => {
+    const g = p.glyphs[gid]; if (!own(g)) return; const { on: _, ...main } = byOf(gid, null); const masters = {};
+    Object.keys(g.meta?.masters || {}).forEach((n) => { const o = byOf(gid, n); if (o && !(still(o) && still(main))) masters[n] = { parts: o.parts, wide: o.wide }; });
+    const note = still(main) && !Object.keys(masters).length ? null : { ...main, ...(Object.keys(masters).length && { masters }) }; const was = g.meta?.designed; if (!note && !was) return; if (note && JSON.stringify(was) === JSON.stringify(note)) return;
+    const drawn = was ? undesigned(g, { edited: true }) : g; const next = note ? partsMoved(drawn, note) : drawn; (glyphs ||= p.glyphs.slice())[gid] = note ? { ...next, meta: { ...next.meta, designed: note } } : next;
+  });
+  return glyphs ? { ...p, glyphs } : p;
 };
 /** `put` (designMaker) for many glyphs with the worker drawing: a Map of number → glyph, or null for one that stays; null once `signal` stops it. */
 export const putBy = async (run, put, gids, { signal = null, onStep = null, ...opts } = {}) => {
@@ -444,8 +554,19 @@ export const styleWithDesigns = async (p, make) => {
       if (Date.now() - since > 12) { await breath(); since = Date.now(); } // the page goes on meanwhile
     }
   }
-  return { ...res, project: { ...made, glyphs } };
+  return { ...res, project: partsPlaced({ ...made, glyphs }, steps) };
 };
+
+/** Another master that `add` gives a font (addMaster): made beside the drawings, and with the designs that are on put on it as on the main one. */
+export const masterWithDesigns = (p, add) => toolOnDrawings(p, (d) => { if (!designsOn(d).length) return add(d); const res = add(drawnBefore(d)); return { ...res, project: withDesigns(res.project).project }; });
+
+/** Something done to letters as they were drawn, under their designs and headline styles: `fn` gets the drawings and gives a project; the letters it changed get their designs again. */
+export const underDesigns = (p, fn) => toolUnderDesigns(p, d => ({ project: fn(d) }));
+/** The same for tools that give { project, … }: what they make of the letters is made of the drawings, so no design gets into it for good. */
+export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => {
+  const bare = drawnBefore(d); const res = fn(bare); const q = res.project; if (bare === d) return res; if (q === bare) return { ...res, project: d }; const ids = q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : []));
+  return { ...res, project: withDesigns({ ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids).project };
+});
 
 // --- guides and notes of guided settings ------------------------------------------------------------
 
@@ -461,24 +582,31 @@ const withGuided = (p, on) => {
   return { ...p, design: { ...d0, guides: [...kept, ...made], settings } };
 };
 
+/** After another type of design was chosen (setType): the guides of the guided settings that are on, laid for it; those of a setting that went with the old type go. */
+export const guidesFollow = (p) => { const on = sourceOf(p).settings?.designs || {}; return (sourceOf(p).guides || []).some(g => String(g.id).startsWith('design-')) || Object.keys(on).some(id => DESIGN_BY_ID[id]?.how === 'guided') ? withGuided(p, on) : p; };
+
 // --- glyphs that a design makes -----------------------------------------------------------------------
 
 const formSets = (script = null) => Object.values(LOCAL_FORMS).filter(x => !script || x.script === script);
 const isForm = (x, script = null) => x.kind === 'sub' && formSets(script).some(set => [set.feature, 'locl'].includes(x.feature) && x.input.length === 1 && x.output === `${x.input[0]}.${set.suffix}`);
 const makeForms = (p, s, script) => {
-  const set = LOCAL_FORMS[s.which]?.script === script ? LOCAL_FORMS[s.which] : formSets(script)[0]; let q = p; let made = 0; const rules = [];
+  const set = LOCAL_FORMS[s.which]?.script === script ? LOCAL_FORMS[s.which] : formSets(script)[0]; let q = p; let made = 0; const rules = []; const inMasters = drawnInMasters(p);
   [...new Set(set.letters)].forEach((ch) => {
     const cp = ch.codePointAt(0); const gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return; const g = q.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
-    if (!q.glyphs.some(x => !x.removed && x.name === name)) { q = addGlyph(q, { name, advance: g.advance, contours: g.contours.map(c => c.map(pt => ({ ...pt }))) }); made++; }
+    if (!q.glyphs.some(x => !x.removed && x.name === name)) { // (a letter built from others is copied as an outline, to be redrawn)
+      q = addGlyph(q, { name, advance: g.advance, contours: resolveContours(p, gid).map(c => c.map(pt => ({ ...pt }))) }); const id = q.glyphs.length - 1; q = inMasters(q, id, gid, m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance })); made++;
+      const note = g.components?.length ? noteOfParts(p, gid) : null; if (note) q = setMeta(q, [id], { designed: note });
+    }
     rules.push({ kind: 'sub', feature: set.feature, input: [g.name], output: name }); if (!set.only || set.only.includes(ch)) set.langs.forEach(lang => rules.push({ kind: 'sub', feature: 'locl', lang, input: [g.name], output: name })); // (Serbian г д п т differ in italics only: an upright font leaves them to the set)
   });
-  if (!rules.length) return { project: p, made: 0 };
+  if (!rules.length) return { project: p, made: 0 }; q = withCopies(q); // (a form of a letter that shows designs was made from the letter's drawing)
   return { project: { ...q, rules: [...(q.rules || []).filter(x => !isForm(x, script)), ...rules] }, made };
 };
 /** Take away what the making design made: its rules, and the copies nobody redrew (a form somebody redrew stays, as a glyph the font no longer switches to). */
 const unmake = (p, script = null) => {
+  const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g, i]]))); const drawing = (g) => designedBase(g)?.contours || (g.components?.length ? resolveContours(drawnBefore(p), at.get(g)) : g.contours);
   const rules = (p.rules || []).filter(x => !isForm(x, script)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
-  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets(script).find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(from.contours, g.contours)) return g; gone++; return { ...g, removed: true }; });
+  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets(script).find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(drawing(from), drawing(g))) return g; gone++; return { ...g, removed: true }; });
   return { ...p, glyphs: gone ? glyphs : p.glyphs, rules: rules.length === (p.rules || []).length ? p.rules : rules };
 };
 
@@ -493,8 +621,9 @@ export const noteDesign = (p, id, settings) => { const d = DESIGN_BY_ID[id]; con
  * @returns {{ project, changed }}
  */
 export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, (d) => {
-  const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i]) : []), ...designMaker(d, designsOn(d))(ready ? all.filter(i => !ready.has(i)) : all)]; if (!done.length) return { project: d, changed: 0 };
-  const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); return { project: { ...d, glyphs }, changed: done.length };
+  const steps = designsOn(d); const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i] && !d.glyphs[i].components?.length) : []), ...designMaker(d, steps)(ready ? all.filter(i => !ready.has(i)) : all)];
+  const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); const project = partsPlaced(done.length ? { ...d, glyphs } : d, steps); if (project === d) return { project: d, changed: 0 };
+  return { project, changed: project.glyphs.reduce((n, g, i) => (g !== d.glyphs[i] ? n + 1 : n), 0) };
 });
 /**
  * Switch a design on with these settings (or change its settings), across the font.
@@ -504,7 +633,7 @@ export const useDesign = (p, id, settings = {}, ready = null) => {
   const d = DESIGN_BY_ID[id]; if (!d || d.how === 'link') return { project: p, changed: 0 };
   const on = { ...(sourceOf(p).settings?.designs || {}), [id]: cleanSettings(d, settings, profileOf(mainScriptOf(p), kindOf(p, mainScriptOf(p))).pen) }; const q = noted(p, on);
   if (d.how === 'guided') return { project: withGuided(q, on), changed: 0, guided: true };
-  if (d.how === 'make') { const res = makeForms(unmake(q, d.for.scripts[0]), on[id], d.for.scripts[0]); return { project: res.project, changed: 0, made: res.made }; }
+  if (d.how === 'make') { const res = toolOnDrawings(q, x => makeForms(unmake(x, d.for.scripts[0]), on[id], d.for.scripts[0])); return { project: res.project, changed: 0, made: res.made }; }
   const res = withDesigns(q, null, ready); return { project: res.project, changed: res.changed };
 };
 /** Take one design back: the others stay on, made again from the drawings. @returns {{ project, changed }} */
@@ -527,6 +656,6 @@ export const linesWithGuides = (p, id) => {
   return [...linesOf(profile, id === mainScriptOf(p) ? m : null, p.upm), ...own].sort((a, b) => b.y - a.y);
 };
 /** Whether a letter was drawn with the brush, so that another pen can write it again. */
-export const hasStrokes = (g) => livePieces(g).some(x => x.item.kind === 'stroke');
+export const hasStrokes = (g) => strokesOf(g).length > 0;
 /** Whether a letter of a font can show what a design does (for choosing sample letters). */
-export const showsDesign = (p, g, id, script = null) => { const d = DESIGN_BY_ID[id]; if (!d || !drawable(g, 1)) return false; const own = scriptOfGlyph(p, g, mainScriptOf(p)); return applies(d, g, own) && (!script || own === script) && (d.how !== 'pen' || hasStrokes(g)); };
+export const showsDesign = (p, g, id, script = null) => { const d = DESIGN_BY_ID[id]; if (!d || !drawable(g, 1)) return false; const own = scriptOfGlyph(p, g, mainScriptOf(p)); return applies(d, asLetter(p, g), own) && (!script || own === script) && (d.how !== 'pen' || hasStrokes(g)); };

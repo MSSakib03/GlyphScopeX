@@ -10,6 +10,7 @@ import { designMaker, designsOn, noteDesign, putBy } from '../fontlab/engine/des
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { shapeWords } from '../fontlab/engine/collisions';
 import { shownFont } from '../fontlab/labUtils';
+import { withTheirParts, wordsMade } from './designWords';
 
 /** @param {{ trial: { id: string, settings: object }[], text: string }} props  trial: the designs being set, laid over those that are on */
 const DesignLine = ({ project, buffer = null, ready, trial, text, className }) => {
@@ -20,8 +21,8 @@ const DesignLine = ({ project, buffer = null, ready, trial, text, className }) =
   useEffect(() => {
     if (!ready || !gids.length) return undefined;
     // a letter or two at a time: the slider that is being pulled stays free
-    const halt = new AbortController(); const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const parts = gids.flatMap((g) => { const c = project.glyphs[g].components; return c?.length ? [g, ...c.map(x => x.glyph)] : [g]; }); const list = [...new Set(parts)];
-    const go = async () => { const got = await putBy(shapes.run, put, list, { signal: halt.signal, key: 'designs' }); if (!got || halt.signal.aborted) return; const glyphs = next.glyphs.slice(); got.forEach((g, id) => { if (g) glyphs[id] = g; }); const q = { ...next, glyphs }; setMade({ of: project, key, by: new Map(gids.map(id => [id, { d: contoursToPath(resolveContours(q, id), 1), advance: q.glyphs[id].advance }])) }); };
+    const halt = new AbortController(); const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const list = withTheirParts(project, gids);
+    const go = async () => { const got = await putBy(shapes.run, put, list, { signal: halt.signal, key: 'designs' }); if (!got || halt.signal.aborted) return; const q = wordsMade(next, got, list); setMade({ of: project, key, by: new Map(gids.map(id => [id, { d: contoursToPath(resolveContours(q, id), 1), advance: q.glyphs[id].advance }])) }); };
     const wait = setTimeout(go, 90); return () => { halt.abort(); clearTimeout(wait); };
   }, [ready, gids, key, project]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!word || !made) return <div className={cn('h-28 rounded-md bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800', className)} aria-busy="true" />;

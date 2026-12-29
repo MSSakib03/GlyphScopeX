@@ -3,10 +3,12 @@
 
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, EVERYDAY_CLUSTERS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
+import { laidInMasters } from './masters';
 import { planLigatures, makeLigatures, nameFor, placesIn, ruleFor, conjunctHalves } from './ligature';
 import { hasDrawing, needsDrawing, showsNothing } from './drawn';
 import { addParts } from './edits';
 import { hasInk, inkBounds } from './project';
+import { COPY_PLACES } from './ownForms';
 
 /** About 300 conjuncts in everyday Bangla, by first letter; reph, ra-phala and ya-phala forms included. */
 export const BANGLA_CONJUNCTS = [
@@ -184,7 +186,8 @@ export const testJoining = (hb, buffer, project) => {
  * (a dotted circle) it replaces the typed letters, like any conjunct rule.
  * @returns {{ project, gid: number }|null}
  */
-export const makeConjunct = (p, result) => {
+export const makeConjunct = (p, result) => (conjunctAdded(p, result) ? laidInMasters(p, q => conjunctAdded(q, result)) : null);
+const conjunctAdded = (p, result) => {
   if (result.status !== 'broken') return null;
   const own = conjunctGlyph(p, result.text); if (own >= 0 && !hasInk(p, p.glyphs[own])) return { project: p, gid: own };
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
@@ -311,7 +314,8 @@ export const formsInFont = (hb, buffer, project, script) => {
  * `inFont` (from formsInFont) are forms the font has already.
  * @returns {{ project, added: number, rules: number, kind: 'half'|'below'|'own' }}
  */
-export const makeClusterForms = (p, script, { essential = false, inFont = null } = {}) => {
+export const makeClusterForms = (p, script, o) => laidInMasters(p, q => formsAdded(q, script, o));
+const formsAdded = (p, script, { essential = false, inFont = null } = {}) => {
   const sc = SCRIPT_BY_ID[script];
   const kind = ['half', 'own'].includes(CLUSTER_FORM[script]) ? CLUSTER_FORM[script] : 'below';
   const none = { project: p, added: 0, rules: 0, kind };
@@ -326,7 +330,7 @@ export const makeClusterForms = (p, script, { essential = false, inFont = null }
   let q = p; let added = 0; const rules = []; let tallAfter = null; let shortOver = null;
   const u = p.upm;
   // how a new form is laid out until it is drawn: [scale x, scale y, x (of the letter's width), y (of the em), width (of the letter's)]
-  const LAY = { half: [1, 1, 0, 0, 0.7], below: [0.6, 0.6, -0.8, -0.45, 0], reph: [0.45, 0.45, -0.3, 0.55, 0], post: [0.6, 1, 0, 0, 0.6], pre: [0.4, 1, 0, 0, 0.4], kinzi: [0.45, 0.45, -0.7, 0.55, 0], right: [1, 1, 0, 0, 1], tall: [1, 1, 0, 0, 1] };
+  const LAY = { half: [1, 1, COPY_PLACES.half[0], 0, COPY_PLACES.half[1]], below: [0.6, 0.6, COPY_PLACES.below[0], -0.45, COPY_PLACES.below[1]], reph: [0.45, 0.45, -0.3, 0.55, 0], post: [0.6, 1, 0, 0, 0.6], pre: [0.4, 1, 0, 0, 0.4], kinzi: [0.45, 0.45, -0.7, 0.55, 0], right: [1, 1, 0, 0, 1], tall: [1, 1, 0, 0, 1] };
   const under = [0.45, 0.45, -0.6, -0.25, 0];
   const make = (feature, input, cp, suffix, lay = LAY[suffix]) => {
     const key = `${feature}|${input.join(' ')}`; const had = ruled.get(key);

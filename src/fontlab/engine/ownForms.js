@@ -40,9 +40,19 @@ const ownOf = (p) => {
   return tables.get(bytes);
 };
 
+/** Where a form that is made here as a copy of its letter stands, and how wide it is, in parts of the letter's width: [x, width]. The others stand as the letter does. */
+export const COPY_PLACES = { half: [0, 0.7], below: [-0.8, 0] };
 const byName = perFont((p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; });
-/** The glyph that stands for a letter as its `form` ('init', 'medi', 'fina'): what the font's own rules put there, else the one named for it. */
-export const formOf = (p, gid, form) => { const own = ownOf(p).forms.get(`${form}|${gid}`); return own !== undefined && p.glyphs[own] && !p.glyphs[own].removed ? own : byName(p).get(`${p.glyphs[gid]?.name}.${form}`); };
+const ruled = new WeakMap(); // rules → "init|letter" → the name of the form a rule of the project puts there
+const byRule = (rules, form, name) => {
+  if (!ruled.has(rules)) { const m = new Map(); rules.forEach((r) => { if (r.kind !== 'sub' || r.lang || !FORMS.includes(r.feature) || r.input.length !== 1 || r.outputs?.length > 1) return; const k = `${r.feature}|${r.input[0]}`; if (!m.has(k)) m.set(k, r.output); }); ruled.set(rules, m); }
+  return ruled.get(rules).get(`${form}|${name}`);
+};
+/** The glyph that stands for a letter as its `form` ('init', 'medi', 'fina'): what the font's own rules put there, else a rule of the project, else the one named for it. */
+export const formOf = (p, gid, form) => {
+  const own = ownOf(p).forms.get(`${form}|${gid}`); if (own !== undefined && p.glyphs[own] && !p.glyphs[own].removed) return own;
+  const { name } = p.glyphs[gid] || {}; const at = byName(p); return (p.rules && at.get(byRule(p.rules, form, name))) ?? at.get(`${name}.${form}`);
+};
 /** The letters a glyph is a joining form of by the font's own rules: [{ form, letter }]. */
 export const formsFrom = (p, gid) => (p.glyphs[gid]?.removed ? [] : (ownOf(p).from.get(gid) || []).filter(x => p.glyphs[x.letter] && !p.glyphs[x.letter].removed));
 /** Whether the font's own rules make one glyph of these. */

@@ -14,13 +14,14 @@ export const withEnd = (b, which, kind) => (isNewBrush(b) && END_KINDS.includes(
 /** The shape after this one, for a press that goes through them. */
 export const nextEnd = (kind) => END_NAMES[(END_NAMES.findIndex(e => e[0] === kind) + 1) % END_NAMES.length][0];
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)); const two = (v) => Math.round(v * 100) / 100;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)); const two = (v) => Math.round(v * 100) / 100; const fine = (v) => Math.round(v * 1e4) / 1e4;
 /** How much pressure ('pressure'), pace ('speed') or going up instead of down ('direction') thins the stroke, 0 to 1. */
 export const moveDepth = (b, from) => { const m = (b?.moves || []).find(x => x.from === from && x.to === 'size'); if (!m) return 0; const ys = Array.isArray(m.curve) ? m.curve.map(p => p[1]) : [m.curve.y0, m.curve.y1]; return clamp(two((1 - Math.min(...ys)) / (from === 'speed' ? 0.7 : from === 'direction' ? 0.9 : 1)), 0, 1); };
+/** …set. The curve is kept finer than the hundredths a slider goes in: rounded to those, the slider would read another number than it was given and stand still under the arrow keys. */
 export const withDepth = (b, from, v) => {
   const rest = (b.moves || []).filter(x => !(x.from === from && x.to === 'size')); const d = clamp(v, 0, 1); if (!(d > 0)) return { ...b, moves: rest };
   const was = (b.moves || []).find(x => x.from === from && x.to === 'size');
-  return { ...b, moves: [...rest, { ...(was || { damp: 0.75 }), from, to: 'size', curve: from === 'direction' ? { x0: 0.5, x1: 1, y0: two(1 - 0.9 * d), y1: 1, ease: 'smooth' } : from === 'speed' ? [[0.6, two(1 + 0.05 * d)], [2.4, two(1 - 0.7 * d)]] : { x0: 0, x1: 1, y0: two(1 - d), y1: two(1 + 0.08 * d), ease: 'power', exp: was?.curve?.exp || 1 } }] };
+  return { ...b, moves: [...rest, { ...(was || { damp: 0.75 }), from, to: 'size', curve: from === 'direction' ? { x0: 0.5, x1: 1, y0: fine(1 - 0.9 * d), y1: 1, ease: 'smooth' } : from === 'speed' ? [[0.6, fine(1 + 0.05 * d)], [2.4, fine(1 - 0.7 * d)]] : { x0: 0, x1: 1, y0: fine(1 - d), y1: fine(1 + 0.08 * d), ease: 'power', exp: was?.curve?.exp || 1 } }] };
 };
 
 /** The brush varied by chance: another angle, thickness, ends, answer to the pace. `rand`: () → 0…1. */

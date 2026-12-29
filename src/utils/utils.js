@@ -513,6 +513,8 @@ const hardenFont = (font, buffer) => {
     done.add(glyph);
     if (Array.isArray(glyph.unicodes) && !glyph.unicodes.every(validCodePoint)) glyph.unicodes = glyph.unicodes.filter(validCodePoint);
     if (glyph.unicode !== undefined && !validCodePoint(glyph.unicode)) glyph.unicode = glyph.unicodes?.[0];
+    // opentype.js names the glyphs of some CID-keyed fonts with a bare number: written out as in the others (and in the Studio)
+    if (typeof glyph.name === 'number') glyph.name = `cid${String(glyph.name).padStart(5, '0')}`;
     const desc = Object.getOwnPropertyDescriptor(glyph, 'path');
     if (desc?.get && desc.configurable) {
       let shift = !!glyf; // still to be done, once, on the outline read from the file
@@ -541,9 +543,37 @@ const hardenFont = (font, buffer) => {
   return font;
 };
 
+const MOST_ENTRIES = 100000; // (the largest fonts have some 4,000)
+/** Whether the lists of a layout table (scripts, their languages and features, lookups) are of a length that can be: opentype.js reads whatever a damaged one says, for minutes or until the memory is full. */
+const layoutFits = (v, at) => {
+  let left = MOST_ENTRIES; const count = (o) => { const n = v.getUint16(o); left -= n; if (left < 0) throw new RangeError('too many'); return n; };
+  const each = (list, size, last, fn) => { const n = count(list); for (let i = 0; i < n; i++) fn(list + v.getUint16(list + 2 + i * size + last)); };
+  try {
+    each(at + v.getUint16(at + 4), 6, 4, (script) => {
+      if (v.getUint16(script)) count(script + v.getUint16(script) + 4);
+      const n = count(script + 2); for (let i = 0; i < n; i++) count(script + v.getUint16(script + 8 + i * 6) + 4);
+    });
+    each(at + v.getUint16(at + 6), 6, 4, (feature) => { count(feature + 2); });
+    each(at + v.getUint16(at + 8), 2, 0, (lookup) => { count(lookup + 4); });
+    return true;
+  } catch { return false; }
+};
+/** The font without the layout tables that can't be read (their names are blotted out). */
+const withoutBrokenLayout = (buffer) => {
+  let out = buffer; const v = new DataView(buffer);
+  for (let i = 0, n = v.getUint16(4); i < n; i++) {
+    const r = 12 + i * 16; const tag = tagAt(v, r);
+    if ((tag !== 'GSUB' && tag !== 'GPOS') || layoutFits(v, v.getUint32(r + 8))) continue;
+    console.warn(`The ${tag} table is damaged and is left out`);
+    if (out === buffer) out = buffer.slice(0);
+    new Uint8Array(out)[r] = 0x78; // 'xSUB': ignored by opentype.js
+  }
+  return out;
+};
+
 /** opentype.js looks for variations and private values that a static CFF2 font can do without (as fillCff2 in fontlab/engine/project.js). */
 const parseSfnt = (buffer) => {
-  const font = opentype.parse(buffer); const top = font.tables?.cff2?.topDict;
+  const font = opentype.parse(withoutBrokenLayout(buffer)); const top = font.tables?.cff2?.topDict;
   if (top) {
     top._vstore ||= {};
     (top._fdArray || []).forEach((fd) => { fd._privateDict ||= {}; fd._subrs ||= []; fd._subrsBias ||= 0; });
@@ -1204,6 +1234,11 @@ const variatorOf = (font) => {
   }
   return variators.get(font);
 };
+/** The width HVAR gives a glyph at a position; undefined where the font has none that can be read. */
+const hvarWidth = (font, glyph, coords) => {
+  if (!font.tables.hvar) return undefined;
+  try { return Math.round(glyph.advanceWidth + font.variation.process.getVariableAdjustment(glyph.index, 'hvar', 'advanceWidth', coords)); } catch { return undefined; }
+};
 const transformGlyph = (font, glyph, coords) => {
   if (!font?.variation) return glyph; // a static font: nothing to vary
   const vary = variatorOf(font);
@@ -1214,8 +1249,7 @@ const transformGlyph = (font, glyph, coords) => {
       path.commands = commands;
       path.unitsPerEm = font.unitsPerEm;
       // Widths come from HVAR where the font has it, as browsers take them
-      let width = advanceWidth;
-      if (font.tables.hvar) try { width = Math.round(glyph.advanceWidth + font.variation.process.getVariableAdjustment(glyph.index, 'hvar', 'advanceWidth', coords)); } catch { /* unreadable: the width the outline gives */ }
+      const width = hvarWidth(font, glyph, coords) ?? advanceWidth;
       const varied = new opentype.Glyph({ index: glyph.index, name: glyph.name, advanceWidth: width, leftSideBearing, path });
       varied.unicode = glyph.unicode; // set afterwards: the constructor refuses U+0000
       varied.unicodes = [...(glyph.unicodes || [])];
@@ -1249,6 +1283,25 @@ const transformGlyph = (font, glyph, coords) => {
 
 /** The glyph of a variable font at the given axis coordinates. */
 export const getVariedGlyph = (font, glyph, coords) => (isVariableFont(font) && coords ? transformGlyph(font, glyph, coords) : glyph);
+/** Only its width there: most fonts give that without the outline, which for all the letters of a Chinese font takes seconds. */
+export const variedWidth = (font, glyph, coords) => (isVariableFont(font) && coords ? hvarWidth(font, glyph, coords) ?? transformGlyph(font, glyph, coords).advanceWidth : glyph.advanceWidth) || 0;
+
+const colourLayers = new WeakMap(); // font → glyph id → its colour layers
+/** The glyphs that draw this one (an id): itself, or its colour layers in a font that gives it no outline of its own. */
+export const drawnBy = (font, id) => {
+  if (!font?.tables?.colr) return [id];
+  if (!colourLayers.has(font)) colourLayers.set(font, readColorFont(font)?.layers || new Map());
+  const layers = colourLayers.get(font).get(id);
+  return layers && !font.glyphs.get(id).path?.commands?.length ? layers.map(l => l.glyph.index) : [id];
+};
+/** The glyph at the given axis coordinates with everything that draws it in one outline. */
+export const wholeGlyph = (font, glyph, coords) => {
+  const own = getVariedGlyph(font, glyph, coords); const ids = drawnBy(font, glyph.index);
+  if (ids[0] === glyph.index) return own;
+  const path = new opentype.Path(); path.unitsPerEm = font.unitsPerEm;
+  ids.forEach(id => path.extend(getVariedGlyph(font, font.glyphs.get(id), coords).path));
+  return new opentype.Glyph({ index: glyph.index, name: glyph.name, advanceWidth: own.advanceWidth, path });
+};
 
 /**
  * Wrap the app's glyph entries so that `entry.glyph` returns the outline at the
@@ -1478,6 +1531,12 @@ export const renameSfnt = (buffer, family, style) => {
     replacements.set('head', data);
   }
   return replaceSfntTables(buffer, replacements);
+};
+
+/** The embedding right a font gives (OS/2 fsType). Where an older font sets several, the most liberal one counts. */
+export const embeddingLabel = (font) => {
+  const fsType = font?.tables?.os2?.fsType ?? 0;
+  return fsType & 0x0008 ? 'Editable' : fsType & 0x0004 ? 'Preview & print' : fsType & 0x0002 ? 'Restricted' : 'Installable';
 };
 
 /** OS/2 fsType: what the font licence allows (embedding / subsetting). */

@@ -1,5 +1,7 @@
 // Helpers for the Type Tester that don't need the page (tested in tests/typeTester.test.js)
 
+import { getDefaultCoords, isVariableFont } from './utils';
+
 // Largest canvas browsers draw reliably: iPhone and iPad Safari give a blank canvas above
 // 16,777,216 pixels in all, and no browser goes past 16,384 pixels on a side everywhere.
 export const MAX_CANVAS_AREA = 16777216;
@@ -55,7 +57,8 @@ export const wrapLines = (text, maxWidth, measure) => {
       if (measure(trimBreaks(line)) > maxWidth) {
         let piece = '';
         graphemes(line).forEach((g) => {
-          if (piece && measure(trimBreaks(piece + g)) > maxWidth) { out.push(trimBreaks(piece)); piece = ''; }
+          // (spaces stay with what they follow, also after a character wider than the line, and make no line of their own)
+          if (piece && trimBreaks(g) && measure(trimBreaks(piece + g)) > maxWidth) { if (trimBreaks(piece)) out.push(trimBreaks(piece)); piece = ''; }
           piece += g;
         });
         line = piece;
@@ -75,7 +78,7 @@ export const DEFAULT_ON_FEATURES = new Set([
   'abvf', 'abvm', 'abvs', 'akhn', 'blwf', 'blwm', 'blws', 'calt', 'ccmp', 'cfar', 'cjct', 'clig', 'curs', 'dist',
   'fin2', 'fin3', 'fina', 'half', 'haln', 'init', 'isol', 'kern', 'liga', 'ljmo', 'locl', 'ltra', 'ltrm', 'mark',
   'med2', 'medi', 'mkmk', 'mset', 'nukt', 'pref', 'pres', 'pstf', 'psts', 'rand', 'rclt', 'rkrf', 'rlig', 'rphf', 'rtla',
-  'rtlm', 'rvrn', 'tjmo', 'vatu', 'vjmo',
+  'rtlm', 'rvrn', 'stch', 'tjmo', 'vatu', 'vjmo',
 ]);
 
 // Features that a script's shaping needs (conjuncts, joining, mark placement). Turning one off
@@ -84,7 +87,7 @@ const SHAPING_FEATURES = new Set([
   'abvf', 'abvm', 'abvs', 'akhn', 'blwf', 'blwm', 'blws', 'ccmp', 'cfar', 'cjct', 'curs', 'dist', 'fin2', 'fin3',
   'fina', 'half', 'haln', 'init', 'isol', 'ljmo', 'locl', 'ltra', 'ltrm', 'mark', 'med2', 'medi', 'mkmk', 'mset',
   'nukt', 'pref', 'pres', 'pstf', 'psts', 'rclt', 'rkrf', 'rlig', 'rphf', 'rtla', 'rtlm', 'tjmo', 'vatu', 'vjmo',
-  'vert', 'vrt2', 'vkrn', 'vpal', 'valt', 'vhal', 'aalt', 'size', 'rvrn',
+  'vert', 'vrt2', 'vkrn', 'vpal', 'valt', 'vhal', 'aalt', 'size', 'rvrn', 'stch',
 ]);
 export const isShapingFeature = (tag) => SHAPING_FEATURES.has(tag);
 
@@ -110,7 +113,7 @@ const FEATURE_NAMES = {
   haln: 'Halant forms', init: 'Initial forms', medi: 'Medial forms', fina: 'Terminal forms', isol: 'Isolated forms',
   curs: 'Cursive positioning', abvm: 'Above-base mark positioning', blwm: 'Below-base mark positioning',
   dist: 'Distances', cjct: 'Conjunct forms', vatu: 'Vattu variants', rkrf: 'Rakar forms', pref: 'Pre-base forms',
-  rvrn: 'Required variation alternates', cfar: 'Conjunct form after ro', aalt: 'Access all alternates', size: 'Optical size',
+  rvrn: 'Required variation alternates', cfar: 'Conjunct form after ro', aalt: 'Access all alternates', size: 'Optical size', stch: 'Stretching marks',
 };
 
 /** A readable name for a feature tag; `fontName` is the name the font itself gives (stylistic sets). */
@@ -140,9 +143,12 @@ export const featureString = (choices, available = null) => Object.keys(choices 
 /** The feature string for spaced-out text: like CSS letter spacing, it turns the common ligatures off. */
 export const spacedFeatures = (feats, spacing) => (spacing ? ['liga=0', 'clig=0', feats].filter(Boolean).join(' ') : feats);
 
-/** The same choices for CSS (SVG text export): "'liga' 0, 'ss01' 1". */
-export const featureCss = (choices, available = null) => featureString(choices, available)
-  .split(' ').filter(Boolean)
+/**
+ * The same choices for CSS (SVG text export): "'liga' 0, 'ss01' 1". Chrome takes spaced-out text (`spaced`) as a reason to
+ * leave out the contextual alternates too, which the tester does not: they are asked for by name then.
+ */
+export const featureCss = (choices, available = null, spaced = false) => [
+  ...(spaced && featureOn('calt', choices) && (!available || available.has('calt')) ? ['calt=1'] : []), ...featureString(choices, available).split(' ').filter(Boolean)]
   .map(f => { const [tag, v] = f.split('='); return `'${tag}' ${v}`; })
   .join(', ');
 
@@ -182,9 +188,21 @@ export const hasFlatColors = (f) => {
 /** What to say on the glyph pages about colours that are not drawn there, or ''. */
 export const colorNote = (f) => (colorsUnseen(f) ? COLORS_UNSEEN : hasFlatColors(f) ? COLORS_FLAT : '');
 
+/** The axis values to name in CSS, which else asks for weight 400, whatever the font's own default is; null for a static font. */
+export const cssCoords = (font, chosen) => chosen || (isVariableFont(font) ? getDefaultCoords(font) : null);
+
+/**
+ * Where text with CSS letter spacing `ls` is anchored between `left` and `right`. The spacing follows the last character
+ * too, and stands on the right of each, also in right-to-left text (Chrome, Safari): the text moves by it, so that its ink lines up.
+ */
+export const spacedTextX = (align, left, right, ls) => (align === 'center' ? (left + right + ls) / 2 : align === 'right' ? right + ls : left);
+
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------
+
+/** The characters a font needs to set these texts, with the dotted circle that shapers put under a sign standing on its own. */
+export const charactersSet = (texts) => new Set([0x25CC, ...texts.flatMap(t => Array.from(t, ch => ch.codePointAt(0)))]);
 
 /**
  * Text without control characters, which fonts have no glyph for and SVG files may not hold:

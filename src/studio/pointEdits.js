@@ -34,6 +34,15 @@ export const addPointAt = (contours, ci, i, t) => {
   return got ? { contours: one(contours, ci, got.contour), key: keyOf(ci, got.at) } : null;
 };
 
+/** The handles at these places drawn in to their own points; a stretch left with none is a line. A contour of cubic curves. */
+const drawIn = (c, places) => {
+  const n = c.length; const gone = new Set(places.filter(pi => c[pi] && !c[pi].on)); if (!gone.size) return c;
+  const next = c.slice(); const at = (k) => ((k % n) + n) % n; const same = (p, q) => p.x === q.x && p.y === q.y;
+  gone.forEach((pi) => { const base = c[at(pi - 1)].on ? at(pi - 1) : at(pi + 1); next[pi] = { ...c[pi], x: c[base].x, y: c[base].y }; if (c[base].smooth) next[base] = { ...c[base], smooth: undefined }; });
+  const left = next.filter((p, i) => { if (p.on) return true; const first = next[at(i - 1)].on ? i : at(i - 1); return !(same(next[first], next[at(first - 1)]) && same(next[at(first + 1)], next[at(first + 2)])); });
+  return left.length < 3 ? c : left; // (two points and a line hold no ink)
+};
+
 /**
  * Chosen points taken away with the curve kept: the two stretches beside a point become one that runs as the old
  * ones did. Handles that are chosen by themselves are drawn in (the stretch becomes straight at that end).
@@ -41,18 +50,19 @@ export const addPointAt = (contours, ci, i, t) => {
  * @returns {{ contours, removed, far }}  how many points on the curve went, and how far the curve moved at most
  */
 export const removePoints = (contours, sel) => {
-  const by = picked(sel); let removed = 0; let far = 0; const out = [];
+  const by = picked(sel); let removed = 0; let far = 0; let drawn = false; const out = [];
   contours.forEach((c, ci) => {
     const mine = by.get(ci); if (!mine) { out.push(c); return; }
     const ons = mine.filter(pi => c[pi]?.on).sort((a, b) => b - a); const all = c.filter(p => p.on).length;
     if (ons.length >= all) { removed += all; return; } // every point of it: the shape goes
-    if (!cubicOnly(c) || !ons.length) { const left = deletePoints([c], new Set(mine.map(pi => keyOf(0, pi)))); removed += ons.length; out.push(...left); return; }
+    if (!ons.length && cubicOnly(c)) { const left = drawIn(c, mine); drawn ||= left !== c; out.push(left); return; }
+    if (!cubicOnly(c)) { const left = deletePoints([c], new Set(mine.map(pi => keyOf(0, pi)))); removed += ons.length; drawn ||= left[0] !== c; out.push(...left); return; }
     let now = c; let stuck = 0;
     ons.forEach((pi) => { const res = deletePoint(now, pi); if (res.removed) { now = res.contour; removed++; far = Math.max(far, res.far); } else stuck++; });
     if (stuck && stuck === ons.length) { out.push(c); return; }
     out.push(now);
   });
-  return { contours: removed || out.length !== contours.length ? out : contours, removed, far };
+  return { contours: removed || drawn || out.length !== contours.length ? out : contours, removed, far };
 };
 
 /** Corner ↔ smooth for one point (a double click). A smooth point gets its handles in one line. @returns {{ contours, key, smooth }} */
@@ -200,7 +210,7 @@ export const smoothCurves = (contours, sel = null, { most = 4, set = null } = {}
   let moved = 0; let left = 0; let out = contours;
   meant(contours, sel, set).forEach((ci) => {
     const c = out[ci];
-    if (!cubicOnly(c)) { const keys = sel?.size ? sel : null; const next = balance(harmonize(out, keys), keys); if (next[ci] !== c) { moved += next[ci].filter((p, i) => p.x !== c[i]?.x || p.y !== c[i]?.y).length; out = one(out, ci, next[ci]); } return; }
+    if (!cubicOnly(c)) { const keys = sel?.size ? sel : null; const next = balance(harmonize(out, keys).contours, keys).contours[ci]; const n = next.filter((p, i) => p.x !== c[i].x || p.y !== c[i].y).length; if (n) { moved += n; out = one(out, ci, next); } return; }
     const res = smoothIt(c, { sel: placesOf(sel, ci) || null, most }); left += res.left;
     if (res.moved) { moved += res.moved; out = one(out, ci, res.contour); }
   });
@@ -228,8 +238,9 @@ export const tidyOutline = (contours, sel = null, { tolerance = 1.5, extremes = 
   meant(contours, sel, set).forEach((ci) => {
     const c = out[ci];
     if (!cubicOnly(c)) {
-      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const next = (extremes ? addExtrema(cleaned) : cleaned)[0] || c;
-      const b = c.filter(p => p.on).length; const a = next.filter(p => p.on).length; sum.before += b; sum.after += a; if (a !== b) { out = one(out, ci, next); sum.removed += Math.max(0, b - a); sum.added += Math.max(0, a - b); }
+      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const more = extremes ? addExtrema(cleaned.contours) : { contours: cleaned.contours, added: 0 }; const next = more.contours[0] || c;
+      sum.before += onCount([c]); if (!cleaned.removed && !more.added) { sum.after += onCount([c]); return; }
+      sum.after += onCount([next]); out = one(out, ci, next); sum.removed += cleaned.removed; sum.added += more.added;
       return;
     }
     const res = tidy(c, { tolerance, extremes }); sum.before += res.before; sum.after += res.after;

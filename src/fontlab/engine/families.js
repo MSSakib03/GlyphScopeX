@@ -3,20 +3,24 @@
 // joining form: redraw the bowl or the dot and every letter follows. Where the marks sit is worked
 // out from the ink, and can be moved by hand (meta.built keeps how a letter is made).
 
-import { replaceGlyphs } from './edits';
+import { decompose, replaceGlyphs } from './edits';
 import { resolveContours, inkBounds, hasInk, uniName } from './project';
 import { metaOf, sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
+import { inkChanged, shippedContours } from './layerOps';
 import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
 import { formOf } from './ownForms';
 import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './joining';
 import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
 import { strokeWeight } from './stems';
-import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph } from './masters';
+import { leanOf } from './anchors';
+import { GLYPH_NAME_RULE, validGlyphName } from './kerning';
+import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph, withoutOwnDrawings } from './masters';
+import { drawnInMasters } from './generators';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round;
-const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
 
 /** Arabic, Persian, Urdu, Pashto and Sindhi: the shapes that letters share, each a character of its own. */
 const SHAPES = {
@@ -208,17 +212,20 @@ export const layoutBuilt = (p, built, at = index(p)) => {
     return two && { ...one, components: [...one.components, ...two.components.slice(1)] };
   }
   const m = at.name.get(built.mark); if (m === undefined || !inked(p, m)) return null;
-  const cs = resolveContours(p, b); const bb = exactBounds(cs); const mb = inkBounds(p, m); const nx = built.dx || 0; const ny = built.dy || 0;
+  const nx = built.dx || 0; const ny = built.dy || 0; const bowl = inBowl(p, built, at);
+  // in a font that leans the dots are set on the letter stood upright, and lean with it
+  const tan = bowl ? leanOf(p) : 0; const upright = (cs) => (tan ? cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))) : cs); const put = (dx, dy) => part(m, dx + tan * dy + nx, dy + ny);
+  const cs = upright(resolveContours(p, b)); const bb = exactBounds(cs); const mb = tan ? exactBounds(upright(resolveContours(p, m))) : inkBounds(p, m);
   if (built.at === 'side') return { components: [...base, part(m, advance + nx, ny)], advance: advance + p.glyphs[m].advance + nx };
   // a stroke drawn over the shape itself keeps its place on it, from the shape's top left
-  if (built.at === 'on') { const o = built.ref ? inkBounds(p, at.name.get(built.ref) ?? b) : bb; return { components: [...base, part(m, bb.xMin - (o || bb).xMin + nx, bb.yMax - (o || bb).yMax + ny)], advance }; }
-  const old = ((nx || ny) && !built.ink) || inBowl(p, built, at);
+  if (built.at === 'on') { const o = built.ref ? exactBounds(upright(resolveContours(p, at.name.get(built.ref) ?? b))) : bb; return { components: [...base, put(bb.xMin - (o || bb).xMin, bb.yMax - (o || bb).yMax)], advance }; }
+  const old = ((nx || ny) && !built.ink) || bowl;
   if (built.n === 1 && built.at !== 'in' && !(old && OLD_PLACES.has(built.at))) {
     const s = spotFor(p, { whole: cs, letter: letterOf(p, b, cs, at.cp), advance, mark: resolveContours(p, m), at: built.at });
     return s && { components: [part(b, s.by), part(m, s.dx + nx, s.dy + ny)], advance: s.advance };
   }
   const w = mb.xMax - mb.xMin; const h = mb.yMax - mb.yMin; const style = markStyle(p);
-  const clear = p.upm * 0.1 * style.gap; const lap = p.upm * 0.01; const at0 = (x, y) => part(m, x + nx - (mb.xMin + mb.xMax) / 2, y + ny - (mb.yMin + mb.yMax) / 2);
+  const clear = p.upm * 0.1 * style.gap; const lap = p.upm * 0.01; const at0 = (x, y) => put(x - (mb.xMin + mb.xMax) / 2, y - (mb.yMin + mb.yMax) / 2);
   const across = (y) => lineHits(cs, { x: -1e4, y: y + 0.17 }, { x: 1e4, y: y + 0.17 }).map(q => q.x);
   if (built.at === 'horn') return { components: [...base, at0(bb.xMax + w * 0.2, bb.yMax)], advance };
   if (built.at === 'foot') { // hangs from the right foot
@@ -231,6 +238,8 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   // over the head of the letter, or the middle of a bowl
   let cx = (bb.xMin + bb.xMax) / 2;
   if (built.over === 'head') { const line = bb.yMax - (bb.yMax - bb.yMin) * 0.25; const xs = lineHits(cs, { x: -1e4, y: line + 0.17 }, { x: 1e4, y: line + 0.17 }).map(q => q.x); if (xs.length) cx = (Math.min(...xs) + Math.max(...xs)) / 2; }
+  // the dot of ظ stands beside the upright stroke, over the loop at its right
+  if (built.over === 'loop') { const xs = across(bb.yMax - (bb.yMax - bb.yMin) * 0.25); const from = xs.length ? Math.max(...xs) : bb.xMin; if (bb.xMax - from > w) cx = Math.max((from + bb.xMax) / 2, from + clear * 0.6 + half); }
   const ys = !old ? [] : [-1, -0.5, 0, 0.5, 1].map(k => crossings(cs, cx + k * half * 0.98)).filter(l => l.length);
   let cy;
   if (built.at === 'above') cy = (ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax) + clear + tall;
@@ -242,7 +251,7 @@ export const layoutBuilt = (p, built, at = index(p)) => {
     cy = best && best[1] - best[0] > tall * 2 ? (best[0] + best[1]) / 2 : bb.yMin - clear - tall;
   }
   const mx = (mb.xMin + mb.xMax) / 2; const my = (mb.yMin + mb.yMax) / 2;
-  return { components: [...base, ...spots.map(([x, y]) => part(m, cx + x + nx - mx, cy + y + ny - my))], advance };
+  return { components: [...base, ...spots.map(([x, y]) => put(cx + x - mx, cy + y - my))], advance };
 };
 
 /**
@@ -255,10 +264,14 @@ const placeBuilt = (p, built, at) => {
   const lay = layoutBuilt(p, built, at); if (!lay) return null; const { shift = 0, wider = 0 } = built; const off = built.off?.length === lay.components.length - 1 ? built.off : null;
   return { components: shift || off ? lay.components.map((c, i) => { const [x, y] = (i && off?.[i - 1]) || [0, 0]; return { ...c, dx: c.dx + shift + x, dy: c.dy + y }; }) : lay.components, advance: Math.max(0, lay.advance + wider) };
 };
+/** A glyph that was made of other parts until now: where they stood in the other masters says nothing of the new ones. */
+const ownParts = (g) => { if (g.meta?.built || !g.components?.length || !g.meta?.masters) return g; const kept = Object.entries(g.meta.masters).filter(([, m]) => m.contours.length); const { masters: _, ...meta } = g.meta; return { ...g, meta: kept.length ? { ...meta, masters: Object.fromEntries(kept) } : meta }; };
 const putBuilt = (p, gid, built, at) => {
   const lay = placeBuilt(p, built, at); if (!lay) return null;
-  const g = p.glyphs[gid]; return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
+  const g = withoutOwnDrawings(ownParts(p.glyphs[gid])); return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
 };
+/** (made another way now, so "Rebuild from recipes" has nothing to do with it any more) */
+const withoutRecipe = (g) => { if (g.meta?.recipe === undefined) return g; const { recipe: _, ...meta } = g.meta; return { ...g, meta }; };
 const own = (p, g) => !!g.contours?.length || (!!g.components?.length && !g.meta?.built && !(g.components.length === 1 && g.components.every(c => c.a === 1 && c.d === 1 && !c.dx && !c.dy))); // a plain copy of its letter is only a placeholder
 
 /**
@@ -288,10 +301,12 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
       if (own(q, q.glyphs[gid]) && !(redo === true || (redo && redo.has(q.glyphs[gid].name)))) { kept.push(q.glyphs[gid].name); return; }
       const mark = use.n ? findMark(at, use) : undefined; const was = q.glyphs[gid].meta?.built;
       const second = use.also && { ...use.also, mark: MARKS[use.also.mark].name };
-      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
+      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: h.shape === 'tah' ? 'loop' : 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
       if (!inked(q, at.name.get(plan.base))) { waits.add(String.fromCodePoint(shape)); return; }
       if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; }
-      const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = g; built++; } // at once, for the letters made from this one
+      // a shape that is drawn with this letter (a font often has ى as a copy of ی) takes the drawing over first, or the two would be made of each other
+      [at.name.get(plan.base), mark].forEach((i) => { if (i !== undefined && madeFrom(q, i, gid)) q = decompose(q, i); });
+      const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = withoutRecipe(g); built++; } // at once, for the letters made from this one
     });
   });
   return { project: built || grown ? q : p, built, kept, waits: [...waits] };
@@ -303,11 +318,11 @@ export const ONE_MARK = ['side', 'corner', 'on'];
 export const buildOwn = (p, { to, base, mark, n = 1, at: where = 'above', redo = false }) => {
   let q = p; let at = index(q); const find = (t) => at.name.get(t) ?? ([...t].length === 1 ? at.cp.get(t.codePointAt(0)) : undefined);
   const b = find(base); const m = find(mark); if (b === undefined || m === undefined) return { project: p, error: `Not in the font: ${b === undefined ? base : mark}` };
-  if (find(to) === undefined) { const made = addNamed(q, [...to].length === 1 ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to.replace(/[^A-Za-z0-9._]/g, '') || 'letter' }); q = made.project; at = index(q); at.name.set(to, made.gid); }
+  if (find(to) === undefined) { const one = [...to].length === 1; if (!one && !validGlyphName(to)) return { project: p, error: GLYPH_NAME_RULE }; const made = addNamed(q, one ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to }); q = made.project; at = index(q); at.name.set(to, made.gid); }
   const gid = find(to); if (madeFrom(q, b, gid) || madeFrom(q, m, gid)) return { project: p, error: 'A letter can’t be built from itself.' };
   if (own(q, q.glyphs[gid]) && !redo) return { project: p, drawn: true, error: `${to} is drawn by hand.` };
   const g = putBuilt(q, gid, { base: q.glyphs[b].name, mark: q.glyphs[m].name, n: ONE_MARK.includes(where) ? 1 : n, at: where, ink: true }, at);
-  return g ? { project: replaceGlyphs(q, new Map([[gid, g]])), gid } : { project: p, error: 'Draw both parts first.' };
+  return g ? { project: replaceGlyphs(q, new Map([[gid, withoutRecipe(g)]])), gid } : { project: p, error: 'Draw both parts first.' };
 };
 
 /** Move the marks of a letter by hand; `all` moves them on every letter with marks on the same side of the same shape. */
@@ -389,7 +404,7 @@ const followThere = (prev, next, name) => {
   const views = (p) => { const i = mastersOf(p).all.findIndex(m => m.name === name); return i < 0 ? null : masterProjects(p)[i]; };
   const then = views(prev); const now = views(next); const was = (i) => then?.glyphs[i]; const mine = { ...now, glyphs: now.glyphs.slice() }; const at = index(now); let old = null; let q = next;
   // what is drawn in another way than it was there
-  const moved = new Set(); now.glyphs.forEach((g, i) => { const a = was(i); if (a !== g && !g.removed && !(a && a.advance === g.advance && sameOutline(a.contours, g.contours) && samePlaces(a.components, g.components))) moved.add(i); });
+  const moved = new Set(); now.glyphs.forEach((g, i) => { const a = was(i); if (a !== g && !g.removed && !(a && a.advance === g.advance && sameOutline(shippedContours(a), shippedContours(g)) && samePlaces(a.components, g.components))) moved.add(i); });
   const asked = new Set(moved); for (let more = true; more;) { more = false; now.glyphs.forEach((g, i) => { if (!moved.has(i) && g.components?.some(c => moved.has(c.glyph))) { moved.add(i); more = true; } }); }
   const style = JSON.stringify(markStyle(prev)) !== JSON.stringify(markStyle(next)); const how = ({ shift, wider, off, ...b }) => JSON.stringify(b); // eslint-disable-line no-unused-vars
   const seen = new Set();
@@ -415,7 +430,7 @@ const followMain = (prev, next) => {
   const changed = new Set(); let loose = null; const byHand = [];
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (was === g) return;
-    if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) changed.add(g.name);
+    if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance) changed.add(g.name);
     const free = () => { const { built: _b, ...meta } = g.meta; return { ...g, meta: Object.keys(meta).length ? meta : undefined }; };
     if (g.meta?.built && g.contours?.length) (loose = loose || new Map()).set(i, free());
     else if (g.meta?.built && was?.meta?.built === g.meta.built && (was.components !== g.components || was.advance !== g.advance) && !g.removed) byHand.push([i, was, g, free]);
@@ -470,19 +485,21 @@ export const splitLetter = (contours) => {
   const marks = parts.filter((_, i) => area[i] < most * 0.35);
   return marks.length ? { shape: parts.filter((_, i) => area[i] >= most * 0.35).flat(), marks } : null;
 };
-/** Fill an undrawn shape (and the dot) from a letter of its family that is drawn. */
-export const shapeFromLetter = (p, cp) => {
+/** Fill an undrawn shape (and the dot) from a letter of its family that is drawn, in every master from the letter there. */
+export const shapeFromLetter = (p, cp) => toolUnderDesigns(p, d => shapeCut(d, cp));
+const shapeCut = (p, cp) => {
   const how = recipeOf(cp); const at = index(p); const gid = at.cp.get(cp); if (!how || !inked(p, gid)) return { project: p, done: false };
   const cut = splitLetter(resolveContours(p, gid)); if (!cut) return { project: p, done: false };
   let q = p; let b = at.cp.get(how.base); if (b === undefined) ({ project: q, gid: b } = addNamed(q, { name: uniName(how.base), unicodes: [how.base] }));
   if (inked(q, b)) return { project: p, done: false };
+  const inMasters = drawnInMasters(p); const cutThere = (mp) => splitLetter(resolveContours(mp, gid));
   q = replaceGlyphs(q, new Map([[b, { ...q.glyphs[b], contours: cut.shape, components: [], advance: p.glyphs[gid].advance, edited: true }]]));
+  q = inMasters(q, b, gid, (mp) => { const there = cutThere(mp); return there && { contours: there.shape, advance: mp.glyphs[gid].advance }; });
   if (how.mark === 'dot' && cut.marks.length === how.n && !inked(p, at.name.get(MARKS.dot.name))) {
-    const { project, gid: d } = ensureMark(q, 'dot'); const m = cut.marks[0]; const mb = exactBounds(m); const dx = r(project.glyphs[d].advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2);
-    q = replaceGlyphs(project, new Map([[d, { ...project.glyphs[d], contours: m.map(c => c.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))), components: [] }]]));
+    const { project, gid: d } = ensureMark(q, 'dot'); const { advance } = project.glyphs[d];
+    const centred = (m) => { const mb = exactBounds(m); const dx = r(advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2); return m.map(c => c.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))); };
+    q = replaceGlyphs(project, new Map([[d, { ...withoutOwnDrawings(project.glyphs[d]), contours: centred(cut.marks[0]), components: [] }]]));
+    q = inMasters(q, d, gid, (mp) => { const there = cutThere(mp); return there && { contours: centred(there.marks[0]), advance }; });
   }
   return { project: q, done: true };
 };
-
-/** Name of a shape for the page: its character, or U+ when a system font may not have it. */
-export const shapeName = (cp) => `${String.fromCodePoint(cp)} U+${hex(cp)}`;

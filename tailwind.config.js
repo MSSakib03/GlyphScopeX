@@ -16,8 +16,9 @@ module.exports = {
     extend: {
       colors: {
         brand,
-        // Warm neutrals everywhere the app says "gray"
-        gray: colors.stone,
+        // Warm neutrals everywhere the app says "gray"; 500 a little darker than stone's, so that small text can be read on the pale
+        // grounds as well (4.5 to 1 on gray-100)
+        gray: { ...colors.stone, 500: '#746d68' },
       },
       borderRadius: {
         // one corner for every control, field, card and window: 8 px (4 px only for what lies inside one)

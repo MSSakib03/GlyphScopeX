@@ -225,6 +225,15 @@ export const transformPoints = (contours, keys, m) => contours.map((c, ci) => c.
   return { ...p, x: Math.round(m[0] * p.x + m[2] * p.y + m[4]), y: Math.round(m[1] * p.x + m[3] * p.y + m[5]) };
 }));
 
+/** The same, and a contour of which every point is mirrored runs its old way again: a hole stays a hole. */
+export const transformShapes = (contours, keys, m) => mirrorFix(transformPoints(contours, keys, m), contours.flatMap((c, ci) => (c.length && c.every((_, pi) => keys.has(keyOf(ci, pi))) ? [ci] : [])), m);
+/** The selection after `transformShapes` moved it (with its handles): a contour that was turned round has its points under other numbers. */
+export const mirroredKeys = (contours, sel, m) => {
+  if (m[0] * m[3] - m[1] * m[2] >= 0) return sel;
+  const moving = movingSet(contours, sel); const whole = new Set(contours.flatMap((c, ci) => (c.length && c.every((_, pi) => moving.has(keyOf(ci, pi))) ? [ci] : [])));
+  return whole.size ? new Set([...sel].map((k) => { const [ci, pi] = parseKey(k); return whole.has(ci) && pi ? keyOf(ci, contours[ci].length - pi) : k; })) : sel;
+};
+
 /** Whole contours flipped by a matrix that mirrors them keep the right direction: reverse them. */
 export const mirrorFix = (contours, indices, m) => {
   if (m[0] * m[3] - m[1] * m[2] >= 0) return contours;

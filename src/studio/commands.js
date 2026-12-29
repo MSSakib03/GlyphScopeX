@@ -10,8 +10,10 @@ import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, 
 import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
-import { canDrawOn, layersOf, onGlyph, setContoursOfLayer } from '../fontlab/engine/layers';
+import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '../fontlab/engine/layers';
+import { sameRuns } from '../fontlab/engine/layerRuns';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
+import { followLive } from '../fontlab/engine/live';
 import { swapKeys } from './keySet';
 
 export const MENUS = [
@@ -70,6 +72,9 @@ export const typingIn = (e) => {
 /** Whether the field the key went to uses it: any key in a text, the arrows, Space and the like on a slider or a box. */
 export const fieldTakes = (e) => typingIn(e) || (e.target?.tagName === 'INPUT' && (/^Arrow|^Page/.test(e.key) || [' ', 'Enter', 'Tab', 'Home', 'End'].includes(e.key)));
 
+/** Whether Enter belongs to what has the focus (`grid`: the table of glyphs is in front, where it opens the glyph, except on a button). Ctrl+Enter is a command on every page. */
+export const enterTaken = (e, grid) => (e.ctrlKey || e.metaKey ? typingIn(e) : !grid || !!e.target?.closest?.('button, a, summary, input'));
+
 /** Can the command run now? true, or the reason it can't. */
 export const canRun = (cmd, ctx) => {
   if (!cmd.when) return true;
@@ -78,11 +83,15 @@ export const canRun = (cmd, ctx) => {
 
 // what these keys do in a text field belongs to the text
 const TEXT_KEYS = new Set(['Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y', 'Ctrl+D', 'Delete', 'Backspace']);
-/** Find the command for a key event (null if none). */
-export const commandForKey = (cmds, e) => {
-  const typing = typingIn(e);
+/** Find the command for a key event (null if none). On a Mac Option with a key writes a character (Option+P is π): in a text it is typed. */
+export const commandForKey = (cmds, e, mac = isMac) => {
+  const typing = typingIn(e); if (typing && mac && e.altKey && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Dead')) return null;
   return cmds.find(c => c.keys && [].concat(c.keys).some(k => (!typing || (/Ctrl|Alt/.test(k) && !TEXT_KEYS.has(k)) || k === 'Escape') && pressed(e, k))) || null;
 };
+
+/** A command asked for by its id from a part of the page that does not hold the list (the start of a new font, the help): the editor window hears it and runs it. */
+export const RUN_COMMAND = 'gsx:run';
+export const runCommand = (id) => window.dispatchEvent(new CustomEvent(RUN_COMMAND, { detail: id }));
 
 /** How well a command's names answer what was typed: 0 the very name, 1 it begins so, 2 its words begin so, 3 it holds it, 4 only the rest does. */
 const rank = (names, words) => {
@@ -121,6 +130,8 @@ export const pickAgain = (before, after, sel) => {
   spots.forEach((want, ci) => { const same = at.get(whole(before[ci])); (same === undefined ? fresh : [same]).forEach(i => after[i].forEach((q, pi) => { if (want.has(spot(q))) out.add(`${i}:${pi}`); })); });
   return out;
 };
+/** The selected points that an outline still has (the same set when it has them all). */
+export const pointsLeft = (contours, sel) => { const left = [...sel].filter((k) => { const [ci, pi] = k.split(':').map(Number); return contours[ci]?.[pi]; }); return left.length === sel.size ? sel : new Set(left); };
 /** Places spread over the inside of a contour given as lines. */
 const spreadIn = (line) => {
   const b = boundsOfContours([line]); const n = 14; const out = [];
@@ -236,12 +247,13 @@ export const penLeft = (contours, ci, run = null) => {
 const onlyMoved = (a, b) => { if (!a?.length || a.length !== b.length || !b[0].length) return false; const dx = b[0][0].x - a[0][0]?.x; const dy = b[0][0].y - a[0][0]?.y; return a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x + dx === b[i][k].x && q.y + dy === b[i][k].y)); };
 /**
  * The conjuncts built since `at`, while the shape tools were not there to cut and join them, built again. The rest stay as
- * they were saved. Each gets its description anew, so that this is not taken for a change by hand (followConjuncts).
+ * they were saved. Each gets its description anew, so that this is not taken for a change by hand (followConjuncts). Strokes with a
+ * pattern of a glyph that was changed meanwhile are painted now too.
  */
 export const rebuildEarly = (p, at) => p.glyphs.reduce((acc, g, gid) => {
   const conj = g.meta?.conjunct; const was = at.glyphs[gid]?.contours;
   return g.removed || !conj || conj.live === false || !g.contours.length || g.contours === was || onlyMoved(was, g.contours) ? acc : buildConjunct(acc, gid, { ...conj });
-}, p);
+}, followLive(at, p));
 export { joinInMasters } from '../fontlab/engine/masters';
 
 // ---------------------------------------------------------------------------
@@ -281,11 +293,11 @@ export const pasteContours = (p, gid, { contours, upm }) => {
 export const copiedFor = (p, { contours, upm }) => scaled(contours, p.upm / (upm || p.upm));
 /** The glyphs that stay and have one of `gids` as a part. */
 export const builtFrom = (p, gids) => { const gone = new Set(gids); return p.glyphs.flatMap((g, i) => (!g.removed && !gone.has(i) && g.components?.some(c => gone.has(c.glyph)) ? [i] : [])); };
-/** Delete glyphs; those built from them keep their shape as contours. */
 /**
  * A glyph emptied, to begin its drawing again: every drawing layer that may be drawn on loses its ink, and the parts
  * the glyph was built from go. What lies behind the drawing (sketches, the picture) stays, and so does a drawing
- * layer that is locked. The width stays. One step.
+ * layer that is locked. The width stays. The other masters lose the letter too and follow the new drawing, as with a
+ * letter never drawn. One step.
  * @returns {{ project, kept: number }} kept: how many locked or hidden drawing layers kept their ink
  */
 export const emptyGlyph = (p, gid) => {
@@ -294,8 +306,13 @@ export const emptyGlyph = (p, gid) => {
   let q = p;
   if (!closed.length) q = setOutline(q, gid, { contours: [], components: [] });
   else { ink.filter(canDrawOn).forEach((l) => { q = onGlyph(q, gid, x => setContoursOfLayer(x, l.id, [])); }); const now = q.glyphs[gid]; if (now.components?.length) q = setOutline(q, gid, { contours: now.contours, components: [] }); }
-  return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined }), kept: closed.length };
+  return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined, ...(!closed.length && { masters: undefined }) }), kept: closed.length };
 };
+/** A glyph without the first sketch behind it that holds a drawing and is not locked; empty and locked ones stay. */
+export const clearBackground = (g) => { const sk = layersOf(g).find(l => l.kind === 'sketch' && l.contours.length && !l.lock); return sk ? removeLayer(g, sk.id) : g; };
+/** A step taken back though others came after it: glyph `gid` is again as it was (`before`), while it is still as the step left it (`after`). The same project when it has changed since. */
+export const takeBack = (p, gid, before, after) => (before && p.glyphs[gid] === after ? { ...p, glyphs: p.glyphs.map((g, i) => (i === gid ? before : g)) } : p);
+/** Delete glyphs; those built from them keep their shape as contours. */
 export const deleteGlyphs = (p, gids) => clearGlyphs(builtFrom(p, gids).reduce((acc, i) => decompose(acc, i), p), gids);
 
 /**
@@ -320,9 +337,9 @@ export const editMaster = (p, master, fn) => {
       if (drawn || now.components !== was.components) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance, parts: now.components.map(({ dx, dy }) => ({ dx, dy })) });
     } else if ((now.components?.length || was.components?.length) && (now.components !== was.components || drawn)) { left.push(gid); return; }
     if (drawn) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance });
-    // (a letter's own data that moved with its outline is the main master's: it stays there. A new picture is for them all)
+    // (a letter's own data that moved with its outline is the main master's: it stays there, as does how many shapes its layers hold. A new picture is for them all)
     const only = (k) => k === 'guide' || (k === 'image' && !!was.meta?.image && was.meta.image.src === now.meta?.image?.src);
-    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && now.meta?.[k] !== was.meta?.[k]);
+    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && !(k === 'layers' && !sameRuns(was, now)) && now.meta?.[k] !== was.meta?.[k]);
     // (the style of a headline is the main master's, with the drawing it was made from here)
     const headed = (there) => { const all = out.glyphs[gid].meta?.headed; if (!all || !there) return all; const { base, key, at, own } = there; return { ...all, masters: { ...all.masters, [master]: { base, key, at, ...(own && { own }) } } }; };
     if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, k === 'headed' ? headed(now.meta?.headed) : k === 'conjunct' ? linkIn(was.meta?.conjunct, now.meta?.conjunct) : now.meta?.[k]])));

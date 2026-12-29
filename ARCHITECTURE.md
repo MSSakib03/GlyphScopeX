@@ -57,6 +57,8 @@ and grid-only shortcuts.
 | `public/theme-init.js` | Applies the saved dark theme and dark favicon before first paint |
 | `public/` icons, `manifest.webmanifest` | Tab and home-screen icons, and what makes the web app installable |
 | `public/guide-img/` | Pictures and style of the guide pages |
+| `tools/` | Scripts that make the data files (languages, character names, model fonts, type cards, words of the scripts), and `indexnow.mjs` for search engines |
+| `docs/screenshots/` | Pictures of the README |
 | `site/` | Search and guide pages: `pages.json` (addresses, titles, descriptions), `guides/*.html`, `build.js` (see §13) |
 | `src/main.jsx` | Creates the React root inside the top-level `ErrorBoundary` |
 | `src/App.jsx` | The hub: all app-wide state, font loading, exports, routing, shortcuts, layout |
@@ -64,7 +66,7 @@ and grid-only shortcuts.
 | `src/blocks.js` | Unicode block table (`UNICODE_BLOCKS`) |
 | `src/unicodeNames.js` / `unicodeNamesData.js` | Character name decoder and its compact generated data |
 | `src/components/` | Views, sidebar, cards, dialogs and shared UI primitives |
-| `src/studio/` | The Studio: home, new font, editor window, tabs, panels, commands (see §10) |
+| `src/studio/` | The Studio: home, new font, editor window with its work areas, panels, commands (see §10) |
 | `src/fontlab/` | Pages the Studio reuses, and in `engine/` the font engine itself |
 | `src/pwa.js`, `src/sw-template.js` | Offline use, updates and installing |
 | `fonts/kolmi/` | Kolmi, a Bangla font drawn by script with the same engine, under the SIL Open Font License (`OFL.txt`) |
@@ -77,6 +79,7 @@ and grid-only shortcuts.
 | `eslint.config.mjs` | Lint rules for browser and Node files |
 | `.github/workflows/ci.yml` | Lint, test and build on push and pull request |
 | `.github/workflows/release.yml` | Builds the Windows app and adds it to a published release |
+| `.github/workflows/indexnow.yml` | Tells search engines when a new version of the site is live |
 
 ### Key source files
 
@@ -88,9 +91,10 @@ and grid-only shortcuts.
 | `components/Sidebar.jsx` | Side panel with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
 | `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
 | `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |
-| `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, data URI or React component, single download |
+| `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, PNG, data URI or React component, single download |
 | `components/ExportDialogs.jsx` | `SubsetDialog` and `SpriteDialog` |
 | `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
+| `ToastRoom.jsx`, `toasts.js`, `toastPlace.js` | Messages: kept off the buttons of a dialog; `toasts.js` tells other parts which ones stand (only `ToastRoom` may ask react-hot-toast for them) |
 | `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
 | `utils/utils.js` | Shared core: settings defaults, glyph layout, SVG export, clipping geometry, PNG, sprites, WOFF, variable fonts, CSS, prefs |
 | `utils/fontLoader.js` | Decode containers and parse each face into a font entry |
@@ -107,7 +111,7 @@ and grid-only shortcuts.
 | `utils/clipSession.js` | Clipping session and fix history |
 | `utils/route.js` | Page addresses for path and hash routing |
 | `utils/nav.js` | The places in the main menu, which views belong to each, and links to the guides |
-| other `utils/` | `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
+| other `utils/` | `viewer` (small rules of the glyph viewer: undo steps, keys on other layouts, overlay, closing a font), `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
 
 ## 3. State and data flow
 
@@ -166,8 +170,8 @@ flowchart LR
 ```
 
 Loads run one after another (`loadQueueRef`) behind a busy overlay; files dropped before the
-Unicode data arrives are queued. Duplicates are detected by name, size and source format (per
-face for collections). Parsing yields every 500 glyphs; damaged files get a readable toast.
+Unicode data arrives are queued. A font that is open already is known by its name, size and source format (per
+face for collections); when the bytes differ, the new version takes the place of the open one (`replaceFont`). Parsing goes on a few milliseconds at a time; damaged files get a readable toast.
 
 ### Persistence
 
@@ -206,8 +210,8 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 - Changing the positioning mode goes through `applyPositioning`, which shifts every stored move,
   including those of hidden fonts, so glyphs keep their visual offset.
 - `history` is `{ stack, index }` of `{ globalSettings, overrides }` snapshots, capped at 50
-  (`HISTORY_LIMIT`). Entries are compared by identity, so continuous slider input is committed
-  once (`commitSettingChange`) when it ends. Switching fonts starts a new history.
+  (`HISTORY_LIMIT`). Continuous slider input is committed once (`commitSettingChange`) when it ends, and
+  settings that are the same as in the last entry (`isStep`) add none. Switching fonts starts a new history.
 - Removing glyphs only moves them to the entry's `removed` list. The latest removal is undoable
   with Ctrl/⌘+Z (ahead of older setting changes), from its toast, or via "removed · Restore".
 
@@ -262,7 +266,7 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   short window), then the guides and shortcuts buttons pinned at the bottom. Below `md` it is a bar
   along the bottom with the five places; `main` gets bottom padding for it.
 - **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
-  Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
+  Specimen tabs on the Overview pages), the clipping badge while glyphs are cut off,
   undo/redo/reset, *Edit in Studio* (opens the active font there), the theme button (at every
   size, so it never falls off the bottom of a short window), and downloads.
 - **Sidebar** (`Sidebar.jsx`): the side panel of the current place; a button beside its tab bar
@@ -294,7 +298,8 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
   `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
-  data" (clears `glyphscopex*` localStorage keys and the font store). `ViewErrorBoundary` wraps
+  data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
+  action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
   Kerning, Specimen, Compare, the Type Tester and the Studio (all `lazy()` + `Suspense`).
 
 ## 6. Rendering and export pipeline
@@ -353,10 +358,11 @@ minute and more; where no worker starts it runs on the page. `watchPacking` feed
   `globalThis.__glyphscopexHarfBuzz` instead of fetching `harfbuzz.wasm`; the build fails loudly
   if the patched line changes upstream. `harfbuzzjs` is excluded from dependency pre-bundling.
 - `content-security-policy`: injects a CSP `<meta>` into the built page (self only, with
-  `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
+  `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules, and the site's own `/models/` for the East Asian model fonts,
+  which the desktop app does not carry).
 - `theme-init`: adds `public/theme-init.js` to the page head.
-- `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
-  `public/`, the guide pages, and a cache name from a hash of their names and contents. The worker keeps them
+- `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and those that lie in
+  `public/` itself, the guide pages with their pictures, and a cache name from a hash of their names and contents. The worker keeps them
   all on install, answers pages network first and other files from the cache, and drops older caches when it
   takes over. A page that has not come after 2.5 s (a network that takes the request and never answers) or
   can't be had at all is answered from the cache: a guide with its own page, any other address with the app. `src/pwa.js` registers it (built site over https or
@@ -390,7 +396,7 @@ The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeW
 (`geometryKey`), a debounced scan (400 ms) checks every glyph with `isGlyphClipping`. It works
 analytically: `glyphOverflow` transforms the glyph's bounding box (move, positioning, rotation,
 flips, stroke reach) and reports overflow per side; more than 1.5 px counts as clipped. Large
-fonts are scanned in batches of 2,000 with a progress indicator, and a newer scan cancels an
+fonts are scanned a few milliseconds at a time, from 2,000 glyphs on with a progress indicator, and a newer scan cancels an
 older one. A dragged glyph is re-checked immediately.
 
 **Fixing.** In the Clipping view, "Move inside" (`moveInside`) and "Shrink to fit" (`fitScale`)
@@ -451,18 +457,29 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   project in memory when you leave the Studio so it is there when you come back.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
-  the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
-  into GSUB and GPOS.
+  the device, and `.gsx` files, keep in a private `GSXr` table (`encodeSaved` in `engine/source.js`) what a font file has no
+  place for: their own joining rules, which a normal build bakes into GSUB and GPOS, the source data, and every
+  outline as it was drawn (cubic curves, smooth points), beside its TrueType form. So the project of a font drawn here is larger
+  than the font (Kolmi: 1.0 MB for 0.2), and each master, and a design or a headline style on the whole font, adds its outlines
+  once more (there about 2 to 3 MB). What is taken out of the project leaves the file.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
-  palette from one command list (`commands.js`), tabs (Progress, Font, Conjuncts, Forms, Features, Kerning,
-  Design, Styles, Info and text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
-  bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
-  builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
-  (`engine/variable.js`) still make new projects. The interface is English only;
-  `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens them through a request
+  palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
+  (`fontlab/CheckMode.jsx`) open under whatever is in front, or over the panel at its right. Masters are drawn through `masterAsProject` and written
+  back with `setMasterGlyph`. The builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`), `VariableBuilder`
+  (`engine/variable.js`) and `BatchBuilder` are pages of the start of the Studio and make new projects or files. The interface is
+  English only; `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens the Studio through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
-- **Steps back and forward** (`trail.js`): the places visited in the Studio (project, tab, page,
+- **Work areas** (`areas.js`, `AreaShell.jsx`): the title row switches between Draw, which holds the letters, and five areas for
+  the font as a whole: Space (`KerningTab.jsx`), Forms (`FormsTab.jsx`, `ConjunctTab.jsx`, `FeaturesTab.jsx`), Design (`DesignTab.jsx`),
+  Styles (`StylesTab.jsx`) and Info (`InfoTab.jsx`). An area shows one page, with the list of its parts at the left; on a phone a
+  button opens the sheet of all pages, and the parts are in a select. What an area lists depends on the font (`partsOf`: no Headline
+  without one, no Axes in a static font). A page is still a record in the window's state (`{ id, type, page }`), beside the tabs of Draw
+  but never in their row, so it opens as it was left; `settleAreas` keeps the tab to come back to (`lastDraw`) and the page each area
+  was left on (`lastIn`), and `movedPage` leads old places to where a page stands now.
+- **Tabs of Draw** (`glyphTabs.js`): Progress, Font, and the text tabs where letters are drawn in a line (`TextTab.jsx`, `drawTools.js`),
+  up to eight letters each in a tab of its own. They are written down for each project on the device.
+- **Steps back and forward** (`trail.js`): the places visited in the Studio (project, tab or area, page,
   group of the font table, glyph) are kept beside the browser's history, so the buttons, Alt+arrows
   and the browser's Back all go one step. `useBackCloses` lets a dialog or a wizard step close on
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
@@ -471,6 +488,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
   has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
   font the places the marks have there) and given back by `putBuilt`.
+  A letter from a recipe (`engine/recipes.js`) is laid out once, in each master by the drawings there; one that takes the
+  place of a drawing takes it in every master.
+  What a tool begins from other glyphs (joining and cluster forms, ligatures, vertical forms) is laid out in each master by the widths
+  there (`laidInMasters`).
   `startForms` and `joinedLigature` are in `engine/joining.js`, characters from parts in
   `engine/compose.js`.
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
@@ -488,8 +509,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `mirror.js` gives a stroke its other sides. The switches are kept with the view of the device, rulers in
   `design.settings.rulers`, the axis of a mirror in `meta.mirror`, a person's own rulers on the device.
 - **Touch** (`engine/touchGuard.js`): a finger that is down for less than 180 ms, or joined by a second one,
-  leaves no mark; the side of a hand is passed over. For fingers the Pen has its own points
-  (`finger…` in `penTool.js`): taps, with a curve through them. Mouse and stylus draw as they always did.
+  leaves no mark; the side of a hand is passed over. The Pen draws the same three ways with any pointer:
+  Easy curve and Straight lines (`easyPenTool.js`, the curve in `engine/easyPen.js`) and Handles (`engine/penTool.js`).
 - **Spacing with one key** (`engine/autoSides.js`): `autoSides` spaces glyphs against a straight
   letter of their own script, `autoPair` kerns one pair to the same aim as kerning the whole font.
 - **What a new font shows** (`glyphSets.js`): `letterOrder` puts the main script's letters first in
@@ -516,15 +537,23 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   outline (its lines, stems, thickened parts, the places of marks) is remembered by the outline itself in a `WeakMap`, so an
   edit works again only on what hangs on the changed letter: contours are never changed in place, always made anew. A style
   for the whole font is put on a few glyphs at a time (`headlineMaker`, then `placesAhead` for their marks).
+- **Designs** (`engine/designs.js`, the Design page): a look for the whole font is a function of the drawings. `meta.designed.base` is
+  the drawing, `design.settings.designs` says which designs are on; `withDesigns` makes every letter again from its drawing. Letters
+  built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
+  outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
+  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
+  (`engine/layersKept.js`, for headline styles too).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
-  the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
+  the text, the preset and each part's place, size, turn, flip and cut. The letters are taken as the font has them, without a layer that is
+  cut out or left out (`inkChanged` in `engine/layerOps.js` tells when that changed). `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it
   uses changed, unless the conjunct was drawn by hand (`live: false`). The main master is built from its
   own letters alone; every other master works out its numbers from its letters and takes the main outline
   there point by point (`engine/carry.js`), so it always fits and a change in one master never touches
   another. `conjunct.masters[name]` keeps what was set by hand in one master, `conjunct.slant` how its letters
   lean. A master or a style made a font of its own (`masterFont`, `makeStyle`) goes on following from where it stands.
-- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there.
+- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there. A side or a width
+  given by hand takes its own link off, and the other one that would put it back (`setSideValue`, `typedSides` in `studio/sideLinks.js`).
 - **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
   `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
   dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
@@ -532,8 +561,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+  When the font is written, `asShaped` (`engine/rules.js`) puts the letters of a rule in the order a shaper has them by then:
+  a vowel sign before its letter, a two-part one in two pieces (`engine/signOrder.js`), forms below in place of virama + letter.
+- **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
+  `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
+  one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
-  changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
+  changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
@@ -542,7 +576,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   lookups per script and language, lib.plist with the glyph order). Contours are reversed both
   ways, since a UFO runs the PostScript direction; names feature code can't use are renamed
   first. The font's GSUB, GPOS, GDEF and kern go under data/ with a hash of features.fea and the
-  rules and anchors in lib.plist, so an untouched UFO comes back without loss. `ufoToProject`
+  rules and anchors in lib.plist, so an untouched UFO comes back without loss. A letter with
+  layers cut out or left out goes out as the font has it, with its layers in lib.plist; one that
+  another app changed comes back as one layer. A conjunct redrawn there comes back as a drawing of
+  its own, no longer built from its letters. `ufoToProject`
   builds a project from `createFont` and the glyphs; for a UFO from elsewhere, kerning (with
   groups), `top`/`_top` anchors and plain `sub … by …;` rules become the project's own.
 - **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones
@@ -567,7 +604,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `script:Xxxx`) and for the coverage report (`languageCoverage`).
 - **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,
   Mandaic, Mongolian and Adlam; `makeJoiningForms` adds `.init/.medi/.fina` copies with their rules,
-  and `testJoining` checks each letter in each position with HarfBuzz.
+  and `testJoining` checks each letter in each position with HarfBuzz. A form that is still a copy, and a ligature still made of its
+  letters side by side, take new widths from their letters in every master (`followJoined`).
 - **Half and below forms** (`makeClusterForms` in `engine/conjuncts.js`): `CLUSTER_FORM` says how a
   script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
   a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
@@ -586,7 +624,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
 - **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
   `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
-- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check, the shaping test in Features):
+- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
   each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
   .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
@@ -599,10 +637,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   back into groups to change them.
   Where an accent goes on a Latin, Greek or Cyrillic letter is worked out in one place,
   `engine/accentSpots.js`, for the letters built from parts (`families.js`, `recipes.js`) and for these groups
-  alike; an ogonek, a cedilla and a horn have groups of their own.
+  alike; an ogonek, a cedilla and a horn have groups of their own. Which side a mark is on is told there too, for every script;
+  a stroke over a letter (o̸) or a ring round it goes in the group of the dagesh, *inside*, and a tie between two letters (t͡s) in none.
   In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
   (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
   Places that follow the outlines are worked out again on the drawings of each master (`placesThere`); one moved by hand is as far from its place in each.
+  The same goes for a design: it moves with the letter, and comes back with the drawing (`followMarks`). A layer that is left out of the font counts for no
+  place, accent, link or padlock (`inkChanged`). Thai and Lao marks by the right stem are `stem` groups (`stemPoints` in `engine/scriptHelp.js`).
+  How far the letters lean is told by `leanOf`: the font's slant, that of a master on a slant axis (`leans`, `masterProjects`) and the design Lean.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is
@@ -621,9 +663,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   writer; HVAR is rebuilt from the gvar phantom points every time a variable project is written
   (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
   masters; avar maps style values to design values. Kerning is read per master by glyph name
-  (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup whose
-  values are 0 plus a VariationIndex device (in GDEF 1.3's store); each mark lookup whose anchors
-  differ gets a copy with format 3 anchors placed after it, so it wins.
+  (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup
+  for each way of looking past marks that the fonts' own lookups have, whose
+  values are 0 plus a VariationIndex device (in GDEF 1.3's store); a mark lookup whose anchors
+  differ keeps its number and gets format 3 anchors, since contextual lookups may call it.
 
 - **Drawing without waiting**: what a gesture shows is painted by hand on canvases over the scene (`draft.js`,
   `inkDraft.js`, `DraftLayer.jsx`), so nothing of React runs while the pointer moves. When the hand lifts, the outline is
@@ -645,6 +688,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
   master beside plain kerning and marks.
+  A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).
+  The forms a Nastaliq letter has before certain others are made in every master before the tables are written (`nearInMasters`),
+  and the joins changed since a master came go into its own table. A made or thicker-penned master starts from the drawings
+  (`plainFont`, `addPenMaster` in `masterTools.js`), never from letters that wear a headline style or a design. Tables that
+  can't be read are left out, not carried on (`withoutDamaged`).
+- **Fixes of Problems** (`engine/tidyMasters.js`): what adds, drops or turns points is done in every master at once, on the drawing
+  under a headline style, and a letter that would stop varying is left as it is. `wrongToTurn` (`engine/outline.js`) names only contours
+  that can be turned while the letter shows the same. `engine/layerRuns.js` says which contours are not cut out or left out by a layer.
 
 ## 11. Unicode data
 
@@ -693,13 +744,13 @@ plugin in `vite.config.js`, gives it one HTML file for each address people may s
   names it with `alternate`, which writes `hreflang` both ways.
 - **Structured data** (JSON-LD): `WebSite` and `WebApplication` on the app's pages, `TechArticle`
   and `BreadcrumbList` on the guides.
-- **`sitemap.xml`, `robots.txt`, `404.html`** and the IndexNow key file are written as well.
+- **`sitemap.xml`, `robots.txt`, `llms.txt`, `404.html`** and the IndexNow key file are written as well.
   Overview, Kerning and Specimen show the open font, so they are not listed and their canonical
   address is `/`.
 - **`vercel.json`** leads addresses to files, sends old and doubled addresses (`/lab`,
   `/studio.html`) to the one that counts, and lets browsers keep `/assets/` for a year, since those
   names change with their content.
-- Of these files the service worker keeps only the guides: offline, every other address opens the app.
+- Of these files the service worker keeps only the guides and their pictures: offline, every other address opens the app.
 
 To add a guide: write `site/guides/name.html`, add it to `guides` in `pages.json`, and add its
 address in `vercel.json` (rewrite and `.html` redirect). `tests/sitePages.test.js` fails if one is
@@ -713,7 +764,7 @@ missing, a title is doubled or too long, or a link leads nowhere.
   layout, Type Tester and compare helpers, routes, sidebar width, favicon and Unicode names, the
   Studio's engine (outlines, conjuncts, joining, merging, variable fonts, UFO, hinting, colour) and
   the search pages.
-  Files named `round6` … `round24`, `audit` and `fixes` hold regression tests.
+  Files named `round…`, `bugs-round…`, `audit…` and `fixes` hold regression tests.
 - `tests/fixture.js` generates a tiny font with opentype.js (`.notdef`, space, A, V, B, f, i and
   an unencoded "fi" ligature), so no third-party font files are needed.
 - **ESLint 9** (`npm run lint`, flat config): `@eslint/js` recommended, `eslint-plugin-react-hooks`

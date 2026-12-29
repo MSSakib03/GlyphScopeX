@@ -4,7 +4,7 @@
 import React from 'react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { atWidth, toWidth, widthRange } from './sliderScale';
+import { atWidth, toWidth, widthByKey, widthRange } from './sliderScale';
 import { still } from './still';
 
 /**
@@ -29,7 +29,8 @@ const BarSlider = still(Bar);
 /** How wide the brush or the eraser is: the slider goes from the least to the most the field takes, finely where it is thin. */
 export const WidthSlider = ({ value, upm, least = 2, onChange, fat = false, name, title, wide = undefined }) => {
   const t = useT(); const { most } = widthRange(upm);
-  return <BarSlider label={fat ? t('Width') : ''} name={name} title={title} fat={fat} wide={wide} min={0} max={200} value={atWidth(value, least, most)} says={fat ? String(Math.round(value)) : ''} spoken={String(Math.round(value))} onChange={(v) => onChange(toWidth(v, least, most))} />;
+  const keys = (e) => { const to = e.altKey || e.ctrlKey || e.metaKey ? null : widthByKey(e.key, value, least, most); if (to === null) return; e.preventDefault(); if (to !== value) onChange(to); };
+  return <BarSlider label={fat ? t('Width') : ''} name={name} title={title} fat={fat} wide={wide} min={0} max={200} value={atWidth(value, least, most)} says={fat ? String(Math.round(value)) : ''} spoken={String(Math.round(value))} onKeyDown={keys} onChange={(v) => onChange(toWidth(v, least, most))} />;
 };
 
 export default BarSlider;

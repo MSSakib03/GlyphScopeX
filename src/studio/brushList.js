@@ -22,6 +22,9 @@ export const sameBrush = (a, b) => a === b || (!!a && !!b && brushKey(a) === bru
 /** The brush as it comes (from the set, the first engine's list or one's own), for "Put back". */
 export const brushAsMade = (b, own = listOwnBrushes()) => brushByKey(brushKey(b), own);
 
+/** Told to the window when a brush of one's own was kept: the picker may stand open beside the name field. */
+export const OWN_BRUSHES = 'gsx:own-brushes';
+
 export const CLASSIC = 'Classic';
 /**
  * The groups of the picker, in order: the pens of the script first, the patterns (those of both engines) and
@@ -117,7 +120,6 @@ export const nibAngle = (b) => { const a = Math.round(edgeAngle(b?.nib?.angle ??
 const tilts = (m) => m.from === 'tilt' && m.to === 'angle';
 /** How the pen is held: 'stay' at one angle, 'line' it turns with the stroke, 'pen' it follows how a stylus leans. */
 export const penWay = (b) => (!isNewBrush(b) ? b?.turn || 'stay' : (b.moves || []).some(tilts) ? 'pen' : (b.follow ?? 1) < 0.5 ? 'line' : 'stay');
-export const PEN_WAYS = [['stay', 'Fixed angle', 'The nib keeps its angle, as a pen held in the hand does'], ['line', 'Turns with the line', 'The nib always lies across the stroke: one thickness, whichever way it goes'], ['pen', 'Follows the stylus', 'The nib turns as a stylus that knows its lean is turned; with a mouse or a finger it keeps its angle']];
 /** A brush of the second engine with something of its nib changed; always clean, never the set's own object. */
 export const withNib = (b, patch) => cleanBrush({ ...b, nib: { ...b.nib, ...patch } });
 /** …held another way. */

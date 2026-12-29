@@ -1,13 +1,15 @@
 // Joining two fonts: characters from a second font are added to a first one (say, Latin from one
 // font into a Bangla font), with their shaping and positioning rules, scaled and placed to fit.
 
-import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
+import { openProject, compileProject, isVariable, uniName, inkBounds, withoutDamaged } from './project';
 import { transformContours } from './outline';
 import { readyForFont } from './layerOps';
 import { setOS2, setNames, renameFamily } from './edits';
 import { getName } from './tables/name';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { mergeLayout, mergeGdef, kernAsGpos, kernAsGposFile, kernsHebrew, rightToLeftPairs, INDIC_TAGS } from './layoutMerge';
+import { mergeLayout, mergeGdef, placedMarks, kernAsGpos, kernAsGposFile, kernsHebrew, rightToLeftPairs, INDIC_TAGS } from './layoutMerge';
+import { charClasses } from './gdef';
+import { markReach } from './anchors';
 import { colorGlyphs } from './colorGradients';
 import { scriptOf } from '../../utils/scriptRuns';
 
@@ -72,7 +74,7 @@ const joinNotices = (a, b) => {
 /**
  * Join fonts. The first font keeps its names, metrics, hinting and shaping; the chosen characters
  * of the second come with everything their shaping needs (ligatures, alternates, kerning, marks).
- * @param {object} a            the first font as a project
+ * @param {object} first        the first font as a project
  * @param {ArrayBuffer} bBuffer the second font's file
  * @param {object} opts
  * @param {number[]} opts.take      code points to take from the second font (where both have one, its drawing wins)
@@ -83,9 +85,10 @@ const joinNotices = (a, b) => {
  * @param {Function} opts.subsetFont HarfBuzz subsetting
  * @returns {Promise<{ project, report }>}  report.colours: taken glyphs whose colours stayed behind; report.taller: the font's clipping limits were raised to the taken glyphs; report.notices: names (0 copyright, 13 licence…) that say what the second font's say too; report.stricter: embedding rights are the second font's
  */
-export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
+export const mergeFonts = async (first, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
+  const a = withoutDamaged(first);
   if (isVariable(a)) throw new Error('Make a static font from the variable one first (in its Axes view).');
-  const bFull = await openProject(bBuffer, { parseCff });
+  const bFull = withoutDamaged(await openProject(bBuffer, { parseCff }));
   if (isVariable(bFull)) throw new Error('The second font is variable. Make a static font from it first (in its Axes view).');
   if (!take.length) throw new Error('Pick some characters to take.');
 
@@ -126,11 +129,13 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
     instructions: null, vars: null, vorg: undefined, edited: true, lsbDelta: 0,
     removed: i === 0 ? true : g.removed,
     unicodes: i === 0 ? [] : g.unicodes,
+    ...(g.meta?.colorLayers && { meta: { ...g.meta, colorLayers: undefined } }), // (its palette is not the first font's)
   }));
 
   // layout
   const rawA = !a.raw.kern ? a.raw : kernAsGpos(a.raw, rightToLeftPairs(a.glyphs), kernsHebrew(a.raw.kern, new Map(a.glyphs.flatMap((g, i) => (g.removed ? [] : g.unicodes.map(cp => [cp, i]))))) ? ['hebr'] : []);
-  const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go, k);
+  const guessed = [[a, rawA.GPOS], [b, b.raw.GPOS]].map(([p, gpos]) => () => { const m = charClasses(p); placedMarks(gpos).forEach(g => m.set(g, 3)); return m; });
+  const gdef = mergeGdef(rawA.GDEF || null, b.raw.GDEF || null, go, k, guessed);
   // who draws each Indic script's letters in the joined font
   const owners = {};
   INDIC_TAGS.forEach(([, , name]) => { if (unicodes.some(cp => scriptOf(String.fromCodePoint(cp))?.name === name)) owners[name] = 'b'; });
@@ -142,8 +147,9 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
 
   let project = { ...a, glyphs: [...glyphsA, ...glyphsB], raw };
   const cps = new Set(project.glyphs.flatMap(g => g.unicodes));
-  // Windows cuts off what is above or below these
-  const ink = glyphsB.map((g, i) => (g.removed ? null : inkBounds(project, go + i))).filter(Boolean);
+  // Windows cuts off what is above or below these; a mark counts where it stands on its letter too
+  const inkOf = (i) => inkBounds(project, i, boxes); const boxes = new Map();
+  const ink = [...glyphsB.map((g, i) => (g.removed ? null : inkOf(go + i))).filter(Boolean), ...markReach(project, inkOf).filter(m => m.gid >= go)];
   const usWinAscent = Math.max(a.os2.usWinAscent, ...ink.map(b2 => Math.ceil(b2.yMax))); const usWinDescent = Math.max(a.os2.usWinDescent, ...ink.map(b2 => Math.ceil(-b2.yMin)));
   project = setOS2(project, { usWinAscent, usWinDescent, ulUnicodeRange: unicodeRangeWords(cps).map((w, i) => (w | (a.os2.ulUnicodeRange?.[i] || 0)) >>> 0), ulCodePageRange: codePageWords(cps, a.os2.ulCodePageRange) });
   const notices = joinNotices(a, bFull); const stricter = notices.fsType !== (a.os2.fsType || 0);
@@ -154,6 +160,6 @@ export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family =
   }
   const replaced = glyphsA.filter((g, i) => g !== a.glyphs[i]).length;
   const inColour = b.raw.COLR ? colorGlyphs(b.raw.COLR) : new Set();
-  const colours = b.glyphs.filter((g, i) => g.unicodes.length && inColour.has(i)).length;
+  const colours = b.glyphs.filter((g, i) => g.unicodes.length && (inColour.has(i) || g.meta?.colorLayers)).length;
   return { project, report: { added: glyphsB.length - 1, characters: taken.size, replaced, scale: k, controls, bothComplex: bComplex && aComplex, colours, taller: usWinAscent > a.os2.usWinAscent || usWinDescent > a.os2.usWinDescent, notices: Object.keys(notices.names).map(Number), stricter } };
 };

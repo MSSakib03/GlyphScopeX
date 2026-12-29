@@ -9,7 +9,7 @@ import {
   GraduationCap,
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal, Layers,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Spline, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal, Layers,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -36,7 +36,7 @@ import { steadyWord, widthRange } from './sliderScale';
 import ViewList from './ViewList';
 import { aidOn, stripAids, stripFit } from './viewAids';
 import { TurnButton, TurnCard } from './TurnControl';
-import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
+import { boundsOfKeys, mirroredKeys, transformPoints, transformShapes, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
 import { combineContours, removeOverlaps } from '../fontlab/engine/pathops';
@@ -205,14 +205,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const flip = (axis) => {
     if (!box) return;
     const o = originOf(box, origin);
-    onEdit(cs => {
-      const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
-      const moving = movingSet(cs, keys); const out = transformPoints(cs, moving, m);
-      // whole contours that were mirrored run the other way now: turn them back
-      const whole = picked.filter(ci => cs[ci].every((_, pi) => moving.has(`${ci}:${pi}`)));
-      const set2 = new Set(whole);
-      return out.map((c, i) => (set2.has(i) ? [c[0], ...c.slice(1).reverse()] : c));
-    }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
+    const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
+    onEdit((cs) => { setPointSel(mirroredKeys(cs, keys, m)); return transformShapes(cs, movingSet(cs, keys), m); }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
   };
   const pathfinder = (op, label) => {
     onEdit((cs) => {
@@ -266,8 +260,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-6 h-6" size={13} />
         <Num label="H" value={h} min={1} refuse={v => v < 1} onChange={v => sizeTo('y', v)} />
         {keepPen || <Sep />}
-        <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
-        <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative onChange={slant} title={t('Slant by degrees')} suffix="°" />
+        <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative round={false} onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
+        <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative round={false} onChange={slant} title={t('Slant by degrees')} suffix="°" />
         <IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-7 h-7" size={15} />
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} />
         <Sep />
@@ -297,8 +291,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={tab.lockRatio === false ? Link2Off : Link2} label={tab.lockRatio === false ? 'Keep proportions: off' : 'Keep proportions: on'} active={tab.lockRatio !== false} onClick={() => set({ lockRatio: tab.lockRatio === false })} className="w-6 h-6" size={13} />
         <Num label="H" value={h} min={1} refuse={v => v < 1} onChange={v => sizeTo('y', v)} />
         <Sep />
-        <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
-        <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative onChange={slant} title={t('Slant by degrees')} suffix="°" />
+        <Num label="↻" ariaLabel={t('Turn by degrees (anticlockwise)')} value={0} relative round={false} onChange={turn} title={t('Turn by degrees (anticlockwise)')} suffix="°" />
+        <Num label="⫽" ariaLabel={t('Slant by degrees')} value={0} relative round={false} onChange={slant} title={t('Slant by degrees')} suffix="°" />
         {!tight && <>
         <IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-7 h-7" size={15} />
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} /></>}
@@ -496,7 +490,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {hasRadius && <Num label={t('Corner radius')} value={Math.round(it.r || 0)} min={0} max={Math.floor(Math.min(it.w, it.h) / 2)} onChange={v => shape.onChange({ r: v })} />}{thickOf}{roundOf}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Sides')} value={it.sides} min={3} max={64} onChange={v => shape.onChange({ sides: v })} />}
         {(it.kind === 'polygon' || it.kind === 'star') && <Num label={t('Inset')} value={it.kind === 'star' ? Math.round(it.inner * 100) : 0} min={0} max={95} suffix="%" title={t('How far in the inner corners of a star lie (0 for a polygon)')} onChange={v => shape.onChange(v > 0 ? { kind: 'star', inner: v / 100 } : { kind: 'polygon' })} />}
-        <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
+        <Num label={t('Turn')} value={it.turn > 180 ? it.turn - 360 : it.turn} round={false} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
         {it.kind !== 'ring' && <Sep />}
         {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className={oneRow ? undefined : 'max-xl:sr-only'}>{t(label)}</span></TextBtn>)}
         <Sep />
@@ -507,7 +501,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         {nextForm}<span data-shape-name className={nextForm ? 'sr-only' : 'text-[11px] font-medium text-gray-700 dark:text-gray-200 shrink-0'}>{t(names[it.kind] || 'Shape')}</span>
         <Num label={t('W')} value={Math.round(it.w)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ w: v })} title={t('Width')} />
         <Num label={t('H')} value={Math.round(it.h)} min={1} refuse={v => v < 1} max={20000} onChange={v => shape.onChange({ h: v })} title={t('Height')} />
-        <Num label={t('Turn')} value={Math.round(it.turn > 180 ? it.turn - 360 : it.turn)} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
+        <Num label={t('Turn')} value={it.turn > 180 ? it.turn - 360 : it.turn} round={false} min={-180} max={180} suffix="°" onChange={v => shape.onChange({ turn: v })} />
         {it.kind !== 'ring' && <Sep />}
         {it.kind !== 'ring' && SHAPE_BOOLS.map(([op, label, about]) => <TextBtn key={op} icon={boolIcons[op]} data-shape-bool={op} title={`${t(label)}: ${t(about)}`} onClick={() => shape.onBool(op, label)} onPointerEnter={(e) => { if (e.pointerType === 'mouse') shape.onBool(op, label, true); }} onPointerLeave={() => shape.onBool(null, '', true)} onFocus={() => shape.onBool(op, label, true)} onBlur={() => shape.onBool(null, '', true)} aria-label={t(label)}><span className="sr-only">{t(label)}</span></TextBtn>)}
       </>;

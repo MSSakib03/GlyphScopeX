@@ -3,7 +3,8 @@
 
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
-import { isConsonant, scriptOf, SCRIPT_BY_ID } from './scripts';
+import { withoutDamaged } from './project';
+import { isConsonant, scriptOf, scriptOfName, SCRIPT_BY_ID } from './scripts';
 
 /** Suffix → feature. */
 const SUFFIX = {
@@ -17,28 +18,18 @@ const SUFFIX = {
   half: 'half', haln: 'haln', blwf: 'blwf', abvs: 'abvs', blws: 'blws', pstf: 'pstf', pref: 'pref', rphf: 'rphf', nukt: 'nukt',
   hwid: 'hwid', fwid: 'fwid', pwid: 'pwid', halt: 'halt', jp78: 'jp78', jp83: 'jp83', trad: 'trad', smpl: 'smpl', ruby: 'ruby',
 };
+/** Forms a letter takes together with a sign typed beside it: whether the letter comes first (ক + ্ → ক.half) or the sign (্ + র → র.blwf). */
+const WITH_SIGN = { half: true, haln: true, rphf: true, nukt: true, blwf: false, pstf: false, pref: false };
 const featureFor = (suffix) => {
   if (/^ss(0[1-9]|1\d|20)$/.test(suffix)) return suffix;
   if (/^cv\d\d$/.test(suffix)) return suffix;
   if (/^locl[A-Z]{3}$/.test(suffix)) return 'locl';
   return SUFFIX[suffix] ?? null;
 };
-export const AUTO_FEATURE_LABELS = {
-  smcp: 'Small capitals', c2sc: 'Capitals to small capitals', salt: 'Stylistic alternates', swsh: 'Swashes',
-  onum: 'Old-style figures', lnum: 'Lining figures', tnum: 'Tabular figures', pnum: 'Proportional figures',
-  sups: 'Superscript', subs: 'Subscript', sinf: 'Scientific inferiors', numr: 'Numerators', dnom: 'Denominators',
-  case: 'Case-sensitive forms', titl: 'Titling', zero: 'Slashed zero', hist: 'Historical forms', ornm: 'Ornaments',
-  liga: 'Ligatures', dlig: 'Optional ligatures', rlig: 'Required ligatures', locl: 'Local forms',
-  init: 'Initial forms', medi: 'Medial forms', fina: 'Final forms', isol: 'Isolated forms', vert: 'Vertical forms',
-  half: 'Half forms', haln: 'Halant forms', blwf: 'Below-base forms', abvs: 'Above-base substitutions', blws: 'Below-base substitutions',
-  pstf: 'Post-base forms', pref: 'Pre-base forms', rphf: 'Reph', nukt: 'Nukta forms', hwid: 'Half widths', fwid: 'Full widths',
-  pwid: 'Proportional widths', halt: 'Alternate half widths', jp78: 'JIS78 forms', jp83: 'JIS83 forms', trad: 'Traditional forms', smpl: 'Simplified forms', ruby: 'Ruby forms',
-};
-
 /** What the font's own GSUB already does: Set of "feature|input names|output". */
 const ownSubs = (p) => {
   const out = new Set();
-  const bytes = p.raw.GSUB;
+  const bytes = withoutDamaged(p).raw.GSUB;
   if (!bytes) return out;
   const L = readLayout(bytes, 'GSUB');
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -78,6 +69,12 @@ export const autoFeatureRules = (p) => {
   // glyphs that several others become already, and conjuncts, which have rules of their own
   const joined = new Set([...(p.rules || []).filter(r => r.kind === 'sub' && r.input.length > 1).map(r => r.output), ...[...have].filter(x => x.split('|')[1].includes(' ')).map(x => x.split('|')[2]), ...p.glyphs.filter(g => g.meta?.conjunct).map(g => g.name)]);
   const charOf = new Map(p.glyphs.flatMap(g => (g.removed || !g.unicodes.length ? [] : [[g.name, g.unicodes[0]]])));
+  const nameOf = new Map(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.map(cp => [cp, g.name]))));
+  /** The virama (or the dot below) of the script a letter is written in, as the font calls it; none when it has no such sign. */
+  const signOf = (feature, base) => {
+    const virama = SCRIPT_BY_ID[charOf.has(base) ? scriptOf(charOf.get(base)) : scriptOfName(base)]?.virama;
+    return virama && nameOf.get(feature === 'nukt' ? virama - 0x11 : virama); // (the Indic blocks are laid out alike)
+  };
   const add = (feature, input, output, lang) => {
     const key = `${feature}${lang || ''}|${input.join(' ')}`;
     if (have.has(`${feature}|${input.join(' ')}|${output}`) || taken.has(key)) return;
@@ -90,7 +87,10 @@ export const autoFeatureRules = (p) => {
     const dot = n.lastIndexOf('.');
     if (dot > 0) {
       const base = n.slice(0, dot); const feature = featureFor(n.slice(dot + 1));
-      if (feature && names.has(base)) add(feature, [base], n, feature === 'locl' ? n.slice(-3) : undefined);
+      if (feature in WITH_SIGN) { // without the sign in the rule it would stay in the text, beside the new form
+        const sign = names.has(base) && signOf(feature, base);
+        if (sign) add(feature, WITH_SIGN[feature] ? [base, sign] : [sign, base], n);
+      } else if (feature && names.has(base)) add(feature, [base], n, feature === 'locl' ? n.slice(-3) : undefined);
       return;
     }
     // ligatures: f_i, f_f_i (Latin letters only; Bangla conjuncts have their own rules)

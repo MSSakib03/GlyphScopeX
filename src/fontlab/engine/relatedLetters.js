@@ -1,7 +1,6 @@
 // Letters of one script that share a shape: n behind h, ব behind র. While a letter is drawn, one of its relations that is drawn
 // already can stand pale behind it (the canvas), and a part of it can be copied. The first of a list is the nearest.
 
-import { metaOf } from './source';
 import { recipeOf } from './families';
 import { familiesOfLetters } from './scriptTexts';
 
@@ -51,4 +50,3 @@ export const relatedGlyphs = (p, gid) => {
   if (mine) p.glyphs.forEach((x, i) => { if (!x.removed && x.unicodes?.length && (x.unicodes[0] === mine || how(x.unicodes[0]) === mine)) put(i); });
   return out;
 };
-export const hasRelated = (p, gid) => !metaOf(p.glyphs[gid]).conjunct && relatedGlyphs(p, gid).length > 0;

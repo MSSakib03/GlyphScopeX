@@ -17,6 +17,7 @@ const Meter = ({ label, left, whole, bad: said = 'units too far' }) => { const s
     <div className="mt-1 h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(whole)} aria-valuenow={Math.max(0, Math.round(left))}><div className={cn('h-full rounded-full', bad ? 'bg-red-600' : share < 0.06 ? 'bg-amber-500' : 'bg-emerald-600')} style={{ width: `${bad ? 100 : Math.max(3, share * 100)}%` }} /></div></div>
 ); };
 
+/** `buffer`: the font as a file, made from this very project (else it is made here). */
 const LineRoom = ({ project, apply, buffer = null, words: given = null, title = 'Is there room for every word?', text = 'The words of your scripts that stack highest and lowest are set with the font’s own rules, marks and conjuncts and all, and measured against the line.' }) => {
   const [state, setState] = useState(null); const run = useRef(0); useEffect(() => () => { run.current++; }, []); // { glyphs, far, count, share }
   const measure = async () => {

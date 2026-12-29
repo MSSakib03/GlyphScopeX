@@ -1,6 +1,7 @@
 // A picture that shows the font: posters set in the font itself, drawn on a canvas.
 
 import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { hasInk } from '../fontlab/engine/project';
 import { letterOrder } from './glyphSets';
 
 export const SIZES = [{ id: 'post', name: 'Post 4:5', w: 1080, h: 1350 }, { id: 'square', name: 'Square', w: 1080, h: 1080 }, { id: 'wide', name: 'Wide 16:9', w: 1600, h: 900 }, { id: 'a4', name: 'Page (A4)', w: 1240, h: 1754 }];
@@ -37,12 +38,11 @@ export const drawPoster = (canvas, { family, layout, size, colours: [paper, ink,
   }
   return canvas;
 };
-export { segs as clustersOf };
 
 const MOST = 220;
 /** The letters a poster shows, the font's own script first; when they are too many, that script alone. */
 export const posterLetters = (p) => {
-  const all = letterOrder(p).map(i => p.glyphs[i]).filter(g => g.contours?.length && g.unicodes.some(cp => /[\p{Lo}\p{Lu}\p{Ll}]/u.test(String.fromCodePoint(cp))));
+  const all = letterOrder(p).map(i => p.glyphs[i]).filter(g => hasInk(p, g) && g.unicodes.some(cp => /[\p{Lo}\p{Lu}\p{Ll}]/u.test(String.fromCodePoint(cp))));
   const main = mainScriptOf(p); const own = all.filter(g => scriptOf(g.unicodes[0]) === main);
   return (all.length <= MOST ? [...own, ...all.filter(g => !own.includes(g))] : own.length ? own : all).slice(0, MOST).map(g => String.fromCodePoint(g.unicodes[0]));
 };

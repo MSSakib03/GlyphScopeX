@@ -20,10 +20,11 @@ const findTable = (buffer, tag) => {
 import { kernAsGposFile, readKernPairs, readLayout } from '../fontlab/engine/layoutMerge';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { scriptOf } from './scriptRuns';
+import { SCRIPT_BY_ID, scriptOf as scriptIdOf } from '../fontlab/engine/scripts';
 import { mainCode } from './codepoints';
 import { inOneGo } from '../fontlab/engine/pieces';
 
-// OpenType script tags tried for each script, newest first (as HarfBuzz does)
+// OpenType script tags tried for each script, newest first (as HarfBuzz does), where they are not in the table of scripts
 const OT_SCRIPT_TAGS = {
   Latin: ['latn'], Greek: ['grek'], Cyrillic: ['cyrl'], Armenian: ['armn'], Hebrew: ['hebr'],
   Arabic: ['arab'], Syriac: ['syrc'], Thaana: ['thaa'], Nko: ['nko '],
@@ -33,6 +34,10 @@ const OT_SCRIPT_TAGS = {
   Tibetan: ['tibt'], Myanmar: ['mym2', 'mymr'], Georgian: ['geor'], Hangul: ['hang'], Ethiopic: ['ethi'],
   Khmer: ['khmr'], Mongolian: ['mong'], CJK: ['hani', 'kana'],
 };
+
+/** The tags for the script (`name`) of a letter: bng3 before bng2 before beng. */
+const scriptTags = (name, letter) => (OT_SCRIPT_TAGS[name] || SCRIPT_BY_ID[scriptIdOf(letter.codePointAt(0))]?.ot || [])
+  .flatMap(t => (/^(?!mym)...2$/.test(t) ? [`${t.slice(0, 3)}3`, t] : [t]));
 
 const tag4 = (v, o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
 
@@ -120,9 +125,10 @@ const readGposPairs = function* (buffer, encodedSet, textOf, addPair) {
   // Letters of a script the font doesn't list are shaped with the first default script it has
   const fallback = ['DFLT', 'dflt', 'latn'].map(t => byScriptTag.get(t)).find(Boolean) || new Set();
   const lookupsFor = new Map(); // script name (null = only common characters) → Set
+  const tagsFor = new Map(); // script name → its tags
   const lookupsOfScript = (name) => {
     if (!lookupsFor.has(name)) {
-      const tag = (OT_SCRIPT_TAGS[name] || []).find(t => byScriptTag.has(t));
+      const tag = tagsFor.get(name)?.find(t => byScriptTag.has(t));
       lookupsFor.set(name, tag ? byScriptTag.get(tag) : name ? fallback : commonFallback);
     }
     return lookupsFor.get(name);
@@ -132,7 +138,10 @@ const readGposPairs = function* (buffer, encodedSet, textOf, addPair) {
   // The script a pair is shaped in: its letters' script; letters of two scripts are never kerned together.
   // A glyph no character leads to may belong to any script (undefined).
   const scriptOfGlyph = new Map();
-  encodedSet.forEach((g) => { const text = textOf(g); scriptOfGlyph.set(g, text ? scriptOf(text)?.name ?? null : undefined); });
+  encodedSet.forEach((g) => {
+    const text = textOf(g); const name = text ? scriptOf(text)?.name ?? null : undefined;
+    scriptOfGlyph.set(g, name); if (name && !tagsFor.has(name)) tagsFor.set(name, scriptTags(name, text));
+  });
   const pairLookups = (l, r) => {
     const a = scriptOfGlyph.get(l), b = scriptOfGlyph.get(r);
     if (a && b && a !== b) return null;

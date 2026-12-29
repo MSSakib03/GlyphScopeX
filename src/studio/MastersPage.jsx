@@ -9,15 +9,15 @@ import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
-import { designsOn, withDesigns } from '../fontlab/engine/designs';
+import { masterWithDesigns } from '../fontlab/engine/designs';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
-import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
+import { PLACES, addPenMaster, mainPlace, matchGlyph, moveMaster, plainFont, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
 import AxisLine from './AxisLine';
 import { makeStyle, penFor } from '../fontlab/engine/family';
-import { fitMade, penMaster, penShare } from '../fontlab/engine/penWeight';
+import { fitMade, penShare } from '../fontlab/engine/penWeight';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
-import { openProject, familyName } from '../fontlab/engine/project';
+import { openProject, familyName, styleName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
@@ -47,7 +47,8 @@ const NameField = ({ name, onName }) => {
 const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const info = mastersOf(project);
   const [name, setName] = useState('Bold');
-  const [tag, setTag] = useState(info.axes[0]?.tag || 'wght');
+  const [picked, setTag] = useState(info.axes[0]?.tag || 'wght'); const axes = [...AXES, ...info.axes.filter(a => !AXIS_NAMES[a.tag]).map(a => [a.tag, a.name || a.tag])]; // (also the axes of its own that a font has: from the Design page, or a source file)
+  const tag = axes.some(([t]) => t === picked) ? picked : 'wght';
   const [value, setValue] = useState(PLACES[tag]?.at ?? '');
   const { min, max } = PLACES[tag] || {};
   const typed = String(value).trim() === '' ? NaN : Number(value);
@@ -61,7 +62,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const asking = ask?.at === project ? ask.gids : null; // after a change they are others
   const [left, setLeft] = useState(null); // { m, why: { reason: gids } }: what “Match points” could not match
   const fresh = !info.axes.some(a => a.tag === tag); // nobody uses this axis yet: say where the main master stands on it
-  const [mainAt, setMainAt] = useState({}); const main = mainAt[tag] ?? mainPlace(project, tag);
+  const [mainAt, setMainAt] = useState({}); const main = info.axes.find(a => a.tag === tag)?.default ?? mainAt[tag] ?? mainPlace(project, tag);
   /** A change that can be refused (a name or place that is taken): the reason is said, and nothing changes. */
   const change = (fn, label) => { try { fn(project); } catch (err) { toast.error(err.message); return false; } return apply(fn, label) !== false; };
 
@@ -82,15 +83,16 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     let start = null;
     if (byMade) {
       setBusy(true); const id = 'made-master'; toast.loading(`Making ${name.trim()} from your letters…`, { id }); await new Promise((ok) => { setTimeout(ok, 30); });
-      try { await loadPathOps(); const plain = info.masters.reduce((p, m) => removeMaster(p, m.name), project); start = (await makeStyle(plain, { weight: typed, from: main }, { stop: () => !live.current }))?.project || null; if (start) start = fitMade(plain, start, penFor(plain, typed, main)); }
+      try { await loadPathOps(); const plain = plainFont(project); start = (await makeStyle(plain, { weight: typed, from: main }, { stop: () => !live.current }))?.project || null; if (start) start = fitMade(plain, start, penFor(plain, typed, main)); }
       catch (err) { toast.error(err.message, { id }); return; } finally { setBusy(false); toast.dismiss(id); }
       if (!start) return;
     }
     try {
       let res = null;
+      if (byPen && !adjust) await loadPathOps(); // (designs and headline styles are put on it)
       const axis = fresh ? { tag, name: AXIS_NAMES[tag], default: main } : null;
       // a master that comes from another font is drawings: the designs that are on are put on them, as on the main one
-      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: adjust ? null : start || source?.project || null, axis, adjust }); if (byPen && !adjust) return penMaster(res.project, name.trim(), penFor(p, typed, main)); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
+      apply((p) => { const o = { name, location: { [tag]: typed }, axis, adjust }; if (byPen && !adjust) { res = addPenMaster(p, o, typed, main); return res.project; } const from = adjust ? null : start || source?.project || null; const put = q => addMaster(q, { ...o, source: from }); res = from && pathOpsReady() ? masterWithDesigns(p, put) : put(p); return res.project; }, `Added the master ${name}`);
       setTimeout(() => {
         if (!res) return;
         toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : byPen ? `${name} is written with a ${typed > main ? 'thicker' : 'thinner'} pen on your own strokes. Change a stroke in ${info.mainName} and it is written again there.` : start ? `${name.trim()} is made from your letters, ${typed > main ? 'heavier' : 'lighter'}: ${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}. Open a letter and correct what you do not like.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
@@ -100,7 +102,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   };
   const pickFile = async (file) => {
     if (!file) return;
-    try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? (p.names.find(n => n.nameID === 2)?.value || name) : name); }
+    try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? styleName(p) : name); }
     catch (err) { toast.error(`Could not open ${file.name}: ${err.message}`); }
   };
   /** Match the glyphs that differ in a master, or only `gids`, then built from their letters whatever stands there. */
@@ -123,9 +125,9 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     setBusy(true); setBuilding(true); setAsk(null);
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says so first
     try {
+      await readyForFont(project);
       const stay = stayingGlyphs(project);
       if (stay.length && !anyway) { setAsk({ at: project, gids: stay }); return; }
-      await readyForFont(project);
       const { project: vf } = buildFromMasters(project);
       if (!(await onOpenProject(vf, { name: `${familyName(project)} Variable` }))) return;
       toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}. To change a master, draw it here and make the font again.`, { duration: 8000 });
@@ -188,7 +190,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
         <div className="grid sm:grid-cols-3 gap-3">
           <label className="block"><span className={labelCls}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
           <label className="block"><span className={labelCls}>Axis</span>
-            <select value={tag} onChange={(e) => { setTag(e.target.value); setValue(PLACES[e.target.value]?.at ?? ''); }} className={cn(fieldCls, 'mt-0.5')}>{AXES.map(([t, n]) => <option key={t} value={t}>{n} ({t})</option>)}</select>
+            <select value={tag} onChange={(e) => { setTag(e.target.value); setValue(PLACES[e.target.value]?.at ?? ''); }} className={cn(fieldCls, 'mt-0.5')}>{axes.map(([t, n]) => <option key={t} value={t}>{n} ({t})</option>)}</select>
           </label>
           <label className="block"><span className={labelCls}>Where on the axis</span><input type="number" min={min} max={max} step="any" value={value} onChange={(e) => setValue(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
         </div>

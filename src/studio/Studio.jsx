@@ -1,7 +1,7 @@
 // The Studio (/studio): make and edit fonts. Its home page, the ways to start a font, and the
 // editor window.
 
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
@@ -62,6 +62,9 @@ const LeaveDialog = ({ leaving: { doc, message, answer } }) => (
   </Ask>
 );
 
+/** The card of the Basics shown over a font, or put away (undefined). */
+const withBasics = (p, basics) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), basics } });
+
 const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onChrome, darkMode, onToggleDark }) => {
   const api = useProjectDoc();
   const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate, leaving } = api;
@@ -70,7 +73,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const [ask, setAsk] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
-  const [openAt, setOpenAt] = useState(null); // a glyph to show once the project is open
+  const [openAt, setOpenAt] = useState(null); // a glyph ({ gid }) or a page ({ type, page }) to show once the project is open
   const sourceCache = useRef(new WeakMap());
   const [share, setShare] = useState(0); // how much of a source file is read
   const [place, setPlace] = useState(null); // where Back or Forward leads inside the project
@@ -108,7 +111,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   useEffect(() => {
     if (!request) return;
     onRequestDone?.();
-    const there = () => setArriving(false);
+    const there = () => startTransition(() => setArriving(false)); // (with the project, which comes the same way: else the start page shows, and is a step, before it)
     if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
     const entry = fontList.find(f => f.id === request.fontId);
     if (!entry) { there(); return; }
@@ -176,7 +179,9 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     try {
       const rec = await loadProject(id); if (!rec) throw new Error('it is no longer on this device');
       const { downloadGsx } = await import('./gsxFile');
-      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project: await openProject(rec.bytes, { parseCff }) });
+      const project = await openProject(rec.bytes, { parseCff });
+      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project });
+      if (project.damaged?.length) toast.error(`“${rec.name}” is damaged on this device. Lost: ${project.damaged.join(', ')}. The file holds the rest.`, { id: 'studio-damaged', duration: 15000 });
     } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
   };
 
@@ -191,7 +196,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       await openDrawing(made, family, made.id || newProjectId(), letter);
     } catch (err) { console.error(err); toast.error(`Could not make the font: ${err?.message || err}`); } finally { setBusy(false); }
   };
-  const openBasics = async () => { const had = (await api.refreshList()).find(p => p.name === BASICS); if (had) { await openSaved(had.id); return; } await justDraw(BASICS_PICKS, { family: BASICS, more: { basics: true }, letter: 'l' }); };
+  const openBasics = async () => { const had = (await api.refreshList()).find(p => p.name === BASICS); if (had) { if (await openSaved(had.id)) api.apply(p => (isBasics(p) ? p : withBasics(p, true)), 'The basics again', { record: false }); return; } await justDraw(BASICS_PICKS, { family: BASICS, more: { basics: true }, letter: 'l' }); };
   const askBasics = useRef(null); useEffect(() => { askBasics.current = openBasics; }); useEffect(() => { const on = () => askBasics.current?.(); window.addEventListener(START_BASICS, on); return () => window.removeEventListener(START_BASICS, on); }, []);
 
   const fallback = <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>;
@@ -201,7 +206,8 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     return <>
       <StudioEditor key={doc.seat || docKey} docApi={api} place={place?.doc === docKey ? place : null} openAt={openAt?.doc === doc.id ? openAt : null} startWith={startWith?.id === doc.id ? startWith.what : null} onHome={() => { close(); setScreen(null); }} onAddFont={onAddFont} onTester={onTester} onCompare={onCompare} onChrome={onChrome} darkMode={darkMode} onToggleDark={onToggleDark} />
       {leaving && <LeaveDialog leaving={leaving} />}
-      {isBasics(doc.project) ? <Basics project={doc.project} onOpenLetter={(ch) => { const gid = doc.project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid > 0) { setOpenAt({ doc: doc.id, gid, at: Date.now() }); brushInHand(); } }} onEnd={() => api.apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), basics: undefined } }), 'Put the basics away', { record: false })} /> : <StudioTour />}
+      {isBasics(doc.project) ? <Basics project={doc.project} onOpenLetter={(ch) => { const gid = doc.project.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid > 0) { setOpenAt({ doc: doc.id, gid, at: Date.now() }); brushInHand(); } }} onOpenPage={({ type, page }) => setOpenAt({ doc: doc.id, type, page, at: Date.now() })} onEnd={() => api.apply(p => withBasics(p, undefined), 'Put the basics away', { record: false })} /> : null}
+      <StudioTour byItself={!isBasics(doc.project)} />
     </>;
   }
   const back = () => { if (!trail.back()) setScreen(null); };

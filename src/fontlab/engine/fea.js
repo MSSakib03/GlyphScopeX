@@ -7,13 +7,13 @@
 // (mark positioning, tables) is reported with its line so nothing is dropped without a word.
 
 import { feaGlyph, gsubToFea } from './ufo';
-import { uniName } from './project';
+import { uniName, withoutDamaged } from './project';
 import { sourceOf } from './source';
-import { setKerning } from './kerning';
+import { rankOf, setKerning } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
-import { rightToLeftPairs } from './layoutMerge';
-import { asShaped } from './rules';
+import { readLayout, rightToLeftPairs, tagsTaken } from './layoutMerge';
+import { asShaped, featureRank, ruleScriptsOf } from './rules';
 import { inOrthographies } from './malayalam';
 
 const KERN1 = '@kern1.'; const KERN2 = '@kern2.';
@@ -42,8 +42,17 @@ const leftOut = (p) => {
     dropped,
   };
 };
-/** The script to name before a language: the one the rule's glyphs are written in. */
-const scriptFor = (p, r) => { const g = p.glyphs.find(x => !x.removed && x.unicodes.length && r.input.flat().includes(x.name)); return (g && SCRIPT_BY_ID[scriptOf(g.unicodes[0])]?.ot?.slice(-1)[0]) || 'latn'; };
+/** The font's own scripts, for the tags its substitutions go by. */
+const ownScripts = (p) => { try { return readLayout(p.raw?.GSUB, 'GSUB').scripts; } catch { return []; } }; // (damaged: the rules take its place)
+/**
+ * Tells the scripts to name before the language of a rule, each by its newest tag: those the rule's glyphs are written in, or every
+ * one of the font for glyphs that belong to none (figures).
+ */
+const scriptsFor = (p) => {
+  const own = ownScripts(p); const byName = new Map(p.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))); let all = null;
+  const newest = (glyphs) => [...new Set(glyphs.flatMap(g => (g?.unicodes || []).map(cp => tagsTaken(own, SCRIPT_BY_ID[scriptOf(cp)]?.ot || [])[0]?.trim())))].filter(t => t && t !== 'DFLT');
+  return (r) => { const of = newest(r.input.flat().map(n => byName.get(n))); if (of.length) return of; all ||= newest([...byName.values()]); return all.length ? all : ['latn']; };
+};
 
 /** Tells the pairs (by glyph or class name) of right-to-left text: a class goes by its first glyph. */
 const rtlPairs = (p, groups = {}) => {
@@ -54,11 +63,20 @@ const rtlPairs = (p, groups = {}) => {
 /** A pair's value: in right-to-left text the first glyph moves as well as its advance. */
 const kernValue = (v, rtl) => (rtl ? `<${Math.round(v)} 0 ${Math.round(v)} 0>` : Math.round(v));
 
-const sameRule = (r) => JSON.stringify([r.feature, r.input, r.output, r.flag || 0, (r.lang || '').trim()]);
+const sameRule = (r) => JSON.stringify([r.feature, r.input, r.kind === 'ctx' ? [r.backtrack, r.lookahead, [].concat(r.output)] : r.output, r.flag || 0, (r.lang || '').trim()]);
 /** Whether some rules of a font are left out in one language (the traditional joins of Malayalam, in text marked as reformed), and the script tags that needs. */
 const apartIn = (rules) => (rules.some(r => r?.not) ? { not: rules.find(r => r?.not).not, beside: 'MAL', scripts: SCRIPT_BY_ID.Mlym.ot } : null);
-/** The language systems such code has to name before its features, or ''. */
-export const systemsFor = (p) => { const a = apartIn(inOrthographies(p, p.rules || [])); return a ? `${[['DFLT', 'dflt'], ...a.scripts.map(s => [s, 'dflt'])].map(([s, l]) => `languagesystem ${s} ${l};`).join('\n')}\n` : ''; };
+/** Every script and language the project's rules act in: [['DFLT', 'dflt'], ['bng2', 'dflt'], ['latn', 'TRK'], …]. */
+export const systemsOf = (p) => {
+  const rules = p.rules || []; const scripts = tagsTaken(ownScripts(p), ruleScriptsOf(p)).map(t => t.trim()).filter(t => t !== 'DFLT'); const first = apartIn(inOrthographies(p, rules))?.scripts || []; const namedFor = scriptsFor(p);
+  const all = [['DFLT', 'dflt'], ...[...first.filter(t => scripts.includes(t)), ...scripts.filter(t => !first.includes(t))].map(s => [s, 'dflt']), ...rules.flatMap(r => ((r.lang || '').trim() ? namedFor(r).map(s => [s, r.lang.trim()]) : [])).sort((x, y) => (x.join() < y.join() ? -1 : 1))];
+  return all.filter((x, i) => all.findIndex(y => y.join() === x.join()) === i);
+};
+/**
+ * The lines that name them before the features, or '' when the default does for all of it. An Indic script that is not
+ * named goes by the default, where its conjuncts are not formed, and in a language that is named for one feature alone the others would stop.
+ */
+export const systemsFor = (p) => { const all = systemsOf(p); return p.rules?.length && all.some(([s, l]) => l !== 'dflt' || (s !== 'DFLT' && s !== 'latn')) ? `${all.map(([s, l]) => `languagesystem ${s} ${l};`).join('\n')}\n` : ''; };
 /** The project's own rules and kerning as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
 export const projectToFea = (p, { systems = true } = {}) => {
   const lines = []; const head = systems && systemsFor(p); if (head) lines.push(head);
@@ -73,12 +91,13 @@ export const projectToFea = (p, { systems = true } = {}) => {
   const skipped = [];
   const FLAG_NAMES = [[1, 'RightToLeft'], [2, 'IgnoreBaseGlyphs'], [4, 'IgnoreLigatures'], [8, 'IgnoreMarks']];
   const flagLine = (f) => `lookupflag ${f ? FLAG_NAMES.filter(([b]) => f & b).map(([, n]) => n).join(' ') : '0'};`;
-  const lastFlag = new Map(); const lastLang = new Map(); const rtl = rtlPairs(p, groups);
+  const lastFlag = new Map(); const rtl = rtlPairs(p, groups); const namedFor = scriptsFor(p);
+  const named = new Map(); // feature → its script and language statements → { lines, flag }, for the rules of one language
   const blocks = new Map(); // feature → its rules in lookups, when some are left out in one language: [{ not, lines, flag }]
   const pushRule = (r, line) => {
     const tag = r.feature; const flag = r.flag || 0; const lang = (r.lang || '').trim();
     if (apartNow && !lang) { const l = blocks.get(tag) || blocks.set(tag, []).get(tag); let b = l.find(x => x.not === !!r.not); if (!b) l.push(b = { not: !!r.not, lines: [], flag: 0 }); if (b.flag !== flag) { b.lines.push(flagLine(flag)); b.flag = flag; } b.lines.push(line); return; }
-    if ((lastLang.get(tag) || '') !== lang) { push(tag, `script ${scriptFor(p, r)};`); push(tag, `language ${lang};`); lastLang.set(tag, lang); lastFlag.set(tag, 0); }
+    if (lang) { namedFor(r).forEach((script) => { const at = `script ${script};\nlanguage ${lang};`; const all = named.get(tag) || named.set(tag, new Map()).get(tag); if (!all.has(at)) all.set(at, { lines: [], flag: 0 }); const b = all.get(at); if (b.flag !== flag) { b.lines.push(flagLine(flag)); b.flag = flag; } b.lines.push(line); }); return; }
     if ((lastFlag.get(tag) || 0) !== flag) { push(tag, flagLine(flag)); lastFlag.set(tag, flag); }
     push(tag, line);
   };
@@ -105,14 +124,15 @@ export const projectToFea = (p, { systems = true } = {}) => {
     if (input.some(x => !x) || !outs.length || outs.some(x => !x)) { skipped.push(r.input.join(' ')); return; }
     pushRule(r, r.kind === 'alt' ? `sub ${input[0]} from [${outs.join(' ')}];` : `sub ${input.join(' ')} by ${outs.join(' ')};`);
   });
-  // kerning: exceptions (glyph pairs) first, so they win over group pairs as in AFDKO
+  named.forEach((all, tag) => all.forEach(({ lines: own }, at) => { [...at.split('\n'), ...own].forEach(l => push(tag, l)); }));
+  // kerning: exceptions first, in the order in which one wins over the other here (see rankOf), as in AFDKO the first does
   const ref = (n) => (n.startsWith('@') ? !apart.dropped.has(n) && names.get(n) : feaGlyph(n));
-  const kern = Object.entries(src.kerning || {}).map(([k, v]) => { const [l, r] = k.split('|'); return { l, r, v, rank: (l.startsWith('@') ? 1 : 0) + (r.startsWith('@') ? 1 : 0) }; })
+  const kern = Object.entries(src.kerning || {}).map(([k, v]) => { const [l, r] = k.split('|'); return { l, r, v, rank: rankOf(k) }; })
     .sort((a, b) => a.rank - b.rank || a.l.localeCompare(b.l) || a.r.localeCompare(b.r));
-  kern.forEach(({ l, r, v, rank }) => {
+  kern.forEach(({ l, r, v }) => {
     const a = ref(l); const b = ref(r);
     if (!a || !b) { skipped.push(`${l} ${r}`); return; }
-    push('kern', `${rank === 1 ? 'enum ' : ''}pos ${a} ${b} ${kernValue(v, rtl(l, r))};`);
+    push('kern', `${l.startsWith('@') !== r.startsWith('@') ? 'enum ' : ''}pos ${a} ${b} ${kernValue(v, rtl(l, r))};`);
   });
   // every feature is named again for that language, since a language that is named has only what is named for it
   if (apartNow) new Set([...byFeature.keys(), ...blocks.keys()]).forEach((tag) => {
@@ -121,7 +141,8 @@ export const projectToFea = (p, { systems = true } = {}) => {
     const again = apartNow.scripts.flatMap(s => [`script ${s};`, `language ${apartNow.beside};`, `language ${apartNow.not}${some ? ' exclude_dflt' : ''};`, ...(some ? l.filter(b => !b.not).map(b => `lookup ${name(b)};`) : [])]);
     byFeature.set(tag, [...body, ...again, ...(byFeature.get(tag) || [])]);
   });
-  [...byFeature.keys()].sort((a, b) => (a === 'kern') - (b === 'kern') || a.localeCompare(b)).forEach((tag) => {
+  // (in the order they act in the font: a compiler numbers the lookups as they are written)
+  [...byFeature.keys()].sort((a, b) => (a === 'kern') - (b === 'kern') || featureRank(a) - featureRank(b) || a.localeCompare(b)).forEach((tag) => {
     lines.push(`feature ${tag} {`, ...byFeature.get(tag).map(l => `  ${l}`), `} ${tag};`, '');
   });
   Object.values(apart.members).forEach(m => skipped.push(...m));
@@ -130,7 +151,8 @@ export const projectToFea = (p, { systems = true } = {}) => {
 };
 
 /** The font's own substitutions and kerning as feature code, to read (the tables themselves stay as they are). */
-export const fontToFea = (p, { kernLimit = 400 } = {}) => {
+export const fontToFea = (given, { kernLimit = 400 } = {}) => {
+  const p = withoutDamaged(given);
   const parts = [];
   if (p.raw.GSUB) {
     const g = gsubToFea(p);
@@ -163,7 +185,7 @@ const tokenize = (text) => {
   return out;
 };
 
-const IGNORED = new Set(['subtable', 'useExtension', 'featureNames', 'parameters', 'sizemenuname', 'cvParameters']);
+const IGNORED = new Set(['subtable', 'useExtension']);
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
@@ -270,8 +292,8 @@ export const parseFea = (text, p) => {
       if (rhs.length === 1 && rhs[0].names.length === 1) {
         // ligature; classes in the input give one rule per combination (up to 500)
         let combos = [[]];
+        if (lhs.reduce((n, s) => n * s.names.length, 1) > 500) { problems.push({ line: at, message: 'Too many combinations in one ligature rule (over 500).' }); return; }
         lhs.forEach(s => { combos = combos.flatMap(c => s.names.map(n => [...c, n])); });
-        if (combos.length > 500) { problems.push({ line: at, message: 'Too many combinations in one ligature rule (over 500).' }); return; }
         combos.forEach(c => sink.push({ kind: 'sub', feature, input: c, output: rhs[0].names[0], line: at }));
         return;
       }
@@ -327,13 +349,14 @@ export const parseFea = (text, p) => {
     }
     if (kw === 'markClass') { problems.push({ line: at, message: 'Mark classes come from anchors in Marks; skipped.' }); skipStatement(); return; }
     if (IGNORED.has(kw)) { skipStatement(); return; }
+    if (kw === 'featureNames' || kw === 'cvParameters') { problems.push({ line: at, message: 'Names of sets aren’t read from code; name a set in Design › Other shapes.' }); skipStatement(); return; }
     problems.push({ line: at, message: `Not understood: ${kw}` });
     skipStatement();
   };
 
   const top = [];
   // every rule takes the lookup flag and the language in force where it is written
-  const withFlag = (sink) => ({ push: (r) => sink.push(r.kind === 'kernpair' ? r : { ...r, ...(flag && r.flag === undefined ? { flag } : {}), ...(lang ? { lang } : script ? { script } : {}) }) });
+  const withFlag = (sink) => ({ push: (r) => sink.push(r.kind === 'kernpair' ? r : { ...r, ...(flag && r.flag === undefined ? { flag } : {}), ...(lang ? { lang, named: script } : script ? { script } : {}) }) });
   while (i < tokens.length) {
     const t = peek(); const at = line();
     if (t === 'languagesystem') { skipStatement(); continue; }
@@ -400,13 +423,15 @@ export const parseFea = (text, p) => {
     if (abroad(st)) return;
     if (st.kind === 'ctx') {
       if (missingAt(st.line, [...st.backtrack, ...st.input, ...st.lookahead, [].concat(st.output)].flat())) return;
-      const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
+      const { line: _, named, ...rule } = st; if (!rule.flag) delete rule.flag;
+      // (written for each script its language is named under, as projectToFea does for figures: one rule here)
+      if (named) { const key = JSON.stringify(rule); if (done.has(key) && done.get(key) !== named) return; done.set(key, named); }
       rules.push(rule);
       return;
     }
     if (st.kind !== 'kernpair') {
       if (missingAt(st.line, [...st.input, ...(st.kind === 'alt' ? st.alternates : st.outputs || [st.output])]) || again(st)) return;
-      const rule = { ...st }; delete rule.line; if (!rule.flag) delete rule.flag;
+      const { line: _, named: __, ...rule } = st; if (!rule.flag) delete rule.flag;
       if (!rule.outputs || rule.outputs.length < 2) delete rule.outputs;
       rules.push(rule);
       return;
@@ -428,8 +453,8 @@ export const parseFea = (text, p) => {
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p); const apart = leftOut(p);
   // rules that are written as the font gets them go back to what they were made as
-  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && r !== old[i]) as.set(sameRule(r), old[i]); });
-  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (r.kind === 'sub' && as.get(sameRule(r))) || r);
+  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== old[i] || r.made)) as.set(sameRule(r), old[i]); }); // (or are known as made on a page: joined writing)
+  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
   const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });

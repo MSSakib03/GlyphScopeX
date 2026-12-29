@@ -2,6 +2,7 @@
 // each does with the mouse and keys (`how`, for the help panel).
 
 import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { focusStage } from './useDismiss';
 import { liveTool } from './keySet';
 import {
@@ -14,8 +15,18 @@ export const dialogOpen = () => typeof document !== 'undefined' && !!document.qu
 
 // the control the mouse pressed last, until the focus goes elsewhere (:focus-visible does not tell: it turns true with the first key, before that key is handed out)
 let clicked = null;
+/**
+ * A press on a drawing takes hold of something at once, and the field where one was typing is left only after it: a number typed for the
+ * point (or the letter) in hand would go to the one just taken. So the field is left first, and what is typed there counts for what it was typed for.
+ * @returns {boolean} whether a field was left
+ */
+export const leaveField = (target, field) => {
+  const typed = field?.tagName === 'TEXTAREA' || (field?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'color', 'button', 'file'].includes(field.type));
+  const on = typed && target !== field ? target?.closest?.('[data-stage], svg, canvas') : null; if (!on || on.closest('button, a, label')) return false;
+  flushSync(() => field.blur()); return true;
+};
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('pointerdown', (e) => { clicked = e.target?.closest?.('button,a,input,select,textarea,summary,[tabindex]') || null; }, true);
+  window.addEventListener('pointerdown', (e) => { leaveField(e.target, document.activeElement); clicked = e.target?.closest?.('button,a,input,select,textarea,summary,[tabindex]') || null; }, true);
   window.addEventListener('focusin', (e) => { if (e.target !== clicked) clicked = null; }, true);
 }
 /** Whether a control has the focus only because it was clicked. */
@@ -99,7 +110,7 @@ export const PAGE_HELP = {
   progress: { name: 'Progress', about: 'What to do next. Work in small groups: draw a few letters, space them, read them in words, then go on.', how: [['Draw', 'opens the next letter of the group'], ['Space', 'sets the group in a line to space'], ['Steps', 'the whole way to a finished font']] },
   conjunct: { name: 'Conjuncts', about: 'Build a conjunct from the letters you drew. Both letters stay on screen.', how: [['Type or pick a conjunct', 'it is built at once'], ['Drag a part', 'place it'], ['Drag its corner', 'resize it'], ['Redraw a letter', 'every conjunct made of it follows']] },
   kerning: { name: 'Kerning', about: 'Every kerned pair. Step through them and judge each one large.', how: [['↑ ↓', 'previous or next pair'], ['← →', 'closer or further by 1, Shift 10'], [';', 'work the value out from the shapes'], ['Type AV in the search', 'find or start a pair']] },
-  features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Conjuncts', 'test which ones the font makes'], ['Rules', 'add or change one']] },
+  features: { name: 'Features', about: 'Rules that swap letters while typing: conjuncts, joining forms, ligatures, alternates.', how: [['Rules', 'add or change one'], ['Marks', 'where vowel signs and accents sit on each letter'], ['Shaping test', 'which conjuncts and joining forms the font makes']] },
   forms: { name: 'Forms', about: 'What the script needs beyond single letters. Pick the script over the list at the left; the tools change with it.', how: [['Shared shapes', 'draw ٮ and one dot: ب ت ث پ are made, in every joining form'], ['Drag the blue marks', 'to place them, on one letter or on all of its shape'], ['Joining forms', 'begin the first, middle and last forms from the letter, then bend them'], ['Conjunct forms', 'half, below, reph: any two consonants join'], ['Ligatures', 'type the letters as they are written']] },
   design: { name: 'Design', about: 'What gives a font its character beyond single letters.', how: [['Natural writing', 'several forms of a letter, used in turn'], ['Word starts and ends', 'their own forms, chosen by the font'], ['Headline, Sign widths', 'for Bangla, Hindi and Punjabi; Headline is there once a few letters with one are drawn'], ['Joins, Kashida', 'for joined writing'], ['Look over', 'hints a trained eye would give'], ['Poster', 'a picture to share']] },
   styles: { name: 'Styles', about: 'Bold, Italic and other weights, made from the letters you drew.', how: [['Click a style', 'add it to the family and adjust it; click again to leave it out'], ['How bold', 'make that weight thicker or thinner'], ['Finish it by hand', 'open the style as its own project; the family then uses your letters'], ['Download', 'every ticked style in one ZIP']] },

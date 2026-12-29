@@ -30,7 +30,7 @@ export const addOrnaments = (p, ids, { again = false } = {}) => {
   let q = p; let made = 0; const gids = [];
   ids.forEach((id) => {
     const it = ORNAMENTS.find(x => x.id === id); let gid = ornamentGid(q, it);
-    if (gid >= 0 && q.glyphs[gid].contours.length && !again) { gids.push(gid); return; }
+    if (gid >= 0 && (q.glyphs[gid].contours.length || q.glyphs[gid].components?.length) && !again) { gids.push(gid); return; }
     const d = drawOrnament(q, id); if (!d) return;
     if (gid < 0) ({ project: q, gid } = addNamed(q, { name: `orn.${it.id}`, unicodes: [codeFor(q, it)], advance: d.advance }));
     q = setOutline(q, gid, { contours: d.contours }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: d.advance } : g)) }; q = setMeta(q, [gid], { tags: ['ornament'] }); made++; gids.push(gid);

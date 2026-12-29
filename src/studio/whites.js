@@ -4,12 +4,14 @@
 import { sideProfile, spacingZone } from '../fontlab/engine/spacing';
 import { joiningType } from '../fontlab/engine/joining';
 import { formsFrom } from '../fontlab/engine/ownForms';
-import { headlineEnds } from '../fontlab/engine/sidesAfterStroke';
+import { headlineEnds, sidesByHand } from '../fontlab/engine/sidesAfterStroke';
 import { kernFor } from '../fontlab/engine/kerning';
 import { pairRtl } from './kernPairs';
 import { sidesOf, setSideValue } from './sideLinks';
 import { glyphOf, lettersOf } from './wordBank';
 
+/** Font units for one pixel: a picture can be shown smaller than its box is wide. */
+export const unitsInPixel = (svg) => { const m = svg?.getScreenCTM?.(); return m?.a ? 1 / m.a : 1; };
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
 const joins = (p, i) => { const g = p.glyphs[i]; return formsFrom(p, i).length > 0 || /\.(init|medi|fina)$/.test(g.name) || (g.unicodes || []).some(c => 'DRC'.includes(joiningType(c))); };
 /** Which of the two sides of a white can be changed: not one that joins its neighbour (0 beside the ink) and not one that follows another letter. */
@@ -38,5 +40,6 @@ export const whitesOfLine = (p, line) => {
 /** The project with a white `d` units wider: half on each of the two sides, or all on the one that may change. */
 export const widenWhite = (p, w, d) => {
   if (!d || (!w.free.l && !w.free.r)) return p; const both = w.free.l && w.free.r; const a = both ? Math.ceil(d / 2) : w.free.r ? d : 0; const b = d - a; let q = p;
-  if (a) q = setSideValue(q, w.left, 'r', sidesOf(q, w.left).rsb + a); if (b) q = setSideValue(q, w.right, 'l', sidesOf(q, w.right).lsb + b); return q;
+  if (a) q = setSideValue(q, w.left, 'r', sidesOf(q, w.left).rsb + a); if (b) q = setSideValue(q, w.right, 'l', sidesOf(q, w.right).lsb + b);
+  return sidesByHand(q, [...(a ? [w.left] : []), ...(b ? [w.right] : [])]); // (set by hand: no proposal takes it back)
 };

@@ -121,11 +121,11 @@ export const PROFILES = [
   row('Ethi', 'syllabic', P('broad', 20, { approx: true }), [L('top', 'Top of the signs', 'capHeight'), share('waist', 'Where arms and rings sit', 0.5, 'capHeight'), BASE, L('descender', 'Bottom of the legs that go below', 'descender')], 'ለሀበመ', ['heavy upright leg', 'thin join on top', 'ring', 'foot'], ['orders', 'spacing'], { traits: ['feet'] }),
   // signs in a square
   row('Hang', 'boxed', P('brush', null, { approx: true }), BOX_LINES, 'ㅁㅇㅏㅗ', ['level stroke', 'upright stroke', 'circle', 'slanted stroke'], ['blocks', 'density', 'vertical'], { traits: ['boxed', 'blocks'], blocks: [{ id: 'side', name: 'Consonant beside the vowel', lead: [0.55, 1], approx: true }, { id: 'below', name: 'Consonant above the vowel', lead: [1, 0.55], approx: true }, { id: 'final', name: 'With a consonant at the bottom', lead: [0.55, 0.6], tail: 0.4, approx: true }] }),
-  row('Kana', 'boxed', P('brush', null, { approx: true }), BOX_LINES, 'ロアイト', ['level stroke', 'upright stroke', 'sweep to the left', 'hook'], ['density', 'vertical', 'spacing'], { line: 'いろはにほへと ちりぬるを', traits: ['boxed', 'brushEnds'] }),
+  row('Kana', 'boxed', P('brush', null, { approx: true }), BOX_LINES, 'ロアイト', ['level stroke', 'upright stroke', 'sweep to the left', 'hook'], ['density', 'vertical', 'spacing'], { line: 'イロハニホヘト チリヌルヲ', traits: ['boxed', 'brushEnds'] }),
   row('Hani', 'boxed', P('brush', null, { approx: true }), BOX_LINES, '永国口十', ['dot', 'level stroke', 'upright stroke', 'hook', 'rise', 'sweep to the left', 'short sweep', 'press to the right'], ['density', 'vertical', 'spacing'], { line: '天地玄黃宇宙洪荒', traits: ['boxed', 'brushEnds'] }),
 ];
 // Hiragana is written and designed as katakana is
-PROFILES.push({ ...PROFILES.find(p => p.id === 'Kana'), id: 'Hira', first: 'のあいう', strokes: ['round sweep', 'loop', 'level stroke', 'upright stroke', 'hook'] });
+PROFILES.push({ ...PROFILES.find(p => p.id === 'Kana'), id: 'Hira', first: 'のあいう', line: 'いろはにほへと ちりぬるを', strokes: ['round sweep', 'loop', 'level stroke', 'upright stroke', 'hook'] });
 
 const BY_ID = Object.fromEntries(PROFILES.map(p => [p.id, p]));
 const fallbackFamily = (s) => ({ arabic: 'joined', mongolian: 'joined', hebrew: 'square', indic: 'rounded', use: 'stacked', thai: 'loop', hangul: 'boxed', cjk: 'boxed' }[s?.model] || 'alphabetic');
@@ -172,9 +172,12 @@ export const linesOf = (profile, metrics = null, upm = 1000) => {
     return { id: l.id, name: l.name, y: Math.round(y), approx: !!l.approx };
   }).filter((l) => { if ((l.id !== 'base' && l.id !== 'centre' && l.id !== 'spine' && l.y === 0) || seen.has(l.y)) return false; seen.add(l.y); return true; }).sort((a, b) => b.y - a.y);
 };
-/** A project's own proportions, as linesOf wants them. */
-/** `headline`: where the font's own headline runs, when its letters have one (headlineBand(p).hi). */
-export const metricsIn = (p, headline = null) => ({ ascender: p.os2?.sTypoAscender || p.hhea?.ascender || p.upm * 0.8, descender: p.os2?.sTypoDescender || p.hhea?.descender || -p.upm * 0.2, xHeight: p.os2?.sxHeight || p.upm * 0.5, capHeight: p.os2?.sCapHeight || p.upm * 0.7, headline: headline ?? ((SCRIPT_BY_ID[mainScriptOf(p)]?.metrics.headline || 0) * p.upm) / 1000 });
+/**
+ * A project's own proportions, as linesOf wants them.
+ * @param {number|null} headline  where the font's own headline runs, when its letters have one (headlineBand(p).hi)
+ * @param {string} id  the script whose usual headline stands in for it
+ */
+export const metricsIn = (p, headline = null, id = mainScriptOf(p)) => ({ ascender: p.os2?.sTypoAscender || p.hhea?.ascender || p.upm * 0.8, descender: p.os2?.sTypoDescender || p.hhea?.descender || -p.upm * 0.2, xHeight: p.os2?.sxHeight || p.upm * 0.5, capHeight: p.os2?.sCapHeight || p.upm * 0.7, headline: headline ?? ((SCRIPT_BY_ID[id]?.metrics.headline || 0) * p.upm) / 1000 });
 
 /** The pen angle as a brush takes it (−90…90: where the tip's long side points), or null for a round pen. */
 export const brushAngle = (angle) => (angle === null || angle === undefined ? null : angle > 90 ? angle - 180 : angle);
@@ -192,7 +195,7 @@ const withGuides = (p, guides) => ({ ...p, design: { ...(p.design || {}), settin
 /** Whether the lines of a script lie in a project as guides. */
 export const hasScriptGuides = (p, id = null) => guidesIn(p).some(g => isScriptGuide(g) && (!id || String(g.id).startsWith(`script-${id}-`)));
 /** A project with its script's lines as font guides (those of an earlier call are replaced, guides made by hand stay). */
-export const withScriptGuides = (p, id = mainScriptOf(p)) => withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...guidesFor(profileIn(p, id), metricsIn(p), p.upm)]);
+export const withScriptGuides = (p, id = mainScriptOf(p)) => withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...guidesFor(profileIn(p, id), metricsIn(p, null, id), p.upm)]);
 // scripts whose new fonts keep only the font's own lines, as before: their flows are measured against those
 const OWN_LINES_ONLY = new Set(['Latn']);
 /**
@@ -204,7 +207,7 @@ const OWN_LINES_ONLY = new Set(['Latn']);
 export const withStartGuides = (p, id = mainScriptOf(p)) => {
   if (!BY_ID[id] || OWN_LINES_ONLY.has(id)) return p;
   const boxed = profileOf(id).family === 'boxed'; // (the canvas shows the em box and the character face of these already: a line a few units from one of them is left out)
-  const m = metricsIn(p); const own = [0, m.ascender, m.descender, m.xHeight, m.capHeight, m.headline, ...(boxed ? [p.upm * 0.88, -p.upm * 0.12, p.upm * 0.835, -p.upm * 0.075] : [])];
+  const m = metricsIn(p, null, id); const own = [0, m.ascender, m.descender, m.xHeight, m.capHeight, m.headline, ...(boxed ? [p.upm * 0.88, -p.upm * 0.12, p.upm * 0.835, -p.upm * 0.075] : [])];
   const mine = guidesFor(profileIn(p, id), m, p.upm).filter(g => !own.some(v => Math.abs(v - g.y) < p.upm * (boxed ? 0.03 : 0.012)));
   return mine.length ? withGuides(p, [...guidesIn(p).filter(g => !isScriptGuide(g)), ...mine]) : p;
 };

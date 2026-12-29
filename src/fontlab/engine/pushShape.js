@@ -62,6 +62,6 @@ export const pusher = (contours, start, { radius = 60, strength = 1, bend = true
     to(x, y) { const L = Math.hypot(x - at.x, y - at.y); const n = Math.max(1, Math.min(60, Math.ceil(L / (radius * 0.2)))); const dx = (x - at.x) / n; const dy = (y - at.y) / n; if (L) for (let i = 0; i < n; i++) { if (step(now, at, dx * strength, dy * strength, radius, bend)) moved = true; at = { x: at.x + dx, y: at.y + dy }; } return now; },
     moved: () => moved,
     /** The outline on whole units; a contour nothing touched is the very same one. */
-    done: () => now.map((c, i) => { const was = contours[i]; const out = c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })); return out.length === was.length && out.every((p, k) => p.x === was[k].x && p.y === was[k].y) ? was : out; }),
+    done: () => now.map((c, i) => { const was = contours[i]; if (c.length === was.length && c.every((p, k) => p.x === was[k].x && p.y === was[k].y)) return was; const out = c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) })); return out.length === was.length && out.every((p, k) => p.x === was[k].x && p.y === was[k].y) ? was : out; }),
   };
 };

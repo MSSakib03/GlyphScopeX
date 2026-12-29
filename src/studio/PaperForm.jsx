@@ -2,6 +2,7 @@
 // of "A page of cells". The photo stays on the device.
 
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { Camera, Download, Printer } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
@@ -37,7 +38,7 @@ const PaperForm = ({ project, apply, onOpen }) => {
   const make = async () => {
     // the pale letters are set in the models: their fonts go along in the page, which is printed or kept by itself
     const by = new Map(); chars.forEach((c) => { const src = ghostSource(project, typeScript(scriptOf(c.codePointAt(0)))); if (src.kind === 'model') by.set(src.key, (by.get(src.key) || '') + c); }); await Promise.all([...by].map(([k, s]) => bringModel(k, s))); const css = (await Promise.all([...by].map(([k, s]) => faceCss(k, s)))).join(''); const credit = [...by.keys()].map(k => modelInfo(k)?.family).filter(Boolean).join(', ');
-    const f = verticalFrame(project); const form = newForm(chars, f); const L = ruleLines(project); const lines = [{ y: 0, strong: true }, { y: L.body }, { y: L.top }, { y: L.bottom }];
+    const f = verticalFrame(project); const form = newForm(chars, f, known); const L = ruleLines(project); const lines = [{ y: 0, strong: true }, { y: L.body }, { y: L.top }, { y: L.bottom }];
     if (!known[form.id]) apply(p => setSource(p, { settings: { ...(sourceOf(p).settings || {}), forms: { ...(sourceOf(p).settings?.forms || {}), [form.id]: form } } }), 'Made a form', { record: false }); // (the photo is read by what is kept here)
     return htmlOf(formPages(form, { lines, pale: (ch) => { const q = paleText(project, ch); return q?.state !== 'ready' ? null : { font: q.family, size: q.size, rtl: q.rtl }; }, title: `${familyName(project)}: write your letters`, foot: credit && `Pale letters: ${credit} (open fonts, OFL)` }), `${familyName(project)} form`, css);
   };
@@ -50,7 +51,7 @@ const PaperForm = ({ project, apply, onOpen }) => {
         const f = isPdf(given) ? await pdfPicture(given) : given; const im = await pixelsOf(f, 3200); const pic = { grey: greyOf(im), width: im.width, height: im.height }; const found = findForm(pic); const form = found && known[found.form];
         if (!found) { missed.push(t('{n}: the four corner marks and the row of squares were not found. Photograph the whole page, flat and in even light.', { n: given.name || t('The photo') })); continue; } if (!form) { missed.push(t('{n}: this form was made in another project. Open that one to read it.', { n: given.name || t('The photo') })); continue; }
         const frame = cellFrame(form); const here = form.chars.slice(found.page * PER_PAGE, (found.page + 1) * PER_PAGE);
-        for (let i = 0; i < here.length; i++) { setBusy(t('Reading {a} of {b}', { a: i + 1, b: here.length })); const c = cellPicture(pic, found.at, i); if (!c.inked) continue; const { mask } = await runTrace('mask', { grey: c.grey.slice(), width: c.width, height: c.height, level: c.level, weight: 0, despeckle: true }); const { contours } = await runTrace('outline', { mask, grey: c.grey, width: c.width, height: c.height, level: c.level, place: cellPlace(c, frame), smooth: 1 }); if (contours?.length) got.set(here[i], contours); }
+        for (let i = 0; i < here.length; i++) { setBusy(t('Reading {a} of {b}', { a: i + 1, b: here.length })); const c = cellPicture(pic, found.at, i); if (!c.inked) continue; const { mask } = await runTrace('mask', { grey: c.grey.slice(), width: c.width, height: c.height, level: c.level, weight: 0, despeckle: true }, { stay: true }); const { contours } = await runTrace('outline', { mask, grey: c.grey, width: c.width, height: c.height, level: c.level, place: cellPlace(c, frame), smooth: 1 }, { stay: true }); if (contours?.length) got.set(here[i], contours); }
       }
       missed.forEach((m, i) => toast.error(m, { id: `form-${i}`, duration: 9000 })); if (!got.size) { if (!missed.length) toast(t('No cell has writing in it.')); return; }
       const put = (p0) => [...got].reduce((p, [ch, contours]) => { const cp = ch.codePointAt(0); let q = p; let gid = q.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp)); const added = gid < 0; if (added) ({ project: q, gid } = putGlyph(q, { unicodes: [cp] })); return putTake(q, gid, (x, i) => putTraced(x, i, contours, { cp, added }), hasInk(q, q.glyphs[gid]) ? 'new' : 'replace', { name: 'From the sheet' }).project; }, p0);
@@ -67,7 +68,7 @@ const PaperForm = ({ project, apply, onOpen }) => {
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100 dark:border-gray-800"><Button size="sm" onClick={() => file.current?.click()} disabled={!!busy} className={finger}>{busy || t('Read the written pages')}</Button><Button size="sm" variant="outline" onClick={() => cam.current?.click()} disabled={!!busy} className={cn(finger, 'hidden [@media(pointer:coarse)]:inline-flex')}><Camera size={14} /> {t('Take a photo')}</Button><span className="text-xs text-gray-600 dark:text-gray-300">{t('A letter that is drawn already is kept as a version.')}</span></div>
         <input ref={file} type="file" accept={`image/*,${PDF_ACCEPT}`} multiple className="hidden" onChange={pick} /><input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
       </div>
-      {wall && wallGids.length > 0 && <SheetWall project={project} apply={apply} gids={wallGids} onOpen={onOpen} onClose={() => setWall(null)} />}
+      {wall && wallGids.length > 0 && createPortal(<SheetWall project={project} apply={apply} gids={wallGids} onOpen={onOpen} onClose={() => setWall(null)} />, document.body) /* (over the whole page: inside the card it stood a line lower) */}
     </Card>
   );
 };

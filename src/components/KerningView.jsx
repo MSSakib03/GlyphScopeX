@@ -8,6 +8,7 @@ import { mainCode } from '../utils/codepoints';
 import { csvBlob, toCsv } from '../utils/csv';
 import { scriptOf } from '../utils/scriptRuns';
 import { useWorked } from '../studio/useWorked';
+import { pairsWith } from './kernFilter';
 
 const PAGE = 240;
 // Right-to-left only between letters: Arabic-Indic digits still run left to right
@@ -83,19 +84,7 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   const [limit, setLimit] = useState(PAGE);
 
   const filtered = useMemo(() => {
-    const text = filter.trim();
-    const typed = Array.from(text);
-    const chars = new Set(typed.filter(c => c.trim()));
-    let list = data.pairs;
-    if (typed.length === 2 && typed.every(c => c.trim())) {
-      // "AV" (or a doubled pair such as "ff"): exactly that pair
-      const [a, b] = typed;
-      list = list.filter(p => p.a === a && p.b === b);
-    } else if (chars.size) {
-      // a conjunct (ক্ষ) or a glyph name is one glyph; other text is the letters it holds
-      const whole = typed.length > 1 ? data.pairs.filter(p => p.a === text || p.b === text) : [];
-      list = whole.length ? whole : list.filter(p => chars.has(p.a) || chars.has(p.b));
-    }
+    const list = pairsWith(data.pairs, filter);
     if (sort === 'strongest') return inOrderOf(list, p => -Math.abs(p.value));
     if (sort === 'tightest') return inOrderOf(list, p => p.value);
     if (sort === 'loosest') return inOrderOf(list, p => -p.value);

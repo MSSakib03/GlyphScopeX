@@ -8,11 +8,12 @@ import { glyphPath } from '../fontlab/labUtils';
 import { inkBounds } from '../fontlab/engine/project';
 import { draggedValue, gapOfLetter, layoutWord } from './kernPairs';
 import { wordOf } from './glyphWords';
+import { unitsInPixel } from './whites';
 
 /**
  * @param {number[]} gids  the word, in reading order
  * @param {[number, number]|null} picked  the pair shown as chosen
- * @param {(left: number, right: number, value: number) => void} onKern  keep a pair's new value
+ * @param {(left: number, right: number, value: number, opts?: { merge: true }) => void} onKern  keep a pair's new value; `merge`: by an arrow key, which held down is one step for Undo
  * @param {(left: number, right: number) => void} onPick
  */
 const KernWord = ({ project, gids, frame, picked = null, onKern, onPick, className }) => {
@@ -22,7 +23,7 @@ const KernWord = ({ project, gids, frame, picked = null, onKern, onPick, classNa
   const pad = project.upm * 0.06; const h = frame.top - frame.bottom; const unit = h / 100;
   const first = gids.length ? inkBounds(project, lay.items.reduce((a, b) => (a.x <= b.x ? a : b)).gid) : null;
   const x0 = Math.min(0, first?.xMin ?? 0) - pad; const width = Math.max(lay.width, project.upm * 0.4) - x0 + pad;
-  const scaleNow = () => { const m = svg.current?.getScreenCTM(); return m && m.a ? 1 / m.a : 1; }; // font units for one pixel
+  const scaleNow = () => unitsInPixel(svg.current);
   const down = (e, gap) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); e.currentTarget.focus?.(); onPick?.(gap.left, gap.right); setHeld({ at: gap.at, value: gap.value, from: gap.value, x0: e.clientX, scale: scaleNow(), sign: 1, gap }); };
   // a drag begun on a letter moves that letter: it changes the gap beside it, so that the letter follows the pointer
   const downLetter = (e, i) => { const hit = gapOfLetter(lay, i); if (e.button || !hit) return; e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); onPick?.(hit.gap.left, hit.gap.right); setHeld({ at: hit.gap.at, value: hit.gap.value, from: hit.gap.value, x0: e.clientX, scale: scaleNow(), sign: hit.sign, gap: hit.gap }); };
@@ -30,7 +31,7 @@ const KernWord = ({ project, gids, frame, picked = null, onKern, onPick, classNa
   const up = (gap = held?.gap) => { if (!held) return; const { value, from } = held; setHeld(null); if (value !== from) onKern(gap.left, gap.right, value); };
   const key = (e, gap) => {
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault(); e.stopPropagation(); onPick?.(gap.left, gap.right); onKern(gap.left, gap.right, gap.value + d * (e.shiftKey ? 10 : 1));
+    e.preventDefault(); e.stopPropagation(); onPick?.(gap.left, gap.right); onKern(gap.left, gap.right, gap.value + d * (e.shiftKey ? 10 : 1), { merge: true });
   };
   if (gids.length < 2) return null;
   return (

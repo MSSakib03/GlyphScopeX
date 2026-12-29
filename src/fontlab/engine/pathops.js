@@ -7,6 +7,8 @@
 
 import { asLines, asNumbers, correctDirections } from './outline';
 import { inOneGo } from './pieces';
+import { plainContours, withPlain } from './layerRuns';
+import { wholeShapes } from './contourOps';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
@@ -203,6 +205,8 @@ export const removeOverlaps = (contours, { whole = true } = {}) => {
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
 };
+/** The same for contours filled by the even-odd rule, where what is covered twice is a hole. */
+export const evenOddOutline = (contours) => run((keep) => { const p = keep(toSk(contours)); p.setFillType(PK.FillType.EVENODD); return p.simplify() ? fromSk(p, contours, false) : contours; });
 /**
  * `a` cut by `b` (or, with `op` 'intersect', what of `a` lies in `b`) with the points as Skia gives them:
  * not rounded, not marked smooth.
@@ -287,6 +291,9 @@ const overlapsIn = (contours) => {
 };
 
 // --- whole glyphs ------------------------------------------------------------------------------
+const heads = new WeakMap(); // a glyph with a layer that is cut out → whether what lies under it overlaps
+/** Whether a glyph has shapes that can be joined: what is cut out of it, kept or left out of the font stays a layer of its own. */
+export const overlapsInGlyph = (g) => { const n = plainContours(g); if (n === g.contours.length) return hasOverlaps(g.contours); if (!heads.has(g)) heads.set(g, hasOverlaps(g.contours.slice(0, n))); return heads.get(g); };
 
 /**
  * Remove overlaps in glyphs (contour glyphs only; composites keep their parts). In a variable
@@ -300,8 +307,9 @@ export const removingOverlapsIn = function* (p, gids) {
   const glyphs = p.glyphs.slice(); const changed = [];
   for (const gid of gids) {
     const g = glyphs[gid]; yield;
-    if (!g || g.removed || g.components?.length || !g.contours.length || !hasOverlaps(g.contours)) continue;
-    glyphs[gid] = { ...g, contours: removeOverlaps(g.contours), overlap: false, edited: true, instructions: null, vars: null };
+    if (!g || g.removed || g.components?.length || !g.contours.length || !overlapsInGlyph(g)) continue;
+    const n = plainContours(g); const part = n < g.contours.length; const joined = removeOverlaps(part ? g.contours.slice(0, n) : g.contours);
+    glyphs[gid] = { ...g, contours: part ? [...joined, ...g.contours.slice(n)] : joined, overlap: false, edited: true, instructions: null, vars: null, ...(part && { meta: { ...g.meta, layers: withPlain(g, joined.length) } }) };
     changed.push(gid);
   }
   return { project: changed.length ? { ...p, glyphs } : p, changed };
@@ -311,23 +319,27 @@ export const removingOverlapsIn = function* (p, gids) {
 export const glyphsWithOverlaps = (p) => inOneGo(findOverlaps(p));
 /** The same letter by letter, for `inPieces`. */
 export const findOverlaps = function* (p) {
-  const out = []; for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (g.removed || g.components?.length || !g.contours.length) continue; if (hasOverlaps(g.contours)) out.push(i); yield out.length; }
+  const out = []; for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (g.removed || g.components?.length || !g.contours.length) continue; if (overlapsInGlyph(g)) out.push(i); yield out.length; }
   return out;
 };
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect
- * the last one picked is the shape that cuts (or is kept where it overlaps) the others.
+ * the last one picked is the shape that cuts (or is kept where it overlaps) the others. The holes of what is picked go with it, picked or
+ * not: left behind, a hole would be ink once the shape round it is gone.
+ * `tools`: how many of the last picked are that shape, where one knows (a ring and its hole); otherwise it is worked out.
  * @returns {number[][]|null} the new contours, or null when there is nothing to do
  */
-export const combineContours = (contours, picked, op) => {
-  const idx = [...new Set(picked)].filter(i => contours[i]).sort((a, b) => a - b);
-  if (op === 'union' ? idx.length < 1 : idx.length < 2) return null;
+export const combineContours = (contours, picked, op, tools = 0) => {
+  const given = [...new Set(picked)].filter(i => contours[i]?.length);
+  if (op === 'union' ? given.length < 1 : given.length < 2 || given.length <= tools) return null;
+  const outer = (s) => s.reduce((a, b) => (Math.abs(polyArea(contours[b])) > Math.abs(polyArea(contours[a])) ? b : a));
+  const idx = [...wholeShapes(contours, contours.map((_, i) => i)).filter(s => s.length > 1 && given.includes(outer(s))).flat().filter(i => !given.includes(i)), ...given];
   const rest = contours.filter((_, i) => !idx.includes(i));
-  if (op === 'union') return [...rest, ...removeOverlaps(idx.map(i => contours[i]))];
-  const tool = idx[idx.length - 1];
-  const shapes = idx.slice(0, -1).map(i => contours[i]);
-  return [...rest, ...combine(shapes, [contours[tool]], op)];
+  if (op === 'union') return [...rest, ...removeOverlaps(contours.filter((_, i) => idx.includes(i)))];
+  const last = idx[idx.length - 1]; const whole = tools ? idx.slice(-tools) : wholeShapes(contours, idx).find(s => s.includes(last));
+  const tool = whole.length < idx.length ? whole : [last]; // (a contour and what is cut out of it alone: the two with each other)
+  return [...rest, ...combine(idx.filter(i => !tool.includes(i)).map(i => contours[i]), tool.map(i => contours[i]), op)];
 };
 
 /**

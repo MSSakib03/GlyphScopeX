@@ -29,7 +29,7 @@ const langIn = (picks, script) => picks.map(id => targetSet(id)).find(s => s?.la
 /** The first screen: what the font writes. */
 const Writes = ({ picks, onPick, onMore, onIcons, adding }) => {
   const t = useT(); const [q, setQ] = useState(''); const find = q.trim().toLowerCase(); const hit = ([, name, sample]) => !find || name.toLowerCase().includes(find) || sample.includes(q.trim());
-  const card = ([ids, name, sample, rtl]) => { const on = same(ids, picks); return <button key={name} type="button" onClick={() => onPick(ids)} aria-pressed={on} data-writes={ids.join('+')} className={cn('rounded-xl border-2 px-2 py-3 text-center', on ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/50' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}><span className={cn('block text-gray-900 dark:text-white', ids[0] === 'mong-trad' ? 'text-lg' : 'text-xl')} dir={rtl ? 'rtl' : undefined} lang={ids[0].replace(/^lang:/, '')}>{sample}</span><span className="block mt-1 text-xs text-gray-600 dark:text-gray-300">{t(name)}</span></button>; };
+  const card = ([ids, name, sample, rtl]) => { const on = same(ids, picks); return <button key={name} type="button" onClick={() => onPick(ids)} aria-pressed={on} data-writes={ids.join('+')} className={cn('rounded-xl border-2 px-2 py-3 text-center', on ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/50' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300')}><span className={cn('block text-gray-900 dark:text-white', ids[0] === 'mong-trad' ? 'text-lg' : 'text-xl')} dir={rtl ? 'rtl' : undefined} lang={targetSet(ids[0])?.lang || undefined}>{sample}</span><span className="block mt-1 text-xs text-gray-600 dark:text-gray-300">{t(name)}</span></button>; };
   const first = FIRST_SCRIPTS.filter(hit).filter(([ids]) => !adding || ids.length === 1); const more = MORE_SCRIPTS.filter(hit);
   return (
     <div className="space-y-5">
@@ -37,13 +37,14 @@ const Writes = ({ picks, onPick, onMore, onIcons, adding }) => {
       {first.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{first.map(card)}</div>}
       <label className="block"><span className="sr-only">{t('Find a script')}</span><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Find a script or a language')} className={cn(fieldCls, finger, 'px-3 text-sm')} /></label>
       {more.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2" data-more-scripts>{more.map(card)}</div>}
+      {!first.length && !more.length && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">{t('Not among the common ones. Every other language and script is one press further:')}</p>}
       <div className="flex flex-wrap gap-x-5 gap-y-1">{!adding && <button type="button" onClick={onIcons} className={cn('inline-flex items-center gap-1.5 text-sm text-brand-700 dark:text-brand-300 hover:underline', finger)}><Shapes size={15} /> {t('Icons, not letters')}</button>}<button type="button" onClick={onMore} className={cn('text-sm text-brand-700 dark:text-brand-300 hover:underline', finger)}>{t('Another language, several at once, or your own letters')}</button></div>
     </div>
   );
 };
 
 const QuickStart = ({ family, setFamily, picks, onPicks, types = {}, setTypes, metrics = null, begin, setBegin, start, setStart, fontList, onOpenFonts, baseId, setBaseId, svgCount, onSvgs, busy, count, lacks = null, onCreate, onMore, onIcons, onBack, page = 'writes' }) => {
-  const t = useT(); useModels(); const [at, setAt] = useState(page); useBackCloses(at !== 'writes', () => setAt('writes')); const top = useRef(null);
+  const t = useT(); useModels(); const [at, setAt] = useState(page); useBackCloses(at !== 'writes', () => setAt('writes')); useBackCloses(at === 'add', () => setAt('type')); const top = useRef(null);
   const scripts = [...new Set(picks.map(id => typeScriptOf(targetSet(id))).filter(s => typesOf(s).length))]; const main = scripts.find(s => s !== 'Latn') || scripts[0] || null; const region = regionOf(picks);
   const [look, setLook] = useState(null); const seen = scripts.includes(look) ? look : main; // whose consequences stand at the side
   const chosen = (s) => typeById(s, types[s]) || typesFor(s, langIn(picks, s))[0];
@@ -61,7 +62,7 @@ const QuickStart = ({ family, setFamily, picks, onPicks, types = {}, setTypes, m
   return (
     <div data-wizard className={cn('mx-auto animate-fade-in space-y-5 py-2', at === 'type' ? 'max-w-5xl' : 'max-w-3xl')}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={() => (at === 'type' ? go('writes') : at === 'add' ? go('type') : onBack())} aria-label={at === 'writes' ? t('Back to the Studio') : t('Back to what it writes')} className="p-2 [@media(pointer:coarse)]:p-3 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
+        <button type="button" onClick={() => (at === 'type' ? go('writes') : at === 'add' ? go('type') : onBack())} aria-label={at === 'writes' ? t('Back to the Studio') : at === 'add' ? t('Back to the type of design') : t('Back to what it writes')} className="p-2 [@media(pointer:coarse)]:p-3 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronLeft size={18} /></button>
         <h1 ref={top} tabIndex={-1} className="text-xl font-semibold text-gray-900 dark:text-white focus:outline-none">{t('New font')}</h1>
       </div>
       {at !== 'type' ? <Writes picks={at === 'add' ? [] : picks} adding={at === 'add'} onPick={(ids) => { if (at === 'add') onPicks([...new Set([...picks, ...ids])]); else onPicks(ids); go('type'); }} onMore={onMore} onIcons={onIcons} /> : (

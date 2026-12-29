@@ -5,26 +5,30 @@
 import { addParts, importDrawing } from './edits';
 import { svgToContours } from './svgImport';
 import { SCRIPTS, SCRIPT_BY_ID, consonantsOf, scriptOf } from './scripts';
-import { addNamed, ruleOutputs } from './joining';
+import { asSet } from './signOrder';
+import { addNamed, joinedLigature, makeJoiningForms, makeLamAlef, ruleOutputs } from './joining';
+import { laidInMasters } from './masters';
 
-// Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra / ya
+// Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra. The letters that stand after the virama in a
+// way of their own: `post` after the letter, `under` below it (as ra does), `pre` in front of it; `below`: all the others go below.
+// `noReph`: ra + virama is no reph there; `zwj`: these forms are typed with a joiner after the virama.
 const INDIC = [
-  { script: 'Bengali', virama: 0x09CD, ra: [0x09B0, 0x09F0], ya: 0x09AF },
+  { script: 'Bengali', virama: 0x09CD, ra: [0x09B0, 0x09F0], post: [0x09AF] },
   { script: 'Devanagari', virama: 0x094D, ra: [0x0930] },
-  { script: 'Gurmukhi', virama: 0x0A4D, ra: [0x0A30] },
+  { script: 'Gurmukhi', virama: 0x0A4D, ra: [0x0A30], under: [0x0A35, 0x0A39], post: [0x0A2F] },
   { script: 'Gujarati', virama: 0x0ACD, ra: [0x0AB0] },
-  { script: 'Oriya', virama: 0x0B4D, ra: [0x0B30] },
+  { script: 'Oriya', virama: 0x0B4D, ra: [0x0B30], post: [0x0B2F, 0x0B5F], below: true },
   { script: 'Tamil', virama: 0x0BCD, ra: [], visible: true }, // no reph and no half forms: the pulli is seen
-  { script: 'Telugu', virama: 0x0C4D, ra: [0x0C30] },
-  { script: 'Kannada', virama: 0x0CCD, ra: [0x0CB0] },
-  { script: 'Malayalam', virama: 0x0D4D, ra: [0x0D30] },
+  { script: 'Telugu', virama: 0x0C4D, ra: [0x0C30], noReph: true, below: true },
+  { script: 'Kannada', virama: 0x0CCD, ra: [0x0CB0], below: true },
+  { script: 'Malayalam', virama: 0x0D4D, ra: [0x0D30], noReph: true, pre: [0x0D30, 0x0D31], post: [0x0D2F, 0x0D35], below: true },
   // Scripts of the Universal Shaping Engine and Khmer / Myanmar, joined the same way
-  { script: 'Sinhala', virama: 0x0DCA, ra: [0x0DBB], ya: 0x0DBA },
-  { script: 'Khmer', virama: 0x17D2, ra: [0x179A], below: true },
+  { script: 'Sinhala', virama: 0x0DCA, ra: [0x0DBB], post: [0x0DBA], zwj: true },
+  { script: 'Khmer', virama: 0x17D2, ra: [0x179A], pre: [0x179A], below: true },
   { script: 'Myanmar', virama: 0x1039, ra: [0x101B], below: true },
-  { script: 'Javanese', virama: 0xA9C0, ra: [0xA9AB] },
-  { script: 'Balinese', virama: 0x1B44, ra: [0x1B2D] },
-  { script: 'Sundanese', virama: 0x1BAB, ra: [0x1B9B] },
+  { script: 'Javanese', virama: 0xA9C0, ra: [0xA9AB], below: true },
+  { script: 'Balinese', virama: 0x1B44, ra: [0x1B2D], below: true },
+  { script: 'Sundanese', virama: 0x1BAB, ra: [0x1B9B], below: true },
   { script: 'Tai_Tham', virama: 0x1A60, ra: [0x1A41], below: true },
 ];
 // every other script that joins through a virama
@@ -47,21 +51,23 @@ export const COMMON_LATIN_LIGATURES = 'fi fl ff ffi ffl';
  * @returns {{ feature: string, label: string, also?: string }}
  */
 export const kindOf = (text) => {
-  const cps = [...text].map(ch => ch.codePointAt(0));
+  let cps = [...text].map(ch => ch.codePointAt(0));
   const s = indicOf(text);
   if (!s) {
     if (LAM_ALEF.test(text)) return { feature: 'rlig', label: 'Required ligature (lam-alef)' };
     if (JOINING_SCRIPT.test(text)) return { feature: 'rlig', label: 'Required ligature' };
     return { feature: 'liga', label: 'Ligature' };
   }
-  const [a, b] = cps;
-  // Khmer, Myanmar and Tai Tham write the second consonant below (a subscript)
-  if (s.below && cps.length === 2 && a === s.virama) return { feature: 'blwf', label: 'Subscript (below form)' };
+  if (s.zwj && cps.length === 3 && (cps[0] === s.virama || s.ra.includes(cps[0]))) cps = cps.filter(cp => cp !== 0x200D);
+  const [a, b] = cps; const after = cps.length === 2 && a === s.virama;
+  if (after && s.pre?.includes(b)) return { feature: 'pref', label: 'Before form' };
+  if (after && s.post?.includes(b)) return { feature: 'pstf', label: s.script === 'Bengali' ? 'After form (ya-phala)' : 'After form' };
+  // Khmer, Myanmar, Telugu and others write the second consonant below (a subscript)
+  if (after && (s.below || s.under?.includes(b))) return { feature: 'blwf', label: 'Subscript (below form)' };
   // a letter and the dot below, typed as two characters: ড + ় → ড় (0x3C in every ISCII-based block)
   if (cps.length === 2 && b >= 0x0900 && b < 0x0D80 && (b & 0x7F) === 0x3C && /\p{Mn}/u.test(String.fromCodePoint(b))) return { feature: 'nukt', label: 'Letter with nukta' };
-  if (cps.length === 2 && s.ra.includes(a) && b === s.virama) return { feature: 'rphf', label: 'Reph' };
-  if (cps.length === 2 && a === s.virama && s.ra.includes(b)) return { feature: 'blwf', label: 'Below form (ra-phala)' };
-  if (cps.length === 2 && a === s.virama && b === s.ya) return { feature: 'pstf', label: 'After form (ya-phala)' };
+  if (cps.length === 2 && !s.noReph && s.ra.includes(a) && b === s.virama) return { feature: 'rphf', label: 'Reph' };
+  if (after && s.ra.includes(b)) return { feature: 'blwf', label: 'Below form (ra-phala)' };
   if (cps.length === 2 && b === s.virama) return s.visible ? { feature: 'haln', label: 'Letter with its virama' } : { feature: 'half', label: 'Half form', also: 'haln' };
   if (cps.includes(s.virama)) return { feature: 'akhn', label: 'Conjunct' };
   return { feature: 'pres', label: 'Presentation form' };
@@ -131,17 +137,15 @@ export const planLigatures = (p, input) => {
  * side by side in the direction of the script (marks and the virama left out), unless `fromParts` is false.
  * @returns {{ project, gids: number[], halves: number[] }}  halves: the half forms the new conjuncts got as well
  */
-export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
+export const makeLigatures = (p, plan, o) => laidInMasters(p, q => ligaturesAdded(q, plan, o));
+const ligaturesAdded = (p, plan, { fromParts = true } = {}) => {
   let q = p; const gids = [];
   plan.filter(x => !x.missing.length && !x.exists).forEach(x => {
-    const ids = glyphsFor(q, x.text); let gid;
-    ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];
+    let gid; ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];
     const s = indicOf(x.text);
-    const parts = ids.filter((id, i) => {
-      const ch = [...x.text][i];
-      if (s && ch.codePointAt(0) === s.virama) return false;
-      return !(/\p{Mn}/u.test(ch) && [...x.text].length > 2);
-    }).map(id => ({ src: q, gid: id }));
+    // (a sign that is written before its letter stands before it here too)
+    const { byCp } = placesIn(q); const set = asSet([...x.text].map(ch => ch.codePointAt(0)), cp => byCp.has(cp));
+    const parts = set.filter(cp => !(s && cp === s.virama) && !(/\p{Mn}/u.test(String.fromCodePoint(cp)) && [...x.text].length > 2)).map(cp => ({ src: q, gid: byCp.get(cp) }));
     if ([...x.text].map(ch => SCRIPT_BY_ID[scriptOf(ch.codePointAt(0))]?.dir).find(Boolean) === 'rtl') parts.reverse();
     if (fromParts && parts.length) q = addParts(q, gid, parts.map(part => ({ ...part, src: q }))).project;
     if (!q.glyphs[gid].advance) q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: Math.round(q.upm * 0.6) } : g)) };
@@ -233,19 +237,27 @@ export const ruleFor = (p, text) => {
   return one(text) || nuktaSpellings(p, text).map(one).find(Boolean) || null;
 };
 
+/** A ligature of joined letters (لمح, لا): the shaper has put their joining forms in by then, so its rules name those. gids: the one that stands alone. */
+const joinedAs = (p, text) => {
+  const cps = [...text].map(ch => ch.codePointAt(0)); const made = LAM_ALEF.test(text) ? makeLamAlef(makeJoiningForms(p, cps).project) : joinedLigature(p, text, { feature: 'rlig' }); const q = made.project; const { byName } = placesIn(q);
+  const letters = glyphsFor(q, text).map(i => q.glyphs[i].name).join(' ');
+  const alone = (q.rules || []).find(r => r.kind === 'sub' && byName.has(r.output) && r.input.map(n => n.replace(/\.(init|medi|fina)$/, '')).join(' ') === letters && !/\.(medi|fina)$/.test(r.input[0]) && !/\.(init|medi)$/.test(r.input[r.input.length - 1]));
+  const gid = alone ? byName.get(alone.output) : made.gids?.[0]; return { project: q, gids: gid === undefined ? [] : [gid] };
+};
 /**
  * Put many SVG drawings into a font at once, matched by file name. A missing character gets a
- * new glyph; a sequence gets a ligature glyph and its rule.
+ * new glyph; a sequence gets a ligature glyph and its rule (of joined letters: on their joining forms, unless `joins` is false).
  * @param {{ name: string, text: string }[]} files
- * @returns {{ project, done: number, skipped: string[], added: number, backgrounds: number }} backgrounds: drawings whose light sheet behind was left out
+ * @returns {{ project, done: number, skipped: string[], lines: string[], added: number, backgrounds: number }} skipped: files with no filled shape;
+ *   lines: files whose strokes were left out beside their shapes; backgrounds: drawings whose light sheet behind was left out
  */
-export const importSvgSet = (p, files) => {
-  let q = p; let done = 0; let added = 0; let backgrounds = 0; const skipped = [];
+export const importSvgSet = (p, files, { joins = true } = {}) => {
+  let q = p; let done = 0; let added = 0; let backgrounds = 0; const skipped = []; const lines = [];
   files.forEach(({ name, text }) => {
     let what = parseSvgName(name);
     if (what.named && !q.glyphs.some(g => !g.removed && g.unicodes.includes(what.cp))) what = { name: what.named }; // star.svg among icons is an icon
-    let contours; let viewBox; let background;
-    try { ({ contours, viewBox, background } = svgToContours(text)); } catch { skipped.push(name); return; }
+    let contours; let viewBox; let background; let strokes;
+    try { ({ contours, viewBox, background, strokes } = svgToContours(text)); } catch { skipped.push(name); return; }
     if (!contours.length) { skipped.push(name); return; }
     let gid;
     if (what.cp !== undefined) {
@@ -257,7 +269,7 @@ export const importSvgSet = (p, files) => {
       else {
         // characters the font lacks are added first, then the ligature and its rule
         [...what.seq].forEach(ch => { const cp = ch.codePointAt(0); if (!q.glyphs.some(g => !g.removed && g.unicodes.includes(cp))) { q = addNamed(q, { unicodes: [cp] }).project; added++; } });
-        const made = makeLigatures(q, planLigatures(q, what.seq), { fromParts: false });
+        const made = joins && kindOf(what.seq).feature === 'rlig' ? joinedAs(q, what.seq) : makeLigatures(q, planLigatures(q, what.seq), { fromParts: false });
         q = made.project; gid = made.gids[0]; added += made.gids.length;
       }
     } else {
@@ -266,7 +278,7 @@ export const importSvgSet = (p, files) => {
     }
     if (gid === undefined || gid < 0) { skipped.push(name); return; }
     q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });
-    done++; if (background) backgrounds++;
+    done++; if (background) backgrounds++; if (strokes) lines.push(name);
   });
-  return { project: q, done, skipped, added, backgrounds };
+  return { project: q, done, skipped, lines, added, backgrounds };
 };

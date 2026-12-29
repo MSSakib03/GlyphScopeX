@@ -53,13 +53,13 @@ const plainMatch = (project, g, s) => {
   // (and a word that names characters the font does not have finds none: "acute" is not a, c, e, t and u)
   if (isNameQuery(s) && !isName(project, s)) { const found = byName(project, s); if (found.size || (s.length > 3 && namesAnything(s))) return found.has(g); } // (three letters are as likely letters: "the" is also a syllable of Cherokee)
   if ([...s].length > 1 && !/[*?]/.test(s) && !isName(project, s) && (/\p{M}/u.test(s) ? [...codesIn(project, s)].some(cp => g.unicodes.includes(cp)) : g.unicodes.some(cp => s.includes(String.fromCodePoint(cp))))) return true;
-  if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
+  if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
   return (isNameQuery(s) ? ownName(s.toLowerCase())(g.name) : g.name.toLowerCase()).includes(s.toLowerCase());
 };
 const wordMatch = (project, gid, w) => {
   const g = project.glyphs[gid];
   const meta = g.meta || {};
-  const [, k, said] = /^([^:]*):?(.*)$/s.exec(w.toLowerCase()); // a tag may have colons and, in quotes, spaces
+  const [, k = '', said = ''] = /^([^:]*):(.*)$/s.exec(w.toLowerCase()) || []; // (without the colon it is a word like any other: a glyph called "flag"); a tag may have colons and, in quotes, spaces
   const v = said.replace(/^"([^"]*)"?$/, '$1');
   if (k === 'is') {
     if (v === 'empty') return needsDrawing(g, project);
@@ -89,4 +89,18 @@ export const matches = (project, gid, q) => {
   if (special.every(x => x === null)) return plainMatch(project, g, s);
   return words.every((w, i) => (special[i] === null ? plainMatch(project, g, w) : special[i]));
 };
-
+/** The characters of a list that a search finds: by themselves, their code points and names. They have no glyph yet, so filter words (is:drawn) find none. */
+export const matchingChars = (cps, q, nameOf) => {
+  const s = (q || '').trim(); if (!s) return cps;
+  const p = { glyphs: cps.map(cp => ({ unicodes: [cp], name: nameOf(cp), meta: {} })) }; const words = s.match(/\S+/g).some(w => /^(is|has|tag|flag):|^(width|w)\s*[<>=]/i.test(w));
+  return words ? [] : cps.filter((_, i) => plainMatch(p, p.glyphs[i], s));
+};
+/** Whether a glyph is asked for: a word such as "extremes" means a command, not its letters. One character, a code point, text beyond Latin letters, or a name that holds the word. */
+const glyphWanted = (g, s) => [...s].length === 1 || /^u\+/i.test(s) || /[^\u0020-\u024F\s]/.test(s) || g.name.toLowerCase().includes(s.toLowerCase());
+/** The glyphs the box of commands lists for a text (/name: only by their names), at most so many: those called just that first, then as the lists put them (searchRank), else in the order of the font. */
+export const glyphsFor = (project, q, most = 30) => {
+  const typed = (q || '').trim(); const slashed = /^\/./.test(typed); const s = slashed ? typed.slice(1) : typed; if (!s) return [];
+  const found = []; project.glyphs.forEach((g, i) => { if (!g.removed && (slashed ? g.name.toLowerCase().includes(s.toLowerCase()) : glyphWanted(g, s) && matches(project, i, s))) found.push(i); });
+  const rank = new Map(found.map(i => [i, project.glyphs[i].name === s ? -1 : searchRank(project, i, s)]));
+  return found.sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most);
+};

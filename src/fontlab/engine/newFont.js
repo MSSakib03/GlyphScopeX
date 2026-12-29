@@ -5,7 +5,7 @@ import { headlineBand } from './headline';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
 import { openProject, uniName, resolveContours, inkBounds } from './project';
 import { transformContours } from './outline';
-import { setOS2, setHead, setPost, setNames, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
+import { editedWidth, setOS2, setHead, setPost, setNames, setVerticalMetrics, setGlyphProps, renameFamily } from './edits';
 import { dottedCircle, notdefBox } from './shapes';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { FS } from './tables/os2';
@@ -113,7 +113,7 @@ export const makeMonospaced = (p, width) => {
     if (g.removed || !g.unicodes.length || isFormat(g.unicodes[0]) || /\p{Mn}/u.test(String.fromCodePoint(g.unicodes[0]))) return g;
     const b = inkBounds(p, i);
     const dx = b && !g.components?.length ? Math.round((width - b.xMax - b.xMin) / 2) : 0;
-    return { ...g, advance: width, contours: dx ? transformContours(g.contours, [1, 0, 0, 1, dx, 0]) : g.contours, edited: true };
+    return { ...g, advance: width, contours: dx ? transformContours(g.contours, [1, 0, 0, 1, dx, 0]) : g.contours, edited: editedWidth(g) };
   });
   const panose = [...(p.os2.panose || new Array(10).fill(0))]; if (!panose[0]) panose[0] = 2;
   if (panose[0] === 2) panose[3] = 9;
@@ -151,9 +151,6 @@ export const metricsOf = (src) => {
     winAscent: r(src.os2.usWinAscent) || r(typo.a), winDescent: r(src.os2.usWinDescent) || -r(typo.d),
   };
 };
-
-/** The characters a font has (without controls and the spaces every new font gets anyway). */
-export const charactersOf = (src) => [...new Set(src.glyphs.flatMap(g => g.unicodes))].filter(cp => cp >= 0x20 && !(cp >= 0x7F && cp < 0xA0)).sort((a, b) => a - b);
 
 /**
  * Copy another font's drawings and widths into a new font, character by character

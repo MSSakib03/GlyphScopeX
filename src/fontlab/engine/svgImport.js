@@ -3,18 +3,22 @@
 // Works without a DOM, so it runs in tests too.
 
 import { multiply, applyPoint } from './outline';
+import { paintedOutline } from './painted';
 
 // --- a small XML reader: elements with attributes and children -----------------------------
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
+/** A value as it is meant: programs write a line break within path data as "&#xA;". */
+const plainText = (s) => (!s.includes('&') ? s : s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi, (all, hex, dec, name) => { if (name) return NAMED[name.toLowerCase()]; const cp = hex ? parseInt(hex, 16) : Number(dec); return cp <= 0x10FFFF ? String.fromCodePoint(cp) : all; }));
 const parseAttrs = (s) => {
   const out = {};
-  s.replace(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (_, k, __, a, b) => { out[k] = a ?? b; return ''; });
+  s.replace(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (_, k, __, a, b) => { out[k] = plainText(a ?? b); return ''; });
   return out;
 };
 export const parseXml = (text) => {
   const root = { name: '#root', attrs: {}, children: [] };
   const stack = [root];
   const clean = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-  const re = /<\/?([\w:-]+)([^>]*?)(\/?)>/g;
+  const re = /<\/?([\w:-]+)((?:[^<>"']|"[^"<]*"|'[^'<]*')*?)(\/?)>/g; // (a value may hold a ">")
   let m;
   while ((m = re.exec(clean))) {
     const [tag, name, rest, selfClose] = m;
@@ -106,7 +110,9 @@ export const pathToContours = (d) => {
   // a path is drawn up to its first fault: a command without all its numbers, or one that is no command
   const whole = (C) => { for (let k = 0; k < NEEDS[C]; k++) if (i + k >= tokens.length || !Number.isFinite(Number(tokens[i + k]))) return false; return !!NEEDS[C]; };
   const has = () => i < tokens.length && !/^[a-z]$/i.test(tokens[i]);
-  const start = (nx, ny) => { if (cur && cur.length) contours.push(cur); cur = [{ x: nx, y: ny, on: true }]; sx = nx; sy = ny; };
+  // (a shape that comes back to where it began has that point once, with Z or without)
+  const end = () => { if (cur?.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; };
+  const start = (nx, ny) => { end(); cur = [{ x: nx, y: ny, on: true }]; sx = nx; sy = ny; };
   const line = (nx, ny) => { if (!cur) start(x, y); cur.push({ x: nx, y: ny, on: true }); };
   const cubic = (a, b, c, e, f, g) => { if (!cur) start(x, y); cur.push({ x: a, y: b, on: false, cubic: true }, { x: c, y: e, on: false, cubic: true }, { x: f, y: g, on: true }); };
   path: while (i < tokens.length) {
@@ -114,7 +120,7 @@ export const pathToContours = (d) => {
     if (!cmd) break;
     const rel = cmd === cmd.toLowerCase();
     const C = cmd.toUpperCase();
-    if (C === 'Z') { if (cur && cur.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; break; }
+    if (C === 'Z') { end(); x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; break; }
     do {
       if (!whole(C)) break path;
       if (C === 'M') { const nx = num() + (rel ? x : 0); const ny = num() + (rel ? y : 0); start(nx, ny); x = nx; y = ny; cmd = rel ? 'l' : 'L'; lastC = lastQ = null; break; }
@@ -140,7 +146,7 @@ export const pathToContours = (d) => {
       }
     } while (has());
   }
-  if (cur && cur.length) contours.push(cur);
+  end();
   return contours.filter(c => c.length >= 2);
 };
 
@@ -173,16 +179,17 @@ const readStyles = (text) => {
   return rules.sort((a, b) => a.weight - b.weight || a.order - b.order);
 };
 
-const COLOURS = { white: 1, snow: 0.99, ivory: 0.99, whitesmoke: 0.96, black: 0, currentcolor: 0, gray: 0.5, grey: 0.5, silver: 0.75, lightgray: 0.83, lightgrey: 0.83, red: 0.3, blue: 0.11, green: 0.29, yellow: 0.89, navy: 0.06, orange: 0.67 };
-/** How light a fill is (0 black to 1 white) and how much it covers; something in between for a gradient or a name not known here. */
+const COLOURS = { snow: 0.99, ivory: 0.99, whitesmoke: 0.96, gray: 0.5, grey: 0.5, silver: 0.75, lightgray: 0.83, lightgrey: 0.83, red: 0.3, blue: 0.11, green: 0.29, yellow: 0.89, navy: 0.06, orange: 0.67 };
+/** How light a fill is (0 black to 1 white), how much it covers, and what colour it is (painted.js); something in between for a gradient or a name not known here. */
 const shadeOf = (fill, opacity) => {
   const s = String(fill).trim().toLowerCase(); const part = (v) => (/%$/.test(v) ? parseFloat(v) / 100 : parseFloat(v)); let rgb = null; let alpha = opacity === undefined ? 1 : part(String(opacity)); if (!Number.isFinite(alpha)) alpha = 1;
   const hex = /^#([0-9a-f]{3,8})$/.exec(s)?.[1];
   if (hex) { const h = hex.length < 6 ? [...hex].map(c => c + c).join('') : hex; rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); if (h.length === 8) alpha *= parseInt(h.slice(6, 8), 16) / 255; }
   const fn = /^(rgb|hsl)a?\(([^)]*)\)$/.exec(s);
-  if (fn) { const v = fn[2].split(/[\s,/]+/).filter(Boolean); if (v[3] !== undefined) alpha *= part(v[3]); if (fn[1] === 'rgb') rgb = v.slice(0, 3).map(x => (/%$/.test(x) ? parseFloat(x) / 100 : parseFloat(x) / 255)); else return { light: parseFloat(v[2]) / 100, alpha }; }
-  if (s === 'transparent') return { light: 1, alpha: 0 };
-  return { light: rgb ? 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] : COLOURS[s] ?? 0.5, alpha };
+  if (fn) { const v = fn[2].split(/[\s,/]+/).filter(Boolean); if (v[3] !== undefined) alpha *= part(v[3]); if (fn[1] === 'rgb') rgb = v.slice(0, 3).map(x => (/%$/.test(x) ? parseFloat(x) / 100 : parseFloat(x) / 255)); else return { light: parseFloat(v[2]) / 100, alpha, colour: s }; }
+  if (s === 'transparent') return { light: 1, alpha: 0, colour: s };
+  if (s === 'white') rgb = [1, 1, 1]; if (s === 'black' || s === 'currentcolor') rgb = [0, 0, 0];
+  return { light: rgb ? 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] : COLOURS[s] ?? 0.5, alpha, colour: rgb?.every(Number.isFinite) ? rgb : s };
 };
 
 /** Whether all points of a contour lie on one line: it has no inside, so it draws nothing. */
@@ -193,7 +200,7 @@ export const isFlat = (c) => {
 };
 
 /**
- * Every filled shape of an SVG document, in SVG user units (y down), with transforms applied.
+ * What an SVG document paints, as outlines in SVG user units (y down), with transforms applied (painted.js: shapes of one colour are one).
  * @returns {{ contours, viewBox: {x,y,w,h}|null, strokes: number, background: boolean }}  strokes: shapes left out because only their line is drawn, or they are nothing but a line; background: a lighter ground behind the drawing was left out
  */
 export const svgToContours = (text) => {
@@ -235,22 +242,23 @@ export const svgToContours = (text) => {
     else if (el.name === 'circle') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.r, span), len(a.r, span))];
     else if (el.name === 'ellipse') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.rx, across), len(a.ry, down))];
     else if (el.name === 'polygon' || el.name === 'polyline') { const v = nums(a.points || ''); const c = []; for (let k = 0; k + 1 < v.length; k += 2) c.push({ x: v[k], y: v[k + 1], on: true }); cs = [c]; }
+    else if (el.name === 'line' && now.stroke !== 'none') cs = [[{ x: len(a.x1, across), y: len(a.y1, down), on: true }, { x: len(a.x2, across), y: len(a.y2, down), on: true }]]; // (nothing but a line: it is counted)
     cs = cs.filter(c => c && c.length >= 2);
     if (cs.length && (now.visibility === 'hidden' || now.visibility === 'collapse')) cs = [];
-    const { light, alpha } = shadeOf(now.fill, now['fill-opacity']);
+    const { light, alpha, colour } = shadeOf(now.fill, now['fill-opacity']);
     if (cs.length && (now.fill === 'none' || !alpha)) { if (now.stroke !== 'none') strokes++; cs = []; }
     const inside = cs.filter(c => !isFlat(c)); if (cs.length && !inside.length) strokes++;
     const placed = inside.map(c => c.map(p => { const [x, y] = applyPoint(mm, p.x, p.y); return { ...p, x, y }; })).filter(c => c.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
-    if (placed.length) out.push({ contours: placed, light });
+    if (placed.length) out.push({ contours: placed, light, colour, even: /^evenodd$/i.test(now['fill-rule'] || '') });
     el.children.forEach(ch => walk(ch, mm, now, depth));
   };
-  walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible', 'fill-opacity': undefined });
-  // a sheet of paper behind the drawing is no ink: a plain rectangle, drawn first, as large as the picture and lighter than all on it
+  walk(svg, [1, 0, 0, 1, 0, 0], { fill: 'black', stroke: 'none', visibility: 'visible', 'fill-opacity': undefined, 'fill-rule': undefined });
+  // a sheet of paper behind the drawing is no ink: a plain rectangle, drawn first, as large as the picture, nothing on it lighter and something darker
   const first = out[0]; let background = false;
-  if (out.length > 1 && viewBox && first.contours.length === 1 && first.contours[0].every(p => p.on) && out.slice(1).every(s => s.light < first.light)) {
+  if (out.length > 1 && viewBox && first.contours.length === 1 && first.contours[0].every(p => p.on) && out.slice(1).every(s => s.light <= first.light) && out.some(s => s.light < first.light)) {
     const c = first.contours[0]; const xs = c.map(p => p.x); const ys = c.map(p => p.y); const near = Math.max(viewBox.w, viewBox.h) * 0.01;
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     background = c.every(p => (p.x === x0 || p.x === x1) && (p.y === y0 || p.y === y1)) && x0 <= viewBox.x + near && y0 <= viewBox.y + near && x1 >= viewBox.x + viewBox.w - near && y1 >= viewBox.y + viewBox.h - near;
   }
-  return { contours: out.slice(background ? 1 : 0).flatMap(s => s.contours), viewBox, strokes, background };
+  return { contours: paintedOutline(out.slice(background ? 1 : 0), { paper: background ? first.colour : null }), viewBox, strokes, background };
 };

@@ -13,6 +13,7 @@ import { addGlyph } from './edits';
 import { Reader, Writer } from './binary';
 import { exactBounds, reverseContour } from './outline';
 import { resolveContours } from './project';
+import { inkChanged } from './layerOps';
 import { gradientColr } from './colorGradients';
 import { shapeKey } from './variants';
 import { mastersOf, masterDrawnOut, sameShape, setMasterGlyph } from './masters';
@@ -261,7 +262,7 @@ export const followColours = (prev, next) => {
   const changed = (i, depth = 0) => {
     if (moved.has(i)) return moved.get(i);
     const a = prev.glyphs[i]; const b = next.glyphs[i];
-    const yes = !!a && !!b && (a.contours !== b.contours || a.components !== b.components || a.advance !== b.advance || a.meta?.masters !== b.meta?.masters || (depth < 8 && !!b.components?.some(c => changed(c.glyph, depth + 1))));
+    const yes = !!a && !!b && (inkChanged(a, b) || a.components !== b.components || a.advance !== b.advance || a.meta?.masters !== b.meta?.masters || (depth < 8 && !!b.components?.some(c => changed(c.glyph, depth + 1))));
     moved.set(i, yes); return yes;
   };
   let q = next; const ids = new Map(); let known = 0; const idOf = (name) => { for (; known < q.glyphs.length; known++) ids.set(q.glyphs[known].name, known); return ids.get(name); };

@@ -72,6 +72,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
         // a blank box means the value it shows in grey
         : { top: custom.top === '' ? extent.top : Number(custom.top), bottom: custom.bottom === '' ? extent.bottom : Number(custom.bottom), lineGap: Number(custom.lineGap) || 0, upm };
       if (spacing && (!Number.isFinite(spacing.top) || !Number.isFinite(spacing.bottom) || spacing.top <= spacing.bottom)) throw new Error('Line spacing needs a top above the bottom.');
+      if (detailsOn && version !== '' && !(Number(version) >= 0 && Number(version) < 32768)) throw new Error('The version must be a number from 0 up to 32767.'); // (what the file can hold)
       const newFamily = familyOn ? family.trim() || firstFamily : '';
       const ops = {
         fixProblems: fix, spacing, family: newFamily,

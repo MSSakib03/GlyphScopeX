@@ -9,7 +9,7 @@ const side = () => (typeof document === 'undefined' ? null : document.querySelec
 const SideDock = ({ children }) => {
   const [box, setBox] = useState(null);
   useLayoutEffect(() => {
-    const el = side(); if (!el) return undefined; const read = () => { const r = el.getBoundingClientRect(); setBox(o => (o && o.left === r.left && o.top === r.top && o.width === r.width && o.height === r.height ? o : { left: r.left, top: r.top, width: r.width, height: r.height })); };
+    const el = side(); if (!el) return undefined; const read = () => { if (!el.isConnected) { setBox(null); return; } /* (the panel was closed under it) */ const r = el.getBoundingClientRect(); setBox(o => (o && o.left === r.left && o.top === r.top && o.width === r.width && o.height === r.height ? o : { left: r.left, top: r.top, width: r.width, height: r.height })); };
     read(); if (typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(read); ro.observe(el); window.addEventListener('resize', read); return () => { ro.disconnect(); window.removeEventListener('resize', read); };
   }, []);
   if (!box) return children(false);

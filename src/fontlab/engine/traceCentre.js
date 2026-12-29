@@ -99,7 +99,7 @@ const hyp = (ax, ay, bx, by) => Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (a
 
 /**
  * The thinned line as a net: ends, meeting places and the branches between them.
- * @returns {{ nodes: { x, y, d, twigs: number[] }[], twigs: { a: number, b: number, x: Float32Array, y: Float32Array, len: number, dead?: boolean }[], W: number }}
+ * @returns {{ nodes: { x, y, d, twigs: number[], lone?: boolean }[], twigs: { a: number, b: number, x: Float32Array, y: Float32Array, len: number, dead?: boolean }[], W: number }}
  *   node: a place (pixel middles), `d` its distance from the paper (half the stroke's width
  *   there), and the branches that leave it. Branch: from node a to node b (−1 at both for a ring
  *   that meets nothing), its pixels in order, and its length.
@@ -173,6 +173,8 @@ const netOf = (line, dist, w, h) => {
     }
     finish(-1, -1, chain);
   });
+  // a round dot is thinned to one pixel: a place no branch leaves
+  nodes.forEach((node) => { if (!node.twigs.length) node.lone = true; });
   return { nodes, twigs };
 };
 
@@ -234,7 +236,8 @@ const crossing = (net, t) => {
 /**
  * Twigs cut off and meeting places tidied: a branch that ends in the open and is no longer than
  * the stroke is wide where it leaves (`spur` times half the width, plus two pixels) is a bump of
- * the ink's edge, not a stroke; two meeting places closer than the stroke is wide, or the two
+ * the ink's edge, not a stroke (unless the ink is thicker at its end than where it leaves: a ball, as
+ * ম and হ have); two meeting places closer than the stroke is wide, or the two
  * ends of a slanting crossing, are one place.
  */
 const tidyNet = (net, spur) => {
@@ -243,7 +246,7 @@ const tidyNet = (net, spur) => {
     let changed = false;
     nodes.forEach((node, n) => {
       const ends = endsAt(net, n); if (ends.length < 3) return;
-      const short = ends.filter(({ id, side }) => { const t = twigs[id]; const end = nodeOf(t, side === 'a' ? 'b' : 'a'); return end !== n && endsAt(net, end).length === 1 && t.len <= spur * node.d + 2; });
+      const short = ends.filter(({ id, side }) => { const t = twigs[id]; const end = nodeOf(t, side === 'a' ? 'b' : 'a'); return end !== n && endsAt(net, end).length === 1 && t.len <= spur * node.d + 2 && nodes[end].d <= node.d; });
       if (!short.length) return;
       // a blot whose every branch is a twig keeps its longest
       const cut = short.length === ends.length ? short.sort((p, q) => twigs[p.id].len - twigs[q.id].len).slice(0, -1) : short;
@@ -313,7 +316,7 @@ const thinOut = (x, y, wd, tol, closed) => {
  *   calm: how much the line is steadied, in stroke widths (default 0.35; 0: the pixels as they are);
  *   detail: how near the kept points stay to the line, in pixels (default 0.5 to 1.5 with the pen; less = more points);
  *   minLength: strokes shorter than this many pixels that touch no other are left out (default 0: dots are kept)
- * @returns {{ pts: { x: number, y: number, w: number }[], closed: boolean }[]}  from left to right by where they begin; an open stroke runs from its top, or from its left when it lies flat
+ * @returns {{ pts: { x: number, y: number, w: number }[], closed: boolean }[]}  from left to right by where they begin; an open stroke runs from its top, or from its left when it lies flat; a round dot is one point
  */
 export const traceCentre = (mask, w, h, { place = null, spur = 1.25, straight = 40, calm = 0.35, detail = 0, minLength = 0 } = {}) => {
   let any = false; for (let i = 0; i < mask.length && !any; i++) any = !!mask[i];
@@ -355,6 +358,7 @@ export const traceCentre = (mask, w, h, { place = null, spur = 1.25, straight = 
     if (!mate.get(`${id}a`)) strokes.push(chainFrom(id, 'a')); else if (!mate.get(`${id}b`)) strokes.push(chainFrom(id, 'b'));
   });
   twigs.forEach((t, id) => { if (!t.dead && !done.has(id)) strokes.push(chainFrom(id, 'a')); }); // rings through meeting places
+  nodes.forEach((node) => { if (node.lone) strokes.push({ parts: [], closed: false, dot: node }); });
   /**
    * The stroke's width at a place of its line. A pixel in the very middle of a stroke W wide is
    * W/2 + 1/2 from the nearest paper pixel; one beside the middle is nearer by as much as it is
@@ -369,9 +373,9 @@ export const traceCentre = (mask, w, h, { place = null, spur = 1.25, straight = 
     return Math.max(1, 2 * d - 1 + Math.max(0, Math.min(step, step - (d - m))));
   };
   const out = [];
-  strokes.forEach(({ parts, closed }) => {
+  strokes.forEach(({ parts, closed, dot }) => {
     const xs = []; const ys = []; const ws = []; const blots = []; // blots: [index, node] where the stroke passes or ends at a meeting place
-    const push = (x, y, wd) => { xs.push(x); ys.push(y); ws.push(wd); };
+    const push = (x, y, wd) => { xs.push(x); ys.push(y); ws.push(wd); }; if (dot) push(dot.x, dot.y, wAt(dot.x, dot.y));
     parts.forEach(({ id, enter }, k) => {
       const t = twigs[id]; const n = t.x.length; const from = enter === 'a' ? t.a : t.b; const to = enter === 'a' ? t.b : t.a;
       // the place a stroke begins and ends at is part of it; where other strokes meet it there, its width is not its own
@@ -404,7 +408,7 @@ export const traceCentre = (mask, w, h, { place = null, spur = 1.25, straight = 
     });
     for (let i = 0; i < n; i++) if (!ws[i]) ws[i] = wAt(xs[i], ys[i]);
     let length = 0; for (let i = 1; i < n; i++) length += hyp(xs[i], ys[i], xs[i - 1], ys[i - 1]);
-    if (parts.length === 1 && !blots.length && length < minLength) return;
+    if (parts.length <= 1 && !blots.length && length < minLength) return;
     const mid = [...ws].sort((p, q) => p - q)[n >> 1];
     const m = calm > 0 ? Math.max(1, Math.round(mid * calm)) : 0;
     const X = calmLine(Float64Array.from(xs), m, closed); const Y = calmLine(Float64Array.from(ys), m, closed); const Wd = calmLine(Float64Array.from(ws), Math.max(m, 2), closed);

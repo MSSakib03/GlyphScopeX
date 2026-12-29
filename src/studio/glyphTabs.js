@@ -25,7 +25,7 @@ const toDraw = (t, stock) => (t.lent || (stock !== null && t.text === stock) ? {
  */
 export const openIn = (ui, gid, { fresh = false, stay = false, id, now = Date.now(), stock = null, most = MOST, fixed = 2 } = {}) => {
   const tabs = ui.tabs; const front = tabs.find(t => t.id === ui.active);
-  const has = tabs.find(t => isGlyphTab(t) && t.gid === gid);
+  const has = isGlyphTab(front) && front.gid === gid ? front : tabs.find(t => isGlyphTab(t) && t.gid === gid); // (going along the line of a tab can bring a letter into it that another tab has as well)
   if (has) {
     // (opened once more while it is in front: fitted anew)
     const again = has.id === ui.active && !stay ? { activeIdx: undefined, view: null, fitAt: now } : {};
@@ -94,7 +94,7 @@ const round = (v) => Math.round(v * 1000) / 1000;
  * @param glyphs  the project's glyphs
  */
 export const packTabs = (ui, glyphs) => ({
-  active: ui.active, current: ui.current ?? null, tool: ui.tool,
+  active: ui.active, current: ui.current ?? null, tool: ui.tool, ...(ui.lastDraw && { lastDraw: ui.lastDraw }), // (left on a page of another area: the tab Draw comes back to)
   tabs: ui.tabs.map((t) => {
     const out = {}; KEPT.forEach((k) => { if (t[k] !== undefined) out[k] = t[k]; });
     if (isGlyphTab(t) && glyphs[t.gid]) out.name = glyphs[t.gid].name;
@@ -112,6 +112,10 @@ export const packTabs = (ui, glyphs) => ({
 export const restoreTabs = (kept, { glyphs, fixed = [], pages = [], tools = [] }) => {
   if (!kept || typeof kept !== 'object' || !Array.isArray(kept.tabs)) return null;
   const live = (gid) => Number.isInteger(gid) && !!glyphs[gid] && !glyphs[gid].removed;
+  // the same letter: by its place in the font, or where a glyph of that name is now
+  const letterOf = (t) => (live(t.gid) && (!t.name || glyphs[t.gid].name === t.name) ? t.gid : glyphs.findIndex(g => g && !g.removed && g.name === t.name && !!t.name));
+  // (two tabs can have come to the same letter: the one in front stays)
+  const ahead = kept.tabs.find(t => t?.id === kept.active && t.type === 'text' && t.glyphWindow && typeof t.text === 'string'); const inFront = ahead ? letterOf(ahead) : -1;
   const seen = new Set(fixed.map(f => f.id)); const seenGlyph = new Set(); const rest = [];
   kept.tabs.forEach((t) => {
     if (!t || typeof t !== 'object' || typeof t.id !== 'string' || seen.has(t.id)) return;
@@ -120,9 +124,8 @@ export const restoreTabs = (kept, { glyphs, fixed = [], pages = [], tools = [] }
       const tab = {}; KEPT.forEach((k) => { if (t[k] !== undefined) tab[k] = t[k]; });
       if (!['draw', 'space', 'kern'].includes(tab.mode)) tab.mode = 'draw';
       if (t.glyphWindow) {
-        // the same letter: by its place in the font, or where a glyph of that name is now
-        const gid = live(t.gid) && (!t.name || glyphs[t.gid].name === t.name) ? t.gid : glyphs.findIndex(g => g && !g.removed && g.name === t.name && !!t.name);
-        if (!live(gid) || seenGlyph.has(gid)) return;
+        const gid = letterOf(t);
+        if (!live(gid) || seenGlyph.has(gid) || (gid === inFront && t.id !== kept.active)) return;
         tab.gid = gid; tab.pinned = !!t.pinned; seenGlyph.add(gid);
       } else { delete tab.gid; delete tab.pinned; }
       if (t.view && [t.view.s, t.view.ox, t.view.oy].every(Number.isFinite) && t.view.s > 0) tab.view = { s: t.view.s, ox: t.view.ox, oy: t.view.oy };
@@ -136,7 +139,7 @@ export const restoreTabs = (kept, { glyphs, fixed = [], pages = [], tools = [] }
   const active = tabs.some(t => t.id === kept.active) ? kept.active : (fixed[fixed.length - 1] || tabs[0])?.id;
   const front = tabs.find(t => t.id === active);
   const current = isGlyphTab(front) ? front.gid : live(kept.current) ? kept.current : null;
-  return { tabs, active, current, ...(tools.includes(kept.tool) ? { tool: kept.tool } : {}) };
+  return { tabs, active, current, ...(tabs.some(t => t.id === kept.lastDraw) ? { lastDraw: kept.lastDraw } : {}), ...(tools.includes(kept.tool) ? { tool: kept.tool } : {}) };
 };
 
 /** The name the tabs of every project are kept under on this device, and the list with one project's tabs put in (the `most` used last stay). */

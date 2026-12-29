@@ -23,11 +23,14 @@ import { asLines, exactBounds } from './outline';
 import { resolveContours } from './project';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { shownBesides, shownProject } from './nastaliq';
+import { kernAsGposFile } from './layoutMerge';
 
 const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
 
 // --- 1. words as HarfBuzz sets them ---------------------------------------------------------------------
 
+const kerned = new WeakMap(); // a font file → the same with the pairs of an old 'kern' table where HarfBuzz reads them here, as utils/hb.js gives it
+const kernedFile = (buffer) => { if (!kerned.has(buffer)) { let to = buffer; try { to = kernAsGposFile(buffer); } catch { /* a table that can't be read: as it is */ } kerned.set(buffer, to); } return kerned.get(buffer); };
 /**
  * Shape words with the compiled font.
  * @param {object} hb  the harfbuzzjs API (utils/hb.js `getHarfBuzz`)
@@ -36,7 +39,7 @@ const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
  * @returns {{ text: string, advance: number, glyphs: { gid: number, x: number, y: number, cluster: number }[] }[]}  places in font units, y up
  */
 export const shapeWords = (hb, buffer, words) => {
-  const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+  const font = new hb.Font(new hb.Face(new hb.Blob(kernedFile(buffer))));
   return words.map((text) => {
     const buf = new hb.Buffer(); buf.addText(text); buf.guessSegmentProperties(); hb.shape(font, buf);
     const infos = buf.getGlyphInfos(); const pos = buf.getGlyphPositions(); let x = 0; let y = 0;
@@ -51,9 +54,9 @@ export const shapeWords = (hb, buffer, words) => {
 /** Contours as the finder tests them: every stretch as four numbers, and the box round them. Null without ink. */
 export const shapeFrom = (contours) => {
   const cs = (contours || []).filter(c => c.length > 1); const b = cs.length ? exactBounds(cs) : null; if (!b) return null;
-  const loops = cs.map(c => asLines(c)); const n = loops.reduce((s, l) => s + l.length, 0); const seg = new Float64Array(n * 4); let k = 0;
-  loops.forEach((l) => { for (let i = 0; i < l.length; i++) { const a = l[i]; const z = l[(i + 1) % l.length]; seg[k * 4] = a.x; seg[k * 4 + 1] = a.y; seg[k * 4 + 2] = z.x; seg[k * 4 + 3] = z.y; k++; } });
-  return { seg, n, box: [b.xMin, b.yMin, b.xMax, b.yMax] };
+  const loops = cs.map(c => asLines(c)); const n = loops.reduce((s, l) => s + l.length, 0); const seg = new Float64Array(n * 4); const starts = []; let k = 0;
+  loops.forEach((l) => { starts.push(k); for (let i = 0; i < l.length; i++) { const a = l[i]; const z = l[(i + 1) % l.length]; seg[k * 4] = a.x; seg[k * 4 + 1] = a.y; seg[k * 4 + 2] = z.x; seg[k * 4 + 3] = z.y; k++; } });
+  return { seg, n, starts /* the first stretch of each contour */, box: [b.xMin, b.yMin, b.xMax, b.yMax] };
 };
 /** How often a shape winds round a place (0: the place is not in its ink). */
 export const windsAt = (shape, x, y) => windsRound(shape, x, y);
@@ -118,8 +121,9 @@ export const shapesMeet = (A, B, dx, dy, gap = 0) => {
     }
   }
   // no stretch crosses another: one may still lie wholly inside the other (a dot in a bowl is no collision: only ink in ink is)
-  if (B.n && windsRound(A, B.seg[0] + dx, B.seg[1] + dy)) return { distance: 0, x: B.seg[0] + dx, y: B.seg[1] + dy };
-  if (A.n && windsRound(B, A.seg[0] - dx, A.seg[1] - dy)) return { distance: 0, x: A.seg[0], y: A.seg[1] };
+  // (each contour of it by itself: of two dots one can lie inside)
+  for (const k of B.starts) { const x = B.seg[k * 4] + dx; const y = B.seg[k * 4 + 1] + dy; if (windsRound(A, x, y)) return { distance: 0, x, y }; }
+  for (const k of A.starts) { const x = A.seg[k * 4]; const y = A.seg[k * 4 + 1]; if (windsRound(B, x - dx, y - dy)) return { distance: 0, x, y }; }
   const d = Math.sqrt(best);
   return d <= gap ? { distance: d, x: bx, y: by } : null;
 };

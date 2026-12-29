@@ -1,6 +1,7 @@
 // Searching the glyphs of a font by character, code point or name (the box above the glyph grid).
 
 import { codesOf, hasUnicode, toHex } from './utils';
+import { typedAs } from './codepoints';
 
 const PREFIX = /^(u\+|0x|\\u)/;
 
@@ -30,13 +31,15 @@ export const typedCodes = (text, inFont) => {
  * @param {string} input
  * @param {{ unicode: boolean, character: boolean, name: boolean }} by  what to search by
  * @param {boolean} [asText]  show the letters of a word even where names hold it
+ * @param {boolean} [symbol]  the font has only a symbol map (Wingdings, old Bijoy fonts): A finds its U+F041
  * @returns {{ glyphs: object[], named: boolean }} `named`: names were found for a word whose letters could be meant as well
  */
-export const searchGlyphs = (glyphs, input, by, asText = false) => {
+export const searchGlyphs = (glyphs, input, by, asText = false, symbol = false) => {
   const term = input.trim();
   if (!term) return { glyphs, named: false };
   const found = (list, named = false) => ({ glyphs: list, named });
   const lower = term.toLowerCase();
+  const charsOf = symbol ? (g) => [...new Set(codesOf(g).flatMap(c => [c, typedAs(c)]))] : codesOf;
   const codePoints = Array.from(term);
   const isSingleChar = codePoints.length === 1;
   const hexQuery = lower.replace(PREFIX, '');
@@ -60,9 +63,9 @@ export const searchGlyphs = (glyphs, input, by, asText = false) => {
   const looksLikeHex = isHexQuery && (PREFIX.test(lower) || /^[0-9]+$/.test(hexQuery) || hexQuery.length >= 4);
   // Pasted text: every character it contains ("Hello", "বাংলা")
   const byCharacters = () => {
-    const wanted = typedCodes(term, glyphs.flatMap(g => (hasUnicode(g) ? codesOf(g) : []))); const plain = term.normalize('NFD');
+    const wanted = typedCodes(term, glyphs.flatMap(g => (hasUnicode(g) ? charsOf(g) : []))); const plain = term.normalize('NFD');
     // …plus the ligatures / conjuncts / variants that the text can produce ("ক্ষমা" → ক্ষ)
-    return glyphs.filter(g => (hasUnicode(g) ? codesOf(g).some(c => wanted.has(c)) : !!g.seq && plain.includes(g.seq.normalize('NFD'))));
+    return glyphs.filter(g => (hasUnicode(g) ? charsOf(g).some(c => wanted.has(c)) : !!g.seq && plain.includes(g.seq.normalize('NFD'))));
   };
   const nameText = by.name && isNameText(term);
   if (asText && nameText && by.character) return found(byCharacters(), true);
@@ -74,7 +77,7 @@ export const searchGlyphs = (glyphs, input, by, asText = false) => {
   const list = glyphs.filter(g => {
     // Smart character: a single typed character matches that character exactly
     if (by.character && isSingleChar && hasUnicode(g)) {
-      if (codesOf(g).some(c => { const ch = String.fromCodePoint(c); return ch === term || ch.toLowerCase() === lower; })) return true;
+      if (charsOf(g).some(c => { const ch = String.fromCodePoint(c); return ch === term || ch.toLowerCase() === lower; })) return true;
     }
     if (by.character && g.seq && g.seq.normalize('NFD') === term.normalize('NFD')) return true;
     if (byName && (g.name?.toLowerCase().includes(lower) || g.unicodeName?.toLowerCase().includes(lower))) { named = true; return true; }

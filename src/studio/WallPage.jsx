@@ -9,15 +9,15 @@ import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fitLetters, nudgeLetters, resizeAll, sizeBeside, wallGroups, wallOf } from '../fontlab/engine/lineUp';
-import { sourceOf } from '../fontlab/engine/source';
-import { editMaster, typingIn } from './commands';
+import { placesResized } from '../fontlab/engine/masters';
+import { typingIn } from './commands';
+import { drawnInMasters } from './beneathDesigns';
 import { Card } from './pageBits';
 import { fieldCls } from './styles';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const chip = (on) => cn('shrink-0 h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
 const say = (x) => [x.offFoot && `foot ${Math.abs(x.offFoot)} ${x.offFoot > 0 ? 'above' : 'below'} the line`, x.offTop && `top ${Math.abs(x.offTop)} too ${x.offTop > 0 ? 'high' : 'low'}`].filter(Boolean).join(', ');
-const everywhere = (p, fn) => (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, fn).project, fn(p));
 
 let pen = null;
 /** The ink of a letter in a font of the device, in units of an em of 1000: { top, wide }. null when that font has it not at all. */
@@ -32,12 +32,12 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
   const ratio = useMemo(() => (between && now ? sizeBeside(project, wall.filter(x => x.group === now.id), ch => inkIn(other, ch)?.top) : null), [between, other, project, wall, now]);
   const press = (gid, add) => setPicked((s) => { const n = new Set(add ? s : []); if (s.has(gid) && (add || s.size === 1)) n.delete(gid); else n.add(gid); return n; });
   const names = top.length === 1 ? top[0].ch : plural(top.length, 'letter');
-  const move = (o, label) => { if (!top.length) return; const gids = top.map(x => x.gid); apply(p => everywhere(p, q => nudgeLetters(q, gids, o)), `${label} ${names}`, { merge: true }); };
-  const fit = (gids, label) => { let done = null; apply((p) => { done = fitLetters(p, gids); return (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, x => fitLetters(x, gids).project).project, done.project); }, label); setTimeout(() => { if (done) toast[done.changed.length ? 'success' : 'error'](`${plural(done.changed.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); }, 0); };
+  const move = (o, label) => { if (!top.length) return; const gids = top.map(x => x.gid); apply(p => drawnInMasters(p, (_, q) => nudgeLetters(q, gids, o)), `${label} ${names}`, { merge: true }); };
+  const fit = (gids, label) => { let done = null; apply(p => drawnInMasters(p, (seen, q) => { done = fitLetters(seen, gids, { into: q }); return done.project; }), label); /* (the main master comes last: what it says is told) */ setTimeout(() => { if (done) toast[done.changed.length ? 'success' : 'error'](`${plural(done.changed.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); }, 0); };
   const step = Math.max(1, Math.round(upm / 500));
   const acts = { ArrowUp: n => move({ up: step * n }, 'Raised'), ArrowDown: n => move({ up: -step * n }, 'Lowered'), '+': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '=': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '-': n => move({ size: 1 / (1 + 0.01 * n) }, 'Reduced') };
   const keys = useRef(null); useEffect(() => { keys.current = acts; });
-  useEffect(() => { const on = (e) => { if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return; const act = keys.current?.[e.key]; if (act && document.querySelector('[data-wall] [aria-pressed="true"]')) { e.preventDefault(); act(e.shiftKey && e.key.startsWith('Arrow') ? 5 : 1); } }; window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
+  useEffect(() => { const on = (e) => { if (typingIn(e) || e.target?.type === 'range' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return; const act = keys.current?.[e.key]; if (act && document.querySelector('[data-wall] [aria-pressed="true"]')) { e.preventDefault(); act(e.shiftKey && e.key.startsWith('Arrow') ? 5 : 1); } }; window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
   if (!now) return <Card title="Line up" text="Draw or trace a few letters first: they stand here in one row." />;
   const h = frame.top - frame.bottom; const px = 104; const k = px / h; const off = list.filter(x => x.off);
   const beside = between ? (now.kind === 'capital' ? 'H' : now.kind === 'small' ? 'n' : now.kind === 'figure' ? '0' : list[0]?.ch || 'n') : null; const guest = beside && inkIn(other, beside); const gw = guest ? (guest.wide * upm) / 1000 : 0;
@@ -69,7 +69,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
         <label className={cn('flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200', finger)}><input type="checkbox" checked={between} onChange={e => setBetween(e.target.checked)} className="rounded text-brand-600 accent-brand-600" /> Each between two letters of an ordinary font</label>
         {between && <input value={other} onChange={e => setOther(e.target.value)} aria-label="The ordinary font, by name" placeholder="Arial, Georgia, Nirmala UI…" spellCheck={false} className={cn(fieldCls, '!w-44 max-md:h-10 [@media(pointer:coarse)]:h-10')} />}
       </div>
-      {between && ratio && <p className="flex flex-wrap items-center gap-2 text-xs text-gray-800 dark:text-gray-100">{Math.abs(ratio - 1) < 0.03 ? `Your letters look as large as those of ${other}.` : <><span>Beside {other} your letters are {Math.round(Math.abs(1 - ratio) * 100)}% {ratio < 1 ? 'smaller' : 'larger'} at the same size of text.</span><Button size="sm" variant="outline" onClick={() => { const by = 1 / ratio; if (apply(p => everywhere(p, q => resizeAll(q, by)), `Every letter ${Math.round(Math.abs(by - 1) * 100)}% ${by > 1 ? 'larger' : 'smaller'}`) !== false) toast.success('Every letter, its width and the font’s heights changed together. Undo brings them back.', { id: 'wall' }); }} className={finger}>Make every letter {Math.round(Math.abs(1 / ratio - 1) * 100)}% {ratio < 1 ? 'larger' : 'smaller'}</Button></>}</p>}
+      {between && ratio && <p className="flex flex-wrap items-center gap-2 text-xs text-gray-800 dark:text-gray-100">{Math.abs(ratio - 1) < 0.03 ? `Your letters look as large as those of ${other}.` : <><span>Beside {other} your letters are {Math.round(Math.abs(1 - ratio) * 100)}% {ratio < 1 ? 'smaller' : 'larger'} at the same size of text.</span><Button size="sm" variant="outline" onClick={() => { const by = 1 / ratio; if (apply(p => placesResized(drawnInMasters(p, (_, q) => resizeAll(q, by)), by), `Every letter ${Math.round(Math.abs(by - 1) * 100)}% ${by > 1 ? 'larger' : 'smaller'}`) !== false) toast.success('Every letter, its width, the font’s heights, its kerning and the places of its marks changed together. Undo brings them back.', { id: 'wall' }); }} className={finger}>Make every letter {Math.round(Math.abs(1 / ratio - 1) * 100)}% {ratio < 1 ? 'larger' : 'smaller'}</Button></>}</p>}
     </Card>
   );
 };

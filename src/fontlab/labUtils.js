@@ -20,6 +20,9 @@ export const charOf = (g) => {
   return ch;
 };
 
+/** Some glyphs as text, the first `most` of them. A number the font has no glyph for (undone since the list was made) shows nothing. */
+export const lettersOf = (p, gids, most = 40) => gids.slice(0, most).map(i => (p.glyphs[i] ? charOf(p.glyphs[i]) : '')).filter(Boolean).join(' ') + (gids.length > most ? ' …' : '');
+
 /** SVG path data of a glyph (font units, y up), memoised per glyph object. */
 const pathCache = new WeakMap();
 export const glyphPath = (p, gid) => {
@@ -71,10 +74,10 @@ let faceCounter = 0;
 let compileMs = 0; // how long the last compile took: a big font waits longer, so drawing stays smooth
 /**
  * Compile the project in the background (after a short pause) and register it as a FontFace.
- * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null }}
+ * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null, of: object|null }}  of: the project the file was made from (a change of a moment ago is not in it yet)
  */
 export const useCompiledFont = (project, delay = 250) => {
-  const [state, setState] = useState({ family: null, buffer: null, error: null });
+  const [state, setState] = useState({ family: null, buffer: null, error: null, of: null });
   const faceRef = useRef(null); const before = useRef(null); // the font in use and the one before it, which text may still be drawn with
   useEffect(() => {
     if (!project) return undefined;
@@ -98,7 +101,7 @@ export const useCompiledFont = (project, delay = 250) => {
           document.fonts.add(face);
           before.current = faceRef.current;
           faceRef.current = face;
-          setState({ family, buffer, error: null });
+          setState({ family, buffer, error: null, of: project });
         });
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));
@@ -110,27 +113,14 @@ export const useCompiledFont = (project, delay = 250) => {
   return state;
 };
 
-/** A FontFace for fixed bytes (the original font). */
-export const useFontFace = (buffer) => {
-  const [family, setFamily] = useState(null);
-  useEffect(() => {
-    if (!buffer) { setFamily(null); return undefined; }
-    let face = null; let cancelled = false;
-    const name = `GSXLabOrig${++faceCounter}`;
-    try {
-      face = new FontFace(name, buffer.slice(0));
-      face.load().then(() => { if (!cancelled) { document.fonts.add(face); setFamily(name); } }).catch(() => {});
-    } catch { /* unreadable */ }
-    return () => { cancelled = true; if (face) document.fonts.delete(face); };
-  }, [buffer]);
-  return family;
-};
-
 export const fieldCls = 'w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20';
 export const labelCls = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
 export const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';
 export const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
 export const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';
+
+/** What the new glyph of a rule is called when no name is typed: a_b for several letters, a.smcp for another form of one. */
+export const ruleGlyphName = (names, feature, lang = '') => (names.length === 1 ? `${names[0]}.${feature}${feature === 'locl' ? lang : ''}` : names.join('_'));
 
 /** What a person typed → glyph names: glyph names split by spaces, or characters. */
 export const namesFrom = (project, text) => {

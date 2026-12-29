@@ -5,14 +5,14 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
-import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor, axisStep, axisValue, getVariedGlyph, readColorFont, splitHexAlpha } from '../utils/utils';
+import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, isDefaultCoords, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor, axisStep, axisValue, getVariedGlyph, readColorFont, splitHexAlpha } from '../utils/utils';
 import { breath } from '../fontlab/engine/pieces';
 import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
 import { isRtlParagraph } from '../utils/scriptRuns';
-import { ownSample, sampleTexts } from '../utils/specimen';
+import { fontSample, startWith } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -90,10 +90,11 @@ const ensureInstanceFace = (f, coords) => {
  * CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). Characters it
  * lacks show as boxes, as they do in the fonts drawn from outlines, not in a font of this computer.
  */
-const cssFontFor = (f, coords, fontSize, exact = false) => {
-  const instance = readyInstance(f, coords, exact);
+const cssFontFor = (f, chosen, fontSize, exact = false) => {
+  const instance = readyInstance(f, chosen, exact);
   if (instance) return `${fontSize}px "${instance.family}", "${NOTDEF_FAMILY}"`;
   const parts = [];
+  const coords = cssCoords(f.fontObj, chosen);
   if (coords && axisOf(f, 'wght') && coords.wght !== undefined) parts.push(Math.round(Math.max(1, Math.min(1000, coords.wght))));
   if (coords && axisOf(f, 'wdth') && coords.wdth !== undefined) {
     const nearest = STRETCH_KEYWORDS.reduce((best, k) => (Math.abs(k[0] - coords.wdth) < Math.abs(best[0] - coords.wdth) ? k : best));
@@ -208,8 +209,6 @@ const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
 // In a right-to-left line, start is the right edge
 const textAnchorFor = (align, rtl = false) => (align === 'center' ? 'middle' : (align === 'right') !== rtl ? 'end' : 'start');
 
-const fontSample = (f) => ownSample(f.fontObj, TESTER_DEFAULTS.text) || sampleTexts(f.fontObj)[0].text || TESTER_DEFAULTS.text;
-
 /**
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
@@ -218,14 +217,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const [allFormat, setAllFormat] = useState('png');
   const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
-  const [initial] = useState(() => {
-    const kept = savedState || loadTesterPrefs(); const usual = TESTER_DEFAULTS.text;
-    if (!mainFont) return kept;
-    if (kept.pangramKey === 'font') return { ...kept, text: fontSample(mainFont) };
-    // Nothing typed yet, and the font can't write the usual text: a sample of its own script
-    const own = kept.pangramKey === 'english' && kept.text === usual && ownSample(mainFont.fontObj, usual);
-    return own ? { ...kept, text: own, pangramKey: 'font' } : kept;
-  });
+  const [initial] = useState(() => startWith(savedState || loadTesterPrefs(), mainFont));
   const [text, setWholeText] = useState(initial.text);
   const [textCut, setTextCut] = useState(false); // the text just typed or pasted was longer than is kept
   const setText = (v) => { setTextCut(v.length > MAX_TEXT); setWholeText(v.slice(0, MAX_TEXT)); };
@@ -344,12 +336,17 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const resetSettings = () => {
     const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview };
     const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder };
-    const moved = onVariationChange ? fontList.filter(f => variations[f.id]) : [];
-    applySettings(TESTER_DEFAULTS, {
+    const moved = onVariationChange ? fontList.filter(f => !isDefaultCoords(f.fontObj, variations[f.id])) : [];
+    const fresh = startWith(TESTER_DEFAULTS, mainFont);
+    const freshFonts = {
       selected: new Set(fontList.map((_, i) => i)),
       styles: Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])),
       order: fontList.map((_, i) => i),
-    });
+    };
+    // Pressed twice: nothing is left to reset, and the Undo of the first press stays
+    const plain = (all, fonts) => JSON.stringify([Object.keys(before).map(k => all[k]), [...fonts.selected].sort(), fonts.styles, fonts.order]);
+    if (!moved.length && plain(before, beforeFonts) === plain(fresh, freshFonts)) return;
+    applySettings(fresh, freshFonts);
     moved.forEach(f => onVariationChange(f.id, getDefaultCoords(f.fontObj)));
     toast((t) => (
       <span className="flex items-center gap-3">
@@ -365,18 +362,16 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   // Adding or closing a font, or leaving the tester, starts a new tester: its Undo would do nothing, so take it away
   useEffect(() => () => toast.dismiss('tester-reset'), []);
 
+  const [refused, setRefused] = useState([]); // fonts the browser won't take
   // Register all fonts with the browser
   useEffect(() => {
     let cancelled = false;
     forgetClosedFonts(fontList.map(faceId));
     Promise.allSettled([...fontList.map(ensureFontFace), loadNotdefFace()]).then(results => {
       if (cancelled) return;
-      results.slice(0, fontList.length).forEach((r, i) => {
-        if (r.status === 'rejected') {
-          console.error(`Failed to load ${fontList[i].name}`, r.reason);
-          toast.error(`Type Tester could not load "${fontList[i].name}".`);
-        }
-      });
+      const failed = fontList.filter((_, i) => results[i].status === 'rejected');
+      failed.forEach((f) => console.warn(`The browser refuses ${f.name}`, results[fontList.indexOf(f)].reason));
+      setRefused(failed);
       setIsFontsReady(true);
     });
     return () => { cancelled = true; };
@@ -402,6 +397,8 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   // Colour fonts are drawn by the browser, which shows their colours
   const colorFonts = useMemo(() => new Set(fontList.filter(f => isColorFont(f.buffer)).map(f => f.id)), [fontList]);
   const drawnByBrowser = (f) => shaperFailed || colorFonts.has(f.id);
+  // A font the browser refuses is missed only where the browser draws: HarfBuzz reads more of the old ones
+  useEffect(() => { refused.filter(f => shaperFailed || colorFonts.has(f.id)).forEach(f => toast.error(`Type Tester could not load "${f.name}".`, { id: `tester-refused-${f.id}` })); }, [refused, shaperFailed, colorFonts]);
 
   // Static copies for instances the canvas can't show by itself (see ensureInstanceFace).
   // Only needed where the browser draws (no HarfBuzz, or a colour font): HarfBuzz draws every axis itself.
@@ -787,7 +784,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const fontForText = async (f, texts) => {
     try {
       const { subsetFont } = await import('../utils/hb');
-      return await subsetFont(f.buffer, { unicodes: new Set(texts.flatMap(t => Array.from(t, ch => ch.codePointAt(0)))) });
+      return await subsetFont(f.buffer, { unicodes: charactersSet(texts) });
     } catch (e) { console.warn('The whole font goes into the SVG', e); return f.buffer; }
   };
   const buildSvg = async (canvasId) => {
@@ -836,31 +833,26 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         });
         if (parts.length) body += `<path d="${parts.join('')}" ${fill}/>`;
       } else {
+        const at = cssCoords(f.fontObj, coords);
         const family = familyFor(f);
         const data = await fontForText(f, rows.map(r => r.text));
         const format = fontFormatFromBuffer(data);
         const desc = faceDescriptors(f);
         const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
         css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(data)}') format('${format.css}');${descCss}}`;
-        const featCss = featureCss(features, featureSets[f.id] || new Set());
         rows.forEach((row, i) => {
           if (!row.text) return;
           const y = top + baselines[i];
           const ls = spacingPx(row.size);
           const ws = wordPx(row.size);
+          const featCss = featureCss(features, featureSets[f.id] || new Set(), !!ls);
           const style = [
-            coords ? `font-variation-settings:${Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
+            at ? `font-variation-settings:${Object.entries(at).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
             featCss ? `font-feature-settings:${featCss}` : '',
             ls ? `letter-spacing:${+ls.toFixed(3)}px` : '',
             ws ? `word-spacing:${+ws.toFixed(3)}px` : '',
           ].filter(Boolean).join(';');
-          // CSS letter spacing also follows the last character, on the right in left-to-right text and on the
-          // left in right-to-left text: move the text by it so that it lines up with the preview
-          const left = sidePad + gutter;
-          const right = w - sidePad;
-          const x = row.rtl
-            ? (align === 'center' ? (left + right) / 2 - ls / 2 : align === 'left' ? left - ls : right)
-            : (align === 'center' ? (left + right) / 2 + ls / 2 : align === 'right' ? right + ls : left);
+          const x = spacedTextX(align, sidePad + gutter, w - sidePad, ls);
           body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}', '${NOTDEF_FAMILY}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align, row.rtl)}"${row.rtl ? ' direction="rtl"' : ''}${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
         });
       }
@@ -1208,8 +1200,8 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         <div className="flex items-center gap-2 flex-wrap px-3 py-2 border-t border-gray-100 dark:border-gray-800">
           <select
             aria-label="Sample text"
-            value={pangramKey}
-            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = k === 'font' ? fontSample(mainFont || fontList[0]) : PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
+            value={pangramKey === 'font' && !fontList.length ? 'custom' : pangramKey}
+            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = k === 'font' ? fontSample((mainFont || fontList[0]).fontObj) : PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
             className="text-xs h-8 pl-2 pr-7 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
           >
             <option value="custom" disabled>Your text</option>
@@ -1253,7 +1245,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
       {isReady && viewMode !== 'overlay' && fontList.map((f, idx) => (
         <div key={f.id} className={`border rounded-xl overflow-hidden ${selectedFonts.has(idx) ? 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
           <div className="px-3 py-1.5 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center flex-wrap gap-x-3 gap-y-1">
-            <button type="button" className="flex items-center gap-2 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)} aria-pressed={selectedFonts.has(idx)} title={selectedFonts.has(idx) ? 'Hide this font' : 'Show this font'}>
+            <button type="button" className="tap-more flex items-center gap-2 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)} aria-pressed={selectedFonts.has(idx)} title={selectedFonts.has(idx) ? 'Hide this font' : 'Show this font'}>
               <span className={selectedFonts.has(idx) ? "text-brand-600 dark:text-brand-400" : "text-gray-300 hover:text-gray-500 dark:text-gray-600 dark:hover:text-gray-400"}>
                 {selectedFonts.has(idx) ? <CheckSquare size={16} /> : <Square size={16} />}
               </span>

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useT } from '../fontlab/i18n';
 import { heldRows } from './heldRows';
+import { keyText } from './commands';
 
 /** @param tool  the id of the tool; `rest`: what stands there while no key is held */
 const HeldHint = ({ tool, rest = null }) => {
@@ -12,6 +13,6 @@ const HeldHint = ({ tool, rest = null }) => {
     window.addEventListener('keydown', read); window.addEventListener('keyup', read); window.addEventListener('blur', read); return () => { window.removeEventListener('keydown', read); window.removeEventListener('keyup', read); window.removeEventListener('blur', read); };
   }, []);
   const rows = held ? heldRows(tool, held) : []; if (!rows.length) return rest;
-  return <span data-held-hint={held} className="truncate min-w-0 text-gray-700 dark:text-gray-200"><b className="font-semibold">{held}</b>: {rows.map(r => t(r)).join(' · ')}</span>;
+  return <span data-held-hint={held} className="truncate min-w-0 text-gray-700 dark:text-gray-200"><b className="font-semibold">{keyText(held)}</b>: {rows.map(r => keyText(t(r))).join(' · ')}</span>;
 };
 export default HeldHint;

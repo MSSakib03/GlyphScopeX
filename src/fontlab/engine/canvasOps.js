@@ -4,7 +4,7 @@
 
 import { keyOf, parseKey, boundsOfKeys, transformPoints } from '../editorOps';
 import { makeMatrix, exactBounds, signedArea, reverseContour } from './outline';
-import { alignPoints, lineHits } from './contourOps';
+import { alignPoints, holds, wholeShapes } from './contourOps';
 
 const r = Math.round;
 const K = 0.5523; // circle handle length
@@ -50,16 +50,16 @@ export const pickedContours = (keys) => [...new Set([...keys].map(k => parseKey(
 export const keysOfContours = (contours, indices) => new Set(indices.flatMap(ci => (contours[ci] || []).map((_, pi) => keyOf(ci, pi))));
 
 /**
- * Align whole shapes (the contours that hold selected points) to each other's box, or to a box
+ * Align whole shapes (the contours that hold selected points, a shape with its holes) to each other's box, or to a box
  * you give (the glyph's width and the font's lines). `how`: left, hcentre, right, top, vcentre, bottom.
  */
 export const alignShapes = (contours, keys, how, to = null) => {
-  const picked = pickedContours(keys);
-  if (!picked.length) return contours;
-  const boxes = picked.map(ci => exactBounds([contours[ci]]));
+  const shapes = wholeShapes(contours, pickedContours(keys));
+  if (!shapes.length) return contours;
+  const boxes = shapes.map(cis => exactBounds(cis.map(ci => contours[ci])));
   const all = to || boxes.reduce((b, x) => ({ xMin: Math.min(b.xMin, x.xMin), yMin: Math.min(b.yMin, x.yMin), xMax: Math.max(b.xMax, x.xMax), yMax: Math.max(b.yMax, x.yMax) }));
   const next = contours.slice();
-  picked.forEach((ci, i) => {
+  shapes.forEach((cis, i) => {
     const b = boxes[i];
     let dx = 0; let dy = 0;
     if (how === 'left') dx = all.xMin - b.xMin;
@@ -68,7 +68,7 @@ export const alignShapes = (contours, keys, how, to = null) => {
     else if (how === 'top') dy = all.yMax - b.yMax;
     else if (how === 'bottom') dy = all.yMin - b.yMin;
     else if (how === 'vcentre') dy = (all.yMin + all.yMax) / 2 - (b.yMin + b.yMax) / 2;
-    if (dx || dy) next[ci] = contours[ci].map(p => ({ ...p, x: r(p.x + dx), y: r(p.y + dy) }));
+    if (dx || dy) cis.forEach((ci) => { next[ci] = contours[ci].map(p => ({ ...p, x: r(p.x + dx), y: r(p.y + dy) })); });
   });
   return next;
 };
@@ -81,17 +81,17 @@ export const alignChosen = (p, g, contours, keys, how) => {
   const picked = pickedContours(keys);
   const whole = picked.every(ci => (contours[ci] || []).every((_, pi) => keys.has(keyOf(ci, pi))));
   if (!whole) { const edge = { hcentre: 'hcenter', vcentre: 'vcenter' }[how] || how; return { label: 'Aligned points', run: cs => alignPoints(cs, keys, edge) }; }
-  if (picked.length > 1) return { label: 'Aligned shapes', run: cs => alignShapes(cs, keysOfContours(cs, picked), how) };
+  if (wholeShapes(contours, picked).length > 1) return { label: 'Aligned shapes', run: cs => alignShapes(cs, keysOfContours(cs, picked), how) };
   const box = { xMin: 0, xMax: g.advance, yMin: 0, yMax: p.os2.sCapHeight || p.hhea.ascender };
   return { label: 'Aligned to the glyph', run: cs => alignShapes(cs, keysOfContours(cs, picked), how, box) };
 };
 
 /** Spread three or more shapes so the gaps between them are equal, across (`x`) or up (`y`). */
 export const distributeShapes = (contours, keys, axis = 'x') => {
-  const picked = pickedContours(keys);
-  if (picked.length < 3) return contours;
+  const shapes = wholeShapes(contours, pickedContours(keys));
+  if (shapes.length < 3) return contours;
   const lo = axis === 'x' ? 'xMin' : 'yMin'; const hi = axis === 'x' ? 'xMax' : 'yMax';
-  const items = picked.map(ci => ({ ci, b: exactBounds([contours[ci]]) })).sort((a, b) => a.b[lo] - b.b[lo]);
+  const items = shapes.map(cis => ({ cis, b: exactBounds(cis.map(ci => contours[ci])) })).sort((a, b) => a.b[lo] - b.b[lo]);
   const span = items[items.length - 1].b[hi] - items[0].b[lo];
   const total = items.reduce((s, it) => s + (it.b[hi] - it.b[lo]), 0);
   const gap = (span - total) / (items.length - 1);
@@ -99,7 +99,7 @@ export const distributeShapes = (contours, keys, axis = 'x') => {
   let at = items[0].b[lo];
   items.forEach((it) => {
     const d = at - it.b[lo];
-    if (d) next[it.ci] = contours[it.ci].map(p => (axis === 'x' ? { ...p, x: r(p.x + d) } : { ...p, y: r(p.y + d) }));
+    if (d) it.cis.forEach((ci) => { next[ci] = contours[ci].map(p => (axis === 'x' ? { ...p, x: r(p.x + d) } : { ...p, y: r(p.y + d) })); });
     at += it.b[hi] - it.b[lo] + gap;
   });
   return next;
@@ -191,8 +191,6 @@ export const resizeImage = (img, corner, x) => {
  * @returns {number[]} indices of contours
  */
 export const shapeAt = (contours, x, y) => {
-  const far = { x: x + 1e5, y: y + 0.013 };
-  const holds = (c, px, py) => c.length > 2 && lineHits([c], { x: px, y: py }, { x: far.x, y: py + 0.013 }).length % 2 === 1;
   const around = contours.map((_, i) => i).filter(i => holds(contours[i], x, y));
   if (!around.length) return [];
   const area = contours.map(c => signedArea(c));
@@ -200,7 +198,8 @@ export const shapeAt = (contours, x, y) => {
   if (!ink) return []; // inside a counter
   // in the counter of a shape that lies on a larger one: that shape is meant, not its hole alone
   const top = around.filter(i => Math.sign(area[i]) === ink).reduce((a, b) => (Math.abs(area[b]) < Math.abs(area[a]) ? b : a));
-  // the holes of this shape: contours the other way round that lie in it, and in no smaller shape of its own direction
-  const inIt = (i, o) => i !== o && Math.abs(area[i]) < Math.abs(area[o]) && holds(contours[o], contours[i][0].x, contours[i][0].y);
-  return [top, ...contours.map((_, i) => i).filter(i => area[i] * area[top] < 0 && inIt(i, top) && !contours.some((_c, k) => k !== top && area[k] * area[top] > 0 && inIt(k, top) && inIt(i, k)))];
+  // with the holes of this shape, and not one of a shape it only lies over
+  const boxes = contours.map(c => (c.length ? exactBounds([c]) : null)); const b = boxes[top];
+  const near = contours.map((_, i) => i).filter((i) => { const o = boxes[i]; return !!o && o.xMin <= b.xMax && o.xMax >= b.xMin && o.yMin <= b.yMax && o.yMax >= b.yMin; });
+  return [top, ...(near.length > 1 ? wholeShapes(contours, near).find(s => s.includes(top)) : []).filter(i => area[i] * area[top] < 0)];
 };

@@ -174,8 +174,8 @@ export const openProject = async (data, { parseCff, fileName = '', pause = null 
   const unicodes = Array.from({ length: numGlyphs }, () => []);
   cmap.map.forEach((gid, cp) => { if (gid < numGlyphs) unicodes[gid].push(cp); });
 
-  if (source === 'glyf') outlines = shiftToBearings(outlines, lsb);
   const gvar = tables.has('gvar') && source === 'glyf' ? readGvar(tables.get('gvar')) : null;
+  if (source === 'glyf') outlines = shiftToBearings(gvar ? outlines : outlines.map(plainOffsets), lsb);
   const usedNames = new Set();
   // the height each glyph's column starts at in vertical text
   const vertical = tables.has('vhea') && tables.has('vmtx') && tables.get('vhea').length >= 36;
@@ -203,6 +203,7 @@ export const openProject = async (data, { parseCff, fileName = '', pause = null 
   tables.forEach((bytes, tag) => { if (!REBUILT.has(tag)) raw[tag] = bytes.slice(); });
 
   const damaged = ['GSUB', 'GPOS'].filter(t => raw[t] && !layoutReads(raw[t], t)); // rules that can't be read
+  try { if (raw.GDEF) readGdef(raw.GDEF); } catch { damaged.push('GDEF'); delete raw.GDEF; } // (no app can use it, and everything made here asks it for the marks: the glyphs say which they are)
   const opened = {
     id: newProjectId(),
     source, flavor, fileName,
@@ -228,6 +229,13 @@ export const openProject = async (data, { parseCff, fileName = '', pause = null 
   const { data: kept, lost } = readSaved(saved); const whole = applySourceData(applyGlyphState(kept.opened ? { ...colored, opened: true } : colored, kept.state || null), decodeSourceData(saved));
   return lost.length ? { ...whole, damaged: lost } : whole; // what of the saved data could not be read
 };
+
+/** Parts whose place is told in their own scale (old Apple fonts) get it as every other part has it. */
+const SCALED_OFFSET = 0x0800; const UNSCALED_OFFSET = 0x1000;
+const plainOffsets = (o) => (o.components.some(c => (c.flags & SCALED_OFFSET) && !c.match) ? { ...o, components: o.components.map((c) => {
+  if (!(c.flags & SCALED_OFFSET) || c.match) return c;
+  const flags = c.flags & ~SCALED_OFFSET; return c.flags & UNSCALED_OFFSET ? { ...c, flags } : { ...c, flags, dx: Math.round(c.a * c.dx + c.c * c.dy), dy: Math.round(c.b * c.dx + c.d * c.dy) };
+}) } : o);
 
 /**
  * Some fonts store a left side bearing that differs from the outline's left edge; rasterisers then
@@ -265,6 +273,8 @@ export const uniName = (cp) => (cp <= 0xFFFF ? `uni${cp.toString(16).toUpperCase
 export const familyName = (p) => getName(p.names, 16) || getName(p.names, 1) || 'Untitled';
 export const styleName = (p) => getName(p.names, 17) || getName(p.names, 2) || 'Regular';
 export const fullName = (p) => getName(p.names, 4) || `${familyName(p)} ${styleName(p)}`;
+/** The project without the font's own layout tables that can't be read, for what is made from it: no app can use them. */
+export const withoutDamaged = (p) => { if (!p.damagedTables?.length) return p; const { damagedTables, ...rest } = p; return { ...rest, raw: Object.fromEntries(Object.entries(p.raw).filter(([t]) => !damagedTables.includes(t))) }; };
 export const isVariable = (p) => !!p.raw.fvar;
 
 /**
@@ -380,7 +390,10 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   });
   // Outlines as quadratics
   const quads = []; for (const g of drawn) { quads.push(g.components?.length ? null : quadsOf(g.contours)); yield; }
-  const qProject = { glyphs: drawn.map((g, i) => (quads[i] ? { ...g, contours: quads[i] } : g)) };
+  // (what is measured is what is written: a saved project keeps the drawing of a layer that is left out of the font)
+  const qProject = { glyphs: drawn.map((g, i) => (quads[i] ? { ...g, contours: quads[i], meta: undefined } : g)) };
+  /** The glyphs with the variation data that still fits what is written. */
+  const varying = () => drawn.map((g, i) => (g.vars && quads[i] && structureKey(qProject.glyphs[i]) !== structureKey(g) ? { ...g, vars: null } : g));
   const boundsAt = (i) => { if (!quads[i]) return glyphBounds(qProject, i, cache); const kept = made.get(quads[i]); if (!('bounds' in kept)) kept.bounds = glyphBounds(qProject, i, cache); return kept.bounds; };
   const bounds = []; for (let i = 0; i < n; i++) { bounds.push(boundsAt(i)); yield; }
 
@@ -457,7 +470,7 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
 
   const cmapMap = new Map();
   p.glyphs.forEach((g, i) => g.unicodes.forEach(cp => { if (!cmapMap.has(cp)) cmapMap.set(cp, i); }));
-  tables.set('cmap', writeCmap(cmapMap, { symbol: p.cmapOptions?.symbol, uvs: glyphsChanged ? filterUvs(p.cmapOptions?.uvs) : p.cmapOptions?.uvs }));
+  tables.set('cmap', writeCmap(cmapMap, { symbol: p.cmapOptions?.symbol, uvs: p.cmapOptions?.uvs })); // (its glyph ids stay right: glyphs are only added at the end)
 
   yield;
   const cps = [...cmapMap.keys()].sort((a, b) => a - b);
@@ -486,7 +499,7 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   tables.set('post', writePost(p.post, written));
   tables.set('name', writeName(p.names));
   if (p.gvarInfo) {
-    tables.set('gvar', writeGvar({ ...p.gvarInfo, glyphs: drawn.map((g, i) => (g.vars && (!quads[i] || structureKey(qProject.glyphs[i]) === structureKey(g)) ? g.vars : null)) }));
+    tables.set('gvar', writeGvar({ ...p.gvarInfo, glyphs: varying().map(g => g.vars || null) }));
   }
 
   yield;
@@ -511,7 +524,7 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   const color = writeColorTables(p, { flat: forStorage }); // gradients are kept in the source data
   if (color) { tables.set('COLR', color.COLR); tables.set('CPAL', color.CPAL); }
   // advance widths of a variable font, from the outlines as they are now
-  if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar(p); if (hvar) tables.set('HVAR', hvar); }
+  if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar({ ...p, glyphs: varying() }); if (hvar) tables.set('HVAR', hvar); }
   yield;
   if (forStorage) {
     const state = encodeGlyphState(p, written, qProject.glyphs);
@@ -531,7 +544,3 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   yield;
   return writeSfnt(tables, 0x00010000);
 };
-
-// A cmap format 14 subtable refers to glyph ids; it stays valid while ids don't move, which is
-// always true here (glyphs are only appended), so it can be kept as it is.
-const filterUvs = (uvs) => uvs;

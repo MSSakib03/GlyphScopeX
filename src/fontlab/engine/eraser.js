@@ -350,10 +350,12 @@ const shapesOf = (contours, among) => {
   const parent = new Array(n); const level = new Array(n);
   const parentOf = (i) => {
     if (parent[i] !== undefined) return parent[i];
-    let best = -1; const c = contours[i]; const b = boxOf(c); const p = c.find(q => q.on) || c[0];
+    // (a shape that holds all of it comes before one that only lies over the place where it begins: a stroke that crosses it there)
+    let best = -1; let all = false; const c = contours[i]; const b = boxOf(c); const p = c.find(q => q.on) || c[0];
     for (let k = 0; k < n; k++) {
       if (k === i || contours[k].length < 3 || !inBox(b, boxOf(contours[k])) || Math.abs(A(k)) <= Math.abs(A(i)) || (A(k) > 0) === (A(i) > 0)) continue;
-      if (inPoly(p.x, p.y, linesOf(contours[k])) && (best < 0 || Math.abs(A(k)) < Math.abs(A(best)))) best = k;
+      const v = linesOf(contours[k]); const whole = c.every(q => !q.on || inPoly(q.x, q.y, v)); if (!whole && (all || !inPoly(p.x, p.y, v))) continue;
+      if (best < 0 || (whole && !all) || Math.abs(A(k)) < Math.abs(A(best))) { best = k; all = whole; }
     }
     return (parent[i] = best);
   };
@@ -366,14 +368,19 @@ const shapesOf = (contours, among) => {
 };
 
 /**
- * Contours that must be cut together for the cut to be right: two that run opposite ways and whose boxes
- * meet (a shape and its hole) are one group; shapes lying over one another stay each on its own, so that
- * rubbing over crossing strokes does not join them.
+ * Contours that must be cut together for the cut to be right: a shape and the holes that lie in it are one group.
+ * Shapes lying over one another stay each on its own, so that rubbing over crossing strokes does not join them; so
+ * they do where one of them runs across the hole of another (joined, a hole the tip did not come near would be cut out
+ * of both). A hole that lies in no shape as a whole goes with every one it meets.
  */
 const groupsOf = (contours, among) => {
   const lead = new Map(among.map(i => [i, i])); const find = (i) => { while (lead.get(i) !== i) { lead.set(i, lead.get(lead.get(i))); i = lead.get(i); } return i; };
-  const sign = new Map(among.map(i => [i, signedArea(contours[i]) > 0]));
-  among.forEach((i, a) => { for (let b = a + 1; b < among.length; b++) { const k = among[b]; if (sign.get(i) !== sign.get(k) && meet(boxOf(contours[i]), boxOf(contours[k]))) lead.set(find(i), find(k)); } });
+  const area = new Map(among.map(i => [i, signedArea(contours[i])])); const size = (i) => Math.abs(area.get(i)); const main = Math.sign(among.reduce((m, i) => (Math.abs(area.get(i)) > Math.abs(m) ? area.get(i) : m), 0));
+  among.forEach((i) => {
+    const others = among.filter(k => k !== i && (area.get(k) > 0) !== (area.get(i) > 0) && meet(boxOf(contours[i]), boxOf(contours[k])));
+    const round = others.filter(k => size(k) > size(i) && inBox(boxOf(contours[i]), boxOf(contours[k])) && contours[i].every(p => !p.on || inPoly(p.x, p.y, linesOf(contours[k])))).sort((a, b) => size(a) - size(b))[0];
+    if (round !== undefined) lead.set(find(i), find(round)); else if (Math.sign(area.get(i)) !== main) others.forEach(k => lead.set(find(i), find(k)));
+  });
   const out = new Map(); among.forEach((i) => { const l = find(i); if (!out.has(l)) out.set(l, []); out.get(l).push(i); });
   return [...out.values()];
 };

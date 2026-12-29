@@ -16,11 +16,13 @@ import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
-import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
+import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+/** Whether a font just read is the one a project began from (`original`, kept with it; null: not known). A font made again often has the name and the size of the one before. */
+export const sameFile = (original, buffer) => { if (!original || !buffer || original === buffer) return true; const [a, b] = [new Uint8Array(original), new Uint8Array(buffer)]; return a.length === b.length && a.every((v, i) => v === b[i]); };
 /** Waiting for a pause before saving: longer for a font that takes long to write, but never past half a minute of unsaved work. */
 export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.max(1200, tookMs * 8), 30000 - dirtyMs));
 export const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
@@ -28,18 +30,22 @@ const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
 const RETRY_MS = 15000;
 let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
 let stopAway = null; // ends the watch over a project the Studio was left with
+/** What is typed in a field and counts once the field is left (notes, names, numbers) counts now: the field is left, and taken up again. The page is about to go, and then nothing would leave it. */
+export const endTyping = () => { const at = typeof document === 'undefined' ? null : document.activeElement; if (!at || !['INPUT', 'TEXTAREA'].includes(at.tagName)) return; at.blur(); if (at.isConnected) at.focus({ preventScroll: true }); };
 /** Write the project when the page is hidden, and have the browser ask before it closes one that is not written. */
 const guard = ({ S, isDirty, save, settle = null }) => {
-  const flush = () => { S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
+  const flush = () => { endTyping(); S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const ask = (e) => {
+    endTyping();
     if (!isDirty(S.docRef.current)) return;
     flush(); e.preventDefault(); e.returnValue = '';
     // the desktop app has no such question: it just stays open
     if (isDesktopApp()) { toast(S.failed && !settle ? `“${S.docRef.current.name}” could not be saved on this device. Open the Studio to download it.` : 'The last change is being saved. Close the window again in a moment.', { id: 'studio-close' }); if (S.failed) settle?.(); }
   };
-  window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
-  return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
+  // (Back and Forward take the page away with no press on it)
+  window.addEventListener('popstate', endTyping, true); window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
+  return () => { window.removeEventListener('popstate', endTyping, true); window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
 /** Why a save failed, in words: browsers give a full device no message of its own (Chrome says DataError when the disk is full). */
 export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
@@ -169,7 +175,7 @@ export default function useProjectDoc() {
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
       // a name given to it in another tab counts here too
-      if (meta.renamedTo) { meta = { ...meta, name: meta.renamedTo }; change(cur => (cur.id === meta.id && cur.name === d.name ? { ...cur, name: meta.name } : cur)); }
+      if (meta.renamedTo) { meta = { ...meta, name: meta.renamedTo }; tookName(meta.id, meta.name); change(cur => (cur.id === meta.id && cur.name === d.name ? { ...cur, name: meta.name } : cur)); }
       const now = docRef.current;
       if (!now || now.id === meta.id) S.kept = { id: meta.id, project: d.project, name: meta.name };
       if (now && now.id === meta.id && !isDirty(now)) calm();
@@ -188,7 +194,7 @@ export default function useProjectDoc() {
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
   const settle = useCallback(async () => {
-    endDrawing.current?.();
+    endTyping(); endDrawing.current?.();
     while (isDirty(docRef.current)) {
       const d = docRef.current;
       if (await save(d)) continue;
@@ -247,7 +253,7 @@ export default function useProjectDoc() {
   };
   /** Say what of a damaged project is lost: `words` as openProject gives them. `kept`: the name of the copy that is open, when the damaged one stays as it was. */
   const tellDamaged = (words, kept = null) => { if (words?.length) toast.error(`This project${kept ? '' : ' file'} is damaged. Lost: ${words.join(', ')}. The rest is open${kept ? ` as a copy, “${kept}”; the damaged project stays as it was` : ''}.`, { id: 'studio-damaged', duration: 15000 }); };
-  const TABLES = { GSUB: 'shaping rules (GSUB)', GPOS: 'kerning and mark places (GPOS)' };
+  const TABLES = { GSUB: 'shaping rules (GSUB)', GPOS: 'kerning and mark places (GPOS)', GDEF: 'glyph classes (GDEF)' };
   /** What could not be read of a font or project that was opened. */
   const tellLosses = (project, words = null, kept = null) => {
     tellUnreadable(project); tellDamaged(words, kept);
@@ -265,9 +271,9 @@ export default function useProjectDoc() {
       if (rec) return openSaved(rec.id);
     }
     const key = sourceKeyOf(entry);
-    if (docRef.current?.sourceKey === key) return docRef.current;
-    await (listed.current || refreshList());
-    const had = list.current.filter(p => p.sourceKey === key).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (docRef.current?.sourceKey === key && sameFile(docRef.current.original, entry.buffer)) return docRef.current;
+    await (listed.current || refreshList()); let had = null;
+    for (const p of list.current.filter(x => x.sourceKey === key).sort((a, b) => b.updatedAt - a.updatedAt)) { const rec = await loadProject(p.id).catch(() => null); if (rec && sameFile(rec.original, entry.buffer)) { had = p; break; } }
     if (had) {
       const d = await openSaved(had.id);
       if (d) toast(`Your saved project of this font is open: “${d.name}”. To begin again: File › Start over from the original.`, { id: 'studio-had', duration: 7000 });
@@ -384,7 +390,7 @@ export default function useProjectDoc() {
     try {
       next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next);
       if (record && next && next !== d.project) ({ project: next, rest: later, kept } = soon(d.project, next, { over }));
-      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next)); next = followSelections(d.project, next); }
+      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next, { followed: true })); next = followSelections(d.project, next); }
     } catch (err) { didNotWork(err); return false; }
     const same = !next || sameProject(d.project, next); // (what was there already, put in again: no step, and Redo stays)
     if (kept.length) { tellLocked(kept, d.project, same && kept[0].gid === selectionRef.current?.current); lost = lost.filter(i => !kept.some(k => k.gid === i)); }

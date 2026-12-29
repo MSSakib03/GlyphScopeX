@@ -19,7 +19,7 @@ import {
   layersOf, addLayer, removeLayer, setLayer, chosenToSketch, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
   copyLayerTo, copyLayerFromMaster, inkOf, newLayers, onGlyph,
 } from '../fontlab/engine/layers';
-import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } from './layerEdit';
+import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand, whyNot } from './layerEdit';
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
@@ -60,6 +60,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const [shape, setShape] = useState(null); // { id, k, at, above }: the shape of a layer that is being dragged, and the row it is over
   const [drag, setDrag] = useState(null); const [drop, setDrop] = useState(null); const dragged = useRef(null);
   const [swiped, setSwiped] = useState(null); const swipe = useSwipe(swiped, setSwiped); // the row a finger drew aside: its Copy and Delete stand open
+  // (the layers of another letter have the same ids: a form or a name left open for this letter's is not for that one's)
+  const [at, setAt] = useState(current); if (at !== current) { setAt(current); setNaming(null); setSending(null); setSwiped(null); }
   const stepName = (label) => (master ? `${label} (${master})` : label);
   // (the guides of the letter are a row when it has some, or when they are hidden or locked)
   const shownRows = layers.filter(l => l.kind !== 'guides' || l.hide || l.lock || g.meta?.guides?.length > 0).slice().reverse();
@@ -107,7 +109,11 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   };
   const setMode = (l, mode) => { const go = () => set(l, { mode }, t('Changed how a layer joins the letter')); if (mode === 'add') go(); else withShapes(() => { go(); redraw(n => n + 1); }); };
   const send = () => {
-    const l = layers.find(x => x.id === sending.id); const to = glyphsNamed(project, sending.text).filter(i => i !== current);
+    const l = layers.find(x => x.id === sending.id); const named = glyphsNamed(project, sending.text).filter(i => i !== current);
+    // a letter built from parts has no drawing of its own to add to
+    const built = l?.kind === 'ink' ? named.filter(i => project.glyphs[i].components?.length) : []; const to = named.filter(i => !built.includes(i));
+    if (built.length) toast(t('Built from parts, so nothing was copied there: {names}. Decompose first.', { names: built.map(i => project.glyphs[i].name).join(', ') }), { id: 'layer-parts', duration: 6000 });
+    if (built.length && !to.length) return;
     if (!l || !to.length) { toast(t('Write the letters to copy it to.'), { id: 'layer-send' }); return; }
     if (sending.move && locked(l)) return;
     if (apply((p) => copyLayerTo(p, current, l.id, to, { move: sending.move }), sending.move ? t('Moved a layer to {n}', { n: plural(to.length, 'glyph') }) : t('Copied a layer to {n}', { n: plural(to.length, 'glyph') }))) { toast.success(t('{name} is in {n} now.', { name: l.name, n: plural(to.length, 'glyph') }), { id: 'layer-send' }); if (sending.move) setPointSel(new Set()); }
@@ -117,8 +123,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
 
   // the shapes of a layer: as the letter was always edited when it is one layer, else in their layer
   const editShapes = (l, fn, label) => {
-    if (plain) { if (locked(l)) return false; return applyShown(p => setOutline(p, current, { contours: fn(p.glyphs[current].contours) }), label); }
-    if (locked(l)) return false;
+    const why = whyNot(l); if (why) { toast(t(why), { id: 'layer-closed' }); return false; }
+    if (plain) return applyShown(p => setOutline(p, current, { contours: fn(p.glyphs[current].contours) }), label);
     return apply(p => editLayer(p, current, l.id, fn, { master }), stepName(label));
   };
   const fold = (l) => { if (unfolded.has(l.id)) unfolded.delete(l.id); else unfolded.add(l.id); try { localStorage.setItem(KEY, JSON.stringify([...unfolded])); } catch { /* private mode */ } redraw(n => n + 1); };
@@ -298,7 +304,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                   {opacityOf(l, 10, t('Picture opacity'))}
                   <div className="grid grid-cols-4 gap-1.5">
                     {[['x', 'X'], ['y', 'Y'], ['w', 'W'], ['h', 'H']].map(([k, label]) => (
-                      <NumberField key={k} label={label} value={l[k]} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => { const ratio = l.w / Math.max(1, l.h); set(l, k === 'w' ? { w: v, h: Math.round(v / ratio) } : k === 'h' ? { h: v, w: Math.round(v * ratio) } : { [k]: v }, t('Moved the picture')); }} />
+                      <NumberField key={k} label={label} value={l[k]} disabled={l.lock /* (as on the canvas: a locked picture stays where it is) */} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => { const ratio = l.w / Math.max(1, l.h); set(l, k === 'w' ? { w: v, h: Math.max(1, Math.round(v / ratio)) } : k === 'h' ? { h: v, w: Math.max(1, Math.round(v * ratio)) } : { [k]: v }, k === 'w' || k === 'h' ? t('Resized the picture') : t('Moved the picture')); }} />
                     ))}
                   </div>
                   <button type="button" onClick={() => { onPick(current, { pic: l.id }); onTrace(); }} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700"><ScanLine size={13} /> {t('Trace the picture')}</button>

@@ -13,9 +13,11 @@ import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { linesOf, metricsIn, profileIn } from './scriptProfiles';
 import { resolveContours } from './project';
 import { boundsOfContours, exactBounds } from './outline';
-import { placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
+import { leanOf, placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
 import { addNamed } from './joining';
-import { shapeMark } from './counts';
+import { drawnInMasters } from './generators';
+import { underDesigns } from './designs';
+import { shapeMark, stillBegun } from './counts';
 import { sourceOf, setMeta, setSource } from './source';
 
 const r = Math.round;
@@ -53,14 +55,36 @@ export const stemPlaces = (cs, { body, top, bottom, gap }) => {
 /** Where a mark holds on: the lower right corner of its ink when it stands above, the upper right when below. */
 export const stemHold = (cs, side) => { const b = boundsOfContours(cs); return b ? [r(b.xMax), r(side === 'below' ? b.yMax : b.yMin)] : null; };
 
+/** What a font says to `stemPlaces`: the script's lines, and how far its letters lean (`tan`). */
+const stemWays = (p, id) => { const lines = linesOf(profileIn(p, id), metricsIn(p), p.upm); const y = (name, or) => lines.find(l => l.id === name)?.y ?? or; return { body: y('body', p.upm * 0.5), top: y('tone', p.upm * 0.9), bottom: y('below', -p.upm * 0.25), gap: r(p.upm * 0.03), tan: leanOf(p) }; };
+// (letters that lean are looked at stood upright, and the place leans with them)
+const upright = (cs, tan) => (tan ? cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))) : cs); const leant = (at, tan) => at && [r(at[0] + tan * at[1]), at[1]];
+const placesOf = (cs, ways) => { const s = stemPlaces(upright(cs, ways.tan), ways); return s && { ...s, above: leant(s.above, ways.tan), below: leant(s.below, ways.tan) }; };
+const holdOf = (cs, side, ways) => leant(stemHold(upright(cs, ways.tan), side), ways.tan);
+/** Where the proposal puts the points of a group that are its own, by the drawings of `p` (the font as one of its masters draws it): { marks, bases }. */
+export const stemPoints = (p, c) => {
+  const ways = stemWays(p, c.auto.scripts[0]); const { side } = c.auto; const at = gidsByName(p); const put = (role, fn) => Object.fromEntries(Object.keys(c.stem?.[role] || {}).flatMap((n) => { const cs = at.has(n) ? resolveContours(p, at.get(n)) : []; const to = cs.length && fn(cs); return to ? [[n, to]] : []; }));
+  return { bases: put('bases', cs => placesOf(cs, ways)?.[side]), marks: put('marks', cs => holdOf(cs, side, ways)) };
+};
+
 /** A letter without what it has under the baseline as shapes of their own (the foot of ญ and ฐ): its outline, or null when nothing is loose there. */
 export const withoutFoot = (cs) => { const kept = cs.filter((c) => { const b = exactBounds([c]); return !b || b.yMax > 0; }); return kept.length && kept.length < cs.length ? kept : null; };
+
+/** A font with the form of a letter without its foot, in every master; the font itself when nothing is loose there. */
+const footlessForm = (p, gid, name) => {
+  const bare = withoutFoot(resolveContours(p, gid)); if (!bare) return p; const made = addNamed(p, { name, advance: p.glyphs[gid].advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); const q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) });
+  return drawnInMasters(p)(q, made.gid, gid, (mp) => { const contours = withoutFoot(resolveContours(mp, gid)); return contours && { contours, advance: mp.glyphs[gid].advance }; });
+};
+
+/** Points set in a group by the proposal, and remembered as its own: `stem`, role → name → where it was put. */
+const withStem = (p, id, role, entries) => { const q = setAnchors(p, id, role, entries); return { ...q, anchors: q.anchors.map(c => (c.id === id ? { ...c, stem: { ...c.stem, [role]: { ...c.stem?.[role], ...Object.fromEntries(entries.map(([n]) => [n, c[role][n]])) } } } : c)) }; };
 
 /**
  * The places of Thai or Lao marks, proposed: the groups of marks above and below are made (or worked out again), the
  * points of letters and marks are set by the right stem, and the footless forms are made with their rule.
  * Points set by hand before are left alone. The points this sets count as set by hand afterwards: they do not jump
- * back to the middle when a letter is redrawn (work the proposal out again instead).
+ * back to the middle when a letter is redrawn (work the proposal out again instead). `stem` in a group remembers which
+ * they are; one that is moved by hand since is no longer among them (setAnchors).
  * @returns {{ project, letters: number, tall: string[], deep: string[], forms: string[], marks: number, why?: string }}
  */
 export const proposeStemMarks = (p, id) => {
@@ -68,36 +92,35 @@ export const proposeStemMarks = (p, id) => {
   if (!STEM_MARK_SCRIPTS.includes(id)) return { ...none, why: 'script' };
   const found = scriptMarksAndBases(p, id); if (!found.bases.length || !(found.above.length + found.below.length)) return { ...none, why: 'nothing' };
   let q = placeMarks(p, [id]).project; const key = SCRIPT_BY_ID[id].name; const at = gidsByName(q);
-  const lines = linesOf(profileIn(q, id), metricsIn(q), q.upm); const y = (name, or) => lines.find(l => l.id === name)?.y ?? or;
-  const ways = { body: y('body', q.upm * 0.5), top: y('tone', q.upm * 0.9), bottom: y('below', -q.upm * 0.25), gap: r(q.upm * 0.03) };
+  const ways = stemWays(q, id);
   const drawn = (n) => (at.has(n) ? resolveContours(q, at.get(n)) : []);
   const char = (n) => { const cp = q.glyphs[at.get(n)]?.unicodes[0]; return cp ? String.fromCodePoint(cp) : n; };
   const tall = []; const deep = []; let letters = 0; let marks = 0;
   ['above', 'below'].forEach((side) => {
     const c = (q.anchors || []).find(x => x.id === `auto-${key}-${side}-base`); if (!c) return;
-    const hand = new Set(c.own?.bases || []); const handMarks = new Set(c.own?.marks || []);
+    const moved = (role) => new Set((c.own?.[role] || []).filter(n => !c.stem?.[role]?.[n])); const hand = moved('bases'); const handMarks = moved('marks');
     const bases = []; Object.keys(c.bases).forEach((n) => {
-      if (hand.has(n)) return; const cs = drawn(n); if (!cs.length) return; const s = stemPlaces(cs, ways); if (!s) return;
+      if (hand.has(n)) return; const cs = drawn(n); if (!cs.length) return; const s = placesOf(cs, ways); if (!s) return;
       bases.push([n, s[side]]); if (side === 'above') { letters++; if (s.tall) tall.push(char(n)); } else if (s.deep) deep.push(char(n));
     });
-    const holds = []; Object.keys(c.marks).forEach((n) => { if (handMarks.has(n)) return; const h = stemHold(drawn(n), side); if (h) { holds.push([n, h]); marks++; } });
-    q = setAnchors(setAnchors(q, c.id, 'bases', bases), c.id, 'marks', holds);
+    const holds = []; Object.keys(c.marks).forEach((n) => { if (handMarks.has(n)) return; const h = holdOf(drawn(n), side, ways); if (h) { holds.push([n, h]); marks++; } });
+    q = withStem(withStem(q, c.id, 'bases', bases), c.id, 'marks', holds);
   });
   // the footless forms, with the rule that uses them before a vowel below
   const forms = []; const below = BELOW[id].map(cp => q.glyphs[byCode(q, cp)]?.name).filter(Boolean);
   FOOT_LETTERS[id].forEach((cp) => {
     const gid = byCode(q, cp); if (gid < 0 || !below.length) return; const g = q.glyphs[gid]; const name = `${g.name}.${FOOTLESS}`;
-    const had = q.glyphs.findIndex(x => !x.removed && x.name === name); const bare = withoutFoot(resolveContours(q, gid));
-    if (had < 0) { if (!bare) return; const made = addNamed(q, { name, advance: g.advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) }); forms.push(String.fromCodePoint(cp)); }
+    const had = q.glyphs.findIndex(x => !x.removed && x.name === name);
+    if (had < 0) { const fresh = underDesigns(q, d => footlessForm(d, gid, name)).project; if (!fresh.glyphs.some(x => !x.removed && x.name === name)) return; q = fresh; forms.push(String.fromCodePoint(cp)); }
     const rule = { kind: 'ctx', feature: 'ccmp', backtrack: [], input: [[g.name]], lookahead: [below], output: name };
     if (!(q.rules || []).some(x => x.kind === 'ctx' && x.feature === 'ccmp' && x.output === name)) q = { ...q, rules: [...(q.rules || []), rule] };
     // the form carries marks as its letter does
-    const fresh = gidsByName(q); (q.anchors || []).filter(c => c.kind !== 'mark' && c.bases[g.name] && !c.bases[name]).forEach((c) => { const cs = resolveContours(q, fresh.get(name)); const s = stemPlaces(cs, ways); const side = c.auto?.side === 'below' ? 'below' : 'above'; if (s) q = setAnchors(q, c.id, 'bases', [[name, s[side]]]); });
+    const fresh = gidsByName(q); (q.anchors || []).filter(c => c.kind !== 'mark' && c.bases[g.name] && !c.bases[name]).forEach((c) => { const cs = resolveContours(q, fresh.get(name)); const s = placesOf(cs, ways); const side = c.auto?.side === 'below' ? 'below' : 'above'; if (s) q = withStem(q, c.id, 'bases', [[name, s[side]]]); });
   });
   return { project: q, letters, tall, deep, forms, marks };
 };
 /** The footless forms of a font that are still as they were made: [{ gid, name, char }] (drafts, to look at before the font goes out). */
-export const footlessDrafts = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && g.name.endsWith(`.${FOOTLESS}`) && g.meta?.begun && g.meta.begun === shapeMark(g.contours) ? [{ gid, name: g.name, char: (() => { const from = p.glyphs.find(x => !x.removed && x.name === g.name.slice(0, -FOOTLESS.length - 1)); return from?.unicodes[0] ? String.fromCodePoint(from.unicodes[0]) : g.name; })() }] : []));
+export const footlessDrafts = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && g.name.endsWith(`.${FOOTLESS}`) && stillBegun(g) ? [{ gid, name: g.name, char: (() => { const from = p.glyphs.find(x => !x.removed && x.name === g.name.slice(0, -FOOTLESS.length - 1)); return from?.unicodes[0] ? String.fromCodePoint(from.unicodes[0]) : g.name; })() }] : []));
 
 // --- Chinese characters and kana ----------------------------------------------------------------------
 

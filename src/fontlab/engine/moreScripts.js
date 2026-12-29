@@ -1,7 +1,7 @@
 // The rest of Unicode's writing systems: historic ones and those of smaller communities. One
 // short row each: id, name, direction, shaping model, the first letter (a test line is made from
 // the letters that follow it) and, for scripts that join consonants, the joining sign, the
-// consonants and the independent vowels.
+// consonants and the independent vowels (a range, or a list of ranges).
 
 const ROWS = [
   // Europe and the Mediterranean, ancient and modern
@@ -25,7 +25,7 @@ const ROWS = [
   ['Tutg', 'Tulu-Tigalari', 'ltr', 'use', 0x11392, 0x113D0, [0x11392, 0x113B5], [0x11380, 0x11391]], ['Nand', 'Nandinagari', 'ltr', 'use', 0x119AE, 0x119E0, [0x119AE, 0x119D0], [0x119A0, 0x119AD]], ['Takr', 'Takri', 'ltr', 'use', 0x1168A, 0x116B6, [0x1168A, 0x116AA], [0x11680, 0x11689]],
   ['Dogr', 'Dogra', 'ltr', 'use', 0x1180A, 0x11839, [0x1180A, 0x1182B], [0x11800, 0x11809]], ['Khoj', 'Khojki', 'ltr', 'use', 0x11208, 0x11235, [0x11208, 0x1122B], [0x11200, 0x11207]], ['Sind', 'Khudawadi', 'ltr', 'use', 0x112BA],
   ['Mult', 'Multani', 'ltr', 'simple', 0x11280], ['Mahj', 'Mahajani', 'ltr', 'simple', 0x11150], ['Bhks', 'Bhaiksuki', 'ltr', 'use', 0x11C0E, 0x11C3F, [0x11C0E, 0x11C2E], [0x11C00, 0x11C0D]], ['Gonm', 'Masaram Gondi', 'ltr', 'use', 0x11D0C, 0x11D45, [0x11D0C, 0x11D30], [0x11D00, 0x11D0B]],
-  ['Gong', 'Gunjala Gondi', 'ltr', 'use', 0x11D6C, 0x11D97, [0x11D6C, 0x11D89], [0x11D60, 0x11D6B]], ['Saur', 'Saurashtra', 'ltr', 'use', 0xA892, 0xA8C4, [0xA892, 0xA8B3], [0xA882, 0xA891]], ['Sylo', 'Syloti Nagri', 'ltr', 'use', 0xA807, 0xA806, [0xA807, 0xA822]], ['Cakm', 'Chakma', 'ltr', 'use', 0x11107, 0x11133, [0x11107, 0x11126], [0x11103, 0x11106]],
+  ['Gong', 'Gunjala Gondi', 'ltr', 'use', 0x11D6C, 0x11D97, [0x11D6C, 0x11D89], [0x11D60, 0x11D6B]], ['Saur', 'Saurashtra', 'ltr', 'use', 0xA892, 0xA8C4, [0xA892, 0xA8B3], [0xA882, 0xA891]], ['Sylo', 'Syloti Nagri', 'ltr', 'use', 0xA807, 0xA806, [[0xA807, 0xA80A], [0xA80C, 0xA822]], [[0xA800, 0xA801], [0xA803, 0xA805]]], ['Cakm', 'Chakma', 'ltr', 'use', 0x11107, 0x11133, [0x11107, 0x11126], [0x11103, 0x11106]],
   ['Diak', 'Dives Akuru', 'ltr', 'use', 0x1190C, 0x1193E, [0x1190C, 0x1192F], [0x11900, 0x11909]], ['Lepc', 'Lepcha', 'ltr', 'use', 0x1C00], ['Sora', 'Sora Sompeng', 'ltr', 'simple', 0x110D0], ['Wara', 'Warang Citi', 'ltr', 'simple', 0x118A0], ['Mroo', 'Mro', 'ltr', 'simple', 0x16A40],
   ['Nagm', 'Nag Mundari', 'ltr', 'simple', 0x1E4D0], ['Onao', 'Ol Onal', 'ltr', 'simple', 0x1E5D0], ['Toto', 'Toto', 'ltr', 'simple', 0x1E290], ['Wcho', 'Wancho', 'ltr', 'simple', 0x1E2C0], ['Sunu', 'Sunuwar', 'ltr', 'simple', 0x11BC0], ['Gukh', 'Gurung Khema', 'ltr', 'use', 0x16100], ['Krai', 'Kirat Rai', 'ltr', 'simple', 0x16D43], ['Tnsa', 'Tangsa', 'ltr', 'simple', 0x16A70],
   // Southeast Asia
@@ -42,11 +42,13 @@ const METRICS = {
 };
 const lettersFrom = (cp, n) => Array.from({ length: n }, (_, i) => String.fromCodePoint(cp + i)).filter(ch => /\p{L}/u.test(ch));
 
+const ranges = (l) => (Array.isArray(l[0]) ? l : [l]);
+
 export const MORE_SCRIPTS = ROWS.map(([id, name, dir, model, first, virama, consonants, vowels]) => {
   const [ascender, descender, xHeight, capHeight] = METRICS[model];
   return {
     id, name, ot: [id.toLowerCase()], dir, model, metrics: { ascender, descender, xHeight, capHeight, lineGap: 0, ...(model === 'cjk' && { ideographic: true }) },
     sample: lettersFrom(first, 7).join(''), space: lettersFrom(first, 2), rare: true,
-    ...(virama && { virama, consonants: [consonants] }), ...(vowels && { vowels: [vowels] }), ...(id === 'Kits' && { vertical: true }),
+    ...(virama && { virama, consonants: ranges(consonants) }), ...(vowels && { vowels: ranges(vowels) }), ...(id === 'Kits' && { vertical: true }),
   };
 });

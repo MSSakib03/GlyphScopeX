@@ -29,6 +29,7 @@ export const HitPicture = ({ project, row, className }) => {
   );
 };
 
+/** `buffer`: the font as a file, made from this very project (else it is made here). */
 const CollisionsPage = ({ project, buffer = null, texts, onKernPair, onShowText }) => {
   const [gap, setGap] = useState(0); const [state, setState] = useState(null); // { project, gap, rows, words, share: 0..1 | null, error }
   const run = useRef(0); const shaped = useRef(null); // the words as set, kept for another gap: { project, words }
@@ -66,7 +67,7 @@ const CollisionsPage = ({ project, buffer = null, texts, onKernPair, onShowText 
         <p className="text-xs text-gray-600 dark:text-gray-400 max-w-3xl">Sets the font’s own words (its scripts’ sample words, the texts of your text tabs, every conjunct, each mark on each letter, and letters side by side) and lists the glyphs that touch or come too close, such as a reph against a vowel sign.</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button size="sm" onClick={() => find(gap)} disabled={busy}><Search size={14} /> {busy ? `Looking… ${Math.round(state.share * 100)}%` : state ? 'Look again' : 'Find collisions'}</Button>
-          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span>Closer than</span><input type="range" min={0} max={Math.round(project.upm / 10)} step={5} value={gap} onChange={e => setGap(Number(e.target.value))} onPointerUp={() => state && !busy && state.gap !== gap && find(gap)} onKeyUp={() => state && !busy && state.gap !== gap && find(gap)} aria-label="Closer than, in units" className="w-36 max-md:h-10 [@media(pointer:coarse)]:h-10 accent-brand-600" /><span className="w-28 tabular-nums">{gap ? `${gap} units` : 'only touching'}</span></label>
+          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span>Closer than</span><input type="range" min={0} max={Math.round(project.upm / 10)} step={5} value={gap} onChange={e => setGap(Number(e.target.value))} onPointerUp={() => state && state.gap !== gap && find(gap)} onKeyUp={() => state && state.gap !== gap && find(gap)} /* (also while it looks: it begins again with the new gap) */ aria-label="Closer than, in units" className="w-36 max-md:h-10 [@media(pointer:coarse)]:h-10 accent-brand-600" /><span className="w-28 tabular-nums">{gap ? `${gap} units` : 'only touching'}</span></label>
           {all.length > 0 && <input value={q} onChange={e => setQ(e.target.value)} placeholder="Only with: a glyph or a word" aria-label="Only collisions with" className={cn(fieldCls, 'w-48')} />}
           {state && !state.error && <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums" role="status">{plural(all.length, 'place')}{all.length > 0 && `: ${touching} touching, ${all.length - touching} near`} · {plural(state.words, 'word')} set</span>}
         </div>
@@ -74,7 +75,7 @@ const CollisionsPage = ({ project, buffer = null, texts, onKernPair, onShowText 
         {state?.error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">The words could not be set: {state.error}</p>}
       </div>
       <div ref={box} onScroll={onScroll} className="flex-1 min-h-0 max-lg:flex-none max-lg:max-h-[70vh] overflow-y-auto custom-scrollbar">
-        {!state ? <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Nothing looked at yet.</p> : !rows.length && !busy && !state.error ? <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{all.length ? 'None with that.' : gap ? `No two glyphs come within ${gap} units of each other in ${plural(state.words, 'word')}.` : `No glyphs touch in ${plural(state.words, 'word')}. Move “Closer than” up to see the near ones.`}</p> : (
+        {!state ? <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">Nothing looked at yet.</p> : !rows.length && !busy && !state.error ? <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{all.length ? 'None with that.' : state.gap ? `No two glyphs come within ${state.gap} units of each other in ${plural(state.words, 'word')}.` : `No glyphs touch in ${plural(state.words, 'word')}. Move “Closer than” up to see the near ones.`}</p> : (
           <ul aria-label="Collisions" style={{ paddingTop: seen.before, paddingBottom: seen.after }}>
             {rows.slice(seen.from, seen.to).map((r) => {
               const pair = pairLike(r);

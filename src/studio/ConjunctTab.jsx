@@ -16,9 +16,10 @@ import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
-import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
-import { CONJUNCT_STYLES, setConjunctStyle, showsSign } from '../fontlab/engine/conjunctStyle';
+import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, inShape, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { AS_BEFORE, setConjunctStyle, showsSign, whyNoSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
+import { cutAt } from './cutAt';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
 import { Panel, IconBtn } from './ui';
@@ -30,7 +31,7 @@ const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
 const HANDLES = [['nw', 0, 1], ['n', 0.5, 1], ['ne', 1, 1], ['e', 1, 0.5], ['se', 1, 0], ['s', 0.5, 0], ['sw', 0, 0], ['w', 0, 0.5]];
 const r = Math.round;
 /** A conjunct in each of the usual shapes, for the pictures to choose from. */
-const waysOf = (conj) => PRESETS.map(pr => ({ ...conj, auto: true, preset: pr.id, join: false }));
+const waysOf = (p, conj) => PRESETS.map(pr => ({ ...inShape(p, conj, pr.id), join: false }));
 const NOTHING = { outlines: [], made: null };
 const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 
@@ -92,12 +93,12 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   useEffect(() => { wantRef.current = want ? { conj, solved } : null; });
   useEffect(() => {
     if (sure || !want) return undefined; let off = false;
-    afterPaint().then(() => (off || !wantRef.current ? null : inPieces(composing(project, [wantRef.current.conj, ...waysOf(wantRef.current.conj)], wantRef.current.solved.items), { stop: () => off }))).then(() => { if (!off) setReadyFor(active); });
+    afterPaint().then(() => (off || !wantRef.current ? null : inPieces(composing(project, [wantRef.current.conj, ...waysOf(project, wantRef.current.conj)], wantRef.current.solved.items), { stop: () => off }))).then(() => { if (!off) setReadyFor(active); });
     return () => { off = true; };
   }, [sure, want, active, project]);
   const now = useMemo(() => (sure && want ? { outlines: solved.items.map(it => partOutline(it)), made: composeConjunct(project, conj) } : null), [sure, want, project, conj, solved]);
   const [last, setLast] = useState(null); if (now && now !== last) setLast(now);
-  const ways = useMemo(() => (sure && want ? waysOf(conj).map(x => composeConjunct(project, x)) : []), [sure, want, project, conj]);
+  const ways = useMemo(() => (sure && want ? waysOf(project, conj).map(x => composeConjunct(project, x)) : []), [sure, want, project, conj]);
   const { outlines, made } = now || (want && last) || NOTHING; // (until the new one is ready the one before it stays)
   const at = Math.min(picked, Math.max(0, solved.items.length - 1));
   const part = solved.items[at]?.part || null;
@@ -152,22 +153,22 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     // a finger on a part or a handle moves it, anywhere else it scrolls the page (Safari asks here, not in the style of the part)
     const hold = (e) => { if (e.target.closest?.('[data-hold]')) e.preventDefault(); };
     el.addEventListener('touchstart', hold, { passive: false });
-    return () => { ro.disconnect(); el.removeEventListener('touchstart', hold); };
+    return () => { drag.current = null; ro.disconnect(); el.removeEventListener('touchstart', hold); };
   }, [canvas]);
   const unit = Math.max(vb.w / px.w, vb.h / px.h); // font units per pixel
   const toFont = (e) => { const m = svgRef.current.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return { x: q.x, y: -q.y }; };
 
   const begin = (e, kind, i, handle) => {
-    if (e.button !== 0 || !now) return;
+    if (e.button !== 0 || !now || drag.current) return; // (a palm or a second finger does not take the part that is being dragged)
     e.stopPropagation(); e.preventDefault();
     svgRef.current.setPointerCapture?.(e.pointerId);
     svgRef.current.focus?.();
     setPicked(i); setHeld(vb);
-    drag.current = { kind, i, handle, from: toFont(e), parts: handParts(), box: bounds[i], item: solved.items[i] };
+    drag.current = { id: e.pointerId, kind, i, handle, from: toFont(e), parts: handParts(), box: bounds[i], item: solved.items[i] };
   };
   const onMove = (e) => {
     const d = drag.current;
-    if (!d) return;
+    if (d?.id !== e.pointerId) return;
     const q = toFont(e); const was = d.parts[d.i];
     let next;
     if (d.kind === 'move') {
@@ -191,12 +192,12 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
       const now = exactBounds(partOutline({ ...d.item, part: next }));
       if (now) next = { ...next, x: r(next.x + (hx ? b.xMin - now.xMin : b.xMax - now.xMax)), y: r(next.y + (hy ? b.yMin - now.yMin : b.yMax - now.yMax)) };
     }
-    d.moved = true;
-    setDraft({ ...conj, live: true, auto: false, parts: d.parts.map((x, i) => (i === d.i ? next : x)) });
+    // (kept with the drag too: the pointer can be lifted before the last move is drawn)
+    d.next = { ...conj, live: true, auto: false, parts: d.parts.map((x, i) => (i === d.i ? next : x)) }; setDraft(d.next);
   };
-  const onUp = () => {
-    const d = drag.current; drag.current = null; setHeld(null);
-    if (d?.moved && draft) save(draft, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
+  const onUp = (e) => {
+    const d = drag.current; if (d?.id !== e.pointerId) return; drag.current = null; setHeld(null);
+    if (d.next) save(d.next, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
   };
   const onKey = (e) => {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
@@ -207,7 +208,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   };
 
   useEffect(() => { if (!text && active) setText(active); }, [text, active]); // eslint-disable-line react-hooks/exhaustive-deps
-  const step = (d) => { const i = listed.indexOf(active); const n = listed[(i + d + listed.length) % listed.length]; if (n) setText(n); };
+  const step = (d) => { const i = listed.indexOf(active); const n = listed[i < 0 ? (d > 0 ? 0 : listed.length - 1) : (i + d + listed.length) % listed.length]; if (n) setText(n); };
   const headline = sourceOf(project).settings?.headline;
   const lines = [[0, 'Baseline'], ...(headline ? [[headline, 'Headline']] : []), [project.hhea.ascender, 'Ascender'], [project.hhea.descender, 'Descender']];
   const names = useMemo(() => project.glyphs.filter(x => !x.removed).map(x => x.name), [project]);
@@ -216,6 +217,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     return <p className="h-full flex items-center justify-center p-8 text-center text-sm text-gray-500 dark:text-gray-400">{t('This font has no letters that join through a virama, so it needs no conjuncts.')}</p>;
   }
 
+  const signWhy = whyNoSign(project, gid);
   /** One letter of the conjunct, always in sight. */
   const card = (it, i) => {
     const gl = it.gid !== null ? project.glyphs[it.gid] : null;
@@ -226,7 +228,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         onDragOver={(e) => { if (gl && [...(e.dataTransfer?.items || [])].some(x => x.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(i); } }}
         onDragLeave={() => setOver(null)}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].filter(x => /^image\//.test(x.type)); setOver(null); if (f.length && gl) { e.preventDefault(); e.stopPropagation(); onFiles(f.slice(0, 1), it.gid); } }}>
-        <button type="button" disabled={byHand} onClick={() => setPicked(i)} aria-pressed={byHand ? undefined : on} title={byHand ? t('This conjunct is drawn by hand, so its parts have no settings') : t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
+        <button type="button" disabled={byHand} onClick={() => setPicked(i)} aria-pressed={byHand ? undefined : on} aria-label={name} title={byHand ? t('This conjunct is drawn by hand, so its parts have no settings') : t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
           {gl && isDrawn(gl) ? <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" /> : <span className="text-5xl opacity-25">{name}</span>}
         </button>
         <div className="flex items-center gap-0.5 px-1.5 h-8 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/50">
@@ -259,11 +261,11 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {
             const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl); const rough = drawn && drafts.has(id);
-            const on = tx === active;
+            const on = tx === active; const how = rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet');
             return (
-              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
+              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} aria-label={`${tx}: ${how}`} title={how}
                 className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
-                {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
+                {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/80' : 'text-gray-500 dark:text-gray-400')}>{tx}</span>}
                 <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
             );
@@ -367,7 +369,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                   );
                 })}
               </div>
-              <label className="mt-2 flex items-center gap-2 min-h-8 [@media(pointer:coarse)]:min-h-10 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={showsSign(project.glyphs[gid])} onChange={(e) => { const on = e.target.checked; apply(p => setConjunctStyle(p, on ? 'visible' : conj.preset && CONJUNCT_STYLES.some(s => s.id === conj.preset) ? conj.preset : 'usual', [gid]).project, on ? `${active} is written with its sign` : `${active} is one shape again`); }} className="rounded text-brand-600 accent-brand-600" /> Write it as separate letters with the sign to be seen</label>
+              <label className={cn('mt-2 flex items-center gap-2 min-h-8 [@media(pointer:coarse)]:min-h-10 text-xs text-gray-700 dark:text-gray-200', signWhy && 'opacity-60')} title={signWhy ? t(signWhy === 'fixed' ? 'Reph and the small signs of ra and ya stay in their places' : 'Only for a conjunct that is in the font by a rule of its own') : undefined}><input type="checkbox" disabled={!!signWhy} checked={showsSign(project.glyphs[gid])} onChange={(e) => { const on = e.target.checked; apply(p => setConjunctStyle(p, on ? 'visible' : AS_BEFORE, [gid]).project, on ? `${active} is written with its sign` : `${active} is one shape again`); }} className="rounded text-brand-600 accent-brand-600" /> Write it as separate letters with the sign to be seen</label>
             </Panel>
             <Panel id="cj-part" title="Part" actions={<IconBtn icon={lock ? Link2 : Link2Off} label={lock ? 'Keep proportions: on' : 'Keep proportions: off'} active={lock} onClick={() => setLock(l => !l)} className="w-6 h-6" size={13} />}>
               <div className="flex gap-1 mb-2">
@@ -390,7 +392,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                     <span className={labelCls}>{t('Cut away')}</span>
                     {[['t', 'Top'], ['b', 'Bottom'], ['l', 'Left'], ['r', 'Right']].map(([k, label]) => (
                       <label key={k} className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400 h-6"><span className="w-12">{t(label)}</span>
-                        <input type="range" min={0} max={80} value={r((part.crop?.[k] || 0) * 100)} onChange={(e) => setDraft({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, crop: { ...q.crop, [k]: Number(e.target.value) / 100, ...((k === 't' || k === 'r') && { auto: undefined }) } } : q)) })}
+                        <input type="range" min={0} max={80} value={r((part.crop?.[k] || 0) * 100)} onChange={(e) => setDraft({ ...conj, live: true, auto: false, parts: handParts().map((q, i) => (i === at ? { ...q, crop: { ...q.crop, [k]: cutAt(q.crop, k, Number(e.target.value)), ...((k === 't' || k === 'r') && { auto: undefined }) } } : q)) })}
                           onPointerUp={() => { if (draft) save(draft, 'Cut a part'); }} onKeyUp={() => { if (draft) save(draft, 'Cut a part'); }} onBlur={() => { if (draft) save(draft, 'Cut a part'); }} className="flex-1 accent-brand-600" />
                         <span className="w-8 text-right tabular-nums">{r((part.crop?.[k] || 0) * 100)}%</span></label>
                     ))}

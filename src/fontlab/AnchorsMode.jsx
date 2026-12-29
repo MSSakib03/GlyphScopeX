@@ -4,7 +4,7 @@ import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download, Wand2 } from 'lucid
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { inkBounds, glyphBounds } from './engine/project';
-import { buildAnchorLookups, newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
+import { buildAnchorLookups, newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, letGoOfPoint, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
 import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { useLater, useSlices, useWindow } from '../studio/windowed';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
@@ -123,7 +123,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   const [newKind, setNewKind] = useState('base');
   const [sample, setSample] = useState('');
 
-  const fontAnchors = useMemo(() => readFontAnchors(project.raw.GPOS), [project.raw.GPOS]);
+  const fontAnchors = useMemo(() => { try { return readFontAnchors(project.raw.GPOS); } catch { return []; } /* a damaged table has none */ }, [project.raw.GPOS]);
   const fontGroups = fontAnchors.length;
   // (what is wrong with a group is known from the groups alone: the font's other rules are not built for it)
   const anchorProblems = useMemo(() => buildAnchorLookups(project).problems, [project]);
@@ -170,7 +170,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   // Quick starts: a group of the above or below marks of each script the font has, with its letters
   const starts = useMemo(() => {
     const ids = [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(g => scriptOf(g.unicodes[0])))].filter(id => SCRIPT_BY_ID[id] && id !== 'Zsym');
-    return ids.map(id => ({ id, name: SCRIPT_BY_ID[id].name, ...scriptMarksAndBases(project, id, scriptOf) })).filter(x => x.bases.length && (x.above.length || x.below.length));
+    return ids.map(id => ({ id, name: SCRIPT_BY_ID[id].name, ...scriptMarksAndBases(project, id) })).filter(x => x.bases.length && (x.above.length || x.below.length));
   }, [project]);
   const startScript = (st, where) => newGroup(`${where === 'above' ? 'Above' : 'Below'} ${st.name} letters`, 'base', st[where], st.bases);
   const importFont = () => {
@@ -191,6 +191,8 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   const bGid = gidOf.get(base); const mGid = gidOf.get(mark);
   const bBox = bGid !== undefined ? glyphBounds(project, bGid) : null;
   const mBox = mGid !== undefined ? glyphBounds(project, mGid) : null;
+  // in a group that follows the outlines, a pair the font itself has no place for goes back to the place worked out
+  const byOutlines = !!cls?.auto && !fontPlacement(fontAnchors, bGid, mGid);
   const left = Math.min(0, bBox?.xMin ?? 0, origin && mBox ? origin[0] + mBox.xMin : 0) - project.upm * 0.15;
   const right = Math.max(project.glyphs[bGid]?.advance || project.upm / 2, bBox?.xMax ?? 0, origin && mBox ? origin[0] + mBox.xMax : 0) + project.upm * 0.15;
   const top = Math.max(frame.top, origin && mBox ? origin[1] + mBox.yMax : 0) + project.upm * 0.05;
@@ -276,7 +278,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
       {cls && (
         <div className={cn(panelCls, 'p-4 space-y-3')}>
           <div className="flex items-center gap-2">
-            <input key={cls.id} defaultValue={cls.name} aria-label="Group name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== cls.name) apply(p => renameAnchorClass(p, cls.id, v), 'Renamed a group'); }} className={cn(fieldCls, 'text-sm font-medium max-w-xs')} />
+            <input key={`${cls.id} ${cls.name}`} defaultValue={cls.name} aria-label="Group name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== cls.name) apply(p => renameAnchorClass(p, cls.id, v), 'Renamed a group'); }} className={cn(fieldCls, 'text-sm font-medium max-w-xs')} />
             <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1 min-w-0 truncate max-sm:hidden">{cls.kind === 'mark' ? 'Marks on other marks' : 'Marks on letters'}</span><span className="flex-1 sm:hidden" />
             <Button variant="ghost" size="sm" onClick={() => { apply(p => removeAnchorClass(p, cls.id), `Removed the group “${cls.name}”`); setClassId(null); }}><Trash2 size={14} /> Remove group</Button>
           </div>
@@ -302,7 +304,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex-1 min-w-0 truncate">{label(project, mark)} on {label(project, base)}</h3>
             <Button size="sm" variant="outline" onClick={() => apply(p => autoPlaceAnchors(p, cls.id, inkOf), `Placed every point of “${cls.name}” from the outlines`)} title="Each mark’s point at the bottom (or top) centre of its ink, each letter’s at its top (or bottom) centre"><Wand2 size={14} /> Place all from the outlines</Button>
             <Button size="sm" variant="outline" onClick={() => apply(p => spreadAnchor(p, cls.id, base, baseNames, inkOf), `Used ${label(project, base)}'s place on every letter`)} title="Every other letter in the group gets its point at the same distance from its ink"><Copy size={14} /> Same place on every letter</Button>
-            <Button size="sm" variant="ghost" onClick={() => apply(p => setAnchors(p, cls.id, 'bases', [[base, add(currentOrigin(base, mark), markAt)]]), `Reset ${label(project, base)}`)} title="Back to where the font puts it"><RotateCcw size={14} /> Reset</Button>
+            <Button size="sm" variant="ghost" onClick={() => apply(p => (byOutlines ? letGoOfPoint(p, cls.id, base) : setAnchors(p, cls.id, 'bases', [[base, add(currentOrigin(base, mark), markAt)]])), `Reset ${label(project, base)}`)} title={byOutlines ? 'Back to the place worked out from the outlines' : 'Back to where the font puts it'}><RotateCcw size={14} /> Reset</Button>
           </div>
           <div className="grid lg:grid-cols-[minmax(0,1fr)_14rem] gap-3">
             <svg ref={svgRef} viewBox={`${view.left} ${-view.top} ${vw} ${vh}`} className="w-full h-[min(52vh,420px)] touch-none select-none rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
@@ -327,7 +329,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">
                     {['X', 'Y'].map((ax, i) => (
                       <label key={ax} className="flex items-center gap-1"><span className="text-gray-500 dark:text-gray-400 w-3">{ax}</span>
-                        <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => setPoint(role, name, i, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
+                        <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => { if (e.target.value.trim()) setPoint(role, name, i, e.target.value); else e.target.value = cls[role][name][i]; /* (emptied: the point stays) */ }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
                       </label>
                     ))}
                   </div>

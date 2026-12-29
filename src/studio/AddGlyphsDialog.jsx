@@ -89,9 +89,9 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
             </p>
           </div>
         )}
-        {(big || (mode === 'text' && textList.cut)) && (
+        {(big || list.cut) && (
           <div className="px-4 pb-4 space-y-3">
-            {mode === 'text' && textList.cut && <p className="text-xs text-amber-700 dark:text-amber-300">{t('A font holds 65,535 glyphs at most, so the range was cut.')}</p>}
+            {list.cut && <p className="text-xs text-amber-700 dark:text-amber-300">{t(mode === 'text' ? 'A font holds 65,535 glyphs at most, so the range was cut.' : 'A font holds 65,535 glyphs at most, so not all of these characters are added.')}</p>}
             {big && (
               <p className={cn('flex items-start gap-2 p-2.5 rounded-lg text-xs', sure ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200')}>
                 <AlertTriangle size={14} className="shrink-0 mt-0.5" />
