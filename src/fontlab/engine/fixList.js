@@ -6,8 +6,6 @@ import { exactBounds } from './outline';
 import { resolveContours } from './project';
 
 const RANK = { error: 0, warning: 1, info: 2 };
-/** How often each character comes in some words: character → share of the words it is in (0 to 1). */
-export const sharesIn = (words) => { const n = new Map(); words.forEach(w => new Set(w).forEach(c => n.set(c, (n.get(c) || 0) + 1))); return new Map([...n].map(([c, k]) => [c, k / Math.max(1, words.length)])); };
 /**
  * Of a hundred words of a text, how many show a problem: those with one of its letters. null for a problem of the whole font.
  * @param {{ glyphs?: number[] }} issue  @param {string[]} words

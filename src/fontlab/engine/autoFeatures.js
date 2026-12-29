@@ -25,18 +25,6 @@ const featureFor = (suffix) => {
   if (/^locl[A-Z]{3}$/.test(suffix)) return 'locl';
   return SUFFIX[suffix] ?? null;
 };
-export const AUTO_FEATURE_LABELS = {
-  smcp: 'Small capitals', c2sc: 'Capitals to small capitals', salt: 'Stylistic alternates', swsh: 'Swashes',
-  onum: 'Old-style figures', lnum: 'Lining figures', tnum: 'Tabular figures', pnum: 'Proportional figures',
-  sups: 'Superscript', subs: 'Subscript', sinf: 'Scientific inferiors', numr: 'Numerators', dnom: 'Denominators',
-  case: 'Case-sensitive forms', titl: 'Titling', zero: 'Slashed zero', hist: 'Historical forms', ornm: 'Ornaments',
-  liga: 'Ligatures', dlig: 'Optional ligatures', rlig: 'Required ligatures', locl: 'Local forms',
-  init: 'Initial forms', medi: 'Medial forms', fina: 'Final forms', isol: 'Isolated forms', vert: 'Vertical forms',
-  half: 'Half forms', haln: 'Halant forms', blwf: 'Below-base forms', abvs: 'Above-base substitutions', blws: 'Below-base substitutions',
-  pstf: 'Post-base forms', pref: 'Pre-base forms', rphf: 'Reph', nukt: 'Nukta forms', hwid: 'Half widths', fwid: 'Full widths',
-  pwid: 'Proportional widths', halt: 'Alternate half widths', jp78: 'JIS78 forms', jp83: 'JIS83 forms', trad: 'Traditional forms', smpl: 'Simplified forms', ruby: 'Ruby forms',
-};
-
 /** What the font's own GSUB already does: Set of "feature|input names|output". */
 const ownSubs = (p) => {
   const out = new Set();

@@ -113,22 +113,6 @@ export const useCompiledFont = (project, delay = 250) => {
   return state;
 };
 
-/** A FontFace for fixed bytes (the original font). */
-export const useFontFace = (buffer) => {
-  const [family, setFamily] = useState(null);
-  useEffect(() => {
-    if (!buffer) { setFamily(null); return undefined; }
-    let face = null; let cancelled = false;
-    const name = `GSXLabOrig${++faceCounter}`;
-    try {
-      face = new FontFace(name, buffer.slice(0));
-      face.load().then(() => { if (!cancelled) { document.fonts.add(face); setFamily(name); } }).catch(() => {});
-    } catch { /* unreadable */ }
-    return () => { cancelled = true; if (face) document.fonts.delete(face); };
-  }, [buffer]);
-  return family;
-};
-
 export const fieldCls = 'w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20';
 export const labelCls = 'text-[11px] font-medium text-gray-500 dark:text-gray-400';
 export const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';

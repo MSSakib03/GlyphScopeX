@@ -1,7 +1,7 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { inkBounds, partsFirst, resolveContours } from './project';
+import { inkBounds, partsFirst } from './project';
 import { widthGrid } from './newFont';
 import { needsDrawing } from './drawn';
 import { undrawnOutputs } from './rules';
@@ -80,14 +80,6 @@ export const fixOutlineIn = (p, gids, kind) => keepLinks(p, gids.reduce((acc, gi
   const contours = fixOutline(g.contours, kind);
   return contours === g.contours ? acc : setOutline(acc, gid, { contours });
 }, p), gids, { tidy: true });
-
-/** Checks the user can turn off (outline kinds and a few font-wide groups). */
-export const CHECK_GROUPS = [
-  ...OUTLINE_CHECKS.map(c => ({ id: c.id, label: c.label, group: 'Outlines' })),
-  { id: 'names', label: 'Glyph names', group: 'Glyphs' },
-  { id: 'codes', label: 'Code points used twice', group: 'Glyphs' },
-  { id: 'kerning', label: 'Kerning to missing glyphs', group: 'Spacing' },
-];
 
 /**
  * Run every check. `waits`: (glyph, project) → whether an empty glyph still needs a drawing.
@@ -405,5 +397,3 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
 };
 
 export { wrongDirection };
-export const SEVERITY_ORDER = { error: 0, warning: 1, info: 2 };
-export { resolveContours };

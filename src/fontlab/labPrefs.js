@@ -1,8 +1,6 @@
 // Font Lab preferences kept in this browser: one place to read and change them, so the
 // Settings dialog and the views that use a setting stay in step (FontLab Preferences).
 
-import { useSyncExternalStore } from 'react';
-
 const EVENT = 'gsx-lab-pref';
 const read = (key) => { try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; } };
 
@@ -20,13 +18,6 @@ export const subscribePrefs = (fn) => {
   const on = () => fn();
   globalThis.addEventListener?.(EVENT, on); globalThis.addEventListener?.('storage', on);
   return () => { globalThis.removeEventListener?.(EVENT, on); globalThis.removeEventListener?.('storage', on); };
-};
-/** [value, set] for a preference; every view using the same key updates together. */
-export const usePref = (key, fallback) => {
-  const raw = useSyncExternalStore(subscribePrefs, () => read(key), () => null);
-  let value = fallback;
-  if (raw !== null) { try { value = JSON.parse(raw); } catch { value = raw; } }
-  return [value, (v) => setPref(key, v)];
 };
 
 // ---- keyboard shortcuts -------------------------------------------------------------------------
@@ -75,15 +66,3 @@ export const assignKey = (map, list, id, combo, { from = null } = {}) => {
   others.forEach((o) => { if (next[o.id] && o.usual.find(k => !heldKey(k)) === next[o.id]) delete next[o.id]; });
   return { map: next };
 };
-
-// ---- workspaces ----------------------------------------------------------------------------------
-
-export const WORKSPACES_PREF = 'gsx.lab.workspaces';
-/** Ready-made layouts; the user's own are added after them. */
-export const BUILT_IN_WORKSPACES = [
-  { name: 'Drawing', mode: 'text', inspOpen: true, inspTab: 'glyph', builtIn: true },
-  { name: 'Spacing and kerning', mode: 'text', inspOpen: true, inspTab: 'kerning', builtIn: true },
-  { name: 'Glyph overview', mode: 'glyphs', inspOpen: true, inspTab: 'glyph', layout: 'grid', builtIn: true },
-  { name: 'Features', mode: 'rules', inspOpen: false, featuresTab: 'rules', builtIn: true },
-  { name: 'Review and download', mode: 'check', inspOpen: true, inspTab: 'export', builtIn: true },
-];
