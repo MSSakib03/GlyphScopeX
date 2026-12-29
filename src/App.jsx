@@ -2263,7 +2263,7 @@ ${samples}
       if (e.key === 'Escape') {
         // Inside a dialog, Escape closes the dialog; elsewhere it just leaves the field
         if (isTyping && !e.target.closest?.('[role="dialog"]')) { e.target.blur(); return; }
-        if (isSearchMenuOpen) { setIsSearchMenuOpen(false); return; }
+        if (isSearchMenuOpen) { if (searchMenuRef.current?.contains(document.activeElement)) searchMenuRef.current.querySelector('button').focus(); setIsSearchMenuOpen(false); return; }
         if (confirmState.isOpen) { closeConfirm(); return; }
         if (showShortcuts) { setShowShortcuts(false); return; }
         if (isDownloadSheetOpen) { setIsDownloadSheetOpen(false); return; }
