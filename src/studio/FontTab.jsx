@@ -345,7 +345,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {typed && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
-          <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : ''}</span>
+          <span className={cn('text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap', tight && 'hidden')}>{count}{selCount > 1 ? ` · ${selCount} selected` : selCount === 1 && !many ? <span className="hidden xl:inline"> · {tr('double-click a glyph to open it')}</span> : ''}</span>
           {activeBlock && blockMissing.length > 0 && (
             <button type="button" onClick={addBlockMissing} title={`${activeBlock.name} · ${blockRangeLabel(activeBlock)}`}
               className="shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-md border border-dashed border-brand-400 text-[11px] text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800 whitespace-nowrap">
@@ -382,7 +382,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
               return (
                 <button key={it.key} type="button" {...optionOf(it, selected)} style={style}
                   onClick={(e) => click(e, idx)} onDoubleClick={() => !it.ghost && !many && onOpen(it.gid)} onContextMenu={(e) => hold(e, idx)}
-                  title={it.ghost ? `${String.fromCodePoint(it.cp)} ${hex(it.cp)}: missing. Click to add it.` : `${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''} · width ${g.advance}${meta.note ? `\n${meta.note}` : ''}`}
+                  title={it.ghost ? `${String.fromCodePoint(it.cp)} ${hex(it.cp)}: missing. Click to add it.` : `${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''} · width ${g.advance}\nDouble-click to open it${meta.note ? `\n${meta.note}` : ''}`}
                   className={cn('group flex flex-col rounded-lg border text-left overflow-hidden transition-colors',
                     it.ghost ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-300 dark:text-gray-700 hover:border-brand-400 hover:text-brand-400'
                       : selected ? 'border-brand-500 ring-2 ring-brand-500/30 bg-brand-50 dark:bg-brand-950/60 text-gray-900 dark:text-white'
