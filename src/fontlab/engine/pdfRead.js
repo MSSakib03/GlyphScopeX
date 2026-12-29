@@ -68,7 +68,7 @@ const colourOf = (n, light) => (light >= 0.97 ? WHITE : n.length === 3 ? n : n.l
 /**
  * The pages of a PDF: outlines as contours with y down from the top of the page (as svgImport.js gives them), and its pictures.
  * @param {Uint8Array} bytes
- * @returns {Promise<{ width, height, turn, contours, strokes: number, text: boolean, pictures: { w, h, jpeg?: Uint8Array, rgb?: Uint8Array }[], unread: number }[]>}
+ * @returns {Promise<{ width, height, turn, contours, strokes: number, text: boolean, pictures: { w, h, jpeg?: Uint8Array, negative?: boolean, rgb?: Uint8Array }[], unread: number }[]>}
  *   contours: what is seen of the shapes painted one over another (painted.js), as a glyph takes them; turn: how far the page is turned clockwise to be read (0, 90, 180, 270): done for the contours, still to do for the pictures; strokes: lines left out because only their stroke is painted; text: there is text, which is not read; unread: pictures packed in a way not read here
  */
 export const readPdf = async (bytes, { most = 40 } = {}) => {
@@ -98,7 +98,7 @@ export const readPdf = async (bytes, { most = 40 } = {}) => {
           case 'BI': { const e = /\sEI(?=\s)/g; e.lastIndex = r.at; const hit = e.exec(text); r.at = hit ? hit.index + 3 : text.length; page.unread++; break; }
           case 'Do': { const ref = xo?.get?.(nameOf(a0)); const o = f.streamOf(ref); if (!o || !(o.v instanceof Map)) break; const kind = nameOf(get(o.v.get('Subtype')));
             if (kind === 'Form' && depth < 12) { const mm = get(o.v.get('Matrix')); const { bytes: b, left } = await f.data(o); if (!left) await run(latin(b), o.v.get('Resources') || res, Array.isArray(mm) ? mul(mm.map(x => Number(get(x)) || 0), g.m) : g.m, depth + 1, { colour: g.colour, space: g.space, inside: g.inside, pale: g.pale, veiled: g.veiled }); }
-            if (kind === 'Image') { const w = get(o.v.get('Width')); const h = get(o.v.get('Height')); if (page.pictures.length > 30 || !(w > 0 && h > 0)) break; const { bytes: b, left } = await f.data(o); const pic = left === 'DCTDecode' || left === 'DCT' ? { w, h, jpeg: b.slice() } : left ? null : plainPicture(o.v, b, w, h, get, f); const made = pic?.then ? await pic : pic; if (made) page.pictures.push(made); else page.unread++; } break; }
+            if (kind === 'Image') { const w = get(o.v.get('Width')); const h = get(o.v.get('Height')); if (page.pictures.length > 30 || !(w > 0 && h > 0)) break; const { bytes: b, left } = await f.data(o); const pic = left === 'DCTDecode' || left === 'DCT' ? jpegPicture(b, w, h, (get(o.v.get('Decode')) || [])[0] === 1) : left ? null : plainPicture(o.v, b, w, h, get, f); const made = pic?.then ? await pic : pic; if (made) page.pictures.push(made); else page.unread++; } break; }
           default: if (all.length > 1000) args = [];
         } if (clip && t.op !== 'W' && t.op !== 'W*') clip = false;
       }
@@ -112,6 +112,11 @@ export const readPdf = async (bytes, { most = 40 } = {}) => {
 };
 /** The bytes of a string in brackets, its backslashes read. */
 const unescaped = (s) => { const out = []; for (let i = 0; i < s.length; i++) { if (s[i] !== '\\') { out.push(s.charCodeAt(i)); continue; } i++; const o = /[0-7]{1,3}/y; o.lastIndex = i; const m = o.exec(s); if (m) { out.push(parseInt(m[0], 8) & 255); i += m[0].length - 1; } else if (s[i] !== '\n' && s[i] !== '\r') out.push({ n: 10, r: 13, t: 9, b: 8, f: 12 }[s[i]] ?? s.charCodeAt(i)); } return Uint8Array.from(out); };
+/** A picture packed as JPEG, as it stands. `negative`: light and dark are to change places. A browser takes a JPEG in CMYK for one written upside down, as programs for photos do; in a PDF it is so only where the page says it (`turned`), and any other would come out black: null. */
+const jpegPicture = (b, w, h, turned) => {
+  let n = 0; for (let i = 2; i + 9 < b.length && b[i] === 0xFF;) { const m = b[i + 1]; if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) { n = b[i + 9]; break; } i += m === 0xFF ? 1 : 2 + ((b[i + 2] << 8) | b[i + 3]); }
+  return n === 4 ? (turned ? { w, h, jpeg: b.slice() } : null) : { w, h, jpeg: b.slice(), ...(turned && { negative: true }) };
+};
 /** A picture that is not packed as JPEG: one bit, grey, RGB, CMYK or with a palette, as RGB. null when it is something else. */
 const plainPicture = async (v, b, w, h, get, f) => {
   if (w * h > 6e7) return null; const bits = get(v.get('ImageMask')) === true ? 1 : get(v.get('BitsPerComponent')) || 8; let cs = get(v.get('ColorSpace')); let palette = null; let n = 1; const count = (c) => { const x = get(c); const k = nameOf(x) || (Array.isArray(x) ? nameOf(get(x[0])) : null); if (k === 'ICCBased') { const s = f.streamOf(x[1]); return get(s?.v?.get('N')) || 3; } return { DeviceRGB: 3, CalRGB: 3, Lab: 3, RGB: 3, DeviceCMYK: 4, CMYK: 4 }[k] || 1; };

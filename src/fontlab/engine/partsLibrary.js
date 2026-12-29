@@ -37,10 +37,3 @@ export const placePart = (part, upm, dx = 0, dy = 0) => {
   const k = upm / (part.upm || upm);
   return part.contours.map(c => c.map(p => ({ x: Math.round(p.x * k + dx), y: Math.round(p.y * k + dy), on: p.on, ...(p.cubic ? { cubic: true } : {}) })));
 };
-
-/** A small SVG path of the part for its button. */
-export const partPreviewPath = (part) => part.contours.map(c => {
-  const on = c.filter(p => p.on);
-  if (!on.length) return '';
-  return `M${on.map(p => `${p.x} ${-p.y}`).join('L')}Z`;
-}).join('');

@@ -156,7 +156,6 @@ export const applyGlyphState = (p, state) => {
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
 // (each picture once: pictureStore.js)
 export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
-export const decodeGlyphState = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes))?.state || null; } catch { return null; } };
 
 // ---------------------------------------------------------------------------
 // Edits
@@ -206,6 +205,16 @@ export const renameInSource = (p, oldName, newName) => {
   const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); names.add(oldName);
   const fixLink = (e) => (typeof e === 'string' && e.includes(oldName) ? renameInLink(e, oldName, newName, n => names.has(n)) : e);
+  // strokes and shared parts say which letter they use; so do those that rest under a layer's effects, sleep beside an outline or are kept in a version. The same list where it is not named
+  const picked = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
+  const mapped = (list, fn) => { if (!Array.isArray(list)) return list; let same = true; const out = list.map((x) => { const y = x && typeof x === 'object' ? fn(x) : x; if (y !== x) same = false; return y; }); return same ? list : out; };
+  const again = (it) => {
+    const next = { ...(it.items && { items: relive(it.items) }), ...(it.part && { part: swap(it.part) }), ...(it.slides && { slides: it.slides.some(([n]) => n === oldName) ? it.slides.map(([n, v]) => [swap(n), v]) : it.slides }), ...(it.brush?.motif && { brush: picked(it.brush.motif) === it.brush.motif ? it.brush : { ...it.brush, motif: picked(it.brush.motif) } }), ...(it.ends && { ends: mapped(it.ends, e => (picked(e.end) === e.end ? e : { ...e, end: picked(e.end) })) }) };
+    return Object.keys(next).some(k => next[k] !== it[k]) ? { ...it, ...next } : it;
+  };
+  const relive = (list) => mapped(list, again);
+  const inLayers = (list) => mapped(list, (l) => { const now = relive(l.live); const under = relive(l.fx?.live); return now === l.live && under === l.fx?.live ? l : { ...l, ...(now && { live: now }), ...(under && { fx: { ...l.fx, live: under } }) }; });
+  const kept = (list) => mapped(list, (v) => { const now = relive(v.meta?.live); const layers = inLayers(v.meta?.layers); return now === v.meta?.live && layers === v.meta?.layers ? v : { ...v, meta: { ...v.meta, ...(now && { live: now }), ...(layers && { layers }) } }; });
   const glyphs = p.glyphs.map((g) => {
     const m = g.meta;
     if (!m) return g;
@@ -213,15 +222,14 @@ export const renameInSource = (p, oldName, newName) => {
     const recipe = typeof m.recipe === 'string' && m.recipe.includes(oldName) ? renameInRecipe(m.recipe, oldName, newName) : m.recipe;
     const colorLayers = m.colorLayers?.some(l => l.glyph === oldName) ? m.colorLayers.map(l => (l.glyph === oldName ? { ...l, glyph: newName } : l)) : m.colorLayers;
     const paints = m.paints?.[oldName] ? Object.fromEntries(Object.entries(m.paints).map(([k, v]) => [swap(k), v])) : m.paints;
-    const own = (v) => (v === `glyph:${oldName}` ? `glyph:${newName}` : v);
-    const live = m.live && JSON.stringify(m.live).includes(oldName) ? m.live.map(function again(it) { return { ...it, ...(it.items ? { items: it.items.map(again) } : {}), ...(it.part ? { part: swap(it.part) } : {}), ...(it.slides ? { slides: it.slides.map(([n, v]) => [swap(n), v]) } : {}), ...(it.brush?.motif ? { brush: { ...it.brush, motif: own(it.brush.motif) } } : {}), ...(it.ends ? { ends: it.ends.map(e => ({ ...e, end: own(e.end) })) } : {}) }; }) : m.live;
+    const live = relive(m.live); const asleep = relive(m.asleep); const layers = inLayers(m.layers); const versions = kept(m.versions);
     // (the rules of a conjunct shown with its sign are kept with it: conjunctStyle.js)
     const named = (x) => x.output === oldName || x.input?.some(n => n === oldName); const aside = m.conjunct?.aside?.some(named) ? m.conjunct.aside.map(x => (named(x) ? { ...x, input: x.input.map(swap), output: swap(x.output) } : x)) : m.conjunct?.aside;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) || aside !== m.conjunct?.aside ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)), ...(aside && { aside }) } : m.conjunct;
     const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
     const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like; const sliders = m.sliders?.some(x => x.glyph === oldName) ? m.sliders.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) : m.sliders;
-    if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && paints === m.paints) return g;
-    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };
+    if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && live === m.live && asleep === m.asleep && layers === m.layers && versions === m.versions && paints === m.paints) return g;
+    return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(live ? { live } : {}), ...(asleep ? { asleep } : {}), ...(layers ? { layers } : {}), ...(versions ? { versions } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };
   });
   // the kerning and mark places another master brought go by name too
   const keys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [swap(k), v]));

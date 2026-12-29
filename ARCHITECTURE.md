@@ -555,7 +555,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   lookups per script and language, lib.plist with the glyph order). Contours are reversed both
   ways, since a UFO runs the PostScript direction; names feature code can't use are renamed
   first. The font's GSUB, GPOS, GDEF and kern go under data/ with a hash of features.fea and the
-  rules and anchors in lib.plist, so an untouched UFO comes back without loss. `ufoToProject`
+  rules and anchors in lib.plist, so an untouched UFO comes back without loss. A letter with
+  layers cut out or left out goes out as the font has it, with its layers in lib.plist; one that
+  another app changed comes back as one layer. `ufoToProject`
   builds a project from `createFont` and the glyphs; for a UFO from elsewhere, kerning (with
   groups), `top`/`_top` anchors and plain `sub … by …;` rules become the project's own.
 - **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones

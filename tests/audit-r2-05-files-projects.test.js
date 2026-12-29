@@ -2,13 +2,24 @@
 import { beforeAll, describe, it, expect } from 'vitest';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
-import { openProject } from '../src/fontlab/engine/project.js';
+import { compileProject, openProject } from '../src/fontlab/engine/project.js';
 import { svgToContours } from '../src/fontlab/engine/svgImport.js';
-import { importDrawing } from '../src/fontlab/engine/edits.js';
+import { importDrawing, renameGlyph, setOutline } from '../src/fontlab/engine/edits.js';
+import { setMeta, setSource } from '../src/fontlab/engine/source.js';
+import { keepVersion, restoreVersion } from '../src/fontlab/engine/versions.js';
+import { setLayerPaint, splitIntoColorLayers } from '../src/fontlab/engine/color.js';
+import { readSfnt } from '../src/fontlab/engine/sfnt.js';
 import { readPdf } from '../src/fontlab/engine/pdfRead.js';
 import { asLines, pointInPolygon, signedArea } from '../src/fontlab/engine/outline.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
+import { projectToUfo, readGlif, ufoToProject } from '../src/fontlab/engine/ufo.js';
+import { addLayer, layersOf, onGlyph } from '../src/fontlab/engine/layers.js';
+import { createFont } from '../src/fontlab/engine/newFont.js';
+import { setNames } from '../src/fontlab/engine/edits.js';
+import { getName } from '../src/fontlab/engine/tables/name.js';
 import { fitSvgToFont } from '../src/studio/toolHelpers.js';
+import { renameMaster } from '../src/studio/masterTools.js';
+import { sameFile } from '../src/studio/useProjectDoc.js';
 
 const parseCff = (b) => opentype.parse(b);
 const font = () => openProject(makeTestFontBuffer(), { parseCff });
@@ -71,5 +82,71 @@ describe('a PDF page is what it shows', () => {
   it('white that a window cuts off, or that shines through, hides nothing', async () => {
     expect(await ink('0 g 10 10 60 60 re f q 80 80 10 10 re W n 1 g 30 30 20 20 re f Q', [[40, 40]])).toEqual([true]);
     expect(await ink('0 g 10 10 60 60 re f /G gs 1 g 30 30 20 20 re f', [[40, 40]], '/ExtGState << /G << /ca 0.2 >> >>')).toEqual([true]);
+  });
+});
+
+describe('pictures in a PDF', () => {
+  const jpeg = (parts) => String.fromCharCode(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 8 + parts * 3, 8, 0, 2, 0, 2, parts, ...Array(parts * 3).fill(1), 0xFF, 0xDA);
+  const page = async (parts, extra = '') => {
+    const o = (n, body) => `${n} 0 obj\n${body}\nendobj\n`; const j = jpeg(parts);
+    const text = `%PDF-1.5\n${o(1, '<< /Type /Catalog /Pages 2 0 R >>')}${o(2, '<< /Type /Pages /Kids [3 0 R] /MediaBox [0 0 100 100] >>')}${o(3, '<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /I 5 0 R >> >> >>')}${o(4, '<< /Length 5 >>\nstream\n/I Do\nendstream')}${o(5, `<< /Subtype /Image /Width 2 /Height 2 /Filter /DCTDecode ${extra} /Length ${j.length} >>\nstream\n${j}\nendstream`)}`;
+    return (await readPdf(Uint8Array.from(text, c => c.charCodeAt(0))))[0];
+  };
+  it('a JPEG in CMYK that a browser would show all black is said to be unreadable, one written upside down is taken', async () => {
+    expect(await page(4)).toMatchObject({ pictures: [], unread: 1 });
+    const turned = await page(4, '/Decode [1 0 1 0 1 0 1 0]'); expect(turned.pictures).toHaveLength(1); expect(turned.pictures[0].negative).toBeUndefined();
+    expect((await page(3)).pictures[0].negative).toBeUndefined(); expect((await page(1, '/Decode [1 0]')).pictures[0].negative).toBe(true);
+  });
+});
+
+describe('names that change', () => {
+  const sq = (a, b) => [[{ x: a, y: 0, on: true }, { x: a, y: b, on: true }, { x: b, y: b, on: true }, { x: b, y: 0, on: true }]];
+  it('a version kept before a master got another name still has the drawing of that master', async () => {
+    let p = await font(); p = setSource(p, { mainMaster: 'Regular', axes: [{ tag: 'wght', name: 'Weight', min: 400, default: 400, max: 700 }], masters: [{ name: 'Bold', location: { wght: 700 } }] });
+    p = setMeta(setOutline(p, 1, { contours: sq(0, 100), components: [] }), [1], { masters: { Bold: { contours: sq(0, 180), advance: 500 } } });
+    const kept = keepVersion(p, 1, 'Before'); p = renameMaster(kept.project, 'Bold', 'Heavy');
+    p = setOutline(p, 1, { contours: sq(10, 90) }); p = setMeta(p, [1], { masters: undefined });
+    const q = restoreVersion(p, 1, kept.id); expect(Object.keys(q.glyphs[1].meta.masters)).toEqual(['Heavy']); expect(q.glyphs[1].meta.masters.Heavy.contours[0][2].x).toBe(180);
+  });
+  it('strokes that rest under an effect, sleep or are kept in a version go by the new name of the letter they use', async () => {
+    let p = await font(); const old = p.glyphs[2].name; const item = { id: 's1', kind: 'part', part: old, brush: { motif: `glyph:${old}` }, at: [[1, 2, 3]] }; const other = { id: 's2', kind: 'stroke' };
+    p = setMeta(p, [1], { asleep: [item, other], layers: [{ id: 'i1', kind: 'ink', n: 1, fx: { weight: 1, round: 0, slant: 0, from: {}, live: [item] } }, { id: 'k1', kind: 'sketch', live: [item] }], versions: [{ id: 'v1', name: 'V', at: 1, advance: 5, contours: [], meta: { live: [item] } }, { id: 'v2', name: 'W', at: 1, advance: 5, contours: [] }] });
+    const q = renameGlyph(p, 2, 'fresh'); const m = q.glyphs[1].meta; const now = { part: 'fresh', brush: { motif: 'glyph:fresh' } };
+    [m.asleep[0], m.layers[0].fx.live[0], m.layers[1].live[0], m.versions[0].meta.live[0]].forEach(it => expect(it).toMatchObject(now)); expect(m.asleep[1]).toBe(other); expect(m.versions[1]).toBe(p.glyphs[1].meta.versions[1]);
+    expect(renameGlyph(p, 3, 'else').glyphs[1]).toBe(p.glyphs[1]);
+  });
+});
+
+describe('a colour letter of very many layers', () => {
+  it('keeps them all when one of them has a gradient', async () => {
+    const n = 300; let p = await font(); const dot = (i) => { const x = (i % 30) * 20; const y = Math.floor(i / 30) * 20; return [{ x, y, on: true }, { x, y: y + 10, on: true }, { x: x + 10, y: y + 10, on: true }, { x: x + 10, y, on: true }]; };
+    p = splitIntoColorLayers(setOutline(p, 1, { contours: Array.from({ length: n }, (_, i) => dot(i)), components: [] }), 1).project; p = setLayerPaint(p, 1, null, { type: 'linear', to: 1, angle: 90 }, 0);
+    // the layers as an app that draws gradients goes through them: PaintColrLayers (format 1) can point at more of its kind
+    const t = readSfnt(compileProject(p)).tables.get('COLR'); const d = new DataView(t.buffer, t.byteOffset, t.byteLength); const base = d.getUint32(14); const list = d.getUint32(18);
+    const drawn = (at) => (d.getUint8(at) === 1 ? Array.from({ length: d.getUint8(at + 1) }, (_, i) => drawn(list + d.getUint32(list + 4 + 4 * (d.getUint32(at + 2) + i)))).flat() : [d.getUint16(at + 4)]);
+    const seen = drawn(base + d.getUint32(base + 6)); expect([seen.length, new Set(seen).size]).toEqual([n, n]);
+  });
+});
+
+describe('the font that was chosen', () => {
+  it('is known by what is in it: one made again has the name and often the size of the one before', () => {
+    const a = new Uint8Array([1, 2, 3, 4]).buffer; expect(sameFile(a, new Uint8Array([1, 2, 3, 4]).buffer)).toBe(true); expect(sameFile(a, new Uint8Array([1, 2, 9, 4]).buffer)).toBe(false); expect(sameFile(null, a)).toBe(true);
+  });
+});
+
+describe('a UFO', () => {
+  const box = (x, y, w, h) => [{ x, y, on: true }, { x, y: y + h, on: true }, { x: x + w, y: y + h, on: true }, { x: x + w, y, on: true }]; const enc = new TextEncoder();
+  const filesOf = (p) => new Map(projectToUfo(p).files.map(f => [f.path, typeof f.data === 'string' ? enc.encode(f.data) : f.data])); const back = async (files) => (await ufoToProject(files, { createFont, opentype, parseCff })).project;
+  it('shows other apps what the font has of a letter in layers, and brings the layers back here', async () => {
+    await loadPathOps(); let p = setOutline(await font(), 1, { contours: [box(0, 0, 400, 400)], components: [] });
+    p = onGlyph(p, 1, g => addLayer(addLayer(g, { name: 'Hole', contours: [box(100, 100, 200, 200)], mode: 'cut' }), { name: 'Try', contours: [box(600, 0, 50, 50)], out: false }));
+    const files = filesOf(p); const path = [...files.keys()].find(k => k.endsWith('.glif') && readGlif(new TextDecoder().decode(files.get(k))).name === p.glyphs[1].name); const text = new TextDecoder().decode(files.get(path)); const seen = readGlif(text).contours;
+    expect([[50, 50], [200, 200], [620, 20]].map(([x, y]) => inkAt(seen, x, y))).toEqual([true, false, false]);
+    const q = await back(files); expect(layersOf(q.glyphs[1])).toEqual(layersOf(p.glyphs[1])); expect(q.glyphs[1].contours).toEqual(p.glyphs[1].contours);
+    // drawn on in another app: that drawing counts
+    files.set(path, enc.encode(text.replace(/x="400"/g, 'x="420"'))); const r = (await back(files)).glyphs[1]; expect(Math.max(...r.contours.flat().map(o => o.x))).toBe(420); expect(layersOf(r).filter(l => l.kind === 'ink')).toHaveLength(1);
+  });
+  it('keeps a full name and a style name of the font’s own', async () => {
+    const p = setNames(await font(), { 2: 'Book', 4: 'Test Font the Book' }); const q = await back(filesOf(p)); expect([getName(q.names, 2), getName(q.names, 4)]).toEqual(['Book', 'Test Font the Book']);
   });
 });
