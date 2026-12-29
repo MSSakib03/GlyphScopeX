@@ -19,6 +19,7 @@ import { exactBounds } from './outline';
 import { inkChanged } from './layerOps';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
+import { stemPoints } from './scriptHelp';
 import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
@@ -263,7 +264,7 @@ export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}
   const names = (role) => Object.keys(c[role]).filter(n => (!only || only.has(n)) && !(only || side ? c.own?.[role]?.includes(n) : false));
   let q = setAnchors(p, id, 'marks', names('marks').map(n => place(n, 'marks')), { auto: true });
   // every point asked for: none of them was put there by hand any more (one taken out of the group stays out)
-  if (!only && !side && c.own) q = withClass(q, id, x => ({ ...x, own: Object.fromEntries(['marks', 'bases'].map(role => [role, (x.own[role] || []).filter(n => !x[role][n])])) }));
+  if (!only && !side && c.own) q = withClass(q, id, x => ({ ...x, stem: undefined, own: Object.fromEntries(['marks', 'bases'].map(role => [role, (x.own[role] || []).filter(n => !x[role][n])])) }));
   q = setAnchors(q, id, 'bases', names('bases').map(n => place(n, 'bases')), { auto: true });
   return q;
 };
@@ -314,17 +315,23 @@ export const markMove = (p, letters, mark, { on, ink, drawn = null, mark: outlin
 };
 
 /** Where the points set by hand in a group would be if they followed the outlines of `p`: { marks, bases }. */
-const workedOut = (p, c) => autoPlaceAnchors({ ...p, anchors: [{ ...c, own: undefined }] }, c.id, inkByName(p), { only: new Set(ROLES.flatMap(role => c.own?.[role] || [])), side: c.auto.side }).anchors[0];
+const workedOut = (p, c) => { const at = autoPlaceAnchors({ ...p, anchors: [{ ...c, own: undefined }] }, c.id, inkByName(p), { only: new Set(ROLES.flatMap(role => c.own?.[role] || [])), side: c.auto.side }).anchors[0]; if (!c.stem) return at; const stem = stemPoints(p, c); return { ...at, marks: { ...at.marks, ...stem.marks }, bases: { ...at.bases, ...stem.bases } }; }; // (those of the Thai proposal go by the right stem, not by the middle)
 const ROLES = ['marks', 'bases'];
-/** The points set by hand in a group, each as far from the place the outlines give it: role → name → [x, y]. */
+/** The points set by hand in a group, each as far from the place the outlines give it: role → name → [x, y]. (In a font that leans, counted along its lean.) */
 const byHand = (p, c) => {
-  if (!ROLES.some(role => c.own?.[role]?.length)) return null; const from = workedOut(p, c);
-  return Object.fromEntries(ROLES.map(role => [role, new Map((c.own[role] || []).filter(n => c[role][n] && from[role][n]).map(n => [n, [c[role][n][0] - from[role][n][0], c[role][n][1] - from[role][n][1]]]))]));
+  if (!ROLES.some(role => c.own?.[role]?.length)) return null; const from = workedOut(p, c); const tan = leanOf(p);
+  return Object.fromEntries(ROLES.map(role => [role, new Map((c.own[role] || []).filter(n => c[role][n] && from[role][n]).map(n => { const y = c[role][n][1] - from[role][n][1]; return [n, [c[role][n][0] - from[role][n][0] - tan * y, y]]; }))]));
 };
 /** A group with these points moved off the places the outlines of `p` give them. */
 const withHand = (p, c, hand) => {
-  const own = Object.fromEntries(ROLES.map(role => [role, [...hand[role].keys()].filter(n => c[role][n])])); if (!own.marks.length && !own.bases.length) return c; const from = workedOut(p, { ...c, own });
-  return { ...c, own: Object.fromEntries(ROLES.map(role => [role, [...new Set([...(c.own?.[role] || []), ...own[role]])]])), ...Object.fromEntries(ROLES.map(role => [role, { ...c[role], ...Object.fromEntries(own[role].map((n) => { const [x, y] = hand[role].get(n); return [n, [round(from[role][n][0] + x), round(from[role][n][1] + y)]]; })) }])) };
+  const own = Object.fromEntries(ROLES.map(role => [role, [...hand[role].keys()].filter(n => c[role][n])])); if (!own.marks.length && !own.bases.length) return c; const from = workedOut(p, { ...c, own }); const tan = leanOf(p);
+  return { ...c, own: Object.fromEntries(ROLES.map(role => [role, [...new Set([...(c.own?.[role] || []), ...own[role]])]])), ...Object.fromEntries(ROLES.map(role => [role, { ...c[role], ...Object.fromEntries(own[role].map((n) => { const [x, y] = hand[role].get(n); return [n, [round(from[role][n][0] + x + tan * y), round(from[role][n][1] + y)]]; })) }])) };
+};
+/** A letter's point in a group that follows the outlines, moved by hand, back where the outlines put it, to follow them again. */
+export const letGoOfPoint = (p, id, name) => {
+  const c = (p.anchors || []).find(x => x.id === id); if (!c?.auto) return p; const stem = Object.keys(c.stem?.bases || {}).length > 0; // (in a group of the Thai proposal it is one of the proposal's again)
+  const bases = (c.own?.bases || []).filter(n => n !== name); const held = { ...c, own: { ...c.own, bases: [name] }, ...(stem && { stem: { ...c.stem, bases: { ...c.stem.bases, [name]: c.bases[name] } } }) }; const at = workedOut(p, held).bases[name]; if (!at) return p;
+  return withClass(p, id, () => ({ ...held, own: { ...c.own, bases: stem ? [...bases, name] : bases }, bases: { ...c.bases, [name]: at }, ...(stem && { stem: { ...held.stem, bases: { ...held.stem.bases, [name]: at } } }) }));
 };
 /** The groups of a project with the places that follow the outlines worked out on the drawings of `mp`, the same project as another master draws it. One moved by hand is moved as far there. */
 export const placesThere = (p, mp) => (p.anchors || []).filter(c => c.auto).reduce((q, c) => { const hand = byHand(p, c); const there = autoPlaceAnchors(q, c.id, inkByName(mp), { side: c.auto.side }); return hand ? withClass(there, c.id, x => withHand(mp, x, hand)) : there; }, { ...mp, anchors: p.anchors }).anchors;
@@ -351,8 +358,11 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
   const placed = new Set((p.anchors || []).filter(c => c.id.startsWith('auto-European-')).flatMap(c => c.auto?.scripts || []));
   const europe = ids.some(id => EUROPE.includes(id)) ? EUROPE.filter(id => ids.includes(id) || placed.has(id)) : [];
   const sets = [...(europe.length ? [{ key: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
+  let known = new Set(); const inFont = (n) => p.glyphs.some(g => !g.removed && g.name === n);
   /** A group with these marks on these letters, its points worked out; what was set by hand in it is kept. */
-  const put = (id, group, names, on) => {
+  const put = (id, group, its, letters) => {
+    // (and what was put in it by hand though it is no letter or mark of the script, a figure for one)
+    const there = q.anchors?.find(c => c.id === id); const more = (role) => (there?.own?.[role] || []).filter(n => there[role][n] && !known.has(n) && inFont(n)); const names = [...its, ...more('marks')]; const on = [...letters, ...more('bases')];
     // marks that were in a group with others until now take along what was moved by hand there, their own points and those of the letters
     const { kind, auto } = group; const fresh = !(q.anchors || []).some(c => c.id === id); const from = fresh && auto.place && q.anchors?.find(c => c.auto && !c.auto.place && c.kind === kind && c.auto.side === auto.side && names.every(n => c.marks[n] || c.own?.marks?.includes(n)) && c.auto.scripts.some(s => auto.scripts.includes(s))); const hand = from && byHand(q, from);
     if (fresh) q = addAnchorClass(q, { id, marks: {}, bases: {}, ...group });
@@ -363,7 +373,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     q = autoPlaceAnchors(q, id, inkOf, { side: group.auto.side }); if (hand) q = withClass(q, id, c => withHand(q, c, hand));
   };
   sets.forEach(({ key, ids: list }) => {
-    const found = list.map(id => scriptMarksAndBases(q, id));
+    const found = list.map(id => scriptMarksAndBases(q, id)); known = new Set(found.flatMap(f => [...f.above, ...f.below, ...f.inside, ...f.bases]));
     const all = (what) => [...new Set(found.flatMap(f => f[what]))];
     // the dotted circle and the kashida carry marks too
     const letters = all('bases'); p.glyphs.forEach((g) => { if (!g.removed && (g.unicodes.includes(0x25CC) || (g.unicodes.includes(0x0640) && list.includes('Arab'))) && !letters.includes(g.name)) letters.push(g.name); });
@@ -407,8 +417,16 @@ export const scriptsWithMarks = (p) => {
   return [...letters].filter(id => SCRIPT_BY_ID[id] && (marks.has(id) || (EUROPE.includes(id) && (marks.has('Zinh') || marks.has('Zyyy')))));
 };
 
-/** After a change: the points of groups that follow the outlines move with the glyphs that changed. */
+/** After a change: the points of groups that follow the outlines move with the glyphs that changed. One set by hand stays, unless designs were put on its glyph or taken back: then it is as far from where it would be as it was. */
 export const followMarks = (prev, next, others = {}) => {
+  const q = followed(prev, next, others); if (!prev || prev.glyphs === q.glyphs || !q.anchors?.some(c => c.auto && ROLES.some(role => c.own?.[role]?.length))) return q;
+  const names = new Set(q.glyphs.flatMap((g, i) => { const was = prev.glyphs[i]; return was && was !== g && !g.removed && was.name === g.name && was.meta?.designed !== g.meta?.designed && (was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) ? [g.name] : []; })); if (!names.size) return q;
+  return { ...q, anchors: q.anchors.map((c) => {
+    const was = c.auto && prev.anchors?.find(x => x.id === c.id); if (!was || !ROLES.some(role => c.own?.[role]?.some(n => names.has(n)))) return c;
+    const hand = byHand(prev, was); return hand ? withHand(q, c, Object.fromEntries(ROLES.map(role => [role, new Map([...hand[role]].filter(([n]) => names.has(n) && String(c[role][n]) === String(was[role][n])))]))) : c;
+  }) };
+};
+const followed = (prev, next, others) => {
   const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && autos.some(c => c.auto.scripts.some(id => EUROPE.includes(id))) && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
   if (!prev || !autos.length || (prev.glyphs === next.glyphs && !wider)) return next;
   const changed = new Set(); const names = new Set(); let more = wider || prev.glyphs.length !== next.glyphs.length;

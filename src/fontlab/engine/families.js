@@ -7,6 +7,7 @@ import { decompose, replaceGlyphs } from './edits';
 import { resolveContours, inkBounds, hasInk, uniName } from './project';
 import { metaOf, sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
+import { inkChanged, shippedContours } from './layerOps';
 import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
 import { formOf } from './ownForms';
 import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './joining';
@@ -262,10 +263,14 @@ const placeBuilt = (p, built, at) => {
   const lay = layoutBuilt(p, built, at); if (!lay) return null; const { shift = 0, wider = 0 } = built; const off = built.off?.length === lay.components.length - 1 ? built.off : null;
   return { components: shift || off ? lay.components.map((c, i) => { const [x, y] = (i && off?.[i - 1]) || [0, 0]; return { ...c, dx: c.dx + shift + x, dy: c.dy + y }; }) : lay.components, advance: Math.max(0, lay.advance + wider) };
 };
+/** A glyph that was made of other parts until now: where they stood in the other masters says nothing of the new ones. */
+const ownParts = (g) => { if (g.meta?.built || !g.components?.length || !g.meta?.masters) return g; const kept = Object.entries(g.meta.masters).filter(([, m]) => m.contours.length); const { masters: _, ...meta } = g.meta; return { ...g, meta: kept.length ? { ...meta, masters: Object.fromEntries(kept) } : meta }; };
 const putBuilt = (p, gid, built, at) => {
   const lay = placeBuilt(p, built, at); if (!lay) return null;
-  const g = withoutOwnDrawings(p.glyphs[gid]); return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
+  const g = withoutOwnDrawings(ownParts(p.glyphs[gid])); return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
 };
+/** (made another way now, so "Rebuild from recipes" has nothing to do with it any more) */
+const withoutRecipe = (g) => { if (g.meta?.recipe === undefined) return g; const { recipe: _, ...meta } = g.meta; return { ...g, meta }; };
 const own = (p, g) => !!g.contours?.length || (!!g.components?.length && !g.meta?.built && !(g.components.length === 1 && g.components.every(c => c.a === 1 && c.d === 1 && !c.dx && !c.dy))); // a plain copy of its letter is only a placeholder
 
 /**
@@ -300,7 +305,7 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
       if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; }
       // a shape that is drawn with this letter (a font often has ى as a copy of ی) takes the drawing over first, or the two would be made of each other
       [at.name.get(plan.base), mark].forEach((i) => { if (i !== undefined && madeFrom(q, i, gid)) q = decompose(q, i); });
-      const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = g; built++; } // at once, for the letters made from this one
+      const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = withoutRecipe(g); built++; } // at once, for the letters made from this one
     });
   });
   return { project: built || grown ? q : p, built, kept, waits: [...waits] };
@@ -316,7 +321,7 @@ export const buildOwn = (p, { to, base, mark, n = 1, at: where = 'above', redo =
   const gid = find(to); if (madeFrom(q, b, gid) || madeFrom(q, m, gid)) return { project: p, error: 'A letter can’t be built from itself.' };
   if (own(q, q.glyphs[gid]) && !redo) return { project: p, drawn: true, error: `${to} is drawn by hand.` };
   const g = putBuilt(q, gid, { base: q.glyphs[b].name, mark: q.glyphs[m].name, n: ONE_MARK.includes(where) ? 1 : n, at: where, ink: true }, at);
-  return g ? { project: replaceGlyphs(q, new Map([[gid, g]])), gid } : { project: p, error: 'Draw both parts first.' };
+  return g ? { project: replaceGlyphs(q, new Map([[gid, withoutRecipe(g)]])), gid } : { project: p, error: 'Draw both parts first.' };
 };
 
 /** Move the marks of a letter by hand; `all` moves them on every letter with marks on the same side of the same shape. */
@@ -398,7 +403,7 @@ const followThere = (prev, next, name) => {
   const views = (p) => { const i = mastersOf(p).all.findIndex(m => m.name === name); return i < 0 ? null : masterProjects(p)[i]; };
   const then = views(prev); const now = views(next); const was = (i) => then?.glyphs[i]; const mine = { ...now, glyphs: now.glyphs.slice() }; const at = index(now); let old = null; let q = next;
   // what is drawn in another way than it was there
-  const moved = new Set(); now.glyphs.forEach((g, i) => { const a = was(i); if (a !== g && !g.removed && !(a && a.advance === g.advance && sameOutline(a.contours, g.contours) && samePlaces(a.components, g.components))) moved.add(i); });
+  const moved = new Set(); now.glyphs.forEach((g, i) => { const a = was(i); if (a !== g && !g.removed && !(a && a.advance === g.advance && sameOutline(shippedContours(a), shippedContours(g)) && samePlaces(a.components, g.components))) moved.add(i); });
   const asked = new Set(moved); for (let more = true; more;) { more = false; now.glyphs.forEach((g, i) => { if (!moved.has(i) && g.components?.some(c => moved.has(c.glyph))) { moved.add(i); more = true; } }); }
   const style = JSON.stringify(markStyle(prev)) !== JSON.stringify(markStyle(next)); const how = ({ shift, wider, off, ...b }) => JSON.stringify(b); // eslint-disable-line no-unused-vars
   const seen = new Set();
@@ -424,7 +429,7 @@ const followMain = (prev, next) => {
   const changed = new Set(); let loose = null; const byHand = [];
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (was === g) return;
-    if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) changed.add(g.name);
+    if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance) changed.add(g.name);
     const free = () => { const { built: _b, ...meta } = g.meta; return { ...g, meta: Object.keys(meta).length ? meta : undefined }; };
     if (g.meta?.built && g.contours?.length) (loose = loose || new Map()).set(i, free());
     else if (g.meta?.built && was?.meta?.built === g.meta.built && (was.components !== g.components || was.advance !== g.advance) && !g.removed) byHand.push([i, was, g, free]);

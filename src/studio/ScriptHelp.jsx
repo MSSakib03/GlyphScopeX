@@ -32,7 +32,7 @@ const ScriptHelp = ({ project, current = null }) => {
         {note && <div data-language-note><dt className={dt}>For {languageName(lang)}</dt><dd className={dd}>{note.text}</dd></div>}
         <div data-spacing-rule><dt className={dt}>Spacing</dt><dd className={dd}>{spacingRule(id).text}</dd></div>
         {line && <div><dt className={dt}>A line to try</dt><dd className="text-base leading-relaxed text-gray-900 dark:text-white" dir="auto" lang={lang || undefined}>{line}</dd></div>}
-        {p.vertical && <div><dt className={dt}>Vertical lines</dt><dd className={dd}>{p.id === 'Mong' ? 'Written downwards, the columns from left to right. In the font the letters lie on their side: the program that sets the text turns the line.' : 'The same signs also run downwards, the columns from right to left. Font, Make vertical forms gives brackets, dashes and small kana the shapes and places they need there.'}</dd></div>}
+        {p.vertical && <div><dt className={dt}>Vertical lines</dt><dd className={dd}>{p.id === 'Mong' ? 'Written downwards, the columns from left to right. In the font the letters lie on their side: the program that sets the text turns the line.' : 'The same signs also run downwards, the columns from right to left. Forms, Make the vertical forms gives brackets, dashes and small kana the shapes and places they need there.'}</dd></div>}
         {p.dir === 'rtl' && <div><dt className={dt}>Direction</dt><dd className={dd}>Written from right to left: the first letter of a word stands at its right.</dd></div>}
       </dl>
     </section>
