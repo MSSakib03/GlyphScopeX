@@ -16,7 +16,7 @@ describe('which key gives which letter', () => {
     });
   });
   it('agree with what the standards say', () => {
-    for (const [id, cap, letter, shifted] of [['bn', 'K', 'ক', 'খ'], ['bn', 'D', '্', 'অ'], ['hi', 'K', 'क', 'ख'], ['ar', 'Q', 'ض'], ['ur', 'K', 'ا', 'آ'], ['he', 'T', 'א'], ['el', 'A', 'α', 'Α'], ['ru', 'F', 'а', 'А'], ['th', 'F', 'ด'], ['ko', 'R', 'ㄱ', 'ㄲ'], ['zh', '1', 'ㄅ'], ['ka', 'A', 'ა']]) { expect(gives(id, cap), `${id} ${cap}`).toBe(letter); if (shifted) expect(gives(id, cap, 1), `${id} Shift ${cap}`).toBe(shifted); }
+    for (const [id, cap, letter, shifted] of [['bn', 'K', 'ক', 'খ'], ['bn', 'D', '্', 'অ'], ['hi', 'K', 'क', 'ख'], ['ar', 'Q', 'ض'], ['ur', 'J', 'ا', 'آ'], ['he', 'T', 'א'], ['el', 'A', 'α', 'Α'], ['ru', 'F', 'а', 'А'], ['th', 'F', 'ด'], ['ko', 'R', 'ㄱ', 'ㄲ'], ['zh', '1', 'ㄅ'], ['ka', 'A', 'ა']]) { expect(gives(id, cap), `${id} ${cap}`).toBe(letter); if (shifted) expect(gives(id, cap, 1), `${id} Shift ${cap}`).toBe(shifted); }
     expect(keysOf(KEYBOARDS.find(k => k.id === 'el'))[CAPS.indexOf(';')].gives[0]).toEqual({ text: '΄', dead: true });
     expect(keyboardsFor('Ethi')).toEqual([]); // typed by sound: no table of keys is true for it
   });

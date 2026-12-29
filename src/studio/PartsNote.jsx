@@ -26,7 +26,7 @@ const PartsNote = ({ note, project, small = false, onOpen, onClose }) => {
     <section data-parts-note aria-label={t('Accented letters from parts')} className="touch-40 shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-xs text-gray-700 dark:text-gray-200">
       <div className="flex items-center gap-2 px-3 py-1">
         <button type="button" aria-expanded={on} onClick={() => setOpen(!on)} className="flex-1 min-w-0 min-h-7 flex items-center gap-1.5 text-left"><ChevronDown size={14} className={cn('shrink-0 transition-transform', !on && '-rotate-90')} /><span role="status" className="truncate">{t('Accented letters: {n} built', { n: made.length })}{waits.length > 0 && t(', {n} not built', { n: waits.length })}</span></button>
-        <button type="button" aria-label={t('Close')} onClick={onClose} className="w-7 h-7 shrink-0 flex items-center justify-center rounded text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={14} /></button>
+        <button type="button" aria-label={t('Close')} onClick={onClose} className="w-8 h-8 shrink-0 flex items-center justify-center rounded text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={14} /></button>
       </div>
       {on && (
         <div className="px-3 pb-2 max-h-32 overflow-y-auto custom-scrollbar space-y-1">
