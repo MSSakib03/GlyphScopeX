@@ -1561,7 +1561,7 @@ export const webfontFileBase = (font) => {
 };
 
 /** Text for a single-quoted CSS string (quotes and backslashes escaped, no line breaks) */
-export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
+export const cssQuoted = (str) => String(str).replace(/[\\'\n\r<]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : ch === '<' ? '\\3c ' : `\\${ch}`)); // (a < as its number: </style> in a name would end the page's style sheet)
 
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';

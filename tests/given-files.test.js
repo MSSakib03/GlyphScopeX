@@ -9,6 +9,7 @@ import { renameFamily, setOutline } from '../src/fontlab/engine/edits.js';
 import { setKern } from '../src/fontlab/engine/kerning.js';
 import { featuresOf, specimenHtml, specimenOf } from '../src/fontlab/specimenPage.js';
 import { buildWebKit } from '../src/fontlab/labExport.js';
+import { cssQuoted } from '../src/utils/utils.js';
 import { csvCell, toCsv } from '../src/utils/csv.js';
 
 const parseCff = b => opentype.parse(b); const metrics = { ascender: 900, descender: -350, lineGap: 0, xHeight: 500, capHeight: 700 };
@@ -51,3 +52,5 @@ describe('Tables for a spreadsheet', () => {
     expect(toCsv([['a', 'b,c', 'd"e', 'f\rg', 'h\ni']])).toBe('a,"b,c","d""e","f\rg","h\ni"'); expect(toCsv([['"', -5]], { always: true })).toBe('"""","-5"');
   });
 });
+
+it('a name in CSS stays inside its quotes and inside the style sheet', () => { expect(cssQuoted("O'N </style>\\ x\ny")).toBe("O\\'N \\3c /style>\\\\ x y"); });
