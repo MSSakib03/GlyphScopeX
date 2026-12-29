@@ -15,7 +15,17 @@ import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { moveEnd, openTips } from '../src/fontlab/engine/nastaliq.js';
 import { setCurs } from '../src/fontlab/engine/joins.js';
-import { masterFont } from '../src/studio/masterTools.js';
+import { addPenMaster, masterFont, plainFont } from '../src/studio/masterTools.js';
+import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
+import { setSource } from '../src/fontlab/engine/source.js';
+import { addPiece, strokePiece } from '../src/fontlab/engine/live.js';
+import { brushById } from '../src/fontlab/engine/brushSet.js';
+import { inkSpans } from '../src/fontlab/engine/stems.js';
+import { setHeadline } from '../src/fontlab/engine/headStyle.js';
+import { masterWithDesigns, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
+import { makeStyle, penFor } from '../src/fontlab/engine/family.js';
+import { fitMade } from '../src/fontlab/engine/penWeight.js';
+import { glyphMasterStatus } from '../src/fontlab/engine/masters.js';
 import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 
 const open = (b) => openProject(b, { parseCff: (x) => opentype.parse(x) });
@@ -83,5 +93,29 @@ describe('letters that join, in a font with masters', () => {
     // a copy that was made wider by hand, and an end that is moved
     let c = bold(p); c = setMasterGlyph(c, re, 'Bold', { contours: p.glyphs[re].contours, advance: p.glyphs[re].advance + 90 }); c = followAll(c, moveEnd(c, re, 'exit', [10, 200])); const w = (b, coords) => layoutLine(hb, b, '\u0628\u0631', { fontSize: 1000, ...(coords && { coords }) }).width;
     const cv = compileProject(buildFromMasters(c).project); expect(w(cv, { wght: 700 }) - w(cv, { wght: 400 })).toBe(90); expect(place(cv, '\u0628\u0631', { wght: 400 })).toEqual(place(compileProject(c), '\u0628\u0631'));
+  }, 60000);
+});
+
+describe('another weight of a font with a headline style or a design on', () => {
+  const B9 = 'কখগঘচজতনপবমলশসহ'; const gid = (p, c) => p.glyphs.findIndex(g => g.unicodes.includes(c.codePointAt(0))); const status = (p) => [...new Set([...B9].map(c => glyphMasterStatus(p, gid(p, c)).Bold))];
+  const pen = (pts, t = 0) => strokePiece({ line: pts.slice(1).flatMap((b, i) => Array.from({ length: 12 }, (_, j) => ({ x: pts[i][0] + ((b[0] - pts[i][0]) * j) / 12, y: pts[i][1] + ((b[1] - pts[i][1]) * j) / 12, t: t++ * 8 }))).concat({ x: pts.at(-1)[0], y: pts.at(-1)[1], t: t * 8 }), size: 80, brush: brushById('round') });
+  /** Letters that hang from a headline, written with a round pen. */
+  const written = async () => {
+    await loadPathOps(); const p = await createFont({ family: 'Pen', upm: 1000, metrics: METRIC_PRESETS.bangla, cps: [...B9].map(c => c.codePointAt(0)), opentype, parseCff: b => opentype.parse(b) });
+    return [...B9].reduce((acc, c, k) => { const i = gid(acc, c); const q = [[[0, 610], [500, 610]], [[380, 610], [380, 40]], [[380, 480], [120 + k * 12, 330], [380, 60 + k * 10]]].reduce((x, l) => addPiece(x, i, pen(l)), acc); return { ...q, glyphs: q.glyphs.map((g, n) => (n === i ? { ...g, advance: 500 } : g)) }; }, setSource(p, { settings: { ...(p.design?.settings || {}), headline: 650 } }));
+  };
+  const O = { name: 'Bold', location: { wght: 700 }, axis: WGHT }; const styled = (p, style) => followAll(p, setHeadline(p, { style, amount: style === 'plain' ? 0 : 60 }).project);
+  const line = (p, name) => inkSpans((name ? p.glyphs[gid(p, 'ক')].meta.masters[name] : p.glyphs[gid(p, 'ক')]).contours, 'y', 14).map(s => s.map(Math.round));
+  it('is made from the drawings, so that its letters fit', async () => {
+    for (const style of ['double', 'weight']) {
+      const h = styled(await written(), style); const plain = plainFont(h); expect(line(plain)).toHaveLength(1); const start = fitMade(plain, (await makeStyle(plain, { weight: 700, from: 400 }, {})).project, penFor(plain, 700, 400));
+      const m = masterWithDesigns(h, q => addMaster(q, { ...O, source: start })).project; expect(status(m)).toEqual(['same']); expect(line(m, 'Bold')).toHaveLength(line(h).length); expect(status(styled(m, 'plain'))).toEqual(['same']);
+    }
+  }, 60000);
+  it('written with a thicker pen has the style as the main one, at its height, and goes on following the strokes', async () => {
+    const p = await written(); const plain = addPenMaster(p, O, 700, 400).project; const want = line(plain, 'Bold'); expect(want).toHaveLength(1);
+    const m = addPenMaster(styled(p, 'double'), O, 700, 400).project; const [low, high] = line(m, 'Bold'); expect([low[0], high[1]]).toEqual(want[0]); expect(high[0] - low[1]).toBeGreaterThan(50); expect(line(styled(m, 'plain'), 'Bold')).toEqual(want);
+    const more = (q) => followAll(q, addPiece(q, gid(q, 'ক'), pen([[200, 300], [240, 200], [260, 60]]))); const status1 = (q) => glyphMasterStatus(q, gid(q, 'ক')).Bold;
+    for (const q of [m, styled(plain, 'double'), followAll(plain, putDesign(plain, 'slant', {}).project)]) { expect(status1(q)).toBe('same'); const n = more(q); expect(n.glyphs[gid(n, 'ক')].contours.length).toBeGreaterThan(q.glyphs[gid(q, 'ক')].contours.length); expect(status1(n)).toBe('same'); }
   }, 60000);
 });
