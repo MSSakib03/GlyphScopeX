@@ -18,6 +18,7 @@ import { rhythmInMasters } from '../src/fontlab/engine/rhythm.js';
 import { fitLetters, nudgeLetters, resizeAll, wallOf } from '../src/fontlab/engine/lineUp.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { compileProject, openProject } from '../src/fontlab/engine/project.js';
+import { endKind, opticalCheck } from '../src/fontlab/engine/optical.js';
 import { specimenOf } from '../src/fontlab/specimenPage.js';
 import { verticalFrame } from '../src/fontlab/labUtils.js';
 import { decodeFontFile } from '../src/utils/fontLoader.js';
@@ -123,6 +124,14 @@ describe('letters on their line', () => {
   });
   it('a letter that stands off it is still put back', async () => {
     const p = nudgeLetters(await font(), [at(await font(), 'x')], { up: 40 }); expect(wallOf(p).filter(x => x.off).map(x => x.ch)).toEqual(['x']); const q = fitLetters(p).project; expect(wallOf(q).filter(x => x.off)).toEqual([]);
+  });
+});
+
+describe('what the eye sees', () => {
+  it('a level top that goes over into a bowl (D, B, P) is not asked to pass the line; a round letter is', async () => {
+    let p = await make('HEDO'); const D = [[0, 0, 1], [0, 700, 1], [220, 700, 1], [460, 700, 0], [460, 350, 1], [460, 0, 0], [220, 0, 1]].map(([x, y, on]) => ({ x, y, on: !!on })); const O = [[0, 350], [0, 700], [250, 700], [500, 700], [500, 350], [500, 0], [250, 0], [0, 0]].map(([x, y], i) => ({ x, y, on: i % 2 === 0 }));
+    p = draw(p, 'H', [box(0, 0, 90, 700), box(300, 0, 390, 700)]); p = draw(p, 'E', [box(0, 0, 90, 700), box(0, 610, 350, 700), box(0, 0, 350, 90)]); p = draw(p, 'D', [D]); p = draw(p, 'O', [O]); expect(endKind([D], 'top', 20)).toBe('flat'); expect(endKind([O], 'top', 20)).toBe('round');
+    expect(opticalCheck(p, { parts: ['shape'] }).rows.filter(x => x.kind === 'overshoot').map(x => `${String.fromCodePoint(p.glyphs[x.gid].unicodes[0])} ${x.which}`)).toEqual(['O top', 'O bottom']);
   });
 });
 
