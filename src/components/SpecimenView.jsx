@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Printer, Download } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { fontVersion, getFontName, getNamedInstances, isVariableFont, sanitizeFileName } from '../utils/utils';
@@ -52,6 +52,8 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
   // Shown here, the sheet is laid out once its font is there, and its characters some at a time: thousands at once hold the page up
   const preview = useMemo(() => html.replace('</head>', '<style id="by-parts">body{display:none}</style></head>'), [html]);
   const whole = useRef(false);
+  const sheet = useRef(0);
+  useLayoutEffect(() => { whole.current = false; sheet.current++; }, [preview]); // another sheet is on its way: what stands there now is the last one, not to be printed
 
   // Printing right after typing waits for the preview to show the new text first
   const printWhenLoaded = useRef(false);
@@ -75,7 +77,7 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
     if (body) setFrameHeight(Math.ceil(body.scrollHeight));
   };
   const onFrameLoad = async () => {
-    const doc = frameRef.current?.contentDocument; const gone = () => !doc?.defaultView || frameRef.current?.contentDocument !== doc;
+    const doc = frameRef.current?.contentDocument; const mine = sheet.current; const gone = () => !doc?.defaultView || frameRef.current?.contentDocument !== doc || sheet.current !== mine;
     whole.current = false;
     frameObserver.current?.disconnect();
     if (doc?.body && typeof ResizeObserver !== 'undefined') {

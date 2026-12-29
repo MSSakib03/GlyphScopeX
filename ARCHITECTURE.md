@@ -107,7 +107,7 @@ and grid-only shortcuts.
 | `utils/clipSession.js` | Clipping session and fix history |
 | `utils/route.js` | Page addresses for path and hash routing |
 | `utils/nav.js` | The places in the main menu, which views belong to each, and links to the guides |
-| other `utils/` | `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
+| other `utils/` | `viewer` (small rules of the glyph viewer: undo steps, keys on other layouts, overlay, closing a font), `codepoints` (PUA, main code point), `testerFaces`, `sidebarWidth`, `favicon` |
 
 ## 3. State and data flow
 

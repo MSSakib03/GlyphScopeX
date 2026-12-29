@@ -653,7 +653,7 @@ const Sidebar = ({
                       const dir = zipLayout === 'blocks' ? `${sanitizeFileName(blockNameOf(g))}/` : '';
                       const name = buildGlyphFileName(pattern, g, { fontName: exportFontName, blockName: blockNameOf(g), indexWidth: fileIndexWidth(font) });
                       return exportFormat === 'both' ? [`${dir}svg/${name}.svg`, `${dir}png/${name}.png`] : [`${dir}${name}.${exportFormat === 'png' ? 'png' : 'svg'}`];
-                    }).map(path => <div key={path}><FileText size={10} className="inline mr-1 -mt-0.5" />{path}</div>)}
+                    }).map((path, i) => <div key={i}><FileText size={10} className="inline mr-1 -mt-0.5" />{path}</div>)}
                   </div>
                 )}
               </div>

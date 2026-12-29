@@ -513,6 +513,8 @@ const hardenFont = (font, buffer) => {
     done.add(glyph);
     if (Array.isArray(glyph.unicodes) && !glyph.unicodes.every(validCodePoint)) glyph.unicodes = glyph.unicodes.filter(validCodePoint);
     if (glyph.unicode !== undefined && !validCodePoint(glyph.unicode)) glyph.unicode = glyph.unicodes?.[0];
+    // opentype.js names the glyphs of some CID-keyed fonts with a bare number: written out as in the others (and in the Studio)
+    if (typeof glyph.name === 'number') glyph.name = `cid${String(glyph.name).padStart(5, '0')}`;
     const desc = Object.getOwnPropertyDescriptor(glyph, 'path');
     if (desc?.get && desc.configurable) {
       let shift = !!glyf; // still to be done, once, on the outline read from the file
@@ -1478,6 +1480,12 @@ export const renameSfnt = (buffer, family, style) => {
     replacements.set('head', data);
   }
   return replaceSfntTables(buffer, replacements);
+};
+
+/** The embedding right a font gives (OS/2 fsType). Where an older font sets several, the most liberal one counts. */
+export const embeddingLabel = (font) => {
+  const fsType = font?.tables?.os2?.fsType ?? 0;
+  return fsType & 0x0008 ? 'Editable' : fsType & 0x0004 ? 'Preview & print' : fsType & 0x0002 ? 'Restricted' : 'Installable';
 };
 
 /** OS/2 fsType: what the font licence allows (embedding / subsetting). */
