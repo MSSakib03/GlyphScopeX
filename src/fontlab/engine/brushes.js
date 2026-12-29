@@ -16,13 +16,13 @@
 //   gap       room between its repeats, as a share of one (−50…200)
 
 import { arcBand, arcOf } from './lineArc';
-import { brushStroke, removeOverlaps } from './pathops';
+import { brushStroke, combine, removeOverlaps } from './pathops';
 import { refit, steady } from './curveFit';
 import { MOTIFS, patternAlong, patternPieces } from './motifs';
 import { boundsOfContours, contoursToPath } from './outline';
 // brush engine 2 (see the end of this file)
 import { BRUSH_GROUPS, BRUSH_SET, brushById, cleanRecord, isNewBrush, readBrush } from './brushSet';
-import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokeHulls, strokePolys } from './strokeOutline';
+import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokePolys } from './strokeOutline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -302,7 +302,7 @@ const joinHulls = (hulls, tolerance) => {
 export const paintStrokeNew = (points, size, brush, { raw, steadyBy = 0, tolerance = 1.5, nibs = null } = {}) => {
   const b = isNewBrush(brush) ? brush : cleanBrush(brush); const rec = isNewBrush(b) ? readBrush(b) : readBrush(b, b);
   const { parts, overlap } = paintNib(points, size, rec, { raw: raw || points, steadyBy, tolerance, nibs });
-  const out = parts.flatMap(p => p.contours || joinHulls(p.hulls, tolerance));
+  const whole = (p) => p.contours || joinHulls(p.hulls, tolerance); const out = parts.flatMap(p => (p.less ? combine(whole(p), whole(p.less), 'difference') : whole(p)));
   return overlap && out.length > 1 ? removeOverlaps(out) : out;
 };
 
@@ -318,17 +318,6 @@ export const paintStroke = (points, size, brush, opts = {}) => {
   const b = cleanBrush(brush);
   if (b.arc && !isNewBrush(b) && isPlain(b) && !b.motif && !opts.nibs?.length) { const arc = arcOf(points.map(p => [p.x, p.y])); const band = arc && arcBand(arc, size, b.cap); if (band) return band; } // (a line or an arc of the tool of that name: true circles)
   return paintsNew(b) ? paintStrokeNew(points, size, b, opts) : paintStrokeOld(points, size, b, opts);
-};
-
-/**
- * The last stretch of a stroke while it is drawn, as an SVG path: what to redraw on each move when
- * the rest is already on screen. `reach`: how much of the end, in brush sizes.
- */
-export const previewTail = (points, size, brush, { raw, steadyBy = 0, x = 0, y = 0, scale = 1, flip = true, reach = 6 } = {}) => {
-  const b = cleanBrush(brush); if (b.motif) return '';
-  const hulls = isNewBrush(b) ? strokeHulls(points, size, readBrush(b), { raw: raw || points, steadyBy }) : pieces(brushStops(points, size, b, { raw, steadyBy }), b.edge);
-  const split = isNewBrush(b) && b.nib.tines > 1;
-  return hullPath(split ? hulls : hulls.slice(-Math.max(4, Math.ceil(reach / 0.12))), x, y, scale, flip);
 };
 
 // --- the stroke while it is drawn (studio/draft.js) ---

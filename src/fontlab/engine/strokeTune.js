@@ -2,7 +2,7 @@
 // number and order, so that the weights go on varying between each other.
 
 import { livePieces } from './live';
-import { boundsOfContours } from './outline';
+import { asLines, boundsOfContours, pointInPolygon } from './outline';
 import { sourceOf } from './source';
 import { mastersOf, masterGlyph, sameShape, setMasterGlyph } from './masters';
 import { setOutline } from './edits';
@@ -12,7 +12,11 @@ const area = (c) => c.reduce((s, q, i) => { const n = c[(i + 1) % c.length]; ret
 export const strokeGroups = (g) => {
   const live = livePieces(g).map(x => x.idx).filter(l => l.length); const taken = new Set(live.flat()); const rest = g.contours.map((c, i) => ({ c, i, a: area(c), b: boundsOfContours([c]) })).filter(x => !taken.has(x.i) && x.b);
   const way = Math.sign(rest.reduce((m, x) => (Math.abs(x.a) > Math.abs(m) ? x.a : m), 0)) || 1; const outer = rest.filter(x => Math.sign(x.a) === way); const groups = outer.map(x => [x.i]);
-  rest.filter(x => Math.sign(x.a) !== way).forEach((h) => { const k = outer.findIndex(o => o.b.xMin <= h.b.xMin && o.b.xMax >= h.b.xMax && o.b.yMin <= h.b.yMin && o.b.yMax >= h.b.yMax); if (k >= 0) groups[k].push(h.i); }); return [...live, ...groups];
+  rest.filter(x => Math.sign(x.a) !== way).forEach((h) => { 
+    // (the smallest shape it lies in: a stroke that only reaches round it is not the one it is a hole of)
+    const on = h.c.filter(q => q.on); let k = -1; let whole = -1; outer.forEach((o, j) => { if (!(o.b.xMin <= h.b.xMin && o.b.xMax >= h.b.xMax && o.b.yMin <= h.b.yMin && o.b.yMax >= h.b.yMax)) return; const l = asLines(o.c); const w = on.every(q => pointInPolygon(q.x, q.y, l)) ? 1 : 0; if (w > whole || (w === whole && Math.abs(o.a) < Math.abs(outer[k].a))) { whole = w; k = j; } });
+    if (k >= 0) groups[k].push(h.i);
+  }); return [...live, ...groups];
 };
 /** Contours grown by `d` on every side (less than nothing: thinner), point for point. Ink lies to the left or the right of a contour as `way` says. */
 export const growPoints = (cs, d) => {
