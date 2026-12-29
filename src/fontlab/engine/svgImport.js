@@ -6,16 +6,19 @@ import { multiply, applyPoint } from './outline';
 import { paintedOutline } from './painted';
 
 // --- a small XML reader: elements with attributes and children -----------------------------
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
+/** A value as it is meant: programs write a line break within path data as "&#xA;". */
+const plainText = (s) => (!s.includes('&') ? s : s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi, (all, hex, dec, name) => { if (name) return NAMED[name.toLowerCase()]; const cp = hex ? parseInt(hex, 16) : Number(dec); return cp <= 0x10FFFF ? String.fromCodePoint(cp) : all; }));
 const parseAttrs = (s) => {
   const out = {};
-  s.replace(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (_, k, __, a, b) => { out[k] = a ?? b; return ''; });
+  s.replace(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (_, k, __, a, b) => { out[k] = plainText(a ?? b); return ''; });
   return out;
 };
 export const parseXml = (text) => {
   const root = { name: '#root', attrs: {}, children: [] };
   const stack = [root];
   const clean = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-  const re = /<\/?([\w:-]+)([^>]*?)(\/?)>/g;
+  const re = /<\/?([\w:-]+)((?:[^<>"']|"[^"<]*"|'[^'<]*')*?)(\/?)>/g; // (a value may hold a ">")
   let m;
   while ((m = re.exec(clean))) {
     const [tag, name, rest, selfClose] = m;

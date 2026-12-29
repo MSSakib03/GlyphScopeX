@@ -148,6 +148,12 @@ const carryParts = (p, gid, dx, before, after, changes, still, depth = 0) => {
   });
 };
 
+/** The records of a glyph's layers with the photos and sketches among them moved to the side (the first of each is `meta.image` and `meta.background`: layers.js). */
+const underMoved = (layers, dx) => {
+  const moved = (l) => (l?.kind === 'picture' && Number.isFinite(l.x) ? { ...l, x: l.x + dx } : l?.kind === 'sketch' && l.contours?.length ? { ...l, contours: l.contours.map(c => c.map((v, i) => (i % 3 ? v : v + dx))) } : l);
+  const out = layers.map(moved); return out.some((l, i) => l !== layers[i]) ? out : layers;
+};
+
 /** Set advance widths, or side bearings (moving the outline). */
 export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
   const g = p.glyphs[gid];
@@ -159,8 +165,8 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
     next = transformGlyphs(p, [gid], { dx }).glyphs[gid];
     next.advance = Math.max(0, g.advance + dx);
     // what the letter is drawn over moves with it
-    const { guide, image } = next.meta || {};
-    if (guide || image) next.meta = { ...next.meta, ...(guide && { guide: { ...guide, x: guide.x + dx } }), ...(image && Number.isFinite(image.x) && { image: { ...image, x: image.x + dx } }) };
+    const { guide, image, background, layers } = next.meta || {};
+    if (guide || image || background || layers) next.meta = { ...next.meta, ...(guide && { guide: { ...guide, x: guide.x + dx } }), ...(image && Number.isFinite(image.x) && { image: { ...image, x: image.x + dx } }), ...(Array.isArray(background) && { background: background.map(c => c.map(q => ({ ...q, x: q.x + dx }))) }), ...(layers && { layers: underMoved(layers, dx) }) };
   }
   if (advance !== undefined) next.advance = Math.max(0, Math.round(advance));
   if (b && rsb !== undefined) {
@@ -214,14 +220,15 @@ export const renameGlyph = (p, gid, name) => {
   }, old, name);
 };
 
-const FORM_NAME = /^(?:[a-z]+\.)?(?:isol|init|medi|fina|half|below|reph|post|pre|kinzi|right|tall|short)$/;
+const FORM_NAME = /^(?:[a-z]+\.)?(?:isol|init|medi|fina|half|below|reph|post|pre|kinzi|right|tall|short|var1)$/;
 /**
  * Rename a letter with its forms: uni0628.init of uni0628 is known by its name in many places (joining, conjunct forms,
  * Nastaliq, "still a copy"). Those a script asks for, and those a rule of the project puts there. One whose new name is taken stays.
  */
 export const renameLetter = (p, gid, name) => {
   const old = p.glyphs[gid]?.name; const q = renameGlyph(p, gid, name); if (q === p) return p;
-  const ruled = new Set((p.rules || []).flatMap(r => (r.input?.flat().includes(old) ? [r.output, r.alternates].flat(2) : [])));
+  // (forms in turn, at the start or end of a word, or as wide as their letter stand in lists of their own)
+  const ruled = new Set((p.rules || []).flatMap(r => [...(r.input?.flat().includes(old) ? [r.output, r.alternates].flat(2) : []), ...[...(r.sets || []), ...(r.pairs || []), ...(r.cases || []).map(c => [r.sign, c.to])].filter(l => l.includes(old)).flat()]));
   return p.glyphs.reduce((a, g, i) => (i !== gid && !g.removed && !g.unicodes.length && g.name.startsWith(`${old}.`) && (FORM_NAME.test(g.name.slice(old.length + 1)) || ruled.has(g.name)) ? renameGlyph(a, i, name + g.name.slice(old.length)) : a), q);
 };
 

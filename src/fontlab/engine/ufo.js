@@ -10,6 +10,7 @@
 // Read: all of that, from UFOs made anywhere.
 
 import { breath } from './pieces';
+import { followAll } from './follow';
 import { pickScript, readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { Reader } from './binary';
@@ -549,13 +550,14 @@ export const projectToUfo = (project) => {
   const anchors = anchorsByGlyph(p);
   const seen = new Set(); const heights = heightsOf(p);
   // other apps get what the font has of a letter; the drawing with the layers that are cut out or left out of it is kept beside it
-  const shown = forFont(p); const whole = {};
+  const shown = forFont(p); const whole = {}; const looks = {};
   p.glyphs.forEach((g, i) => {
     if (g.removed || seen.has(g.name)) return;
     seen.add(g.name);
     const file = glyphFileName(g.name, taken);
     contents[g.name] = file; order.push(g.name);
     if (shown.glyphs[i] !== g) whole[g.name] = { font: asRead(shown.glyphs[i].contours), all: g.contours.map(packContour) };
+    if (g.meta?.conjunct && g.meta.conjunct.live !== false) looks[g.name] = lookOf(shown.glyphs[i]);
     add(`glyphs/${file}`, writeGlif(shown, i, anchors.get(i) || [], heights?.[i]));
   });
   add('glyphs/contents.plist', writePlist(contents));
@@ -605,6 +607,7 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
     'com.glyphscopex.source': JSON.stringify(encodeSourceData(p)),
     'com.glyphscopex.layered': Object.keys(whole).length ? JSON.stringify(whole) : undefined,
+    'com.glyphscopex.conjuncts': Object.keys(looks).length ? JSON.stringify(looks) : undefined,
     'com.glyphscopex.rules': JSON.stringify(p.rules || []),
     'com.glyphscopex.anchors': JSON.stringify(p.anchors || []),
   }));
@@ -620,6 +623,21 @@ const partsRenumbered = (p, slots) => {
     const versions = g.meta.versions.filter(v => (v.components || []).every(c => now(c.glyph) !== undefined)).map(v => (v.components ? { ...v, components: v.components.map(c => ({ ...c, glyph: now(c.glyph) })) } : v));
     return { ...g, meta: cleanMeta({ ...g.meta, versions }) || undefined };
   }) };
+};
+/** What a conjunct looks like, to be known again: [its outline as a short text, its width]. */
+const lookOf = (g) => [textHash(JSON.stringify(g.contours.filter(c => c.length > 1).map(c => c.map(q => [Math.round(q.x), Math.round(q.y), q.on ? 1 : q.cubic ? 2 : 0])))), Math.round(g.advance)];
+/**
+ * Conjuncts are made anew when a letter of theirs changes. One that another app drew on since it was written is a drawing of its own; one
+ * that got another width there keeps its sides, as after the same change here. `read`: the glyphs as the UFO has them; `looks`: lookOf by name.
+ */
+const handMade = (p, read, looks) => {
+  let wider = false; const was = p.glyphs.slice();
+  const glyphs = p.glyphs.map((g, i) => {
+    const conjunct = g.meta?.conjunct; const had = conjunct && conjunct.live !== false && Object.hasOwn(looks, g.name) ? looks[g.name] : null; if (!Array.isArray(had)) return g;
+    const now = lookOf(read[i]); if (now[0] !== had[0]) return (was[i] = { ...g, meta: { ...g.meta, conjunct: { ...conjunct, live: false } } });
+    if (now[1] !== had[1]) { wider = true; was[i] = { ...g, advance: had[1] }; } return g;
+  });
+  const q = { ...p, glyphs }; return wider ? followAll({ ...p, glyphs: was }, q) : q;
 };
 /** The project's variation sequences as lib.plist has them, { FE00: { 0061: glyph name } }, or null. */
 const sequencesOf = (p) => {
@@ -699,7 +717,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const open = [...glifs.values()].reduce((s, g) => s + (g.open || 0), 0);
   if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
   // guides, notes, masters and the rest of the source data of a UFO made here
-  try { if (lib['com.glyphscopex.source']) p = applySourceData(...withLayered(p, JSON.parse(lib['com.glyphscopex.source']), JSON.parse(lib['com.glyphscopex.layered'] || '{}'))); } catch { notes.push('The guides and notes of this UFO could not be read.'); }
+  try { if (lib['com.glyphscopex.source']) { const read = p.glyphs; p = applySourceData(...withLayered(p, JSON.parse(lib['com.glyphscopex.source']), JSON.parse(lib['com.glyphscopex.layered'] || '{}'))); p = handMade(p, read, JSON.parse(lib['com.glyphscopex.conjuncts'] || '{}')); } } catch { notes.push('The guides and notes of this UFO could not be read.'); }
   if (!sameGlyphs) p = partsRenumbered(p, slots);
   if (Array.isArray(lib['public.skipExportGlyphs'])) {
     const skip = new Set(lib['public.skipExportGlyphs']);

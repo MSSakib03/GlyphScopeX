@@ -6,7 +6,11 @@
 //
 // glyph.meta.versions = [{ id, name, at, advance, contours, components?, meta? }], the oldest first.
 
+import { designedBase, withDesigns } from './designs';
+import { drawnOf } from './headStyle';
 import { madeFrom } from './joining';
+import { masterDrawnOut } from './masters';
+import { drawnOut } from './project';
 
 const r = Math.round;
 /** What goes with the drawing of a glyph, and so with a version of it. */
@@ -46,7 +50,9 @@ const stateOf = (g) => {
   const meta = {}; VERSION_KEYS.forEach((k) => { if (g.meta?.[k] !== undefined) meta[k] = g.meta[k]; });
   return { advance: g.advance, contours: squeeze(g.contours || []), ...(g.components?.length && { components: g.components.map(c => ({ ...c })) }), ...(Object.keys(meta).length && { meta: squeeze(meta) }) };
 };
-const sameState = (a, b) => JSON.stringify([a.advance, a.contours, a.components || null, a.meta || null]) === JSON.stringify([b.advance, b.contours, b.components || null, b.meta || null]);
+// (a part as it stands: what a font file says of it beside that is another thing once the project was saved and opened)
+const partsOf = (s) => (s.components?.length ? s.components.map(c => [c.glyph, c.dx, c.dy, c.a ?? 1, c.b || 0, c.c || 0, c.d ?? 1, c.match || null]) : null);
+const sameState = (a, b) => JSON.stringify([a.advance, a.contours, partsOf(a), a.meta || null]) === JSON.stringify([b.advance, b.contours, partsOf(b), b.meta || null]);
 
 /** The versions kept of a glyph, the newest first: [{ id, name, at, advance, contours, components, masters }] with the outlines as points. */
 export const versionsOf = (g) => (g?.meta?.versions || []).map(v => ({ id: v.id, name: v.name, at: v.at, auto: !!v.auto, advance: v.advance, contours: unsqueeze(v.contours), components: v.components || [], masters: v.meta?.masters ? unsqueeze(v.meta.masters) : null })).reverse();
@@ -80,18 +86,27 @@ export const keepVersion = (p, gid, name, { now = Date.now() } = {}) => {
 export const renameVersion = (p, gid, id, name) => { const clean = String(name || '').trim().slice(0, 60); const had = p.glyphs[gid]?.meta?.versions || []; if (!clean || !had.some(v => v.id === id && v.name !== clean)) return p; return withVersions(p, gid, had.map(v => (v.id === id ? { ...Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'auto')), name: clean } : v) /* (named, it is kept as any other) */)); };
 /** Take a version away (the glyph stays as it is). */
 export const dropVersion = (p, gid, id) => { const had = p.glyphs[gid]?.meta?.versions || []; if (!had.some(v => v.id === id)) return p; return withVersions(p, gid, had.filter(v => v.id !== id)); };
-/**
- * The glyph as a version has it: outline, width, parts, layers, strokes and masters. Everything else (its name, its
- * sides' links, anchors, the versions themselves) stays. One change, so one step back undoes it.
- */
-export const restoreVersion = (p, gid, id) => {
+/** The font with a glyph as a version has it, as it stood then. */
+const asKept = (p, gid, id) => {
   const g = p.glyphs[gid]; const v = (g?.meta?.versions || []).find(x => x.id === id); if (!v) return p;
   const meta = { ...(g.meta || {}) }; VERSION_KEYS.forEach((k) => { delete meta[k]; }); Object.assign(meta, unsqueeze(v.meta || {}));
   // parts that are no longer in the font can't come back, nor one that is built from this very letter by now
-  const components = (v.components || []).filter(c => p.glyphs[c.glyph] && !p.glyphs[c.glyph].removed && !madeFrom(p, c.glyph, gid)).map(c => ({ ...c }));
+  const had = v.components || []; const stays = had.map(c => !!p.glyphs[c.glyph] && !p.glyphs[c.glyph].removed && !madeFrom(p, c.glyph, gid)); const components = had.filter((_, i) => stays[i]).map(c => ({ ...c }));
+  if (components.length < had.length && meta.masters) meta.masters = Object.fromEntries(Object.entries(meta.masters).map(([name, m]) => [name, m.parts?.length === had.length ? { ...m, parts: m.parts.filter((_, i) => stays[i]) } : m]));
   const glyphs = p.glyphs.slice(); glyphs[gid] = { ...g, contours: unsqueeze(v.contours), advance: v.advance, components, edited: true, instructions: null, vars: null, meta };
   return { ...p, glyphs };
 };
+/**
+ * The glyph as a version has it: outline, width, parts, layers, strokes and masters. Everything else (its name, its
+ * sides' links, anchors, the versions themselves) stays. One change, so one step back undoes it. A version that shows
+ * designs shows those that are on now, made from its drawing: one that was taken back meanwhile could not be taken off it.
+ */
+export const restoreVersion = (p, gid, id) => {
+  const q = asKept(p, gid, id); if (q === p || !q.glyphs[gid].meta?.designed) return q;
+  const g = drawnOf(q).glyphs[gid]; return g.components?.length || designedBase(g) ? withDesigns(q, [gid]).project : q;
+};
+/** What the font shows of a version, or with no `id` of the glyph as it is: its layers together, its parts as they are drawn now. `master`: there, where it has something of its own. */
+export const versionDrawing = (p, gid, id = null, master = null) => { const q = id === null ? p : asKept(p, gid, id); return (master && masterDrawnOut(q, gid, master)) || { contours: drawnOut(q, gid).contours, advance: q.glyphs[gid].advance }; };
 /** How a version differs from the glyph as it is: { points, contours, advance } (each: version minus now). */
 export const versionDiff = (g, v) => { const n = (cs) => cs.reduce((s, c) => s + c.length, 0); return { points: n(v.contours) - n(g.contours || []), contours: v.contours.length - (g.contours || []).length, advance: v.advance - g.advance }; };
 

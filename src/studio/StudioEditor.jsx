@@ -28,7 +28,7 @@ import { autoSides } from '../fontlab/engine/autoSides';
 import { strokesOf } from '../fontlab/engine/live';
 import { contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { joinShapes, removePoints, roundness, setKindOf, smoothCurves, splitBetween, tidyOutline } from './pointEdits';
-import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
+import { hasMasters, mastersOf, nameNow, masterAsProject, masterProjects } from '../fontlab/engine/masters';
 import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
@@ -347,6 +347,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // anything else (kerning, groups) go to the project as usual
   const masterInfo = useMemo(() => mastersOf(project), [project]);
   const master = masterInfo.masters.some(m => m.name === ui.master) ? ui.master : null;
+  // the master in view stays in view when it gets another name: one would go on drawing in the main one
+  const masterNames = useRef(null);
+  useEffect(() => { const names = masterInfo.masters.map(m => m.name); const before = masterNames.current; masterNames.current = names; const now = before && ui.master ? nameNow(before, names, ui.master) : null; if (now && now !== ui.master) patchUi({ master: now }); }, [masterInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]); const readShown = useDeferredValue(shown); // (what is only read, the font map and the words, follows in a piece of work of its own: the letter in hand comes first)
   const masterCompiled = useCompiledFont(master ? shown : null); // compiled only when a master is shown
   const shownCompiled = master ? masterCompiled : compiled;
