@@ -2,6 +2,7 @@
 // each does with the mouse and keys (`how`, for the help panel).
 
 import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { focusStage } from './useDismiss';
 import { liveTool } from './keySet';
 import {
@@ -14,8 +15,18 @@ export const dialogOpen = () => typeof document !== 'undefined' && !!document.qu
 
 // the control the mouse pressed last, until the focus goes elsewhere (:focus-visible does not tell: it turns true with the first key, before that key is handed out)
 let clicked = null;
+/**
+ * A press on a drawing takes hold of something at once, and the field where one was typing is left only after it: a number typed for the
+ * point (or the letter) in hand would go to the one just taken. So the field is left first, and what is typed there counts for what it was typed for.
+ * @returns {boolean} whether a field was left
+ */
+export const leaveField = (target, field) => {
+  const typed = field?.tagName === 'TEXTAREA' || (field?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'color', 'button', 'file'].includes(field.type));
+  const on = typed && target !== field ? target?.closest?.('[data-stage], svg, canvas') : null; if (!on || on.closest('button, a, label')) return false;
+  flushSync(() => field.blur()); return true;
+};
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('pointerdown', (e) => { clicked = e.target?.closest?.('button,a,input,select,textarea,summary,[tabindex]') || null; }, true);
+  window.addEventListener('pointerdown', (e) => { leaveField(e.target, document.activeElement); clicked = e.target?.closest?.('button,a,input,select,textarea,summary,[tabindex]') || null; }, true);
   window.addEventListener('focusin', (e) => { if (e.target !== clicked) clicked = null; }, true);
 }
 /** Whether a control has the focus only because it was clicked. */

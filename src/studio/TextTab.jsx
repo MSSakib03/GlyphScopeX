@@ -51,6 +51,7 @@ import { cutStroke, drawnAgain, endFollows, endNear, goOn, nibLine, transformJoi
 import { StrokeGhost, StrokeLayer, StrokeShape } from './StrokeHandles';
 import { sidesState } from '../fontlab/engine/sidesAfterStroke';
 import { askLinked } from './linkAsk';
+import { setTypedSides } from './sideLinks';
 import { PASSING, tip } from './hints';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { answersPressure, forBarrel, nibAngle, scriptFirst } from './brushList';
@@ -821,7 +822,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const patchGlyph = (patch, label, live = false) => { if (current !== null) apply((p) => setMeta(p, [current], patch), label, { merge: live }); };
   /** Set the picture in hand (opacity, lock, hide), or take it away (no patch). */
-  const patchPicture = (patch, label, live = false) => { if (current !== null && pic) applyTo((p) => onGlyph(p, current, x => (patch ? setLayer(x, pic.id, patch) : removeLayer(x, pic.id))), label, { merge: live }); };
+  const patchPicture = (patch, label, live = false) => { if (!patch && pic?.lock && refuse(pic)) return; if (current !== null && pic) applyTo((p) => onGlyph(p, current, x => (patch ? setLayer(x, pic.id, patch) : removeLayer(x, pic.id))), label, { merge: live }); };
 
   // ---------------------------------------------------------------------------
   // Pointer
@@ -1431,7 +1432,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const it = lastStroke(); return it ? rulerFromLine(openLine(it.line)) : rulerFromContour(contours[contours.length - 1]);
   };
 
-  const setSides = (v) => apply((p) => (v.advance !== undefined ? setOwnWidth(p, current, v.advance) : setSpacing(p, current, v)), `Spacing of ${g.name}`);
+  const setSides = (v) => apply((p) => setTypedSides(p, current, v), `Spacing of ${g.name}`);
   /** Lay a ruler in one action, with the tool in hand kept: on a line of the font, upright through the letter, or along the stroke painted last. */
   const layList = layChoices({ headline: lines.find(l => l.headline)?.y, xHeight: project.os2.sxHeight, capHeight: project.os2.sCapHeight, stroke: !!g?.meta?.live?.length, own: hasCaps(project) ? null : scriptLines(project).filter(l => l.id !== 'base' && l.y !== 0).slice(0, 3) });
   // a line drawn along a ruler has the pen's middle on it: for its outer side to meet the line of the font the ruler lies half the bar's thickness inside

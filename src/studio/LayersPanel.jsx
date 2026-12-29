@@ -60,6 +60,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const [shape, setShape] = useState(null); // { id, k, at, above }: the shape of a layer that is being dragged, and the row it is over
   const [drag, setDrag] = useState(null); const [drop, setDrop] = useState(null); const dragged = useRef(null);
   const [swiped, setSwiped] = useState(null); const swipe = useSwipe(swiped, setSwiped); // the row a finger drew aside: its Copy and Delete stand open
+  // (the layers of another letter have the same ids: a form or a name left open for this letter's is not for that one's)
+  const [at, setAt] = useState(current); if (at !== current) { setAt(current); setNaming(null); setSending(null); setSwiped(null); }
   const stepName = (label) => (master ? `${label} (${master})` : label);
   // (the guides of the letter are a row when it has some, or when they are hidden or locked)
   const shownRows = layers.filter(l => l.kind !== 'guides' || l.hide || l.lock || g.meta?.guides?.length > 0).slice().reverse();
@@ -298,7 +300,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                   {opacityOf(l, 10, t('Picture opacity'))}
                   <div className="grid grid-cols-4 gap-1.5">
                     {[['x', 'X'], ['y', 'Y'], ['w', 'W'], ['h', 'H']].map(([k, label]) => (
-                      <NumberField key={k} label={label} value={l[k]} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => { const ratio = l.w / Math.max(1, l.h); set(l, k === 'w' ? { w: v, h: Math.round(v / ratio) } : k === 'h' ? { h: v, w: Math.round(v * ratio) } : { [k]: v }, t('Moved the picture')); }} />
+                      <NumberField key={k} label={label} value={l[k]} disabled={l.lock /* (as on the canvas: a locked picture stays where it is) */} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => { const ratio = l.w / Math.max(1, l.h); set(l, k === 'w' ? { w: v, h: Math.max(1, Math.round(v / ratio)) } : k === 'h' ? { h: v, w: Math.max(1, Math.round(v * ratio)) } : { [k]: v }, k === 'w' || k === 'h' ? t('Resized the picture') : t('Moved the picture')); }} />
                     ))}
                   </div>
                   <button type="button" onClick={() => { onPick(current, { pic: l.id }); onTrace(); }} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700"><ScanLine size={13} /> {t('Trace the picture')}</button>

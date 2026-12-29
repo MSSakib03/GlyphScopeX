@@ -36,3 +36,6 @@ export const readNumber = (text, current = 0) => {
   if (rel) { const n = evalMath(rel[2]); if (!Number.isFinite(n)) return NaN; return rel[1] === '+' ? current + n : rel[1] === '-' ? current - n : rel[1] === '*' ? current * n : current / n; }
   return evalMath(t);
 };
+
+/** The keyboard for a number: the one of digits, but on an iPhone, whose digits come without a minus sign, the whole one where a value can be below 0. */
+export const keyboardFor = (min, agent = typeof navigator === 'undefined' ? '' : navigator.userAgent) => (min < 0 && /iPhone|iPod/.test(agent || '') ? 'text' : 'decimal');

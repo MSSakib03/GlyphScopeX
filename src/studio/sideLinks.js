@@ -9,6 +9,7 @@ import { setSpacing } from '../fontlab/engine/edits';
 import { isLink, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { spacingRef } from '../fontlab/engine/autoSides';
 import { linkParts } from '../fontlab/engine/glyphRefs';
+import { setOwnWidth } from './ghost';
 
 export const SIDE_NAME = { l: 'left side', r: 'right side' };
 const charOf = (g) => (g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '');
@@ -67,6 +68,17 @@ export const setSideValue = (p, gid, field, value) => {
   const set = setSpacing(freed, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
   // its other side may mirror this one: a glyph's own links are worked out here (what follows other glyphs comes with every change)
   return ['l', 'r', 'w'].some(f => isLink(set.glyphs[gid].meta?.metrics?.[f])) ? resolveMetrics(set, { only: [gid] }).project : set;
+};
+
+/**
+ * What was typed in one of the three fields at the foot of the canvas (`spacingPatch`, glyphStatus.js): the number takes the place of a link
+ * that side, or the width, had. A right side typed is a width as well, so it takes the place of the width's link too.
+ */
+export const setTypedSides = (p, gid, { advance, lsb, rsb }) => {
+  const m = p.glyphs[gid].meta?.metrics;
+  if (advance === undefined && lsb !== sidesOf(p, gid).lsb) return setSideValue(p, gid, 'l', lsb);
+  const free = isLink(m?.w) ? setMeta(p, [gid], { metrics: { ...m, w: undefined } }) : p;
+  return advance === undefined ? setSideValue(free, gid, 'r', rsb) : setOwnWidth(free, gid, advance);
 };
 
 /**
