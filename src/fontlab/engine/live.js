@@ -27,6 +27,7 @@ import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
 import { modelled } from './modelLine';
 import { REST } from './inkPool';
+import { runsAfter } from './layerRuns';
 
 const r = Math.round;
 let seq = 0;
@@ -226,9 +227,11 @@ export const changePieces = (p, gids, fn) => {
       any = true; items.push(placed(next, made)); put.set(x.idx[0], made); x.idx.slice(1).forEach(i => gone.add(i));
     });
     if (!any) return;
+    // (each stroke stays in its layer, also where its outline has more shapes now, or fewer)
+    const layers = put.size ? runsAfter(g, contours.map((_, i) => put.get(i)?.length ?? (gone.has(i) ? 0 : 1))) : g.meta.layers;
     if (put.size) contours = contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c]));
     if (put.size) q = setOutline(q, gid, { contours });
-    q = setMeta(q, [gid], { live: items });
+    q = setMeta(q, [gid], { live: items, ...(layers !== g.meta.layers && { layers }) });
   });
   return q;
 };

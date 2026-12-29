@@ -16,7 +16,8 @@ import { boundsOfContours, exactBounds } from './outline';
 import { leanOf, placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
 import { addNamed } from './joining';
 import { drawnInMasters } from './generators';
-import { shapeMark } from './counts';
+import { underDesigns } from './designs';
+import { shapeMark, stillBegun } from './counts';
 import { sourceOf, setMeta, setSource } from './source';
 
 const r = Math.round;
@@ -69,6 +70,12 @@ export const stemPoints = (p, c) => {
 /** A letter without what it has under the baseline as shapes of their own (the foot of ญ and ฐ): its outline, or null when nothing is loose there. */
 export const withoutFoot = (cs) => { const kept = cs.filter((c) => { const b = exactBounds([c]); return !b || b.yMax > 0; }); return kept.length && kept.length < cs.length ? kept : null; };
 
+/** A font with the form of a letter without its foot, in every master; the font itself when nothing is loose there. */
+const footlessForm = (p, gid, name) => {
+  const bare = withoutFoot(resolveContours(p, gid)); if (!bare) return p; const made = addNamed(p, { name, advance: p.glyphs[gid].advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); const q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) });
+  return drawnInMasters(p)(q, made.gid, gid, (mp) => { const contours = withoutFoot(resolveContours(mp, gid)); return contours && { contours, advance: mp.glyphs[gid].advance }; });
+};
+
 /** Points set in a group by the proposal, and remembered as its own: `stem`, role → name → where it was put. */
 const withStem = (p, id, role, entries) => { const q = setAnchors(p, id, role, entries); return { ...q, anchors: q.anchors.map(c => (c.id === id ? { ...c, stem: { ...c.stem, [role]: { ...c.stem?.[role], ...Object.fromEntries(entries.map(([n]) => [n, c[role][n]])) } } } : c)) }; };
 
@@ -103,8 +110,8 @@ export const proposeStemMarks = (p, id) => {
   const forms = []; const below = BELOW[id].map(cp => q.glyphs[byCode(q, cp)]?.name).filter(Boolean);
   FOOT_LETTERS[id].forEach((cp) => {
     const gid = byCode(q, cp); if (gid < 0 || !below.length) return; const g = q.glyphs[gid]; const name = `${g.name}.${FOOTLESS}`;
-    const had = q.glyphs.findIndex(x => !x.removed && x.name === name); const bare = withoutFoot(resolveContours(q, gid));
-    if (had < 0) { if (!bare) return; const made = addNamed(q, { name, advance: g.advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) }); q = drawnInMasters(p)(q, made.gid, gid, (mp) => { const contours = withoutFoot(resolveContours(mp, gid)); return contours && { contours, advance: mp.glyphs[gid].advance }; }); forms.push(String.fromCodePoint(cp)); }
+    const had = q.glyphs.findIndex(x => !x.removed && x.name === name);
+    if (had < 0) { const fresh = underDesigns(q, d => footlessForm(d, gid, name)).project; if (!fresh.glyphs.some(x => !x.removed && x.name === name)) return; q = fresh; forms.push(String.fromCodePoint(cp)); }
     const rule = { kind: 'ctx', feature: 'ccmp', backtrack: [], input: [[g.name]], lookahead: [below], output: name };
     if (!(q.rules || []).some(x => x.kind === 'ctx' && x.feature === 'ccmp' && x.output === name)) q = { ...q, rules: [...(q.rules || []), rule] };
     // the form carries marks as its letter does
@@ -113,7 +120,7 @@ export const proposeStemMarks = (p, id) => {
   return { project: q, letters, tall, deep, forms, marks };
 };
 /** The footless forms of a font that are still as they were made: [{ gid, name, char }] (drafts, to look at before the font goes out). */
-export const footlessDrafts = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && g.name.endsWith(`.${FOOTLESS}`) && g.meta?.begun && g.meta.begun === shapeMark(g.contours) ? [{ gid, name: g.name, char: (() => { const from = p.glyphs.find(x => !x.removed && x.name === g.name.slice(0, -FOOTLESS.length - 1)); return from?.unicodes[0] ? String.fromCodePoint(from.unicodes[0]) : g.name; })() }] : []));
+export const footlessDrafts = (p) => p.glyphs.flatMap((g, gid) => (!g.removed && g.name.endsWith(`.${FOOTLESS}`) && stillBegun(g) ? [{ gid, name: g.name, char: (() => { const from = p.glyphs.find(x => !x.removed && x.name === g.name.slice(0, -FOOTLESS.length - 1)); return from?.unicodes[0] ? String.fromCodePoint(from.unicodes[0]) : g.name; })() }] : []));
 
 // --- Chinese characters and kana ----------------------------------------------------------------------
 

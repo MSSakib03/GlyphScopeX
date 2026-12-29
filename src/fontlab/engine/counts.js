@@ -6,10 +6,13 @@
 
 import { hasDrawing, isBlank, needsDrawing } from './drawn';
 import { formState } from './conjuncts';
-import { drawnSince } from './variants';
+import { drawingOf, drawnSince } from './variants';
 
 /** A short mark of an outline: the same for the same points, another as soon as one of them moves. */
 export const shapeMark = (contours = []) => { let n = 0; let a = 0; let b = 0; contours.forEach((c, i) => c.forEach((pt, j) => { n++; a = (a + Math.round(pt.x * 10) * (j + 1 + i * 7)) % 1000003; b = (b + Math.round(pt.y * 10) * (j + 3 + i * 11)) % 1000003; })); return `${contours.length}.${n}.${a}.${b}`; };
+
+/** Whether a letter or form that was begun for the person is still as it was made (a design or a headline style that is on does not count as drawing). */
+export const stillBegun = (g) => !!g.meta?.begun && g.meta.begun === shapeMark(drawingOf(g));
 
 /** How a glyph stands: 'blank' (never drawn), 'empty' (waits for a drawing), 'hand' (drawn by hand) or 'made' (made automatically). */
 export const drawnState = (p, gid) => {
@@ -17,7 +20,7 @@ export const drawnState = (p, gid) => {
   if (!hasDrawing(p, g)) return needsDrawing(g, p) ? 'empty' : 'blank'; // (left empty by the maker of an opened font: as it was meant)
   if (g.meta?.conjunct && g.meta.conjunct.live !== false) return 'made';
   // a joining form begun from its letter ("Begin the forms") is made for the person until they change it
-  if (g.meta?.begun && g.meta.begun === shapeMark(g.contours)) return 'made';
+  if (stillBegun(g)) return 'made';
   if (g.meta?.madeAs !== undefined && g.meta.tags?.includes('joining form') && !drawnSince(g)) return 'made'; // (the forms of joined writing, cursive.js)
   return ['copy', 'parts'].includes(formState(p, gid)) ? 'made' : 'hand';
 };

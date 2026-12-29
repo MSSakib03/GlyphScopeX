@@ -15,6 +15,7 @@ import { SCRIPT_BY_ID, scriptOf, scriptOfName } from './scripts';
 import { LINED, headlineBand, headlineIn } from './headline';
 import { smooth, warp } from './warps';
 import { drawnSince, shapeKey } from './variants';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round;
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
@@ -198,7 +199,8 @@ const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.le
  * The tatweel (ـ) and longer kashidas (two, three and four typed together become one long curve),
  * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
-export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
+export const makeKashida = (p, o) => toolUnderDesigns(p, d => kashidaMade(d, o));
+const kashidaMade = (p, { width = null, sag = 12 } = {}) => {
   if (!joinGroups(p).joined.length) return { project: p, made: 0 }; const j = joinFor(p); const usual = usualJoin(p) || { thick: j.thick, lo: j.height - j.thick / 2, hi: j.height + j.thick / 2 }; // (no form drawn yet: as the pen writes)
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
   let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));

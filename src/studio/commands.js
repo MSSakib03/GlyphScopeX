@@ -11,6 +11,7 @@ import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '../fontlab/engine/layers';
+import { sameRuns } from '../fontlab/engine/layerRuns';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 import { followLive } from '../fontlab/engine/live';
 import { swapKeys } from './keySet';
@@ -336,9 +337,9 @@ export const editMaster = (p, master, fn) => {
       if (drawn || now.components !== was.components) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance, parts: now.components.map(({ dx, dy }) => ({ dx, dy })) });
     } else if ((now.components?.length || was.components?.length) && (now.components !== was.components || drawn)) { left.push(gid); return; }
     if (drawn) out = setMasterGlyph(out, gid, master, { contours: now.contours, advance: now.advance });
-    // (a letter's own data that moved with its outline is the main master's: it stays there. A new picture is for them all)
+    // (a letter's own data that moved with its outline is the main master's: it stays there, as does how many shapes its layers hold. A new picture is for them all)
     const only = (k) => k === 'guide' || (k === 'image' && !!was.meta?.image && was.meta.image.src === now.meta?.image?.src);
-    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && now.meta?.[k] !== was.meta?.[k]);
+    const keys = [...new Set([...Object.keys(was.meta || {}), ...Object.keys(now.meta || {})])].filter(k => k !== 'masters' && k !== 'live' && !(drawn && only(k)) && !(k === 'layers' && !sameRuns(was, now)) && now.meta?.[k] !== was.meta?.[k]);
     // (the style of a headline is the main master's, with the drawing it was made from here)
     const headed = (there) => { const all = out.glyphs[gid].meta?.headed; if (!all || !there) return all; const { base, key, at, own } = there; return { ...all, masters: { ...all.masters, [master]: { base, key, at, ...(own && { own }) } } }; };
     if (keys.length) out = setMeta(out, [gid], Object.fromEntries(keys.map(k => [k, k === 'headed' ? headed(now.meta?.headed) : k === 'conjunct' ? linkIn(was.meta?.conjunct, now.meta?.conjunct) : now.meta?.[k]])));

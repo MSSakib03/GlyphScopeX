@@ -12,7 +12,7 @@ import { combine } from './pathops';
 import { drawnSince, letterGids, shapeKey } from './variants';
 import { drawnInMasters } from './generators';
 import { IGNORE_MARKS } from './joining';
-import { toolOnDrawings } from './headStyle';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round; const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 export const JOIN_FORMS = ['init', 'medi', 'fina'];
@@ -42,7 +42,7 @@ export const dropJoined = (p) => ({ ...p, rules: (p.rules || []).filter(x => !is
  * again (another height or thickness); one that was changed by hand is never touched. Needs the shape tools.
  * @returns {{ project, made: number, kept: number, skipped: string[] }}
  */
-export const cursiveForms = (p, gids, o) => toolOnDrawings(p, d => cursiveOn(d, gids, o));
+export const cursiveForms = (p, gids, o) => toolUnderDesigns(p, d => cursiveOn(d, gids, o));
 const cursiveOn = (p, gids, o) => {
   let q = p; let made = 0; let kept = 0; const skipped = []; const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const inMasters = drawnInMasters(p); const names = new Set(joinedRules(p)[0]?.of || []);
   gids.forEach((gid) => {

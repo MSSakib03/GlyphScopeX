@@ -561,9 +561,11 @@ export const styleWithDesigns = async (p, make) => {
 export const masterWithDesigns = (p, add) => toolOnDrawings(p, (d) => { if (!designsOn(d).length) return add(d); const res = add(drawnBefore(d)); return { ...res, project: withDesigns(res.project).project }; });
 
 /** Something done to letters as they were drawn, under their designs and headline styles: `fn` gets the drawings and gives a project; the letters it changed get their designs again. */
-export const underDesigns = (p, fn) => toolOnDrawings(p, (d) => {
-  const bare = drawnBefore(d); const q = fn(bare); if (bare === d || q === bare) return { project: q === bare ? d : q }; const ids = q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : []));
-  return { project: withDesigns({ ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids).project };
+export const underDesigns = (p, fn) => toolUnderDesigns(p, d => ({ project: fn(d) }));
+/** The same for tools that give { project, … }: what they make of the letters is made of the drawings, so no design gets into it for good. */
+export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => {
+  const bare = drawnBefore(d); const res = fn(bare); const q = res.project; if (bare === d) return res; if (q === bare) return { ...res, project: d }; const ids = q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : []));
+  return { ...res, project: withDesigns({ ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids).project };
 });
 
 // --- guides and notes of guided settings ------------------------------------------------------------

@@ -10,6 +10,7 @@ import { matchContours } from './matchmaker';
 import { handVary, rng, seedOf } from './warps';
 import { cycleRule, drawnSince, putRule, shapeKey, summary } from './variants';
 import { headlineBand } from './headline';
+import { toolUnderDesigns } from './designs';
 
 const lerp = (a, b, t) => a + (b - a) * t; const N = 40;
 /** A line with N points evenly along it: { x, y, p, t }. */
@@ -46,7 +47,8 @@ const PLACES = [0.5, 0.22, 0.78, 0.36, 0.64];
  * Forms between the two drawings of these letters, and all of them used in turn.
  * @returns {{ project, made: number, letters: string[], apart: string[] }}  `apart`: letters whose two drawings cannot be blended
  */
-export const fiveFromTwo = (p, gids, { count = 3 } = {}) => {
+export const fiveFromTwo = (p, gids, o) => toolUnderDesigns(p, d => fiveMade(d, gids, o));
+const fiveMade = (p, gids, { count = 3 } = {}) => {
   let q = p; let made = 0; const letters = []; const apart = []; const sets = new Map((cycleRule(p)?.sets || []).map(s => [s[0], s])); const line = headlineBand(p); const still = line ? [[line.lo, line.hi]] : [];
   gids.forEach((gid) => {
     const g = q.glyphs[gid]; const two = secondOf(q, gid); if (two < 0) return; const rand = rng(seedOf(g.name, 7)); const names = [];

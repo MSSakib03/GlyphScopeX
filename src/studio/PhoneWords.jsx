@@ -3,6 +3,7 @@
 // that line, held down, shows the letter as it prints, black and without its points; letting go brings them back.
 // (Nothing of it floats on the drawing.)
 
+import { rowOfTabs } from './tabsRow';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, WholeWord, X } from 'lucide-react';
@@ -24,7 +25,7 @@ const PhoneWords = ({ advice = false, project, gid, family }) => {
   const inked = !!(g?.contours?.length || g?.components?.length);
   const k = at.gid === gid ? at.k % Math.max(1, lines.length) : 0; const line = lines[k] || ''; const stands = useStands(line);
   // the row of tabs is measured when the line opens and when the window turns: the line lies exactly over it
-  useEffect(() => { if (!open) return undefined; const see = () => { const r = document.querySelector('[aria-label="Open views"]')?.getBoundingClientRect(); setPlace(r && r.height > 30 ? { top: Math.round(r.top), height: Math.round(Math.max(44, r.height)) } : { top: 96, height: 48 }); }; see(); window.addEventListener('resize', see); return () => window.removeEventListener('resize', see); }, [open]);
+  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); window.addEventListener('resize', see); return () => window.removeEventListener('resize', see); }, [open]);
   const flip = (on) => { setOpen(on); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* private mode */ } };
   useEffect(() => () => holdSolid(false), []);
   const [slot, setSlot] = useState(null); useLayoutEffect(() => { setSlot(document.getElementById(WORDS_SLOT)); }, []); // eslint-disable-line react-hooks/set-state-in-effect -- (the place is there once the toolbar is drawn)

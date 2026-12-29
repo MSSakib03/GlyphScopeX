@@ -16,6 +16,7 @@ import { carry } from './carry';
 import { strokeWeight } from './stems';
 import { shapeMark } from './counts';
 import { COPY_PLACES, formOf, ownLigature } from './ownForms';
+import { toolUnderDesigns } from './designs';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
 export { addNamed };
@@ -228,7 +229,8 @@ const looseIn = (cs) => { const l = cs.map(c => exactBounds([c])).filter(Boolean
  * @param {{ height, thick, keep }} join the joining stroke: its middle and thickness in units; how much of the letter its first form keeps (0–1)
  * @returns {{ project, made: number }}
  */
-export const startForms = (p, cps, { height, thick, keep = 0.5 }) => {
+export const startForms = (p, cps, o) => toolUnderDesigns(p, d => formsStarted(d, cps, o));
+const formsStarted = (p, cps, { height, thick, keep = 0.5 }) => {
   let q = makeJoiningForms(p, cps).project; let made = 0; const r = Math.round;
   const byName = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const box = (x0, x1, a, b) => [[{ x: r(x0), y: a, on: true }, { x: r(x0), y: b, on: true }, { x: r(x1), y: b, on: true }, { x: r(x1), y: a, on: true }]];
   // where the ink begins at the height of the join, seen from one side

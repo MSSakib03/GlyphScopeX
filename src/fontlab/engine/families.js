@@ -18,6 +18,7 @@ import { leanOf } from './anchors';
 import { GLYPH_NAME_RULE, validGlyphName } from './kerning';
 import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph, withoutOwnDrawings } from './masters';
 import { drawnInMasters } from './generators';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round;
 
@@ -485,7 +486,8 @@ export const splitLetter = (contours) => {
   return marks.length ? { shape: parts.filter((_, i) => area[i] >= most * 0.35).flat(), marks } : null;
 };
 /** Fill an undrawn shape (and the dot) from a letter of its family that is drawn, in every master from the letter there. */
-export const shapeFromLetter = (p, cp) => {
+export const shapeFromLetter = (p, cp) => toolUnderDesigns(p, d => shapeCut(d, cp));
+const shapeCut = (p, cp) => {
   const how = recipeOf(cp); const at = index(p); const gid = at.cp.get(cp); if (!how || !inked(p, gid)) return { project: p, done: false };
   const cut = splitLetter(resolveContours(p, gid)); if (!cut) return { project: p, done: false };
   let q = p; let b = at.cp.get(how.base); if (b === undefined) ({ project: q, gid: b } = addNamed(q, { name: uniName(how.base), unicodes: [how.base] }));

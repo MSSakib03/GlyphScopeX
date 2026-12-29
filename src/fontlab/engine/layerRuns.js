@@ -15,3 +15,19 @@ export const withPlain = (g, n) => {
   let left = inks(g).findIndex(other); const top = left;
   return g.meta.layers.flatMap((l) => { if (l?.kind !== 'ink' || left <= 0) return [l]; left--; if (left < top - 1) return []; const { hid: _, fix: __, ...rest } = l; return [{ ...rest, n }]; });
 };
+/**
+ * The layer records once each contour has become `sizes[i]` others where it stood (0: it went): every layer keeps what was made of its
+ * own, and what is made of a hidden or locked shape is hidden or locked too. The records themselves when nothing is another number.
+ */
+export const runsAfter = (g, sizes) => {
+  const recs = g.meta?.layers; const l = inks(g); if (!l.length || sizes.every(n => n === 1) || l.reduce((n, x) => n + x.n, 0) !== sizes.length) return recs;
+  let at = 0;
+  return recs.map((x) => {
+    if (x?.kind !== 'ink') return x;
+    const own = sizes.slice(at, at + x.n); at += x.n; let k = 0; const starts = own.map((n) => { const from = k; k += n; return from; });
+    const next = { ...x, n: k }; ['hid', 'fix'].forEach((key) => { if (!x[key]) return; const those = x[key].flatMap(i => Array.from({ length: own[i] || 0 }, (_, j) => starts[i] + j)); if (those.length) next[key] = those; else delete next[key]; });
+    return next;
+  });
+};
+/** Whether the drawing layers of a glyph hold as many contours each in one state of it as in another. */
+export const sameRuns = (a, b) => inks(a).map(l => l.n).join() === inks(b).map(l => l.n).join();

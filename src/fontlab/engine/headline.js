@@ -14,7 +14,9 @@ import { inkSpans } from './stems';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName, isConsonant } from './scripts';
 import { drawnInMasters } from './generators';
 import { drawnSince, shapeKey } from './variants';
-import { headedBase, toolOnDrawings } from './headStyle';
+import { drawnOf, headedBase } from './headStyle';
+import { toolUnderDesigns } from './designs';
+import { refreshConjuncts } from './conjunctBuilder';
 import { masterGlyph } from './masters';
 
 const r = Math.round;
@@ -152,13 +154,14 @@ const reachTo = (a, side, by) => {
  * Make `steps` widths of every arched sign in the font and the rules that pick them.
  * @returns {{ project, signs: string[], short: string[], made: number }} short: signs whose arch does not reach over the letter
  */
-export const makeSignWidths = (p, o) => toolOnDrawings(p, d => widthsOf(d, o));
-const widthsOf = (p, { steps = 4 } = {}) => {
+export const makeSignWidths = (p, o) => { const { glyphs } = drawnOf(p); return toolUnderDesigns(p, d => widthsOf(d, o, d.glyphs === glyphs ? d : refreshConjuncts(d))); };
+/** `wide`: the font whose letters say how wide they are (conjuncts are built again of letters without designs). */
+const widthsOf = (p, { steps = 4 } = {}, wide = p) => {
   let q = p; const signs = []; const short = []; let made = 0; const inMasters = drawnInMasters(p);
   ARCHED.forEach(([cp, side]) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return;
     const ch = String.fromCodePoint(cp); const g = p.glyphs[gid]; const a = archOf(p, gid, side); if (!a) return;
-    const list = hosts(p, scriptOf(cp)); if (list.length < 3) return; const ruled = (x) => x.kind === 'fit' && x.sign === g.name; const none = () => { if (q.rules?.some(ruled)) q = { ...q, rules: q.rules.filter(x => !ruled(x)) }; }; // (one width fits all now: what an earlier run made is not picked any more)
+    const list = hosts(wide, scriptOf(cp)); if (list.length < 3) return; const ruled = (x) => x.kind === 'fit' && x.sign === g.name; const none = () => { if (q.rules?.some(ruled)) q = { ...q, rules: q.rules.filter(x => !ruled(x)) }; }; // (one width fits all now: what an earlier run made is not picked any more)
     if (a.reach < p.upm * 0.12) { short.push(ch); none(); return; }
     const usual = median(list.map(x => x.w)); const lo = Math.min(...list.map(x => x.w)); const hi = list.map(x => x.w).sort((x, y) => x - y)[Math.floor(list.length * 0.97)];
     if (hi - lo < p.upm * 0.08) { none(); return; }

@@ -11,6 +11,7 @@ import { leanOf } from './anchors';
 import { hasMasters, masterDrawnOut, masterProjects, mastersOf, sameShape, setMasterGlyph } from './masters';
 import { matchContours } from './matchmaker';
 import { pushOut } from './inkAxis';
+import { toolUnderDesigns } from './designs';
 
 const r = Math.round;
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -68,7 +69,8 @@ const hasName = (p, n) => p.glyphs.some(g => !g.removed && g.name === n);
  * the x-height), with smcp (a → a.sc) and c2sc (A → a.sc) rules. Needs PathKit loaded.
  * @returns {{ project, made: string[] }}
  */
-export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
+export const makeSmallCaps = (p, o) => toolUnderDesigns(p, d => smallCapsMade(d, o));
+const smallCapsMade = (p, { height = null, compensate = 0.85 } = {}) => {
   const cap = capHeight(p); const xh = p.os2.sxHeight || topOf(p, 0x78) || r(p.upm * 0.5);
   const target = height || r(xh + (cap - xh) * 0.15);
   const k = target / cap;
@@ -106,7 +108,8 @@ export const makeSmallCaps = (p, { height = null, compensate = 0.85 } = {}) => {
  * size, with sups and subs rules. Superiors stand with their top at the cap height; inferiors
  * hang below the baseline. Needs PathKit loaded.
  */
-export const makeFigures = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
+export const makeFigures = (p, o) => toolUnderDesigns(p, d => figuresMade(d, o));
+const figuresMade = (p, { scale = 0.6, compensate = 0.85 } = {}) => {
   const cap = capHeight(p);
   let q = p; const made = []; const rules = [];
   const zero = glyphByCode(p, 0x30);
