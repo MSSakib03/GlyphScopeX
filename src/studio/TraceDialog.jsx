@@ -43,6 +43,9 @@ const inkOf = (made) => {
   return { x0: box.x0 + x0, x1: box.x0 + x1, y0: box.y1 - y1, y1: box.y1 - y0 };
 };
 
+/** The line of a pen stroke for SVG: a ring comes back to where it began, and a dot (one point) goes to itself, or nothing of it would be seen. */
+const linePoints = (st) => (st.closed || st.pts.length === 1 ? [...st.pts, st.pts[0]] : st.pts).map(p => `${p.x},${p.y}`).join(' ');
+
 const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = null, hand = null, master = null, apply, onClose, onDone }) => {
   const t = useT();
   const view = useMemo(() => (master ? masterAsProject(project, master) : project), [project, master]);
@@ -112,21 +115,23 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
     );
   }, [image, ready, invert, corners, turn]);
 
+  const edge = sharp && mode === 'outline'; // (pen strokes have no corners to keep: the box for it is not there, and the specks go as asked)
   useEffect(() => {
     if (!prep) return;
     const box = cropPixels(crop, prep.width, prep.height);
     setTracing(true);
     queues.current.trace.ask(async () => {
       const cut = cropTo(prep.grey, prep.width, prep.height, box, 0);
-      const m = await runTrace('mask', { grey: cut.data, width: cut.width, height: cut.height, level: auto ? 'auto' : level, weight, despeckle: clean && !sharp });
+      const m = await runTrace('mask', { grey: cut.data, width: cut.width, height: cut.height, level: auto ? 'auto' : level, weight, despeckle: clean && !edge });
       const out = mode === 'centre'
         ? await runTrace('centre', { mask: m.mask, width: cut.width, height: cut.height })
-        : await runTrace('outline', { mask: m.mask, grey: cut.data, width: cut.width, height: cut.height, level: m.level, smooth: smooth / 2, ...(sharp ? { edge: true, minArea: 4 } : {}) });
+        : await runTrace('outline', { mask: m.mask, grey: cut.data, width: cut.width, height: cut.height, level: m.level, smooth: smooth / 2, ...(edge ? { edge: true, minArea: 4 } : {}) });
       return { prep, box, level: m.level, weight, mask: m.mask, cut, contours: out.contours || null, strokes: out.strokes || null };
     }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else { setError(null); setMade(out); } });
-  }, [prep, crop, auto, level, weight, clean, sharp, smooth, mode]);
+  }, [prep, crop, auto, level, weight, clean, edge, smooth, mode]);
 
-  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { pdfPicture(pdf).then(setFile, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
+  const asked = useRef(0); // (a PDF takes a while: a picture chosen meanwhile stays)
+  const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { const mine = ++asked.current; pdfPicture(pdf).then(f => { if (mine === asked.current) setFile(f); }, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) { asked.current++; setFile(f); } else if (list?.length) toast.error(t('That is not a picture.')); };
   const takeRef = useRef(take); useEffect(() => { takeRef.current = take; });
   useEffect(() => {
     if (picture) return undefined;
@@ -234,7 +239,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                           {fresh.contours && <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-brand-500/30 stroke-brand-600 dark:stroke-brand-400" strokeWidth={1.6 * u} />}
                           {fresh.contours && count <= 400 && fresh.contours.flatMap((c, ci) => c.filter(p => p.on !== false).map((p, pi) => <rect key={`${ci}-${pi}`} x={p.x - 2 * u} y={p.y - 2 * u} width={4 * u} height={4 * u} className="fill-white stroke-brand-700" strokeWidth={u} />))}
                           {fresh.strokes && fresh.strokes.map((st, i) => {
-                            const pts = st.pts.map(p => `${p.x},${p.y}`).join(' ') + (st.closed ? ` ${st.pts[0].x},${st.pts[0].y}` : ''); const ws = st.pts.map(p => p.w).sort((a, b) => a - b); const w = ws[ws.length >> 1] || 2;
+                            const pts = linePoints(st); const ws = st.pts.map(p => p.w).sort((a, b) => a - b); const w = ws[ws.length >> 1] || 2;
                             return <g key={i}><polyline points={pts} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-brand-500/35" strokeWidth={w} /><polyline points={pts} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-brand-700 dark:stroke-brand-300" strokeWidth={2 * u} /></g>;
                           })}
                         </g>
@@ -251,7 +256,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
             {two && fresh && !pull && (
               <div className="relative flex-1 min-h-0" data-trace-after>
                 <PictureStage pic={blank} label={t('What it will be: the letter as it is traced')}>
-                  {() => <g transform={`translate(${fresh.box.x0} ${fresh.box.y1}) scale(1 -1)`} className="pointer-events-none">{fresh.contours ? <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-gray-900" /> : fresh.strokes.map((st, i) => { const ws = st.pts.map(p => p.w).sort((a, b) => a - b); return <polyline key={i} points={st.pts.map(p => `${p.x},${p.y}`).join(' ') + (st.closed ? ` ${st.pts[0].x},${st.pts[0].y}` : '')} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-900" strokeWidth={ws[ws.length >> 1] || 2} />; })}</g>}
+                  {() => <g transform={`translate(${fresh.box.x0} ${fresh.box.y1}) scale(1 -1)`} className="pointer-events-none">{fresh.contours ? <path d={contoursToPath(fresh.contours, 1)} fillRule="nonzero" className="fill-gray-900" /> : fresh.strokes.map((st, i) => { const ws = st.pts.map(p => p.w).sort((a, b) => a - b); return <polyline key={i} points={linePoints(st)} fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-gray-900" strokeWidth={ws[ws.length >> 1] || 2} />; })}</g>}
                 </PictureStage>
                 <span className="absolute bottom-1.5 left-2 px-1.5 rounded bg-white/90 dark:bg-gray-900/90 text-[11px] text-gray-700 dark:text-gray-200">{t('After')}</span>
               </div>
@@ -290,7 +295,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
               <Slide label={t('Ink weight')} value={weight} min={-60} max={60} onChange={setWeight} show={weight > 0 ? `+${weight}` : weight} />
               {mode === 'outline' && <Slide label={t('Smoothing')} value={smooth} min={0} max={6} onChange={setSmooth} disabled={sharp} />}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-x-3">
-                <Tick checked={clean && !sharp} onChange={setClean} disabled={sharp}>{t('Leave specks out')}</Tick>
+                <Tick checked={clean && !edge} onChange={setClean} disabled={edge}>{t('Leave specks out')}</Tick>
                 <Tick checked={invert} onChange={setInvert}>{t('Light letters on a dark ground')}</Tick>
                 {mode === 'outline' && <Tick checked={sharp} onChange={setSharp}>{t('Keep every corner (pixel art)')}</Tick>}
               </div>
