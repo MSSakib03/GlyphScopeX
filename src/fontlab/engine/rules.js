@@ -12,7 +12,7 @@ import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, altern
 import { Writer } from './binary';
 import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
 import { gdefWithDesign, hasGdefEdits } from './gdef';
-import { flattenKerning, hasKerning, ownKern, kernsByTable } from './kerning';
+import { flattenKerning, hasKerning, laneKey, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
 import { IGNORE_MARKS, joinsPastMarks } from './joining';
 import { resolveContours } from './project';
@@ -394,15 +394,15 @@ const kernLookups = (p, pairs, own) => {
   const marks = markGlyphs(p); (p.anchors || []).forEach(c => Object.keys(c.marks || {}).forEach(n => marks.add(n)));
   const isMark = (gid) => { const g = p.glyphs[gid]; return g.meta?.gdef ? g.meta.gdef === 'mark' : marks.has(gid) || marks.has(g.name); };
   const over = !p.glyphs.some((g, i) => !g.removed && g.advance > 0 && isMark(i));
-  const plain = new Map(); const past = new Map();
+  const lanes = new Map([8, 0].map(flag => [laneKey({ flag }), { flag, pairs: new Map() }])); // (a pair goes where the font has it: some fonts look past some marks only)
   pairs.forEach((list, l) => list.forEach(([rt, value]) => {
-    const [had, skips] = own ? own(l, rt) : [0, false];
+    const [had, skips, own1] = own ? own(l, rt) : [0, false];
     if (value === had) return;
-    const to = (had ? skips : over && !isMark(l) && !isMark(rt)) ? past : plain;
+    const lane = (had && own1) || { flag: (had ? skips : over && !isMark(l) && !isMark(rt)) ? 8 : 0 }; const key = laneKey(lane); const { pairs: to } = lanes.get(key) || lanes.set(key, { ...lane, pairs: new Map() }).get(key);
     (to.get(l) || to.set(l, []).get(l)).push([rt, value - had]);
   }));
   const rtl = rightToLeftPairs(p.glyphs);
-  return [[past, 8], [plain, 0]].filter(([m]) => m.size).map(([m, flag]) => ({ type: 2, flag, subtables: pairPosSubtables(m, rtl) }));
+  return [...lanes.values()].filter(x => x.pairs.size).map(({ flag, markSet, pairs: m }) => ({ type: 2, flag, markSet, subtables: pairPosSubtables(m, rtl) }));
 };
 
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */

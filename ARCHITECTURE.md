@@ -633,7 +633,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   writer; HVAR is rebuilt from the gvar phantom points every time a variable project is written
   (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
   masters; avar maps style values to design values. Kerning is read per master by glyph name
-  (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup whose
+  (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup
+  for each way of looking past marks that the fonts' own lookups have, whose
   values are 0 plus a VariationIndex device (in GDEF 1.3's store); a mark lookup whose anchors
   differ keeps its number and gets format 3 anchors, since contextual lookups may call it.
 

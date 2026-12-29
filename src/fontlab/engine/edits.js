@@ -4,7 +4,7 @@
 import { renameInSource } from './source';
 import { isFlat } from './svgImport';
 import { makeMatrix, multiply, transformContours, structureKey, boundsOfContours, exactBounds, isIdentity, correctDirections } from './outline';
-import { expandGlyphVariations, encodeGlyphVariations } from './gvar';
+import { expandGlyphVariations, encodeGlyphVariations, settledVariations } from './gvar';
 import { resolveContours, drawnOut, inkBounds, uniName } from './project';
 import { mastersOf, masterDrawnOut, setMasterGlyph, sameShape } from './masters';
 import { madeFrom } from './joining';
@@ -13,7 +13,10 @@ import { setName, familyNames, uniqueName } from './tables/name';
 
 export const replaceGlyphs = (p, changes) => {
   const glyphs = p.glyphs.slice();
-  changes.forEach((g, i) => { glyphs[i] = g; });
+  changes.forEach((g, i) => {
+    const was = glyphs[i]; const moved = g?.vars && was?.vars === g.vars && p.gvarInfo && was.contours !== g.contours && !g.components?.length && structureKey(was) === structureKey(g); // (a variable font: what its other styles do with each point stays)
+    const vars = moved ? settledVariations(g.vars, p.gvarInfo, was.contours, g.contours) : g?.vars; glyphs[i] = vars === g?.vars ? g : { ...g, vars };
+  });
   return { ...p, glyphs };
 };
 
@@ -396,8 +399,7 @@ export const copyGlyphFrom = (p, gid, src, srcGid, { keepWidth = false, scale = 
   const advance = keepWidth ? g.advance : Math.round(src.glyphs[srcGid].advance * k);
   const next = { ...g, contours, components: [], advance, edited: true, instructions: null };
   next.vars = structureKey(g) === structureKey(next) ? g.vars : null;
-  const glyphs = p.glyphs.slice(); glyphs[gid] = next;
-  return { ...p, glyphs };
+  return replaceGlyphs(p, new Map([[gid, next]]));
 };
 
 /**

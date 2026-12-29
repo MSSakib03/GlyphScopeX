@@ -42,6 +42,9 @@ export const GLYPH_NAME_RULE = 'A glyph name can have the letters A to Z, digits
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
 const NO_KERN = [0, true];
+/** Which marks a lookup looks past: its flags without the one for joins, and the set of marks it goes by. */
+export const laneOf = (l) => ({ flag: l.flag & 0xFF1E, markSet: l.flag & 0x10 ? l.markSet : null });
+export const laneKey = ({ flag, markSet }) => `${flag} ${markSet ?? ''}`;
 const pairReader = (bytes) => {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const u16 = (q) => v.getUint16(q);
   const L = readLayout(bytes, 'GPOS');
@@ -62,7 +65,7 @@ const pairReader = (bytes) => {
       return (a, b) => { const x = c1.get(a) || 0; const y = c2.get(b) || 0; return !cov.has(a) || x >= n1 || y >= n2 ? null : val(st + 16 + (x * n2 + y) * size); };
     });
     // the first subtable that knows the pair decides it
-    return { skips: !!(l.flag & 8), find: (a, b) => { for (const s of subs) { const x = s(a, b); if (x !== null) return x; } return 0; } };
+    return { skips: !!(l.flag & 8), lane: laneOf(l), find: (a, b) => { for (const s of subs) { const x = s(a, b); if (x !== null) return x; } return 0; } };
   };
   const made = new Map(); const get = (i) => { if (!made.has(i)) made.set(i, lookup(L.lookups[i])); return made.get(i); };
   const lists = new Map(); // script tag → its kerning lookups
@@ -74,9 +77,9 @@ const pairReader = (bytes) => {
   const first = lists.get('DFLT') || lists.get('latn') || [...lists.values()][0];
   const all = [...new Map([first, ...lists.values()].map(l => [l.join(), l])).values()];
   const valueIn = (list, a, b) => {
-    let sum = 0; let skips = true;
-    list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; } });
-    return sum ? [sum, skips] : NO_KERN;
+    let sum = 0; let skips = true; let lane = null; let one = true;
+    list.forEach((i) => { const l = get(i); const x = l.find(a, b); if (x) { sum += x; skips &&= l.skips; one &&= !lane || laneKey(lane) === laneKey(l.lane); lane = l.lane; } });
+    return sum ? [sum, skips, one ? lane : undefined] : NO_KERN;
   };
   return (a, b, tags) => {
     if (tags) return valueIn(lists.get(tags.find(t => lists.has(t))) || first, a, b);
@@ -91,7 +94,7 @@ const withOldTable = (raw) => { if (!raw?.GPOS || !raw.kern) return raw; const h
 const readerOf = (font) => {
   const raw = withOldTable(font);
   const read = (bytes, make) => { if (!bytes) return null; if (!readers.has(bytes)) { let r = null; try { r = make(bytes); } catch { /* a damaged table has no kerning */ } readers.set(bytes, r); } return readers.get(bytes); };
-  return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, false] : NO_KERN; } : null; });
+  return read(raw?.GPOS, pairReader) || read(raw?.kern, (bytes) => { const pairs = readKernPairs(bytes); return pairs.size ? (a, b) => { const x = pairs.get((a << 16) | b); return x ? [x, true] : NO_KERN; } : null; }); // (as kernToGpos writes them, and as text engines read them)
 };
 /** Whether some of the font's text is kerned by its old 'kern' table. */
 export const kernsByTable = (p) => { try { return kernTableUsed(p.raw); } catch { return !!p.raw?.kern; } };
@@ -106,7 +109,7 @@ export const pairTags = (a, b) => {
 };
 
 /**
- * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks], or null
+ * The font's own kerning, by glyph id: (left, right) → [value, does it look past marks, the lane of its lookup (laneOf) when it has one], or null
  * when it has none. A pair of the project replaces the font's; projects saved when the two were
  * added up (`kernAdds`) keep adding, so they look as they did.
  */

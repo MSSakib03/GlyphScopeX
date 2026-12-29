@@ -12,6 +12,7 @@ import { parseFea, applyFea } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
 import { addMaster, setMasterGlyph } from './masters';
+import { needsDrawing } from './drawn';
 import { AXIS_NAMES, WEIGHT_NAMES, WIDTH_NAMES, WIDTH_CLASS_PERCENT, VariationModel, supportScalar } from './variable';
 
 // ---------------------------------------------------------------------------
@@ -449,13 +450,14 @@ export const glyphsToProject = async (text, deps) => {
         own?.forEach((lay, gname) => {
           const i = gid.get(gname); const g = p.glyphs[i];
           if (!g) return;
-          if (g.components?.length || !g.contours.length) { // parts or a space: its width, and where the parts sit
+          const drawing = g.components?.length ? [] : drawnOut(own, gname);
+          if (g.components?.length || (!g.contours.length && !drawing.length)) { // parts or a space: its width, and where the parts sit
+            if (!g.components?.length && needsDrawing(g, p)) return; // (a letter still to be drawn follows the main master)
             const same = !lay.contours.length && lay.components.length === (g.components?.length || 0) && lay.components.every((c, k) => c.base === p.glyphs[g.components[k].glyph].name && ['a', 'b', 'c', 'd'].every(f => Math.abs(c[f] - g.components[k][f]) < 1e-4));
             if (!same) odd.push(gname);
             p = setMasterGlyph(p, i, name, { contours: [], advance: lay.advance, parts: same && lay.components.length ? lay.components : null });
             return;
           }
-          const drawing = drawnOut(own, gname);
           if (drawing.length) p = setMasterGlyph(p, i, name, { contours: drawing.map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y) }))), advance: lay.advance });
         });
         if (odd.length) notes.push(`${name}: ${odd.length} glyph${odd.length === 1 ? ' is' : 's are'} built from other parts than in the main master, so ${odd.length === 1 ? 'it keeps' : 'they keep'} the main master's (${odd.slice(0, 8).join(', ')}${odd.length > 8 ? '…' : ''}).`);

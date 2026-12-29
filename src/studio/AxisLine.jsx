@@ -10,7 +10,7 @@ import { wordLine } from './masterTools';
 import { interpolateGlyph, mastersOf } from '../fontlab/engine/masters';
 import { sourceOf } from '../fontlab/engine/source';
 import { mainScriptOf } from '../fontlab/engine/scripts';
-import { hasInk } from '../fontlab/engine/project';
+import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { verticalFrame } from '../fontlab/labUtils';
 import { strokeGroups, strokesThere, tuneStroke } from '../fontlab/engine/strokeTune';
 import { bankOf, glyphOf, lacksIn, lettersOf } from './wordBank';
@@ -43,9 +43,9 @@ const AxisLine = ({ project, apply }) => {
   const words = useMemo(() => bankOf(mainScriptOf(project)).filter(w => !lacksIn(project, w)), [project]); const first = useMemo(() => project.glyphs.findIndex(g => hasInk(project, g) && g.unicodes.some(c => /\p{L}/u.test(String.fromCodePoint(c)))), [project]);
   const start = words.find(w => lettersOf(w).every(c => [...c].length === 1)) || words[0] || (first >= 0 ? String.fromCodePoint(project.glyphs[first].unicodes[0]) : ''); const [text, setText] = useState(null); const word = text ?? start;
   const line = useMemo(() => {
-    let missing = 0; const gids = [];
-    const letters = lettersOf(word).slice(0, 24).flatMap((c) => { const i = glyphOf(project, c); return project.glyphs[i]?.meta?.conjunct?.text === c ? [c] : [...c]; }).flatMap((c) => { if (/^\s+$/.test(c)) return [{ advance: project.upm * 0.25 }]; const gid = glyphOf(project, c); const m = gid >= 0 ? interpolateGlyph(project, gid, loc) : null; if (!m) { missing++; return []; } gids.push(gid); return [m]; });
-    const { items, width } = wordLine(letters, glyphsRtl(project, gids)); return { items, width: Math.max(width, project.upm * 0.5), missing };
+    let missing = 0; let lacking = 0; const gids = [];
+    const letters = lettersOf(word).slice(0, 24).flatMap((c) => { const i = glyphOf(project, c); return project.glyphs[i]?.meta?.conjunct?.text === c ? [c] : [...c]; }).flatMap((c) => { if (/^\s+$/.test(c)) return [{ advance: project.upm * 0.25 }]; const gid = glyphOf(project, c); if (gid < 0) { lacking++; return []; } gids.push(gid); const m = interpolateGlyph(project, gid, loc); if (!m) missing++; return [m || { contours: resolveContours(project, gid), advance: project.glyphs[gid].advance }]; });
+    const { items, width } = wordLine(letters, glyphsRtl(project, gids)); return { items, width: Math.max(width, project.upm * 0.5), missing, lacking };
   }, [word, loc, project]);
   const styles = sourceOf(project).styles || []; const marksOf = (a) => [...info.all.map(m => ({ kind: 'master', name: m.name, adjust: m.adjust, value: m.location[a.tag] ?? a.default })), ...styles.map(s => ({ kind: 'style', name: s.name, value: s.location?.[a.tag] ?? a.default }))].filter(m => m.value >= a.min && m.value <= a.max);
   const letter = [...word].find(c => { const i = glyphOf(project, c); return i >= 0 && project.glyphs[i].contours?.length; }); const [one, setOne] = useState(null); const ch = one || letter || ''; const gid = ch ? glyphOf(project, ch) : -1; const g = gid >= 0 && project.glyphs[gid].contours?.length ? project.glyphs[gid] : null;
@@ -57,7 +57,8 @@ const AxisLine = ({ project, apply }) => {
     <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3" aria-label="Along the axes">
       <div className="flex flex-wrap items-center gap-2"><h3 className="flex-1 min-w-[9rem] text-sm font-semibold text-gray-900 dark:text-white">Between the masters</h3><input value={word} onChange={e => setText(e.target.value)} aria-label="Word to look at" dir="auto" className={cn(fieldCls, '!w-40', finger)} /></div>
       <svg data-morph viewBox={`${-project.upm * 0.05} ${-frame.top} ${line.width + project.upm * 0.1} ${h}`} className="w-full h-32 sm:h-40 rounded-lg bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-50" role="img" aria-label={`${word} at this place`}>{line.items.map((q, i) => <path key={i} d={q.d} transform={`translate(${q.x} 0) scale(1 -1)`} fill="currentColor" />)}</svg>
-      {line.missing > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">A letter of this word has other points in one of the masters, so it cannot change. Match its points in the list above.</p>}
+      {line.missing > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">A letter of this word has other points or parts in one of the masters, so it stays as in {info.mainName}. Match its points in the list above.</p>}
+      {line.lacking > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">This font does not have every letter of this word.</p>}
       {info.axes.map(a => <Axis key={a.tag} axis={a} value={loc[a.tag] ?? a.default} marks={marksOf(a)} onChange={v => setLoc(l => ({ ...l, [a.tag]: v }))} />)}
       <p className="text-[11px] text-gray-500 dark:text-gray-400">A bar is a master, an amber one an adjustment, a diamond a named style. Drag the handle and the letters change with it.</p>
       {g && <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2" data-tune>

@@ -124,6 +124,19 @@ export const expandGlyphVariations = (data, axisCount, shared, pointCount, coord
   });
 };
 
+/**
+ * The data of a glyph whose points were moved one by one, from contours `was` to `now`: a point that the data leaves out goes
+ * by where it lies between others, so it would move otherwise in the other styles. Every point gets the move it had.
+ */
+export const settledVariations = (data, { axisCount, shared }, was, now) => {
+  const a = was.flat(); const b = now.flat(); const [dx, dy] = a.length && a.length === b.length ? [b[0].x - a[0].x, b[0].y - a[0].y] : [0, 0];
+  if (a.length !== b.length || b.every((p, i) => p.x - a[i].x === dx && p.y - a[i].y === dy)) return data;
+  try {
+    if (decodeGlyphVariations(data, axisCount, shared).every(t => !t.points)) return data;
+    let e = -1; return encodeGlyphVariations(expandGlyphVariations(data, axisCount, shared, a.length + 4, a, was.map(c => (e += c.length)))) || data;
+  } catch { return data; } // damaged: as it is
+};
+
 // Interpolate untouched points (OpenType "IUP")
 const iup = (x, y, touched, coords, ends) => {
   const nx = x.slice(); const ny = y.slice();
