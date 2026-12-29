@@ -228,7 +228,12 @@ export const renameInSource = (p, oldName, newName) => {
     ...(q.rules && { rules: q.rules.map(x => ({ ...x, input: x.input.map(swap) })) }), ...(q.curs && { curs: keys(q.curs) }), ...(q.anchors && { anchors: q.anchors.map(c => ({ ...c, marks: keys(c.marks || {}), bases: keys(c.bases || {}), ...(c.ligs && { ligs: keys(c.ligs) }) })) }),
   });
   const masters = s?.masters?.some(m => m.layout) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap), ...(m.layout.since && { since: since(m.layout.since) }) } } : m)) : s?.masters;
-  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}) } } : {}) };
+  // and so do the rulers laid in a letter, the kerning by height and the pairs still to be looked at
+  const { rulers, heightKern, kernProposal } = s?.settings || {}; const own = {
+    ...(Array.isArray(rulers) && { rulers: rulers.map(r => (r?.of === oldName ? { ...r, of: newName } : r)) }), ...(heightKern?.rows && { heightKern: { ...heightKern, rows: heightKern.rows.map(r => ({ ...r, left: swap(r.left) })) } }),
+    ...(Array.isArray(kernProposal?.pairs) && { kernProposal: { ...kernProposal, pairs: kernProposal.pairs.map(([l, r, ...more]) => [swap(l), swap(r), ...more]), ...(Array.isArray(kernProposal.names) && { names: kernProposal.names.map(swap) }) } }),
+  };
+  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}), ...(Object.keys(own).length && { settings: { ...s.settings, ...own } }) } } : {}) };
 };
 
 /** Kerning group of a glyph on one side ('left' = the glyph is on the left of the pair). */

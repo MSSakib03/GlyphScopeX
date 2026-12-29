@@ -154,7 +154,7 @@ const variableMarkSubtable = (marks, bases, classCount, lig = false) => {
   return w.pos > 0xFFFF ? null : w.toBytes();
 };
 /** The same in as many subtables as it needs, each with some of the bases; null when the marks alone are too many for one. */
-const variableMarkSubtables = (marks, bases, classCount, lig) => {
+export const variableMarkSubtables = (marks, bases, classCount, lig) => {
   const one = variableMarkSubtable(marks, bases, classCount, lig); if (one) return [one];
   if (bases.size < 2) return null;
   const all = [...bases]; const half = all.length >> 1; const parts = [all.slice(0, half), all.slice(half)].map(list => variableMarkSubtables(marks, new Map(list), classCount, lig));
