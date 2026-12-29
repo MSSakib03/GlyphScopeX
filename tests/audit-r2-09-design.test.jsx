@@ -13,8 +13,11 @@ import { setHeadline } from '../src/fontlab/engine/headline.js';
 import { addMaster, glyphMasterStatus } from '../src/fontlab/engine/masters.js';
 import { layBars, liftBars } from '../src/fontlab/engine/matraBar.js';
 import { joinStrokes } from '../src/fontlab/engine/live.js';
+import { layersOf } from '../src/fontlab/engine/layers.js';
+import { setEffects } from '../src/fontlab/engine/layerEffects.js';
 import { makePart } from '../src/fontlab/engine/sharedParts.js';
 import { deleteGlyphs } from '../src/studio/commands.js';
+import { renameMaster } from '../src/studio/masterTools.js';
 import HeadlineBars from '../src/studio/HeadlineBars.jsx';
 import PartsPanel from '../src/studio/PartsPanel.jsx';
 
@@ -117,4 +120,9 @@ describe('the Parts library', () => {
   it('shares shapes in the main master only, where letters can follow them', () => {
     const p = whole(FONTS.Latn()); expect(said(p, 1)).toContain('Name of the shared part'); const html = said(p, 1, { main: false }); expect(html).not.toContain('Name of the shared part'); expect(html).toContain('in the main master');
   });
+});
+
+it('a master renamed while a design is on: the lasting effects of a layer are still known there when the design is taken back', () => {
+  let p = withBold(FONTS.Latn()); const ink = g => layersOf(g).find(l => l.kind === 'ink'); const { id } = ink(p.glyphs[1]); p = followAll(p, { ...p, glyphs: p.glyphs.map((g, i) => (i === 1 ? setEffects(g, id, { slant: 8 }) : g)) });
+  const q = drop(renameMaster(put(p, 'slant', { angle: 10 }), 'Bold', 'Black'), 'slant'); expect(Object.keys(ink(q.glyphs[1]).fx.from).sort()).toEqual(['', 'Black']);
 });
