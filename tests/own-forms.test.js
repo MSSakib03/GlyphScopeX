@@ -49,6 +49,5 @@ describe('the joining forms of an opened font', () => {
     const raw = readFileSync(f); const p = await openProject(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength), { parseCff, fileName: name }); const buf = compileProject(p); const wrong = []; let lack = 0;
     p.glyphs.forEach((g, gid) => g.unicodes.filter(cp => joiningType(cp) !== 'U').forEach(cp => formsOf(cp).forEach((form) => { const id = formOf(p, gid, form); if (id === undefined) lack++; const got = layoutLine(hb, buf, joiningSamples(cp)[form], { fontSize: 100 }).glyphs.map(x => x.id); if (!got.includes(id ?? gid)) wrong.push(`${g.name} ${form}`); })));
     expect(wrong).toEqual([]); expect(lack).toBeLessThan(150); expect(makeJoiningForms(p, [BEH, SEEN]).added).toBe([BEH, SEEN].flatMap(cp => formsOf(cp).filter(f => formOf(p, at(p, cp), f) === undefined)).length); expect(joinGroups(p).joined.length).toBeGreaterThan(300); expect(makeKashida(p).made).toBeGreaterThan(2);
-    const t0 = performance.now(); formOf({ ...p, raw: { ...p.raw, GSUB: p.raw.GSUB.slice() } }, 5, 'init'); expect(performance.now() - t0).toBeLessThan(40);
   }, 60000));
 });

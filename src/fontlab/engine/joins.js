@@ -76,8 +76,11 @@ export const strokeAtSide = (contours, advance, side, near = null) => {
  */
 export const checkJoins = (p, group) => { let m = checked.get(p); if (!m) { m = new Map(); checked.set(p, m); } if (!m.has(group)) m.set(group, checkOf(p, group)); return m.get(group); };
 const checked = new WeakMap(); // (a page asks for it several times while a project is the same)
-const checkOf = (p, group) => {
-  const all = joinGroups(p)[group] || []; const drawn = new Map(); const shape = (gid) => { if (!drawn.has(gid)) drawn.set(gid, resolveContours(p, gid)); return drawn.get(gid); }; const waits = new Set(group === 'joined' ? all.filter(x => formWaits(p, x.gid)).map(x => x.gid) : []); const waiting = waits.size;
+/** The usual join of a font. A finished font says it by a hundred of its forms, taken evenly: asking them all would keep the page waiting. */
+const usualJoin = (p) => { let u = usuals.get(p); if (u === undefined) { const all = joinGroups(p).joined; const own = all.filter(x => formsFrom(p, x.gid).length); const nth = Math.ceil(own.length / 100); const some = new Set(own.filter((_, i) => i % nth)); u = checkOf(p, 'joined', all.filter(x => !some.has(x))).usual; usuals.set(p, u); } return u; };
+const usuals = new WeakMap();
+const checkOf = (p, group, all = joinGroups(p)[group] || []) => {
+  const drawn = new Map(); const shape = (gid) => { if (!drawn.has(gid)) drawn.set(gid, resolveContours(p, gid)); return drawn.get(gid); }; const waits = new Set(group === 'joined' ? all.filter(x => formWaits(p, x.gid)).map(x => x.gid) : []); const waiting = waits.size;
   const seen = all.filter(x => !waits.has(x.gid)).map(x => ({ ...x, s: strokeAtSide(shape(x.gid), p.glyphs[x.gid].advance, x.side) }));
   // letters say what is usual; conjuncts are made from them
   const letters = seen.filter(x => !metaOf(p.glyphs[x.gid]).conjunct); const some = (letters.length > 1 ? letters : seen).filter(x => x.s); if (some.length < 2) return { usual: null, rows: [], checked: seen.length, waiting };
@@ -114,7 +117,7 @@ const levelStroke = (p, gids) => {
 export const joinFor = (p, gids = null) => {
   const letters = (gids || p.glyphs.map((_, i) => i)).filter((i) => { const g = p.glyphs[i]; return !g.removed && g.contours?.length && g.unicodes.some(cp => joiningType(cp) !== 'U' && /\p{L}/u.test(String.fromCodePoint(cp))); }).slice(0, 40);
   const pen = Math.max(10, r(levelStroke(p, letters.slice(0, 12)) ?? (median(letters.map(i => strokeWeight(p.glyphs[i].contours)).filter(Boolean)) || p.upm * 0.08)));
-  const { usual } = checkJoins(p, 'joined'); if (usual && usual.thick > pen * 0.5 && usual.thick < pen * 1.7 && usual.mid > -p.upm * 0.2 && usual.mid < p.upm * 0.25) return { thick: r(usual.thick), height: r(usual.mid) };
+  const usual = usualJoin(p); if (usual && usual.thick > pen * 0.5 && usual.thick < pen * 1.7 && usual.mid > -p.upm * 0.2 && usual.mid < p.upm * 0.25) return { thick: r(usual.thick), height: r(usual.mid) };
   // the body of a letter, without its dots; one that goes down below the line (ع ن) does not say where the line is
   const feet = letters.map((i) => { const b = p.glyphs[i].contours.map(c => exactBounds([c])).sort((a, z) => (z.xMax - z.xMin) * (z.yMax - z.yMin) - (a.xMax - a.xMin) * (a.yMax - a.yMin))[0]; return b.yMin; }).filter(y => Math.abs(y) < p.upm * 0.08);
   return { thick: pen, height: r(median(feet) + pen / 2) };
@@ -194,7 +197,7 @@ const plainBar = (g) => { const c = g.contours; if (g.components?.length || c.le
  * as thick as the joins of the letters. A tatweel that is drawn already stays.
  */
 export const makeKashida = (p, { width = null, sag = 12 } = {}) => {
-  if (!joinGroups(p).joined.length) return { project: p, made: 0 }; const j = joinFor(p); const usual = checkJoins(p, 'joined').usual || { thick: j.thick, lo: j.height - j.thick / 2, hi: j.height + j.thick / 2 }; // (no form drawn yet: as the pen writes)
+  if (!joinGroups(p).joined.length) return { project: p, made: 0 }; const j = joinFor(p); const usual = usualJoin(p) || { thick: j.thick, lo: j.height - j.thick / 2, hi: j.height + j.thick / 2 }; // (no form drawn yet: as the pen writes)
   const w = r(width || p.upm * 0.18); const lo = r(usual.lo); const hi = r(usual.hi); const deep = (usual.thick * sag) / 100;
   let q = p; let made = 3; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(TATWEEL));
   const put = (id, adv, cs) => { q = setOutline(q, id, { contours: cs, components: [] }); q = { ...q, glyphs: q.glyphs.map((g, i) => (i === id ? { ...g, advance: adv, edited: true } : g)) }; };
