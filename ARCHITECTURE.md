@@ -169,8 +169,8 @@ flowchart LR
 ```
 
 Loads run one after another (`loadQueueRef`) behind a busy overlay; files dropped before the
-Unicode data arrives are queued. Duplicates are detected by name, size and source format (per
-face for collections). Parsing goes on a few milliseconds at a time; damaged files get a readable toast.
+Unicode data arrives are queued. A font that is open already is known by its name, size and source format (per
+face for collections); when the bytes differ, the new version takes the place of the open one (`replaceFont`). Parsing goes on a few milliseconds at a time; damaged files get a readable toast.
 
 ### Persistence
 
@@ -209,8 +209,8 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 - Changing the positioning mode goes through `applyPositioning`, which shifts every stored move,
   including those of hidden fonts, so glyphs keep their visual offset.
 - `history` is `{ stack, index }` of `{ globalSettings, overrides }` snapshots, capped at 50
-  (`HISTORY_LIMIT`). Entries are compared by identity, so continuous slider input is committed
-  once (`commitSettingChange`) when it ends. Switching fonts starts a new history.
+  (`HISTORY_LIMIT`). Continuous slider input is committed once (`commitSettingChange`) when it ends, and
+  settings that are the same as in the last entry (`isStep`) add none. Switching fonts starts a new history.
 - Removing glyphs only moves them to the entry's `removed` list. The latest removal is undoable
   with Ctrl/⌘+Z (ahead of older setting changes), from its toast, or via "removed · Restore".
 
@@ -265,7 +265,7 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   short window), then the guides and shortcuts buttons pinned at the bottom. Below `md` it is a bar
   along the bottom with the five places; `main` gets bottom padding for it.
 - **Header**: search with a filter menu (the page title on tool pages, Summary / Kerning /
-  Specimen tabs on the Overview pages), the clipping badge (or a fix-history button),
+  Specimen tabs on the Overview pages), the clipping badge while glyphs are cut off,
   undo/redo/reset, *Edit in Studio* (opens the active font there), the theme button (at every
   size, so it never falls off the bottom of a short window), and downloads.
 - **Sidebar** (`Sidebar.jsx`): the side panel of the current place; a button beside its tab bar
@@ -297,7 +297,8 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
   `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
-  data" (clears `glyphscopex*` localStorage keys and the font store). `ViewErrorBoundary` wraps
+  data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
+  action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
   Kerning, Specimen, Compare, the Type Tester and the Studio (all `lazy()` + `Suspense`).
 
 ## 6. Rendering and export pipeline

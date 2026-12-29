@@ -2,7 +2,7 @@
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
 import { cssQuoted, escapeXml } from './utils';
-import { glyphIdOf } from './codepoints';
+import { glyphIdOf, mappedCodes } from './codepoints';
 import { NOTDEF_FAMILY, notdefFont } from './notdefFont';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 
@@ -59,7 +59,7 @@ const toBase64 = (buffer) => {
 
 /** Every character the font maps (not those pointed at .notdef, which draw the missing-glyph box). */
 const mappedCharacters = (font) => {
-  const mapped = new Set(Object.entries(font.tables?.cmap?.glyphIndexMap || {}).filter(([, gid]) => gid > 0).map(([k]) => Number(k)));
+  const mapped = mappedCodes(font);
   if (mapped.size === 0) {
     for (let i = 1; i < font.glyphs.length; i++) {
       const g = font.glyphs.get(i);

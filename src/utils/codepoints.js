@@ -21,6 +21,9 @@ export const glyphIdOf = (font, cp) => {
   return map[cp] || (font?.symbolMap && map[symbolCode(cp)]) || 0;
 };
 
+/** The characters an opentype.js font has a glyph for. Some fonts also list characters they lack, pointed at .notdef (glyph 0). */
+export const mappedCodes = (font) => new Set(Object.entries(font?.tables?.cmap?.glyphIndexMap || {}).filter(([, id]) => id > 0).map(([cp]) => Number(cp)));
+
 // An icon font keeps its icons in the Private Use Area: there that code is the one people use
 const puaFonts = new WeakMap();
 export const isMostlyPua = (font) => {

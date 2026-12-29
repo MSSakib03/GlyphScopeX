@@ -43,6 +43,9 @@ export const uniqueNames = (keyOf = (name) => name) => {
   };
 };
 
+/** Glyph numbers as they are in a newer version of the font (`to`: old number → new one); those it no longer has are left out. */
+export const renumbered = (indices, to) => new Set([...indices].filter(i => to.has(i)).map(i => to.get(i)));
+
 /**
  * The open fonts without the one of this id, or null when it is not among them.
  * @returns {null | { fonts: object[], index: number, active: number, moved: (i: number | null) => number | null }}

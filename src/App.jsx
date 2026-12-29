@@ -18,7 +18,8 @@ import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
-import { isStep, overlayMap, overlayOf, shortcutKey, uniqueNames, withoutFont } from './utils/viewer';
+import { isStep, overlayMap, overlayOf, renumbered, shortcutKey, uniqueNames, withoutFont } from './utils/viewer';
+import { mappedCodes } from './utils/codepoints';
 import { toCsv } from './utils/csv';
 import GlyphInspector from './components/GlyphInspector';
 import { colorNote } from './utils/typeTester';
@@ -136,6 +137,7 @@ export default function GlyphScopeX() {
   const [activeFontIndex, setActiveFontIndex] = useState(0);
   const [compareFontIndex, setCompareFontIndex] = useState(null);
   const [lastRemoval, setLastRemoval] = useState(null);
+  const lastRemovalRef = useRef(null); // the same, for its message: a newer version of the font may come while that stands
   const [lastPutBack, setLastPutBack] = useState(null); // glyphs that Undo put back, so Redo can remove them again
   const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode', ['unicode', 'all']));
   const [isBusy, setIsBusy] = useState(false);
@@ -625,7 +627,7 @@ export default function GlyphScopeX() {
 
   const handleReset = () => {
     setConfirmState({
-      isOpen: true, title: 'Reset settings', message: 'Reset the glyph settings (shared by all open fonts) and the per-glyph changes in this font to their defaults? Other open fonts keep their per-glyph changes. Undo brings these back while this font stays open.', confirmText: 'Reset', isDangerous: true,
+      isOpen: true, title: 'Reset settings', message: 'Reset the glyph settings (shared by all open fonts) and the per-glyph changes in this font to their defaults? Other open fonts keep their per-glyph changes. Undo brings these back until another font is shown.', confirmText: 'Reset', isDangerous: true,
       onConfirm: () => {
         shiftKeptFonts(globalSettings.positioning, DEFAULT_SETTINGS.positioning);
         setGlobalSettings(DEFAULT_SETTINGS);
@@ -1090,8 +1092,10 @@ export default function GlyphScopeX() {
     entry.id = old.id;
     entry.rev = (old.rev || 0) + 1;
     syncedEditsRef.current.delete(old.id); // its glyphs have other numbers now
+    if (fontEditsKey(entry) !== fontEditsKey(old)) closedEditKeysRef.current.add(fontEditsKey(old)); // (a build of another size) nothing opens the old one any more
     const to = matchGlyphs([...old.glyphs, ...(old.removed || [])], entry.glyphs);
-    const moved = (indices) => new Set([...indices].filter(i => to.has(i)).map(i => to.get(i)));
+    const moved = (indices) => renumbered(indices, to);
+    if (lastRemovalRef.current?.fontId === old.id) lastRemovalRef.current = { ...lastRemovalRef.current, back: moved(lastRemovalRef.current.back) };
     const movedOne = (i) => (i === null ? null : to.get(i) ?? null);
     const gone = moved((old.removed || []).map(g => g.index));
     if (gone.size) {
@@ -1607,16 +1611,19 @@ export default function GlyphScopeX() {
     const fontId = activeFont.id;
     // Ctrl+Z puts these back first, before older setting changes
     const entry = history.stack[history.index];
-    setLastRemoval({ fontId, back, entry, toastId: 'glyphs-removed' });
+    const removal = { fontId, back, entry, toastId: 'glyphs-removed' };
+    lastRemovalRef.current = removal;
+    setLastRemoval(removal);
     setLastPutBack(null);
     toast((t) => (
       <span className="flex items-center gap-3">
         Removed {plural(taken.length, 'glyph')}.
         <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => {
           toast.dismiss(t.id);
-          putBackGlyphs(fontId, back);
-          setLastRemoval(r => (r?.back === back ? null : r));
-          setLastPutBack({ fontId, back, entry: currentEntryRef.current });
+          const now = lastRemovalRef.current.back; // (the numbers its glyphs have now)
+          putBackGlyphs(fontId, now);
+          setLastRemoval(null);
+          setLastPutBack({ fontId, back: now, entry: currentEntryRef.current });
         }}>Undo</button>
       </span>
     ), { id: 'glyphs-removed', duration: 10000 });
@@ -1828,7 +1835,7 @@ export default function GlyphScopeX() {
   // Every character the open font has, for the subset dialog
   const fontCodes = useMemo(() => {
     if (!subsetModal.isOpen || !activeFont) return new Set();
-    const mapped = new Set(Object.keys(font?.tables?.cmap?.glyphIndexMap || {}).map(Number));
+    const mapped = mappedCodes(font);
     return mapped.size ? mapped : codepointsOfGlyphs(activeFont.glyphs);
   }, [subsetModal.isOpen, activeFont, font]);
   const executeSubsetExport = async () => {
@@ -1918,7 +1925,7 @@ export default function GlyphScopeX() {
         await yieldToBrowser();
         const base = `${familyName.replace(/\s+/g, '')}-${inst.name.replace(/\s+/g, activeInstanceName === 'Custom' && inst.name === instanceLabel ? '_' : '')}`;
         // HarfBuzz instancer: keeps all OpenType features; opentype.js fallback otherwise
-        const { sfnt: data } = await buildSubset({
+        const { sfnt: data, engine } = await buildSubset({
           buffer: activeFont.buffer, font, unicodes, glyphIds, pin: inst.coordinates,
           names: { family: familyName, style: inst.name },
           fallback: { coords: inst.coordinates, styleName: inst.name, familySuffix: '' },
@@ -1928,7 +1935,7 @@ export default function GlyphScopeX() {
         let name = fileNameWithEnd(base, `.${ext}`);
         // Two instances can share a name; keep both files in the ZIP
         for (let n = 2; files.some(f => f.name === name); n++) name = fileNameWithEnd(base, ` (${n}).${ext}`);
-        files.push({ name, data });
+        files.push({ name, data, plain: engine !== 'HarfBuzz' });
       }
       if (files.length === 1) {
         saveAs(new Blob([files[0].data], { type: isCffData(files[0].data) ? 'font/otf' : 'font/ttf' }), files[0].name);
@@ -1939,7 +1946,8 @@ export default function GlyphScopeX() {
       }
       // Glyphs taken out of the list are left out of the files, like a subset: say so
       const left = activeFont.removed?.length || 0;
-      toast.success(`Exported ${plural(files.length, 'static instance')}.${left ? ` The ${plural(left, 'removed glyph')} ${left > 1 ? 'are' : 'is'} left out.` : ''}`, { id: toastId, duration: left ? 6000 : 4000 });
+      const plain = files.some(f => f.plain) ? ' Without layout features: the full-featured subsetter could not read this font.' : '';
+      toast.success(`Exported ${plural(files.length, 'static instance')}.${plain}${left ? ` The ${plural(left, 'removed glyph')} ${left > 1 ? 'are' : 'is'} left out.` : ''}`, { id: toastId, duration: left || plain ? 6000 : 4000 });
     } catch (e) {
       console.error(e);
       toast.error(`Instance export failed: ${e?.message || 'unknown error'}`, { id: toastId });
