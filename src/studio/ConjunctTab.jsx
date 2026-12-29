@@ -17,7 +17,7 @@ import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
 import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
-import { CONJUNCT_STYLES, setConjunctStyle, showsSign } from '../fontlab/engine/conjunctStyle';
+import { AS_BEFORE, setConjunctStyle, showsSign, whyNoSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
 import { GlyphThumb } from './FontTab';
@@ -191,12 +191,12 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
       const now = exactBounds(partOutline({ ...d.item, part: next }));
       if (now) next = { ...next, x: r(next.x + (hx ? b.xMin - now.xMin : b.xMax - now.xMax)), y: r(next.y + (hy ? b.yMin - now.yMin : b.yMax - now.yMax)) };
     }
-    d.moved = true;
-    setDraft({ ...conj, live: true, auto: false, parts: d.parts.map((x, i) => (i === d.i ? next : x)) });
+    // (kept with the drag too: the pointer can be lifted before the last move is drawn)
+    d.next = { ...conj, live: true, auto: false, parts: d.parts.map((x, i) => (i === d.i ? next : x)) }; setDraft(d.next);
   };
   const onUp = () => {
     const d = drag.current; drag.current = null; setHeld(null);
-    if (d?.moved && draft) save(draft, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
+    if (d?.next) save(d.next, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
   };
   const onKey = (e) => {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
@@ -207,7 +207,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   };
 
   useEffect(() => { if (!text && active) setText(active); }, [text, active]); // eslint-disable-line react-hooks/exhaustive-deps
-  const step = (d) => { const i = listed.indexOf(active); const n = listed[(i + d + listed.length) % listed.length]; if (n) setText(n); };
+  const step = (d) => { const i = listed.indexOf(active); const n = listed[i < 0 ? (d > 0 ? 0 : listed.length - 1) : (i + d + listed.length) % listed.length]; if (n) setText(n); };
   const headline = sourceOf(project).settings?.headline;
   const lines = [[0, 'Baseline'], ...(headline ? [[headline, 'Headline']] : []), [project.hhea.ascender, 'Ascender'], [project.hhea.descender, 'Descender']];
   const names = useMemo(() => project.glyphs.filter(x => !x.removed).map(x => x.name), [project]);
@@ -216,6 +216,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     return <p className="h-full flex items-center justify-center p-8 text-center text-sm text-gray-500 dark:text-gray-400">{t('This font has no letters that join through a virama, so it needs no conjuncts.')}</p>;
   }
 
+  const signWhy = whyNoSign(project, gid);
   /** One letter of the conjunct, always in sight. */
   const card = (it, i) => {
     const gl = it.gid !== null ? project.glyphs[it.gid] : null;
@@ -226,7 +227,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         onDragOver={(e) => { if (gl && [...(e.dataTransfer?.items || [])].some(x => x.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(i); } }}
         onDragLeave={() => setOver(null)}
         onDrop={(e) => { const f = [...(e.dataTransfer?.files || [])].filter(x => /^image\//.test(x.type)); setOver(null); if (f.length && gl) { e.preventDefault(); e.stopPropagation(); onFiles(f.slice(0, 1), it.gid); } }}>
-        <button type="button" disabled={byHand} onClick={() => setPicked(i)} aria-pressed={byHand ? undefined : on} title={byHand ? t('This conjunct is drawn by hand, so its parts have no settings') : t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
+        <button type="button" disabled={byHand} onClick={() => setPicked(i)} aria-pressed={byHand ? undefined : on} aria-label={name} title={byHand ? t('This conjunct is drawn by hand, so its parts have no settings') : t('Change this part')} className="h-24 flex items-center justify-center p-1.5" style={{ color: colorOf(i) }}>
           {gl && isDrawn(gl) ? <GlyphThumb project={project} gid={it.gid} frame={frame} className="w-full h-full" /> : <span className="text-5xl opacity-25">{name}</span>}
         </button>
         <div className="flex items-center gap-0.5 px-1.5 h-8 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950/50">
@@ -259,9 +260,9 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {
             const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl); const rough = drawn && drafts.has(id);
-            const on = tx === active;
+            const on = tx === active; const how = rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet');
             return (
-              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} title={rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet')}
+              <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} aria-label={`${tx}: ${how}`} title={how}
                 className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
                 <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
@@ -367,7 +368,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
                   );
                 })}
               </div>
-              <label className="mt-2 flex items-center gap-2 min-h-8 [@media(pointer:coarse)]:min-h-10 text-xs text-gray-700 dark:text-gray-200"><input type="checkbox" checked={showsSign(project.glyphs[gid])} onChange={(e) => { const on = e.target.checked; apply(p => setConjunctStyle(p, on ? 'visible' : conj.preset && CONJUNCT_STYLES.some(s => s.id === conj.preset) ? conj.preset : 'usual', [gid]).project, on ? `${active} is written with its sign` : `${active} is one shape again`); }} className="rounded text-brand-600 accent-brand-600" /> Write it as separate letters with the sign to be seen</label>
+              <label className={cn('mt-2 flex items-center gap-2 min-h-8 [@media(pointer:coarse)]:min-h-10 text-xs text-gray-700 dark:text-gray-200', signWhy && 'opacity-60')} title={signWhy ? t(signWhy === 'fixed' ? 'Reph and the small signs of ra and ya stay in their places' : 'Only for a conjunct that is in the font by a rule of its own') : undefined}><input type="checkbox" disabled={!!signWhy} checked={showsSign(project.glyphs[gid])} onChange={(e) => { const on = e.target.checked; apply(p => setConjunctStyle(p, on ? 'visible' : AS_BEFORE, [gid]).project, on ? `${active} is written with its sign` : `${active} is one shape again`); }} className="rounded text-brand-600 accent-brand-600" /> Write it as separate letters with the sign to be seen</label>
             </Panel>
             <Panel id="cj-part" title="Part" actions={<IconBtn icon={lock ? Link2 : Link2Off} label={lock ? 'Keep proportions: on' : 'Keep proportions: off'} active={lock} onClick={() => setLock(l => !l)} className="w-6 h-6" size={13} />}>
               <div className="flex gap-1 mb-2">

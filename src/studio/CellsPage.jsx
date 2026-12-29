@@ -19,6 +19,7 @@ import { paleText } from './ghost';
 import PaleLetter from './PaleLetter';
 import { useModels } from '../fontlab/models';
 import { ruleLines } from './practice';
+import { lineOfHand } from './toolHelpers';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const PER = 12;
@@ -28,12 +29,15 @@ const Cell = ({ angle, project, gid, ch, frame, lines, size, ready, inHand, onSt
   useModels(); const pale = paleText(project, ch);
   const wide = pale?.box?.advance || upm * 0.6; const w0 = Math.max(upm * 1.05, wide + upm * 0.15); const x0 = (wide - w0) / 2; const h = frame.top - frame.bottom; // (the cell keeps its place while the letter gets its width)
   const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e, angle) }; };
-  const down = (e) => { if (e.button || !ready || g.components?.length) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const q = place(e); pts.current = { id: e.pointerId, list: [q] }; setNow([q]); };
+  const down = (e) => {
+    // (a palm or a second finger does not take the place of the line that is being drawn; a pen does take that of a finger)
+    if (e.button || !ready || g.components?.length || (pts.current && !(e.pointerType === 'pen' && !pts.current.pen))) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const q = place(e); pts.current = { id: e.pointerId, pen: e.pointerType === 'pen', list: [q] }; setNow([q]);
+  };
   const move = (e) => { if (pts.current?.id !== e.pointerId) return; const all = e.nativeEvent.getCoalescedEvents?.() || []; pts.current.list.push(...(all.length ? all : [e]).map(place)); setNow([...pts.current.list]); };
-  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const { list } = pts.current; pts.current = null; setNow(null); if (list.length > 2) onStroke(gid, list.map(q => ({ ...q, t: q.t - list[0].t }))); };
+  const up = (e) => { if (pts.current?.id !== e.pointerId) return; const { list } = pts.current; pts.current = null; setNow(null); onStroke(gid, lineOfHand(list, size)); };
   return (
     <div className="rounded-lg border border-gray-200 dark:border-gray-800 overflow-hidden bg-white dark:bg-gray-950">
-      <svg ref={svg} data-cell={gid} viewBox={`${x0} ${-frame.top} ${w0} ${h}`} role="img" aria-label={drawn ? `${ch}: drawn` : `Draw ${ch} here`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { pts.current = null; setNow(null); }} style={{ aspectRatio: `${upm * 1.05} / ${h}` }} className="block w-full touch-none select-none cursor-crosshair">
+      <svg ref={svg} data-cell={gid} viewBox={`${x0} ${-frame.top} ${w0} ${h}`} role="img" aria-label={drawn ? `${ch}: drawn` : `Draw ${ch} here`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => { if (pts.current?.id === e.pointerId) { pts.current = null; setNow(null); } }} style={{ aspectRatio: `${upm * 1.05} / ${h}` }} className="block w-full touch-none select-none cursor-crosshair">
         {lines.map(([y, strong]) => <line key={y} x1={x0} x2={x0 + w0} y1={-y} y2={-y} strokeWidth={upm / 200} className={strong ? 'stroke-sky-500' : 'stroke-sky-200 dark:stroke-sky-900'} />)}
         {(!drawn || inHand) && <PaleLetter pale={pale} x={0} y={0} s={1} />}
         {drawn && <path d={glyphPath(project, gid)} transform="scale(1 -1)" className="fill-gray-900 dark:fill-gray-100" />}

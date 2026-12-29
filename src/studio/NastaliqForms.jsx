@@ -42,7 +42,7 @@ const Words = ({ project, buffer }) => {
 
 /** A form with its entry and its exit to drag. */
 const EndsStage = ({ project, apply, gid, onOpen }) => {
-  const g = project.glyphs[gid]; const curs = g.meta?.curs || {}; const [d, setD] = useState(null); const svg = useRef(null); const cs = resolveContours(project, gid);
+  const g = project.glyphs[gid]; const curs = g.meta?.curs || {}; const [d, draw] = useState(null); const now = useRef(null); const setD = (v) => { now.current = v; draw(v); }; /* (the pointer can be lifted before the last move is drawn) */ const svg = useRef(null); const cs = resolveContours(project, gid);
   const b = exactBounds(cs) || { xMin: 0, xMax: g.advance, yMin: 0, yMax: project.upm * 0.4 }; const pad = project.upm * 0.12; const x0 = b.xMin - pad; const w = b.xMax - b.xMin + pad * 2; const h = b.yMax - b.yMin + pad * 2; const dot = Math.max(w, h) / 34;
   const where = (e) => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current.getScreenCTM().inverse()); return [Math.round(q.x), Math.round(-q.y)]; };
   const put = (role, to, opts) => apply(p => moveEnd(p, gid, role, to), to ? `Moved the ${role} of ${glyphWord(project, g)}` : `Put the ${role} back`, opts);
@@ -56,8 +56,8 @@ const EndsStage = ({ project, apply, gid, onOpen }) => {
           {['entry', 'exit'].map((role) => { const at = d?.role === role ? d.at : curs[role]; return at && (
             <g key={role} tabIndex={0} role="button" aria-label={`${ENDS[role]}: drag it, or move it with the arrow keys`} data-end={role} className="cursor-move focus:outline-none group"
               onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setD({ role, at, from: where(e), was: at }); }}
-              onPointerMove={(e) => { if (d?.role !== role) return; const q = where(e); setD({ ...d, at: [d.was[0] + q[0] - d.from[0], d.was[1] + q[1] - d.from[1]] }); }}
-              onPointerUp={() => { if (d?.role !== role) return; setD(null); if (d.at[0] !== d.was[0] || d.at[1] !== d.was[1]) put(role, d.at); }} onPointerCancel={() => setD(null)} onKeyDown={key(role)}>
+              onPointerMove={(e) => { const c = now.current; if (c?.role !== role) return; const q = where(e); setD({ ...c, at: [c.was[0] + q[0] - c.from[0], c.was[1] + q[1] - c.from[1]] }); }}
+              onPointerUp={() => { const c = now.current; if (c?.role !== role) return; setD(null); if (c.at[0] !== c.was[0] || c.at[1] !== c.was[1]) put(role, c.at); }} onPointerCancel={() => setD(null)} onKeyDown={key(role)}>
               <circle cx={at[0]} cy={at[1]} r={dot * 2.4} fill="transparent" /><circle cx={at[0]} cy={at[1]} r={dot} strokeWidth={2} vectorEffect="non-scaling-stroke" className={cn('stroke-white dark:stroke-gray-950 group-focus-visible:stroke-gray-900 dark:group-focus-visible:stroke-white', role === 'entry' ? 'fill-emerald-600' : 'fill-red-600')} />
             </g>); })}
         </g>

@@ -109,7 +109,7 @@ export const buildHangul = (p, { cps = null, add = true, redo = false } = {}) =>
       const g = p.glyphs[gid];
       const own = g.contours?.length || (g.components?.length && (!g.meta?.hangul || moved(g, components)));
       if (own && !redo) { skipped++; drawn++; return; }
-      changes.set(gid, { ...g, contours: [], components, advance: u, meta: { ...(g.meta || {}), hangul: true } });
+      changes.set(gid, { ...g, contours: [], components, advance: u, instructions: null, vars: null, edited: true, meta: { ...(g.meta || {}), hangul: true } });
     } else if (add) {
       fresh.push({ name: `uni${cp.toString(16).toUpperCase()}`, unicodes: [cp], advance: u, components, meta: { hangul: true } });
     } else skipped++;
