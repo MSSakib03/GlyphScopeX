@@ -42,7 +42,7 @@ describe('related letters', () => {
     expect(relatedGlyphs(project(L('é', []), L('o'), L('e')), 0)[0].ch).toBe('e'); expect(relatedGlyphs(project({ name: 'a.alt', unicodes: [], advance: 1, contours: [] }, { ...L('a'), name: 'a' }), 0)[0].ch).toBe('a'); expect(relatedGlyphs(project(L('ب', []), L('ت'), L('ح')), 0).map(x => x.ch)).toEqual(['ت']); });
 });
 
-it('a picture is strong over an empty letter and pale under ink, unless a strength was chosen', () => { expect([pictureShown({ opacity: 0.5 }, true), pictureShown({}, false), pictureShown({ opacity: 0.8 }, false), pictureShown({ opacity: chosenOpacity(0.5) }, true)]).toEqual([1, 0.35, 0.8, 0.51]); });
+it('a picture is strong over an empty letter and pale under ink, unless a strength was chosen', () => { expect([pictureShown({ opacity: 0.5 }, true), pictureShown({}, false), pictureShown({ opacity: 0.8 }, false), pictureShown({ opacity: chosenOpacity(0.5) }, true)]).toEqual([1, 0.35, 0.8, 0.501]); });
 
 describe('edits by hand', () => {
   const on = (x, y, smooth) => ({ x, y, on: true, ...(smooth ? { smooth: true } : {}) }); const h = (x, y) => ({ x, y, on: false, cubic: true });

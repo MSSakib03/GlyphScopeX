@@ -7,6 +7,7 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Type, Combine, Ellipsis, PanelLeft, PanelRight, PanelBottom, Search, Flag, CircleHelp, Maximize2, Minimize2, Eye, LayoutGrid, X, Files, Shapes, Grid2x2, Hand } from 'lucide-react';
 import { cn } from '../utils/utils';
+import { DialogPanel } from '../components/UIComponents';
 import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
 import { Popover, IconBtn } from './ui';
@@ -128,9 +129,9 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
             {pages.map(p => <button key={p.id} type="button" onClick={() => { onClose(); onPage(p.id); }} aria-current={p.on ? 'page' : undefined} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', p.on ? 'bg-brand-50 dark:bg-gray-800 text-brand-700 dark:text-brand-200' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}><p.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(p.label)}</span></button>)}
           </div></>;
   return (
-    <div className="fixed inset-0 z-[60]" data-tool-sheet={part}>
+    <div ref={ref} className="fixed inset-0 z-[60]" data-tool-sheet={part}>
       <button type="button" aria-label={t('Close')} onClick={onClose} className="absolute inset-0 w-full h-full bg-black/30 cursor-default" tabIndex={-1} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Tools and pages')} className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 shadow-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <DialogPanel role="dialog" aria-modal="true" aria-label={t('Tools and pages')} className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 shadow-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="sticky top-0 z-10 flex items-center justify-between -mx-3 px-4 h-12 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800"><span className="text-sm font-semibold text-gray-900 dark:text-white">{t(part === 'pages' ? 'Pages and tools' : 'Tools and pages')}</span><button type="button" onClick={onClose} aria-label={t('Close')} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={18} /></button></div>
         {/* (the part that was asked for stands first: Pages opens on the pages, Tools and More on the tools) */}
         {part === 'pages' && pagesPart}
@@ -139,7 +140,7 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
         {onHands && <button type="button" data-open-hands onClick={() => { onClose(); onHands(); }} className="mt-2 w-full min-h-11 px-3 flex items-center gap-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[13px] font-medium text-gray-700 dark:text-gray-200"><Hand size={17} />{t('Pen, fingers and hands')}</button>}
         {part !== 'pages' && pagesPart}
         {inText && onDisplay && <><p className={head}>{t('What the canvas shows')}</p><div className="-mx-2"><ViewList display={display} tool={tool} onDisplay={onDisplay} /></div></>}
-      </div>
+      </DialogPanel>
     </div>
   );
 };

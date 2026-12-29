@@ -12,7 +12,7 @@ import { makeMatrix } from '../fontlab/engine/outline';
 import { keepLean } from '../fontlab/engine/conjunctBuilder';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
 import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsExpr';
-import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
+import { boundsOfKeys, mirroredKeys, transformPoints, transformShapes, movingSet, parseKey } from '../fontlab/editorOps';
 import { alignChosen } from '../fontlab/engine/canvasOps';
 import { FLAGS } from '../editor/editorUtils';
 import { useT } from '../fontlab/i18n';
@@ -101,7 +101,7 @@ const originKeys = (e, origin, pick) => {
 };
 
 /** Move, scale, rotate, slant and flip: selected points, the glyph, or every glyph selected in the grid. */
-const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab }) => {
+const TransformPanel = ({ project, apply, current, pointSel, setPointSel = null, gridSel, onFontTab }) => {
   const [t, setT] = useState({ dx: 0, dy: 0, sx: 100, sy: 100, rot: 15, slant: 12, origin: 'mc', lock: true });
   const set = (patch) => setT(o => ({ ...o, ...patch }));
   const g = current !== null ? project.glyphs[current] : null;
@@ -113,7 +113,8 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
       const b = boundsOfKeys(g.contours, pointSel);
       if (!b) return;
       const o = originOf(b, t.origin);
-      apply((p) => setOutline(p, current, { contours: transformPoints(p.glyphs[current].contours, movingSet(p.glyphs[current].contours, pointSel), makeMatrix({ ...spec, ox: o.x, oy: o.y })) }), label);
+      const m = makeMatrix({ ...spec, ox: o.x, oy: o.y });
+      if (apply((p) => setOutline(p, current, { contours: transformShapes(p.glyphs[current].contours, movingSet(p.glyphs[current].contours, pointSel), m) }), label)) setPointSel?.(mirroredKeys(g.contours, pointSel, m));
       return;
     }
     if (!gids.length) return;
@@ -226,11 +227,12 @@ const PointsSection = ({ project, apply, current, pointSel }) => {
   if (keys.length === 1) {
     const [ci, pi] = parseKey(keys[0]);
     const p = g.contours[ci][pi];
-    const move = (x, y) => apply((q) => setOutline(q, current, { contours: q.glyphs[current].contours.map((c, i) => (i !== ci ? c : c.map((pt, j) => (j === pi ? { ...pt, x, y } : pt)))) }), 'Moved a point');
+    // (its handles go with it, as on the canvas and in the options at the top)
+    const move = (dx, dy) => apply((q) => { const cs = q.glyphs[current].contours; return setOutline(q, current, { contours: transformPoints(cs, movingSet(cs, new Set(keys)), makeMatrix({ dx, dy })) }); }, 'Moved a point');
     return (
       <div className="grid grid-cols-[1fr,1fr,auto] gap-2 items-end">
-        <NumberField label="X" value={p.x} onChange={(v) => move(v, p.y)} />
-        <NumberField label="Y" value={p.y} onChange={(v) => move(p.x, v)} />
+        <NumberField label="X" value={p.x} onChange={(v) => move(v - p.x, 0)} />
+        <NumberField label="Y" value={p.y} onChange={(v) => move(0, v - p.y)} />
         <span className="pb-1.5 text-[11px] text-gray-500 dark:text-gray-400">{p.on ? (p.smooth ? 'Smooth' : 'Corner') : 'Handle'}</span>
       </div>
     );
@@ -338,7 +340,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
   const kept = keptColorTable(project);
   const setColor = (i, color) => apply(p => setColorLayers(p, current, colorLayersOf(p, current).map((l, j) => (j === i ? { ...l, color } : l))), `Layer colour of ${g.name}`);
   const remove = (i) => apply(p => setColorLayers(p, current, colorLayersOf(p, current).filter((_, j) => j !== i)), `Removed a colour layer of ${g.name}`);
-  const isLayer = !layers.length && project.glyphs.some(x => x.meta?.colorLayers?.some(l => l.glyph === g.name));
+  const isLayer = !layers.length && project.glyphs.some(x => !x.removed && x.meta?.colorLayers?.some(l => l.glyph === g.name));
   return (
     <Panel id="color" title="Colour" summary={layers.length ? plural(layers.length, 'layer') : ''} defaultOpen={layers.length > 0}>
       {kept !== null && kept !== 0 && <p className="mb-2 text-[11px] text-amber-700 dark:text-amber-300">This font came with colour version {kept} (gradients). It is kept as it was; layers made here replace it.</p>}
@@ -346,7 +348,7 @@ const ColorPanel = ({ project, apply, current, onOpenGlyph }) => {
       {layers.length > 0 && (
         <ol className="mb-2 space-y-1" aria-label="Colour layers, back to front">
           {layers.map((l, i) => {
-            const lg = project.glyphs.findIndex(x => x.name === l.glyph);
+            const lg = project.glyphs.findIndex(x => !x.removed && x.name === l.glyph);
             return (
               <li key={`${l.glyph}:${i}`} className="text-xs"><div className="flex items-center gap-1.5">
                 <span className="w-4 text-right text-gray-500 dark:text-gray-400 tabular-nums">{i + 1}</span>
@@ -433,7 +435,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       </Panel>}
       {tab === 'edit' && points > 0 && <Panel id="points" title="Selected points" summary={plural(points, 'point')}><PointsSection project={seen} apply={applySeen} current={current} pointSel={pointSel} /></Panel>}
       {tab === 'edit' && !(many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <p className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">{t(g ? 'Draw something first: then it can be moved, scaled and turned here.' : 'Click a letter first.')}</p>}
-      {tab === 'edit' && (many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} />}
+      {tab === 'edit' && (many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab} />}
       {tab === 'edit' && !onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {tab === 'edit' && panels.edit}
       {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}

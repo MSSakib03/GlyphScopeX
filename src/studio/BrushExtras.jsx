@@ -13,8 +13,8 @@ import { loadPathOps } from '../fontlab/engine/pathops';
 import { END_NAMES, GRAPH_AT, MANY_POINTS, brushFile, brushFromFile, endOf, moveDepth, pointsOf, surprise, withDepth, withEnd } from './brushMore';
 
 const text = 'text-[11px] text-gray-600 dark:text-gray-300';
-const Slide = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, id }) => (
-  <label className={cn('flex items-center gap-2 max-md:min-h-10', text)} title={title}><span className="w-24 shrink-0">{label}</span><input type="range" data-more={id} min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 accent-brand-600" /><span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{value}{unit}</span></label>
+const Slide = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, id, says = value }) => (
+  <label className={cn('flex items-center gap-2 max-md:min-h-10', text)} title={title}><span className="w-24 shrink-0">{label}</span><input type="range" data-more={id} min={min} max={max} value={value} aria-valuetext={`${says}${unit}`} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0 max-md:h-10 accent-brand-600" /><span className="w-10 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{says}{unit}</span></label>
 );
 const pickCls = 'flex-1 min-w-0 h-7 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] py-0 pl-2 pr-6';
 const btn = 'flex items-center gap-1.5 h-8 max-md:h-10 px-2 rounded-md text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800';
@@ -40,7 +40,7 @@ const NibShape = ({ nib, onChange }) => {
   const move = (e) => { if (held.current < 0) return; const p = at(e); put(pts.map((q, i) => (i === held.current ? p : q))); };
   return (
     <div className="flex items-start gap-3">
-      <svg ref={el} data-nib-shape width={2 * R + 16} height={2 * R + 16} viewBox={`${-R - 8} ${-R - 8} ${2 * R + 16} ${2 * R + 16}`} role="img" aria-label={t('The shape of the nib')} onPointerDown={down} onPointerMove={move} onPointerUp={() => { held.current = -1; }} className="shrink-0 rounded-md bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 touch-none cursor-crosshair">
+      <svg ref={el} data-nib-shape width={2 * R + 16} height={2 * R + 16} viewBox={`${-R - 8} ${-R - 8} ${2 * R + 16} ${2 * R + 16}`} role="img" aria-label={t('The shape of the nib')} onPointerDown={down} onPointerMove={move} onPointerUp={() => { held.current = -1; }} onPointerCancel={() => { held.current = -1; }} className="shrink-0 rounded-md bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 touch-none cursor-crosshair">
         <line x1={-R} x2={R} y1={0} y2={0} className="stroke-amber-500/70" strokeDasharray="3 3" /><polygon points={pts.map(([x, y]) => `${x * R},${-y * R}`).join(' ')} className="fill-gray-800 dark:fill-gray-200" fillOpacity={0.8} />
         {pts.map(([x, y], i) => <circle key={i} cx={x * R} cy={-y * R} r={5} className="fill-white dark:fill-gray-900 stroke-brand-600" strokeWidth={2} />)}
       </svg>
@@ -78,7 +78,7 @@ export const BrushAdvanced = ({ brush, onChange, size = 80, upm = 1000, flat = f
         {brush.stamp == null && <Slide id="pool" label={t('Ink pools')} title={t('How much the stroke swells where the pen rests, as wet ink does. The longer the rest, the more. 0: none')} value={pct(brush.pool)} onChange={v => onChange({ ...brush, pool: v > 0 ? v / 100 : undefined })} />}
         <Slide id="rough" label={t('Rough edge')} title={t('How much the grain of the paper breaks the edge. It makes many points.')} value={pct(brush.rough)} onChange={v => onChange({ ...brush, rough: v / 100 })} />
         <PointsNote brush={brush} size={size} upm={upm} />
-        <Slide id="hairs" label={t('Bristles')} title={t('White streaks, as of a brush running dry. 0: none')} min={0} max={8} unit="" value={brush.hairs?.count || 0} onChange={v => onChange({ ...brush, hairs: v > 1 ? { spread: 0.8, drop: 0.5, seed: 1, ...brush.hairs, count: v } : null })} />
+        <Slide id="hairs" label={t('Bristles')} title={t('White streaks, as of a brush running dry. 0: none')} min={1} max={8} unit="" value={brush.hairs?.count || 1} says={brush.hairs?.count || 0 /* (one bristle is no streak: the first place is none, and the next one is two) */} onChange={v => onChange({ ...brush, hairs: v > 1 ? { spread: 0.8, drop: 0.5, seed: 1, ...brush.hairs, count: v } : null })} />
         <Slide id="hollow" label={t('Hollow')} title={t('An empty inside, as of two pencils tied together')} max={90} value={pct(brush.hollow)} onChange={v => onChange({ ...brush, hollow: v / 100 })} />
         <Slide id="gaps" label={t('Broken line')} title={t('Dashes: how long each piece is. 0: one unbroken line')} min={0} max={40} unit="" value={brush.stamp == null ? 0 : Math.max(1, Math.round(brush.stamp * 5))} onChange={v => onChange({ ...brush, stamp: v > 0 ? v / 5 : null })} />
         {poly ? <NibShape nib={brush.nib} onChange={patch => onChange({ ...brush, nib: { ...brush.nib, ...patch } })} /> : <button type="button" data-nib-draw onClick={() => onChange({ ...brush, nib: { ...brush.nib, shape: 'poly', round: 0, thinness: 1, points: [[-1, 0.25], [1, 0.25], [1, -0.25], [-1, -0.25]] } })} className={cn(btn, '-ml-2')}>{t('Draw the nib’s shape…')}</button>}

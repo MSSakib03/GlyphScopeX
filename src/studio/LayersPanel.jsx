@@ -19,7 +19,7 @@ import {
   layersOf, addLayer, removeLayer, setLayer, chosenToSketch, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
   copyLayerTo, copyLayerFromMaster, inkOf, newLayers, onGlyph,
 } from '../fontlab/engine/layers';
-import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand } from './layerEdit';
+import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand, whyNot } from './layerEdit';
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
@@ -117,8 +117,8 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
 
   // the shapes of a layer: as the letter was always edited when it is one layer, else in their layer
   const editShapes = (l, fn, label) => {
-    if (plain) { if (locked(l)) return false; return applyShown(p => setOutline(p, current, { contours: fn(p.glyphs[current].contours) }), label); }
-    if (locked(l)) return false;
+    const why = whyNot(l); if (why) { toast(t(why), { id: 'layer-closed' }); return false; }
+    if (plain) return applyShown(p => setOutline(p, current, { contours: fn(p.glyphs[current].contours) }), label);
     return apply(p => editLayer(p, current, l.id, fn, { master }), stepName(label));
   };
   const fold = (l) => { if (unfolded.has(l.id)) unfolded.delete(l.id); else unfolded.add(l.id); try { localStorage.setItem(KEY, JSON.stringify([...unfolded])); } catch { /* private mode */ } redraw(n => n + 1); };

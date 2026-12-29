@@ -16,7 +16,7 @@ import { widthRange } from './sliderScale';
 import BrushPicker, { BrushSample } from './BrushPicker';
 import NibDial, { NibMark } from './NibDial';
 import { BrushAdvanced, EndsAndSide, WidthGraph } from './BrushExtras';
-import { brushAsMade, hasFlatNib, nibAngle, penWay, withNib } from './brushList';
+import { OWN_BRUSHES, brushAsMade, hasFlatNib, nibAngle, penWay, withNib } from './brushList';
 import { EarlierStrokes, TurningSlider } from './StrokeSets';
 import { turning } from './brushMore';
 import { FontNow, still } from './still';
@@ -185,7 +185,7 @@ const KeepBrush = ({ brush, onChange }) => {
     const there = ownBrushNamed(name);
     if (there && there.id !== brush.id && there.id !== asked?.id) { setAsked(there); return; }
     setAsked(null);
-    const made = saveOwnBrush(name, brush); if (made) { onChange(made); setSaved(made.name); setName(''); } else setFailed(true);
+    const made = saveOwnBrush(name, brush); if (made) { onChange(made); window.dispatchEvent(new Event(OWN_BRUSHES)); setSaved(made.name); setName(''); } else setFailed(true);
   };
   return (
     <div className="space-y-3">

@@ -228,8 +228,9 @@ export const tidyOutline = (contours, sel = null, { tolerance = 1.5, extremes = 
   meant(contours, sel, set).forEach((ci) => {
     const c = out[ci];
     if (!cubicOnly(c)) {
-      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const next = (extremes ? addExtrema(cleaned) : cleaned)[0] || c;
-      const b = c.filter(p => p.on).length; const a = next.filter(p => p.on).length; sum.before += b; sum.after += a; if (a !== b) { out = one(out, ci, next); sum.removed += Math.max(0, b - a); sum.added += Math.max(0, a - b); }
+      const cleaned = cleanUp([c], { tolerance: Math.max(0.5, tolerance / 3) }); const more = extremes ? addExtrema(cleaned.contours) : { contours: cleaned.contours, added: 0 }; const next = more.contours[0];
+      sum.before += onCount([c]); if (!cleaned.removed && !more.added) { sum.after += onCount([c]); return; }
+      sum.after += onCount([next]); out = one(out, ci, next); sum.removed += cleaned.removed; sum.added += more.added;
       return;
     }
     const res = tidy(c, { tolerance, extremes }); sum.before += res.before; sum.after += res.after;
