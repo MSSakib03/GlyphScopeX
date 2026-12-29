@@ -13,6 +13,7 @@ import { placedAlike, readGdef, readLayout, singleSubtable, writeGdef, writeLayo
 import { withSetNames } from '../src/fontlab/engine/setNames.js';
 import { addToSet, dropFromSet, freeSet, nameSet } from '../src/fontlab/engine/stylisticSets.js';
 import { autoFeatureRules } from '../src/fontlab/engine/autoFeatures.js';
+import { parseFea } from '../src/fontlab/engine/fea.js';
 import { checkProject } from '../src/fontlab/engine/health.js';
 import { applyBatch, familyExtent } from '../src/fontlab/engine/batch.js';
 import { readSfnt } from '../src/fontlab/engine/sfnt.js';
@@ -91,6 +92,13 @@ describe('style sets', () => {
     expect(using({ kind: 'ctx', feature: 'calt', backtrack: [], input: [[a]], lookahead: [[v]], output: [name] })).toBeFalsy();
     expect(using({ kind: 'alt', feature: 'salt', input: [a], alternates: [name] })).toBeFalsy();
     expect(dropFromSet(got.project, 'ss01', alt).glyphs[alt].removed).toBe(true);
+  });
+});
+
+describe('feature code', () => {
+  it('says that the name of a set is not read, and reads the rule after it', async () => {
+    const p = await open(makeTestFontBuffer()); const parsed = parseFea('feature ss01 {\n  featureNames {\n    name "Other A";\n  };\n  sub A by V;\n} ss01;\n', p);
+    expect(parsed.problems.map(x => x.line)).toEqual([2]); expect(parsed.problems[0].message).toContain('name a set in Design'); expect(parsed.rules).toEqual([{ kind: 'sub', feature: 'ss01', input: ['A'], output: 'V' }]);
   });
 });
 
