@@ -9,6 +9,7 @@ import { setOS2, transformGlyphs } from '../src/fontlab/engine/edits';
 import { buildVariable, guessDesignSpace } from '../src/fontlab/engine/variable';
 import * as utils from '../src/utils/utils';
 import { glyphMeasures, widthDifferences } from '../src/utils/compare';
+import { searchGlyphs } from '../src/utils/glyphSearch';
 import * as specimen from '../src/utils/specimen';
 import { TESTER_DEFAULTS } from '../src/utils/typeTester';
 
@@ -89,5 +90,17 @@ describe('the Type Tester', () => {
     expect(specimen.startWith(TESTER_DEFAULTS, bangla)).toMatchObject({ text: 'ক খ গ', pangramKey: 'font', fontSize: TESTER_DEFAULTS.fontSize });
     expect(specimen.startWith(TESTER_DEFAULTS, latin)).toBe(TESTER_DEFAULTS);
     const typed = { ...TESTER_DEFAULTS, text: 'Mine', pangramKey: 'custom' }; expect(specimen.startWith(typed, bangla)).toBe(typed);
+  });
+});
+
+describe('searching the glyphs', () => {
+  it('finds the letters of a font with a symbol map (Wingdings, old Bijoy fonts) by what is typed for them', () => {
+    const glyphs = [0xF020, 0xF041, 0xF042, 0xF061, 0xE001].map((unicode, index) => ({ index, unicode, name: `s${index}`, unicodeName: 'Private Use' }));
+    const by = { unicode: true, character: true, name: true };
+    const found = (term, symbol) => searchGlyphs(glyphs, term, by, false, symbol).glyphs.map(g => g.unicode);
+    expect(found('B', true)).toEqual([0xF042]); expect(found('BA!', true)).toEqual([0xF041, 0xF042]);
+    expect(found('\uF042', true)).toEqual([0xF042]); expect(found('U+F042', true)).toEqual([0xF042]);
+    expect(found('U+0042', true)).toEqual([]); // its code is another
+    expect(found('B', false)).toEqual([]); // an icon font: U+F042 is an icon there, no B
   });
 });

@@ -400,9 +400,9 @@ export default function GlyphScopeX() {
   const getComparisonGlyph = useCallback((g) => overlayOf(comparisonMap, g), [comparisonMap]);
 
   const textMode = searchAsText !== null && searchAsText === searchTerm.trim();
-  const searchResult = useMemo(() => searchGlyphs(glyphs, searchTerm, searchConfig, textMode), [glyphs, searchTerm, searchConfig, textMode]);
+  const searchResult = useMemo(() => searchGlyphs(glyphs, searchTerm, searchConfig, textMode, !!font?.symbolMap), [glyphs, searchTerm, searchConfig, textMode, font]);
   const filteredGlyphs = searchResult.glyphs;
-  const hiddenMatches = useMemo(() => (searchTerm.trim() ? searchGlyphs(hiddenGlyphs, searchTerm, searchConfig, textMode).glyphs.length : 0), [hiddenGlyphs, searchTerm, searchConfig, textMode]);
+  const hiddenMatches = useMemo(() => (searchTerm.trim() ? searchGlyphs(hiddenGlyphs, searchTerm, searchConfig, textMode, !!font?.symbolMap).glyphs.length : 0), [hiddenGlyphs, searchTerm, searchConfig, textMode, font]);
 
   const blocks = useMemo(() => {
     if (!unicodeData) return [];

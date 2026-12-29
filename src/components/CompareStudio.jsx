@@ -18,7 +18,7 @@ import {
   loadComparePrefs, saveComparePrefs, COMPARE_DEFAULTS, COMPARE_SAMPLES, keyDifferences, sharedSample, inBlock,
 } from '../utils/compare';
 import { ownSample } from '../utils/specimen';
-import { glyphIdOf } from '../utils/codepoints';
+import { glyphIdOf, typedAs } from '../utils/codepoints';
 import { typedCodes } from '../utils/glyphSearch';
 
 // A combining mark on its own sits on a dotted circle; controls and spaces read as nothing
@@ -284,7 +284,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     if (q) {
       const hexQ = q.replace(/^(u\+|0x)/i, '');
       const chars = typedCodes(q, list);
-      list = list.filter(cp => chars.has(cp) || (/^[0-9a-f]{2,6}$/i.test(hexQ) && cp.toString(16).toUpperCase().padStart(4, '0').includes(hexQ.toUpperCase())));
+      const inSymbols = (cp) => (a.fontObj.symbolMap && data.ca.has(cp)) || (b.fontObj.symbolMap && data.cb.has(cp)); // A finds U+F041 there
+      list = list.filter(cp => chars.has(cp) || (inSymbols(cp) && chars.has(typedAs(cp))) || (/^[0-9a-f]{2,6}$/i.test(hexQ) && cp.toString(16).toUpperCase().padStart(4, '0').includes(hexQ.toUpperCase())));
     }
     if (glyphFilter === 'different') {
       // Biggest difference first
