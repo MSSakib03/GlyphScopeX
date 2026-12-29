@@ -93,6 +93,8 @@ describe('letters that join, in a font with masters', () => {
     const m = bold(p, { source: wider }); const vf = buildFromMasters(m).project; const bytes = compileProject(vf);
     ['\u0628\u0631', '\u066E\u0631', '\u062A\u0631'].forEach((t) => { expect(place(bytes, t, { wght: 400 })).toEqual(place(compileProject(p), t)); expect(place(bytes, t, { wght: 700 })).toEqual(place(compileProject(masterFont(m, 'Bold')), t)); });
     expect(place(bytes, '\u0628\u0631', { wght: 700 })).toEqual([plain[0], [plain[1][0] - 40, plain[1][1]]]); const near = vf.glyphs.find(g => g.name === 'uni0628.re.init'); expect(near.vars).toBeTruthy();
+    // and go on so when a letter of the variable font is changed
+    const other = vf.glyphs.findIndex(g => g.name === 'uni0627'); const more = followAll(vf, { ...vf, glyphs: vf.glyphs.map((g, i) => (i === other ? { ...g, advance: g.advance + 10, edited: true } : g)) }); ['\u0628\u0631', '\u0645\u062D\u0628\u062A'].forEach(t => [400, 700].forEach(wght => expect(place(compileProject(more), t, { wght })).toEqual(place(bytes, t, { wght }))));
     // a copy that was made wider by hand, and an end that is moved
     let c = bold(p); c = setMasterGlyph(c, re, 'Bold', { contours: p.glyphs[re].contours, advance: p.glyphs[re].advance + 90 }); c = followAll(c, moveEnd(c, re, 'exit', [10, 200])); const w = (b, coords) => layoutLine(hb, b, '\u0628\u0631', { fontSize: 1000, ...(coords && { coords }) }).width;
     const cv = compileProject(buildFromMasters(c).project); expect(w(cv, { wght: 700 }) - w(cv, { wght: 400 })).toBe(90); expect(place(cv, '\u0628\u0631', { wght: 400 })).toEqual(place(compileProject(c), '\u0628\u0631'));
