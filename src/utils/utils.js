@@ -543,9 +543,37 @@ const hardenFont = (font, buffer) => {
   return font;
 };
 
+const MOST_ENTRIES = 100000; // (the largest fonts have some 4,000)
+/** Whether the lists of a layout table (scripts, their languages and features, lookups) are of a length that can be: opentype.js reads whatever a damaged one says, for minutes or until the memory is full. */
+const layoutFits = (v, at) => {
+  let left = MOST_ENTRIES; const count = (o) => { const n = v.getUint16(o); left -= n; if (left < 0) throw new RangeError('too many'); return n; };
+  const each = (list, size, last, fn) => { const n = count(list); for (let i = 0; i < n; i++) fn(list + v.getUint16(list + 2 + i * size + last)); };
+  try {
+    each(at + v.getUint16(at + 4), 6, 4, (script) => {
+      if (v.getUint16(script)) count(script + v.getUint16(script) + 4);
+      const n = count(script + 2); for (let i = 0; i < n; i++) count(script + v.getUint16(script + 8 + i * 6) + 4);
+    });
+    each(at + v.getUint16(at + 6), 6, 4, (feature) => { count(feature + 2); });
+    each(at + v.getUint16(at + 8), 2, 0, (lookup) => { count(lookup + 4); });
+    return true;
+  } catch { return false; }
+};
+/** The font without the layout tables that can't be read (their names are blotted out). */
+const withoutBrokenLayout = (buffer) => {
+  let out = buffer; const v = new DataView(buffer);
+  for (let i = 0, n = v.getUint16(4); i < n; i++) {
+    const r = 12 + i * 16; const tag = tagAt(v, r);
+    if ((tag !== 'GSUB' && tag !== 'GPOS') || layoutFits(v, v.getUint32(r + 8))) continue;
+    console.warn(`The ${tag} table is damaged and is left out`);
+    if (out === buffer) out = buffer.slice(0);
+    new Uint8Array(out)[r] = 0x78; // 'xSUB': ignored by opentype.js
+  }
+  return out;
+};
+
 /** opentype.js looks for variations and private values that a static CFF2 font can do without (as fillCff2 in fontlab/engine/project.js). */
 const parseSfnt = (buffer) => {
-  const font = opentype.parse(buffer); const top = font.tables?.cff2?.topDict;
+  const font = opentype.parse(withoutBrokenLayout(buffer)); const top = font.tables?.cff2?.topDict;
   if (top) {
     top._vstore ||= {};
     (top._fdArray || []).forEach((fd) => { fd._privateDict ||= {}; fd._subrs ||= []; fd._subrsBias ||= 0; });

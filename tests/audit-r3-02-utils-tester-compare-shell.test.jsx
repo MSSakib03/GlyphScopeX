@@ -7,6 +7,7 @@ import { makeTestFontBuffer } from './fixture.js';
 import { compileProject, openProject } from '../src/fontlab/engine/project';
 import { setOS2, transformGlyphs } from '../src/fontlab/engine/edits';
 import { buildVariable, guessDesignSpace } from '../src/fontlab/engine/variable';
+import { readSfnt, writeSfnt } from '../src/fontlab/engine/sfnt';
 import * as utils from '../src/utils/utils';
 import { glyphMeasures, widthDifferences } from '../src/utils/compare';
 import { searchGlyphs } from '../src/utils/glyphSearch';
@@ -102,5 +103,21 @@ describe('searching the glyphs', () => {
     expect(found('\uF042', true)).toEqual([0xF042]); expect(found('U+F042', true)).toEqual([0xF042]);
     expect(found('U+0042', true)).toEqual([]); // its code is another
     expect(found('B', false)).toEqual([]); // an icon font: U+F042 is an icon there, no B
+  });
+});
+
+describe('opening a damaged font', () => {
+  it('leaves out a layout table whose lists claim more than any font has, which would fill the memory', () => {
+    const scripts = 400; const languages = 1000; const { tables, flavor } = readSfnt(makeTestFontBuffer());
+    // every script is the same one, every language in it as well: a few bytes that stand for 400,000 entries
+    const script = 10 + 2 + scripts * 6; const language = script + 4 + languages * 6; const v = new DataView(new ArrayBuffer(language + 12));
+    v.setUint16(0, 1); v.setUint16(4, 10); v.setUint16(6, language + 8); v.setUint16(8, language + 10);
+    v.setUint16(10, scripts); for (let i = 0; i < scripts; i++) v.setUint16(12 + i * 6 + 4, script - 10);
+    v.setUint16(script + 2, languages); for (let i = 0; i < languages; i++) v.setUint16(script + 4 + i * 6 + 4, language - script);
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    tables.set('GSUB', new Uint8Array(v.buffer));
+    const font = utils.parseFontBuffer(writeSfnt(tables, flavor)); log.mockRestore();
+    expect(font.tables.gsub).toBeUndefined(); expect(font.charToGlyphIndex('A')).toBe(2);
+    expect(utils.parseFontBuffer(makeTestFontBuffer()).tables.gsub.lookups.length).toBeGreaterThan(0); // a sound one stays
   });
 });
