@@ -42,6 +42,8 @@ export const onlyRenamed = (prev, next) => {
   const [a, b] = [mastersOf(prev).masters, mastersOf(next).masters]; if (a.length !== b.length || !b.some((m, i) => m.name !== a[i].name) || prev.glyphs.length !== next.glyphs.length || prev.anchors !== next.anchors || prev.rules !== next.rules) return false;
   return next.glyphs.every((g, i) => { const was = prev.glyphs[i]; return was === g || (['name', 'removed', 'unicodes', 'contours', 'components', 'advance'].every(k => was[k] === g[k]) && b.every((m, k) => was.meta?.masters?.[a[k].name] === g.meta?.masters?.[m.name])); });
 };
+/** What the other master called `name` is called after a change: the same, another name it was given (or that Undo gave back), or null when it is gone. `before`, `after`: the masters' names in order. */
+export const nameNow = (before, after, name) => { if (after.includes(name)) return name; const k = before.indexOf(name); return k >= 0 && before.length === after.length && !before.includes(after[k]) ? after[k] : null; };
 export const hasMasters = (p) => (sourceOf(p).masters || []).length > 0;
 
 /** A master's outline and width for a glyph (the main master's when the master has none). */

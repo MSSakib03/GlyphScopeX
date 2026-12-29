@@ -11,8 +11,7 @@ import { Button, DialogPanel, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
-import { resolveContours } from '../fontlab/engine/project';
-import { keepVersion, versionsOf, restoreVersion, renameVersion, dropVersion, nextVersionName, versionShown, versionDiff, MAX_AUTO, MAX_VERSIONS } from '../fontlab/engine/versions';
+import { keepVersion, versionsOf, restoreVersion, renameVersion, dropVersion, nextVersionName, versionDrawing, versionShown, versionDiff, MAX_AUTO, MAX_VERSIONS } from '../fontlab/engine/versions';
 import { previewBox, useEscape } from './toolHelpers';
 import GlyphThumb from './GlyphThumb';
 import { Panel } from './ui';
@@ -23,8 +22,6 @@ export const OPEN_VERSIONS = 'gsx:versions';
 
 const BTN = `h-8 [@media(pointer:coarse)]:h-10`;
 const when = (at) => { try { return new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
-/** What a version shows in the master that is open: its own drawing there, else the main one. */
-const drawingOf = (v, master) => { const m = master && v.masters?.[master]; return m?.contours?.length ? { contours: m.contours, advance: m.advance } : { contours: v.contours, advance: v.advance }; };
 const signed = (n, t, one, many) => (n > 0 ? t('{n} more', { n: plural(n, one, many) }) : t('{n} fewer', { n: plural(-n, one, many) }));
 /** In words, how a version differs from the letter as it is. */
 const diffText = (t, d) => { const parts = []; if (d.contours) parts.push(signed(d.contours, t, 'shape', 'shapes')); if (d.points) parts.push(signed(d.points, t, 'point', 'points')); if (d.advance) parts.push(d.advance > 0 ? t('{n} wider', { n: d.advance }) : t('{n} narrower', { n: -d.advance })); return parts.length ? parts.join(', ') : t('The same points and width: only their places differ'); };
@@ -57,13 +54,13 @@ const Over = ({ now, then, label }) => {
   );
 };
 
-const Compare = ({ g, name, now, list, master, startId, shownId, onRestore, onDrop, onClose }) => {
+const Compare = ({ g, name, now, list, shows, startId, shownId, onRestore, onDrop, onClose }) => {
   const t = useT(); const [id, setId] = useState(startId); const [view, setView] = useState('side');
   useEscape(onClose);
   const v = list.find(x => x.id === id) || list[0];
   useEffect(() => { if (!v) onClose(); }, [v, onClose]);
   if (!v) return null;
-  const then = drawingOf(v, master); const same = shownId === v.id; const box = previewBox([...now.contours, ...then.contours], Math.max(now.advance, then.advance));
+  const then = shows.get(v.id); const same = shownId === v.id; const box = previewBox([...now.contours, ...then.contours], Math.max(now.advance, then.advance));
   // (in the page itself, not in the side panel: on a phone the panel is a sheet under the bars, and the window would be under them too)
   return createPortal((
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start sm:items-center justify-center p-2 sm:p-6" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -94,7 +91,7 @@ const Compare = ({ g, name, now, list, master, startId, shownId, onRestore, onDr
           <ul className="flex gap-2 overflow-x-auto custom-scrollbar pb-1" aria-label={t('Kept versions')}>
             {list.map(x => (
               <li key={x.id} className="shrink-0"><button type="button" onClick={() => setId(x.id)} aria-pressed={x.id === v.id} className={cn('w-24 rounded-lg border text-left', x.id === v.id ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-gray-200 dark:border-gray-700 hover:border-gray-400')}>
-                <GlyphThumb {...drawingOf(x, master)} guides={false} className="w-full h-14" label="" />
+                <GlyphThumb {...shows.get(x.id)} guides={false} className="w-full h-14" label="" />
                 <span className="block px-1.5 py-1 text-[11px] text-gray-700 dark:text-gray-200 truncate">{x.name}</span>
               </button></li>
             ))}
@@ -120,11 +117,13 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
   const t = useT(); const g = project.glyphs[current];
   const kept = g?.meta?.versions; const list = useMemo(() => versionsOf({ meta: { versions: kept } }), [kept]);
   const shownId = useMemo(() => versionShown(g), [g]);
+  // what each shows in the master that is open: its own drawing there, else the main one. (One made of parts shows them as they are drawn now)
+  const shows = useMemo(() => new Map(list.map(v => [v.id, versionDrawing(project, current, v.id, master)])), [project, current, list, master]);
   const [name, setName] = useState(''); const [naming, setNaming] = useState(null); const [open, setOpen] = useState(null); const box = useRef(null);
   // the drawing screen (or anything else) asks for the window
   useEffect(() => { const on = () => { if (list.length) setOpen(list[0].id); else { toast(t('No version of this letter is kept yet. Keep one in the panel at the right: History, Versions.'), { id: 'versions-none' }); box.current?.scrollIntoView?.({ block: 'nearest' }); } }; window.addEventListener(OPEN_VERSIONS, on); return () => window.removeEventListener(OPEN_VERSIONS, on); }, [list, t]);
   if (!g || g.removed) return null;
-  const now = master && g.meta?.masters?.[master]?.contours?.length ? { contours: g.meta.masters[master].contours, advance: g.meta.masters[master].advance } : { contours: g.components?.length ? resolveContours(project, current) : g.contours, advance: g.advance };
+  const now = versionDrawing(project, current, null, master);
   const empty = !g.contours?.length && !g.components?.length;
 
   const keep = () => {
@@ -151,7 +150,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
               {list.map(v => (
                 <li key={v.id} className={cn('flex items-center gap-1.5 rounded-md border px-1 py-1', shownId === v.id ? 'border-brand-300 dark:border-brand-700 bg-brand-50/60 dark:bg-brand-900/20' : 'border-gray-200 dark:border-gray-800')}>
                   <button type="button" onClick={() => setOpen(v.id)} title={t('Look at it beside the letter as it is now')} aria-label={t('Compare {name} with the letter as it is now', { name: v.name })} className="shrink-0 w-10 h-10 rounded bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 hover:border-brand-400">
-                    <GlyphThumb {...drawingOf(v, master)} guides={false} className="w-full h-full" label="" />
+                    <GlyphThumb {...shows.get(v.id)} guides={false} className="w-full h-full" label="" />
                   </button>
                   <div className="flex-1 min-w-0">
                     {naming === v.id
@@ -167,7 +166,7 @@ const VersionsPanel = ({ project, apply, current, master = null }) => {
           )}
         </div>
       </Panel>
-      {open && list.length > 0 && <Compare g={g} name={g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : g.name} now={now} list={list} master={master} startId={open} shownId={shownId} onRestore={(v) => { restore(v); setOpen(null); }} onDrop={drop} onClose={() => setOpen(null)} />}
+      {open && list.length > 0 && <Compare g={g} name={g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : g.name} now={now} list={list} shows={shows} startId={open} shownId={shownId} onRestore={(v) => { restore(v); setOpen(null); }} onDrop={drop} onClose={() => setOpen(null)} />}
     </>
   );
 };
