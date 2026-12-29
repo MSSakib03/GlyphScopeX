@@ -10,13 +10,14 @@ import { flatDeltas } from './gvar';
 import { exactBounds } from './outline';
 import { FS } from './tables/os2';
 
-/** Every recommended fix Check offers, applied in turn (each one checked again on the changed font). */
-export const fixAllProblems = (p) => {
-  const recommended = checkProject(p).filter(i => i.severity !== 'info' && i.fixes?.length);
-  return recommended.reduce((acc, issue) => {
-    const now = checkProject(acc).find(x => x.id === issue.id);
-    return now?.fixes?.[0] ? now.fixes[0].apply(acc) : acc;
-  }, p);
+const recommended = (p, opts) => checkProject(p, opts).filter(i => i.severity !== 'info' && i.fixes?.length);
+/** Every recommended fix Check offers, one after the other, each worked out on the font as it is by then: one can solve another, or bring one up (new characters want their Unicode range). */
+export const fixAllProblems = (p, opts) => {
+  const done = new Set(); let q = p;
+  for (;;) {
+    const next = recommended(q, opts).find(i => !done.has(i.id)); if (!next) return q;
+    done.add(next.id); q = next.fixes[0].apply(q);
+  }
 };
 
 /** How much a region of a variable font counts at a place on its axes (all from -1 to 1). */
@@ -106,7 +107,7 @@ export const BATCH_NAMES = [
  */
 export const applyBatch = (p, ops) => {
   let q = p; const changes = [];
-  if (ops.fixProblems) { const before = checkProject(q).filter(i => i.severity !== 'info' && i.fixes?.length).length; q = fixAllProblems(q); if (before) changes.push(`fixed ${before} problem${before === 1 ? '' : 's'}`); }
+  if (ops.fixProblems) { const had = recommended(q); q = fixAllProblems(q); const left = new Set(recommended(q).map(i => i.id)); const n = had.filter(i => !left.has(i.id)).length; if (n) changes.push(`fixed ${n} problem${n === 1 ? '' : 's'}`); }
   if (ops.spacing) { q = sameLineSpacing(q, ops.spacing, ops.spacing.upm || p.upm); changes.push('line spacing'); }
   // the unique name holds the version and the vendor, so it is written after both
   const unique = getName(q.names, 3) === uniqueName(q, getName(q.names, 6));

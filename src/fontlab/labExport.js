@@ -1,7 +1,7 @@
 // Building the font file a project downloads as.
 
 import { inPieces } from './engine/pieces';
-import { compiling, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
+import { compiling, openProject, familyName, styleName, hasInk, isVariable, withoutDamaged } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
 import { withNastaliq } from './engine/nastaliq';
@@ -46,13 +46,14 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
     const { autohinting, smoothOnly } = await import('./engine/autohint');
     source = hinting === 'auto' ? (await inPieces(autohinting(source))).project : smoothOnly(source);
   }
-  dropHinting = hinting === 'none';
+  dropHinting = hinting === 'none'; const cut = compact && source.glyphs.some(g => g.removed);
+  if (cut) source = withoutDamaged(source); // (HarfBuzz takes no glyph out of a font with tables it can't read)
   let buffer;
   if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtfBy }, { shapes }] = await Promise.all([import('./engine/otf'), import('./engine/shapeWorker')]);
     buffer = await buildOtfBy(source, ask => shapes.run('cff', ask));
   } else buffer = await inPieces(compiling(source, { dropHinting }));
-  if (compact && source.glyphs.some(g => g.removed)) {
+  if (cut) {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));
     // every glyph that was not deleted stays, with or without a character or a rule; and no
@@ -166,7 +167,8 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
   const stem = (sanitizeFileName(family) || 'Family').replace(/\s+/g, '-');
   const files = []; let css = `/* ${inNote(family)}: made with GlyphScopeX */\n`;
   for (const { project, name } of styles) {
-    const fileName = `${stem}-${(sanitizeFileName(name) || 'Regular').replace(/\s+/g, '')}.${ext}`; // (a / in the name would make a folder in the ZIP)
+    const base = `${stem}-${(sanitizeFileName(name) || 'Regular').replace(/\s+/g, '')}`; let fileName = `${base}.${ext}`; // (a / in the name would make a folder in the ZIP)
+    for (let k = 2; files.some(f => f.fileName.toLowerCase() === fileName.toLowerCase()); k++) fileName = `${base}-${k}.${ext}`; // Semi Bold and SemiBold
     files.push({ fileName, buffer: await buildFontFile(project, { format: ext, hinting, compact: true, removeOverlaps: true }) });
     css += `@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(fileName)}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
   }

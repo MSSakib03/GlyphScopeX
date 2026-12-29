@@ -321,16 +321,21 @@ const longestRule = (bytes, tag) => {
 // --- writing -------------------------------------------------------------------------------
 const tagCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Indic scripts have an old and a new OpenType tag; a shaper uses the new one when a font has it. */
+/** Indic scripts have an old and a new OpenType tag (and a third, for the Universal Shaping Engine: see tagsOf); a shaper uses the newest one a font has. */
 export const INDIC_TAGS = [['beng', 'bng2', 'Bengali'], ['deva', 'dev2', 'Devanagari'], ['gujr', 'gjr2', 'Gujarati'], ['guru', 'gur2', 'Gurmukhi'], ['knda', 'knd2', 'Kannada'], ['mlym', 'mlm2', 'Malayalam'], ['orya', 'ory2', 'Oriya'], ['taml', 'tml2', 'Tamil'], ['telu', 'tel2', 'Telugu'], ['mymr', 'mym2', 'Myanmar']];
-const pairOf = (tag) => INDIC_TAGS.find(p => p[0] === tag || p[1] === tag);
+/** All tags of such a script, the one a shaper looks for first in front: bng3, bng2, beng. */
+const tagsOf = ([v1, v2]) => [...(v2 === 'mym2' ? [] : [`${v2.slice(0, 3)}3`]), v2, v1];
+const pairOf = (tag) => INDIC_TAGS.find(p => tagsOf(p).includes(tag));
 /** The script a shaper would use in a font for text tagged `tag`: the tag, its old/new twin, then the defaults. */
-const pickScript = (scripts, tag) => {
+export const pickScript = (scripts, tag) => {
   const pair = pairOf(tag);
-  const order = [tag, ...(pair ? pair.slice(0, 2).filter(t => t !== tag) : []), 'DFLT', 'dflt', 'latn'];
+  const order = [tag, ...(pair ? tagsOf(pair).filter(t => t !== tag) : []), 'DFLT', 'dflt', 'latn'];
   for (const t of order) { const s = scripts.find(x => x.tag === t); if (s) return s; }
   return null;
 };
+
+/** Of some script tags those a font takes: with a tag of an Indic script in its table already, only the tags it has (see mergeLayout). */
+export const tagsTaken = (scripts, tags) => { const has = (t) => scripts.some(s => s.tag === t); return tags.filter((t) => { const pair = pairOf(t); return !pair || has(t) || !tagsOf(pair).some(has); }); };
 
 /** The same for the positions of one font: Hebrew text takes them only from a table that names its script. */
 const ownScript = (scripts, tag) => (tag === 'hebr' && !scripts.some(s => s.tag === tag) ? null : pickScript(scripts, tag));
@@ -393,10 +398,10 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   // For an Indic script, the font that draws its letters decides whether the old or new tags
   // stay: a font made for the old shaping must not be read with the new one.
   let scriptTags = [...new Set([...A.scripts, ...B0.scripts].map(s => s.tag))];
-  INDIC_TAGS.forEach(([v1, v2, name]) => {
-    const owner = owners[name] === 'b' ? B0 : A;
-    const own = owner.scripts.map(s => s.tag).filter(t => t === v1 || t === v2);
-    if (own.length) scriptTags = scriptTags.filter(t => (t !== v1 && t !== v2) || own.includes(t));
+  INDIC_TAGS.forEach((pair) => {
+    const owner = owners[pair[2]] === 'b' ? B0 : A; const tags = tagsOf(pair);
+    const own = owner.scripts.map(s => s.tag).filter(t => tags.includes(t));
+    if (own.length) scriptTags = scriptTags.filter(t => !tags.includes(t) || own.includes(t));
   });
   scriptTags.sort(tagCmp);
   const scripts = scriptTags.map(st => {
@@ -604,14 +609,18 @@ const writeClassDef = (w, map) => {
   gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
   w.u16(2).u16(ranges.length); ranges.forEach(r => w.u16(r.start).u16(r.end).u16(r.c));
 };
-const writeCoverage = (w, gids) => { const s = [...new Set(gids)].sort((x, y) => x - y); w.u16(1).u16(s.length); s.forEach(g => w.u16(g)); };
+/** A set of glyphs, as a list or as runs, whichever is shorter. */
+const writeCoverage = (w, gids) => {
+  const s = [...new Set(gids)].sort((x, y) => x - y); const runs = [];
+  s.forEach((g, i) => { const r = runs[runs.length - 1]; if (r && r.end === g - 1) r.end = g; else runs.push({ start: g, end: g, i }); });
+  if (runs.length * 3 < s.length) { w.u16(2).u16(runs.length); runs.forEach(r => w.u16(r.start).u16(r.end).u16(r.i)); } else { w.u16(1).u16(s.length); s.forEach(g => w.u16(g)); }
+};
 
 export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map(), attach = new Map() }) => {
   const w = new Writer(256);
   const sets = markSets.length > 0;
   w.u16(1).u16(sets ? 2 : 0).u16(0).u16(0).u16(0).u16(0);
   if (sets) w.u16(0);
-  if (glyphClasses.size) { w.setU16(4, w.pos); writeClassDef(w, glyphClasses); }
   if (markAttach.size) { w.setU16(10, w.pos); writeClassDef(w, markAttach); }
   const list = (header, map, write) => {
     if (!map.size) return;
@@ -628,6 +637,7 @@ export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map
     const rec = markSets.map(() => { const at = w.pos; w.u32(0); return at; });
     markSets.forEach((set, i) => { w.setU32(rec[i], w.pos - ms); writeCoverage(w, set); });
   }
+  if (glyphClasses.size) { w.setU16(4, w.pos); writeClassDef(w, glyphClasses); } // (last: of two large fonts it can be longer than an offset to what follows reaches)
   return w.toBytes();
 };
 
@@ -660,40 +670,44 @@ export const mergeGdef = (a, b, glyphOffset, scale = 1, guessed = []) => {
 };
 
 // --- the old 'kern' table --------------------------------------------------------------------
-/** Horizontal pairs of a Windows 'kern' table: lists of pairs (format 0) and values by class (format 2). */
+/**
+ * Horizontal pairs of an old 'kern' table, of Windows or of Apple: lists of pairs (format 0) and values by class (format 2).
+ * The two differ in their headers alone.
+ */
 export const readKernPairs = (bytes) => {
   const pairs = new Map();
   if (!bytes || bytes.length < 4) return pairs;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (v.getUint16(0) !== 0) return pairs; // Apple's kern tables are left alone
-  let p = 4;
-  for (let t = 0, n = v.getUint16(2); t < n && p + 6 <= bytes.length; t++) {
-    const len = v.getUint16(p + 2); const cov = v.getUint16(p + 4);
-    const horizontal = cov & 1; const minimum = cov & 2; const cross = cov & 4; const format = cov >> 8;
-    if (format === 0 && horizontal && !minimum && !cross) {
-      const np = v.getUint16(p + 6);
+  const apple = v.getUint16(0) === 1; if ((v.getUint16(0) !== 0 && !apple) || (apple && bytes.length < 8)) return pairs;
+  const head = apple ? 8 : 6; let p = apple ? 8 : 4;
+  for (let t = 0, n = apple ? v.getUint32(4) : v.getUint16(2); t < n && p + head + 2 <= bytes.length; t++) {
+    const len = apple ? v.getUint32(p) : v.getUint16(p + 2); const cov = v.getUint16(p + 4); const body = p + head;
+    // (Apple: vertical, cross-stream or varying; Windows: horizontal, no minimum, not cross-stream)
+    const plain = apple ? !(cov & 0xE000) : (cov & 7) === 1; const format = apple ? cov & 0xFF : cov >> 8; const over = !apple && cov & 8;
+    if (format === 0 && plain) {
+      const np = v.getUint16(body);
       for (let i = 0; i < np; i++) {
-        const q = p + 14 + i * 6;
+        const q = body + 8 + i * 6;
         if (q + 6 > bytes.length) break;
         const key = (v.getUint16(q) << 16) | v.getUint16(q + 2);
-        pairs.set(key, (cov & 8 ? 0 : pairs.get(key) || 0) + v.getInt16(q + 4));
+        pairs.set(key, (over ? 0 : pairs.get(key) || 0) + v.getInt16(q + 4));
       }
-    } else if (format === 2 && horizontal && !minimum && !cross && p + 14 <= bytes.length) {
+    } else if (format === 2 && plain && body + 8 <= bytes.length) {
       // each glyph has the place of its class: a row's start for the left one, a step along it for the right one
-      const values = v.getUint16(p + 12);
+      const values = v.getUint16(body + 6);
       const classes = (at) => {
         const out = new Map(); if (at + 4 > bytes.length) return out;
         const first = v.getUint16(at); const count = v.getUint16(at + 2);
         for (let i = 0; i < count && at + 6 + i * 2 <= bytes.length; i++) { const place = v.getUint16(at + 4 + i * 2); (out.get(place) || out.set(place, []).get(place)).push(first + i); }
         return out;
       };
-      const rights = classes(p + v.getUint16(p + 10));
-      classes(p + v.getUint16(p + 8)).forEach((ls, row) => rights.forEach((rs, step) => {
+      const rights = classes(p + v.getUint16(body + 4));
+      classes(p + v.getUint16(body + 2)).forEach((ls, row) => rights.forEach((rs, step) => {
         const at = p + row + step; const val = row + step >= values && at + 2 <= bytes.length ? v.getInt16(at) : 0;
-        if (val || cov & 8) ls.forEach(l => rs.forEach((r) => { const key = (l << 16) | r; pairs.set(key, (cov & 8 ? 0 : pairs.get(key) || 0) + val); }));
+        if (val || over) ls.forEach(l => rs.forEach((r) => { const key = (l << 16) | r; pairs.set(key, (over ? 0 : pairs.get(key) || 0) + val); }));
       }));
     }
-    p += len || 6;
+    p += len || head;
   }
   return pairs;
 };
@@ -797,9 +811,16 @@ export const singleSubtable = (map) => {
   return w.toBytes();
 };
 
-/** MultipleSubst (one glyph → several) or AlternateSubst (one glyph → a choice), format 1, from Map(from gid → [gids]). */
+/**
+ * MultipleSubst (one glyph → several) or AlternateSubst (one glyph → a choice), format 1, from Map(from gid → [gids]).
+ * @returns {Uint8Array[]} several subtables when one could not hold them
+ */
 const sequenceSubtable = (map) => {
-  const from = [...map.keys()].sort((x, y) => x - y);
+  const chunks = []; let size = Infinity;
+  [...map.keys()].sort((x, y) => x - y).forEach((g) => { const s = 6 + map.get(g).length * 2; if (size + s > 60000) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(g); size += s; });
+  return chunks.map(from => sequenceSet(from, map));
+};
+const sequenceSet = (from, map) => {
   const w = new Writer(256);
   w.u16(1).u16(0).u16(from.length);
   const rec = from.map(() => { const at = w.pos; w.u16(0); return at; });
@@ -821,10 +842,11 @@ export const chainSubtable = ({ backtrack = [], input, lookahead = [], records }
   const list = (arr) => { w.u16(arr.length); arr.forEach(() => { offs.push(w.pos); w.u16(0); }); };
   list(backtrack); list(input); list(lookahead);
   w.u16(records.length); records.forEach(r => w.u16(r.seq).u16(r.lookup));
+  const at = new Map(); // (a set that stands in several places is written once)
   sets.forEach((gids, i) => {
-    w.setU16(offs[i], w.pos);
-    const sorted = [...new Set(gids)].sort((x, y) => x - y);
-    w.u16(1).u16(sorted.length); sorted.forEach(g => w.u16(g));
+    const key = gids.join();
+    if (!at.has(key)) { if (w.pos > 0xFFFF) throw new Error('A rule in context names too many glyphs.'); at.set(key, w.pos); writeCoverage(w, gids); }
+    w.setU16(offs[i], at.get(key));
   });
   return w.toBytes();
 };

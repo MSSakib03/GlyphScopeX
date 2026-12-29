@@ -101,7 +101,8 @@ export const RULE_LANGUAGES = [
 // it is looked for: the Universal Shaping Engine takes both in one go), figures and small capitals, ligatures, and style sets.
 const FEATURE_ORDER = ('rvrn ltra ltrm rtla rtlm locl ccmp ljmo vjmo tjmo nukt akhn rphf rkrf pref blwf abvf pstf half vatu cjct cfar stch isol fina fin2 fin3 medi med2 init rlig pres abvs blws psts haln '
   + 'numr dnom frac ordn sups subs sinf pnum lnum tnum onum zero c2sc smcp c2pc pcap unic titl case calt clig liga dlig hlig * fwid hwid vert vrt2').split(' ');
-const featureRank = (tag) => { const i = FEATURE_ORDER.indexOf(tag); return i < 0 ? FEATURE_ORDER.indexOf('*') : i; };
+/** Where a feature stands in that order. */
+export const featureRank = (tag) => { const i = FEATURE_ORDER.indexOf(tag); return i < 0 ? FEATURE_ORDER.indexOf('*') : i; };
 
 /**
  * The rules of one feature as lookups in the order they are written. Neighbours of one kind share

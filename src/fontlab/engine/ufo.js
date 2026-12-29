@@ -10,7 +10,7 @@
 // Read: all of that, from UFOs made anywhere.
 
 import { breath } from './pieces';
-import { readLayout } from './layoutMerge';
+import { pickScript, readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { Reader } from './binary';
 import { ligPlaces, readFontAnchors } from './anchors';
@@ -20,7 +20,7 @@ import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
 import { isSlanted } from './slantedGuides';
-import { projectToFea, parseFea, applyFea, systemsFor } from './fea';
+import { projectToFea, parseFea, applyFea, systemsOf } from './fea';
 import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
@@ -220,10 +220,15 @@ export const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./
 const feaClass = (names) => (names.length === 1 ? names[0] : `[${names.join(' ')}]`);
 
 /** The font's substitutions (GSUB lookup types 1–4 and chained contexts of format 3) as feature code. */
-export const gsubToFea = (p) => {
+export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const bytes = p.raw.GSUB;
   if (!bytes) return { text: '', skipped: 0, systems: [] };
   const L = readLayout(bytes, 'GSUB');
+  // scripts and languages the font does not name take the features they get from it now, and those added for them
+  more.forEach(([s, l]) => {
+    const tag = s.padEnd(4); let at = L.scripts.find(x => x.tag === tag); if (!at) { const like = pickScript(L.scripts, tag); at = { tag, dflt: like?.dflt || null, langs: new Map(like?.langs) }; L.scripts.push(at); }
+    if (l !== 'dflt' && at.dflt && !at.langs.has(l.padEnd(4))) at.langs.set(l.padEnd(4), at.dflt);
+  });
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (q) => v.getUint16(q);
   const cov = (q) => readCoverage(bytes, q);
@@ -554,9 +559,9 @@ export const projectToUfo = (project) => {
   if (Object.keys(kerning).length) add('kerning.plist', writePlist(kerning));
   if (Object.keys(groups).length) add('groups.plist', writePlist(groups));
   // features
-  const gsub = gsubToFea(p);
-  const own = rulesToFea(p);
-  const fea = [`# Feature code written by GlyphScopeX for ${familyName(p)} ${styleName(p)}.`, gsub.systems?.length ? '' : 'languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem bng2 dflt;\nlanguagesystem beng dflt;\n' + (systemsFor(p) ? 'languagesystem mlm2 dflt;\nlanguagesystem mlym dflt;\n' : ''), gsub.text, own].join('\n');
+  const own = rulesToFea(p); const systems = systemsOf(p);
+  const gsub = gsubToFea(p, { systems: own ? systems : [] });
+  const fea = [`# Feature code written by GlyphScopeX for ${familyName(p)} ${styleName(p)}.`, gsub.systems?.length ? '' : `${systems.map(([s, l]) => `languagesystem ${s} ${l};`).join('\n')}\n`, gsub.text, own].join('\n');
   add('features.fea', fea);
   if (gsub.skipped) notes.push(`${gsub.skipped} substitution lookup${gsub.skipped === 1 ? '' : 's'} could not be written as feature code; they stay in the font's own tables under data/.`);
   const made = (p.rules || []).filter(r => ['cycle', 'edge', 'fit'].includes(r.kind)).length;

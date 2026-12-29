@@ -3,6 +3,7 @@
 
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
+import { withoutDamaged } from './project';
 import { isConsonant, scriptOf, scriptOfName, SCRIPT_BY_ID } from './scripts';
 
 /** Suffix → feature. */
@@ -28,7 +29,7 @@ const featureFor = (suffix) => {
 /** What the font's own GSUB already does: Set of "feature|input names|output". */
 const ownSubs = (p) => {
   const out = new Set();
-  const bytes = p.raw.GSUB;
+  const bytes = withoutDamaged(p).raw.GSUB;
   if (!bytes) return out;
   const L = readLayout(bytes, 'GSUB');
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
