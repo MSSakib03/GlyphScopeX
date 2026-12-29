@@ -112,7 +112,7 @@ const linesOf = (p) => {
   const topOf = (cp) => { const i = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); return i < 0 ? undefined : boxOf(inkOnly(resolveContours(p, i)))?.yMax; };
   // the drawing counts when it is not what the font says
   const height = (said, cp, share) => { const own = topOf(cp); return said > 0 && (own === undefined || Math.abs(own - said) < p.upm * 0.03) ? said : own > 0 ? own : p.upm * share; };
-  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((-p.post?.italicAngle || 0) * Math.PI) / 180) + designLean(p) };
+  const out = { xh: height(p.os2?.sxHeight, 0x78, 0.5), cap: height(p.os2?.sCapHeight, 0x48, 0.7), lean: Math.tan(((p.leans ?? (-p.post?.italicAngle || 0)) * Math.PI) / 180) + designLean(p) };
   lines.set(p, out); return out;
 };
 const leaning = perOutline(() => new Map());

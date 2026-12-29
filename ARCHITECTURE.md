@@ -476,6 +476,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
   has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
   font the places the marks have there) and given back by `putBuilt`.
+  A letter from a recipe (`engine/recipes.js`) is laid out once, in each master by the drawings there; one that takes the
+  place of a drawing takes it in every master.
   `startForms` and `joinedLigature` are in `engine/joining.js`, characters from parts in
   `engine/compose.js`.
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
@@ -614,6 +616,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
   (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
   Places that follow the outlines are worked out again on the drawings of each master (`placesThere`); one moved by hand is as far from its place in each.
+  How far the letters lean is told by `leanOf`: the font's slant, that of a master on a slant axis (`leans`, `masterProjects`) and the design Lean.
 - **Glyph editor**: points, pen and shape tools, smooth points, line/curve toggle, transforms of
   the selection, copy and paste across glyphs and fonts, parts from other glyphs (copied or as
   components), a tracing picture and another font's glyph shown behind. Every finished action is

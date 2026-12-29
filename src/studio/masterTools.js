@@ -90,7 +90,7 @@ export const masterFont = (p, name, style = name, weight = null) => {
   const at = Object.fromEntries(info.axes.map(a => [a.tag, m.location[a.tag] ?? a.default]));
   // what was made from other glyphs goes on following them, from where it stands in this master
   const glyphs = layersAlone(p, conjunctsAlone(p, own.glyphs, name));
-  let q = alone({ ...own, raw, glyphs: glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
+  let q = alone({ ...own, leans: undefined, raw, glyphs: glyphs.map(g => (g.instructions ? { ...g, instructions: null, edited: true } : g)) });
   q = nameInstance(q, familyName(p), style, { ...(at.wdth !== undefined && { wdth: at.wdth }), wght: weight ?? at.wght ?? p.os2.usWeightClass ?? 400 });
   return settleBuilt(at.slnt ? setPost(q, { italicAngle: at.slnt }) : q);
 };

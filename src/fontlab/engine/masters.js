@@ -312,12 +312,12 @@ const between = (p, name) => {
   const glyphs = p.glyphs.map((g, i) => { if (metaOf(g).masters?.[name]) return inMaster(g, name); const m = middle(p, i, name); return m ? drawnThere(g, m, name) : g; }); kept.set(name, { masters: sourceOf(p).masters, glyphs }); return glyphs;
 };
 
-/** One project per master (the main one first), for building a variable font or a static master. */
+/** One project per master (the main one first), for building a variable font or a static master. `leans`: how many degrees the letters lean in one on a slant axis (the font's own italic angle is that of the main master). */
 export const masterProjects = (p) => {
-  const info = mastersOf(p);
+  const info = mastersOf(p); const { slnt: upright = 0 } = info.mainLocation;
   return info.all.map(m => {
-    if (m.main) return p; if (m.adjust) return { ...p, glyphs: between(p, m.name) };
-    return { ...p, glyphs: p.glyphs.map(g => inMaster(g, m.name)) };
+    if (m.main) return p; const slnt = m.location.slnt ?? upright; const leans = slnt === upright ? null : { leans: -slnt }; if (m.adjust) return { ...p, ...leans, glyphs: between(p, m.name) };
+    return { ...p, ...leans, glyphs: p.glyphs.map(g => inMaster(g, m.name)) };
   });
 };
 

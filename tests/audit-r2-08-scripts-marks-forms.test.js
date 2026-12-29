@@ -6,7 +6,7 @@ import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
 import { inkBounds, resolveContours } from '../src/fontlab/engine/project.js';
 import { renameGlyph, setHead, setPost } from '../src/fontlab/engine/edits.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
-import { addMaster, masterProjects, setMasterGlyph } from '../src/fontlab/engine/masters.js';
+import { addMaster, masterAsProject, masterProjects, setMasterGlyph } from '../src/fontlab/engine/masters.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { buildFromRecipe, detectComposites, layoutRecipe, toComponents } from '../src/fontlab/engine/recipes.js';
 import { composeCharacter } from '../src/fontlab/engine/compose.js';
@@ -105,6 +105,14 @@ describe('places for marks', () => {
     let p = placeMarks(await font({ a: A, '\u0301': ACUTE, á: EMPTY }), ['Latn']).project; p = followAll(p, buildLetters(p, [0xE1]).project);
     const typed = (q) => { const c = q.anchors.find(x => x.id === 'auto-European-above-base'); return c.bases[nameOf(q, 'a')][1] - c.marks[nameOf(q, '\u0301')][1]; }; const built = (q) => q.glyphs[gidOf(q, 'á')].components[1].dy;
     expect(typed(p)).toBe(built(p)); const q = followAll(p, setMarkStyle(p, { gap: 1.5 })); expect(built(q)).toBe(built(p) + 100); expect(typed(q)).toBe(built(q));
+  });
+  it('lean with the letters in a master on a slant axis, typed and built', async () => {
+    const tan = Math.tan((12 * Math.PI) / 180); const lean = (d) => ({ ...d, contours: d.contours.map(c => c.map(q => ({ ...q, x: Math.round(q.x + q.y * tan) }))) });
+    let p = placeMarks(await font({ a: A, H: { advance: 700, contours: [box(60, 0, 640, 700)] }, '\u0301': ACUTE, á: EMPTY, Á: EMPTY }), ['Latn']).project; p = addMaster(p, { name: 'Slanted', location: { slnt: -12 }, axis: { tag: 'slnt', name: 'Slant', default: 0 } }).project;
+    const drawn = followAll(p, ['a', 'H', '\u0301'].reduce((q, c) => setMasterGlyph(q, gidOf(q, c), 'Slanted', lean(p.glyphs[gidOf(p, c)])), p)); const q = followAll(drawn, buildLetters(drawn, [0xE1]).project);
+    const at = (x, c) => { const g = x.anchors.find(k => k.id === 'auto-European-above-base'); const [n, m] = [nameOf(x, c), nameOf(x, '\u0301')]; return [0, 1].map(i => g.bases[n][i] - g.marks[m][i]); }; const there = masterAsProject(q, 'Slanted');
+    ['a', 'H'].forEach((c) => { const [x, y] = at(q, c); const [lx, ly] = at(there, c); expect(ly).toBe(y); expect(Math.abs(lx - (x + y * tan)), c).toBeLessThanOrEqual(1); });
+    expect(Math.abs(there.glyphs[gidOf(q, 'á')].components[1].dx - q.glyphs[gidOf(q, 'á')].components[1].dx)).toBeLessThanOrEqual(1);
   });
   it('go from one letter to the others of an italic along its slant', async () => {
     const tan = Math.tan((12 * Math.PI) / 180); const lean = (h) => ({ advance: 600, contours: [box(60, 0, 540, h).map(q => ({ ...q, x: Math.round(q.x + q.y * tan) }))] });

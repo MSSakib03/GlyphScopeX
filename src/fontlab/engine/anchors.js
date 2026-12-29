@@ -215,7 +215,7 @@ export const spreadAnchor = (p, id, refName, names, inked) => {
 };
 
 /** How far the letters of a font lean, across for each unit up. */
-export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return (Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0) + designLean(p); };
+export const leanOf = (p) => { const deg = p.leans ?? sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return (Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0) + designLean(p); };
 const stood = new WeakMap(); // outline → stood upright
 const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); if (had?.tan === tan) return had.made; const made = cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))); stood.set(cs, { tan, made }); return made; };
 /**
