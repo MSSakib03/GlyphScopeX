@@ -38,7 +38,9 @@ const setLive = (g, gone, more) => { const list = (metaOf(g).live || []).filter(
 const plainLayer = (g, id, extra = []) => {
   const l = layerIn(g, id); if (!l?.fx) return g; const work = layerWork(g); const w = work.find(x => x.id === id); const { fx } = l; w.fx = null; if (fx.off || !fx.from) return putLayers(g, work);
   const open = Object.fromEntries(Object.entries(fx.from).map(([name, cs]) => [name, cs.map(openContour)])); const names = Object.keys(listsOf(g)).filter(Boolean);
-  w.run = [...runOf(open[''], Object.fromEntries(names.map(name => [name, open[name]?.length === open[''].length ? open[name] : open['']]))), ...extra.map(k => l.start + k)];
+  // (a master whose plain shapes are not known keeps what it shows, unless that is what the main one shows)
+  const lists = listsOf(g); const plainIn = (name) => { if (open[name]?.length === open[''].length) return open[name]; const own = lists[name].slice(l.start, l.end); return own.length !== open[''].length || own.every((c, i) => same(c, lists[''][l.start + i])) ? open[''] : own; };
+  w.run = [...runOf(open[''], Object.fromEntries(names.map(name => [name, plainIn(name)]))), ...extra.map(k => l.start + k)];
   return putLayers(g, work, { meta: setLive(g, new Set(), fx.live || []) });
 };
 
@@ -90,8 +92,14 @@ const followIn = (was, now) => {
   let g = now;
   layersOf(was).forEach((l0) => {
     if (l0.kind !== 'ink' || !effectsOn(l0)) return; const l = layerIn(g, l0.id); if (!l?.fx || l.fx.off || l.fx !== l0.fx) return; // (set just now: the outline came with it)
-    const A = listsOf(was); const B = listsOf(g); const names = Object.keys(B).filter(name => A[name]); const run = (list, x) => list.slice(x.start, x.end); const pairs = names.map(name => [name, run(A[name], l0), run(B[name], l)]);
-    if (pairs.every(([, a, b]) => a.length === b.length && a.every((c, i) => same(c, b[i])))) return;
+    const A = listsOf(was); const B = listsOf(g); const names = Object.keys(B).filter(name => A[name]); const fresh = Object.keys(B).filter(name => !A[name]); const run = (list, x) => list.slice(x.start, x.end); const pairs = names.map(name => [name, run(A[name], l0), run(B[name], l)]);
+    const still = pairs.every(([, a, b]) => a.length === b.length && a.every((c, i) => same(c, b[i])));
+    // a master that came: a copy of the main one has its plain shapes too; of one with a drawing of its own nobody knows them, so there the effects are part of the shape
+    if (fresh.length) {
+      const main = run(B[''], l); if (!still || !fresh.every(name => run(B[name], l).every((c, i) => same(c, main[i])))) { g = keepEffects(g, l.id); return; }
+      const work = layerWork(g); work.find(x => x.id === l.id).fx = { ...l.fx, from: { ...l.fx.from, ...Object.fromEntries(fresh.map(name => [name, l.fx.from['']])) } }; g = putLayers(g, work); return;
+    }
+    if (still) return;
     const moves = pairs.map(([name, a, b]) => [name, movedBy(a, b)]);
     if (moves.every(([, m]) => m)) { const work = layerWork(g); const w = work.find(x => x.id === l.id); w.fx = { ...l.fx, from: { ...l.fx.from, ...Object.fromEntries(moves.filter(([name]) => l.fx.from[name]).map(([name, m]) => [name, shifted(l.fx.from[name], m)])) } }; g = putLayers(g, work); return; }
     const [, a, b] = pairs[0]; const used = new Set(); const there = b.map((c) => { const k = a.findIndex((o, i) => !used.has(i) && same(o, c)); if (k >= 0) used.add(k); return k; }); const extra = range(0, b.length).filter(i => there[i] < 0);

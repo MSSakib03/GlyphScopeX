@@ -20,7 +20,7 @@ const everywhere = (p, fn) => inEveryMaster(p, fn, (q, name, f) => editMaster(q,
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 
 const HeadlineBars = ({ project, apply }) => {
-  const line = useMemo(() => barLine(project), [project]); const [bare = NONE] = useWorked(() => findBareless(project), [project]); const barred = useMemo(() => barredLetters(project), [project]);
+  const line = useMemo(() => barLine(project), [project]); const [found = NONE] = useWorked(() => findBareless(project), [project]); const bare = useMemo(() => found.filter(i => project.glyphs[i] && !project.glyphs[i].removed), [found, project]); /* (while new ones are looked for the last ones stand: a step back can have taken a letter away) */ const barred = useMemo(() => barredLetters(project), [project]);
   const [thick, setThick] = useState(null); const [open, setOpen] = useState(true); const size = thick ?? Math.round(line.hi - line.lo); const most = Math.round(project.upm * 0.16);
   const seen = useMemo(() => { const gids = [...bare, ...barred].slice(0, 7); const q = layBars(project, gids, { thick: size, open }).project; return gids.map(i => ({ contours: q.glyphs[i].contours, advance: q.glyphs[i].advance })); }, [project, bare, barred, size, open]);
   if (!bare.length && !barred.length) return null;
