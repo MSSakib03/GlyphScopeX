@@ -87,6 +87,10 @@ export const commandForKey = (cmds, e, mac = isMac) => {
   return cmds.find(c => c.keys && [].concat(c.keys).some(k => (!typing || (/Ctrl|Alt/.test(k) && !TEXT_KEYS.has(k)) || k === 'Escape') && pressed(e, k))) || null;
 };
 
+/** A command asked for by its id from a part of the page that does not hold the list (the start of a new font, the help): the editor window hears it and runs it. */
+export const RUN_COMMAND = 'gsx:run';
+export const runCommand = (id) => window.dispatchEvent(new CustomEvent(RUN_COMMAND, { detail: id }));
+
 /** How well a command's names answer what was typed: 0 the very name, 1 it begins so, 2 its words begin so, 3 it holds it, 4 only the rest does. */
 const rank = (names, words) => {
   const all = words.join(' '); const best = (f) => names.some(f);
@@ -124,6 +128,8 @@ export const pickAgain = (before, after, sel) => {
   spots.forEach((want, ci) => { const same = at.get(whole(before[ci])); (same === undefined ? fresh : [same]).forEach(i => after[i].forEach((q, pi) => { if (want.has(spot(q))) out.add(`${i}:${pi}`); })); });
   return out;
 };
+/** The selected points that an outline still has (the same set when it has them all). */
+export const pointsLeft = (contours, sel) => { const left = [...sel].filter((k) => { const [ci, pi] = k.split(':').map(Number); return contours[ci]?.[pi]; }); return left.length === sel.size ? sel : new Set(left); };
 /** Places spread over the inside of a contour given as lines. */
 const spreadIn = (line) => {
   const b = boundsOfContours([line]); const n = 14; const out = [];
@@ -301,6 +307,8 @@ export const emptyGlyph = (p, gid) => {
 };
 /** A glyph without the first sketch behind it that holds a drawing and is not locked; empty and locked ones stay. */
 export const clearBackground = (g) => { const sk = layersOf(g).find(l => l.kind === 'sketch' && l.contours.length && !l.lock); return sk ? removeLayer(g, sk.id) : g; };
+/** A step taken back though others came after it: glyph `gid` is again as it was (`before`), while it is still as the step left it (`after`). The same project when it has changed since. */
+export const takeBack = (p, gid, before, after) => (before && p.glyphs[gid] === after ? { ...p, glyphs: p.glyphs.map((g, i) => (i === gid ? before : g)) } : p);
 /** Delete glyphs; those built from them keep their shape as contours. */
 export const deleteGlyphs = (p, gids) => clearGlyphs(builtFrom(p, gids).reduce((acc, i) => decompose(acc, i), p), gids);
 

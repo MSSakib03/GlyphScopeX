@@ -1,7 +1,7 @@
 // The Studio (/studio): make and edit fonts. Its home page, the ways to start a font, and the
 // editor window.
 
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
@@ -111,7 +111,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   useEffect(() => {
     if (!request) return;
     onRequestDone?.();
-    const there = () => setArriving(false);
+    const there = () => startTransition(() => setArriving(false)); // (with the project, which comes the same way: else the start page shows, and is a step, before it)
     if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
     const entry = fontList.find(f => f.id === request.fontId);
     if (!entry) { there(); return; }

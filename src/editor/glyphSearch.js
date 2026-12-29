@@ -89,4 +89,18 @@ export const matches = (project, gid, q) => {
   if (special.every(x => x === null)) return plainMatch(project, g, s);
   return words.every((w, i) => (special[i] === null ? plainMatch(project, g, w) : special[i]));
 };
-
+/** The characters of a list that a search finds: by themselves, their code points and names. They have no glyph yet, so filter words (is:drawn) find none. */
+export const matchingChars = (cps, q, nameOf) => {
+  const s = (q || '').trim(); if (!s) return cps;
+  const p = { glyphs: cps.map(cp => ({ unicodes: [cp], name: nameOf(cp), meta: {} })) }; const words = s.match(/\S+/g).some(w => /^(is|has|tag|flag):|^(width|w)\s*[<>=]/i.test(w));
+  return words ? [] : cps.filter((_, i) => plainMatch(p, p.glyphs[i], s));
+};
+/** Whether a glyph is asked for: a word such as "extremes" means a command, not its letters. One character, a code point, text beyond Latin letters, or a name that holds the word. */
+const glyphWanted = (g, s) => [...s].length === 1 || /^u\+/i.test(s) || /[^\u0020-\u024F\s]/.test(s) || g.name.toLowerCase().includes(s.toLowerCase());
+/** The glyphs the box of commands lists for a text (/name: only by their names), at most so many: those called just that first, then as the lists put them (searchRank), else in the order of the font. */
+export const glyphsFor = (project, q, most = 30) => {
+  const typed = (q || '').trim(); const slashed = /^\/./.test(typed); const s = slashed ? typed.slice(1) : typed; if (!s) return [];
+  const found = []; project.glyphs.forEach((g, i) => { if (!g.removed && (slashed ? g.name.toLowerCase().includes(s.toLowerCase()) : glyphWanted(g, s) && matches(project, i, s))) found.push(i); });
+  const rank = new Map(found.map(i => [i, project.glyphs[i].name === s ? -1 : searchRank(project, i, s)]));
+  return found.sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most);
+};
