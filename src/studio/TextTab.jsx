@@ -822,7 +822,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   const patchGlyph = (patch, label, live = false) => { if (current !== null) apply((p) => setMeta(p, [current], patch), label, { merge: live }); };
   /** Set the picture in hand (opacity, lock, hide), or take it away (no patch). */
-  const patchPicture = (patch, label, live = false) => { if (current !== null && pic) applyTo((p) => onGlyph(p, current, x => (patch ? setLayer(x, pic.id, patch) : removeLayer(x, pic.id))), label, { merge: live }); };
+  const patchPicture = (patch, label, live = false) => { if (!patch && pic?.lock && refuse(pic)) return; if (current !== null && pic) applyTo((p) => onGlyph(p, current, x => (patch ? setLayer(x, pic.id, patch) : removeLayer(x, pic.id))), label, { merge: live }); };
 
   // ---------------------------------------------------------------------------
   // Pointer

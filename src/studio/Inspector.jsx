@@ -438,7 +438,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       {tab === 'edit' && (many || (sg && (sg.contours.length > 0 || sg.components?.length > 0))) && <TransformPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} setPointSel={setPointSel} gridSel={gridSel} onFontTab={onFontTab} />}
       {tab === 'edit' && !onFontTab && sg?.contours.length > 0 && !sg.components?.length && setPointSel && <SelectionsPanel project={seen} apply={apply} current={current} pointSel={pointSel} setPointSel={setPointSel} />}
       {tab === 'edit' && panels.edit}
-      {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} current={current} onMarks={onMarks} />}
+      {tab === 'glyph' && !onFontTab && g && <AnchorsPanel project={project} apply={apply} seen={seen} applySeen={applySeen} current={current} onMarks={onMarks} />}
       {tab === 'glyph' && !onFontTab && g && <Panel id="model" title="Pale letter behind" defaultOpen><ModelPanel project={project} apply={apply} gid={current} /></Panel>}
       {tab === 'glyph' && !onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {tab === 'glyph' && panels.glyph}

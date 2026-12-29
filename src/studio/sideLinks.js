@@ -76,10 +76,12 @@ export const setSideValue = (p, gid, field, value) => {
 /**
  * What was typed in the glyph's bar at the foot (glyphStatus.js `spacingPatch`): a width, or both sides with one of them new. The link on what was
  * typed is taken off, or the next "Update spacing links" would put the old value back; the link of the other side stays.
+ * A right side typed is a width as well, so it takes the place of the width's link too.
  */
 export const typedSides = (p, gid, { advance, lsb, rsb }) => {
-  if (advance !== undefined) { const m = p.glyphs[gid].meta?.metrics; return setOwnWidth(isLink(m?.w) ? setMeta(p, [gid], { metrics: { ...m, w: undefined } }) : p, gid, advance); }
-  const now = sidesOf(p, gid); return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(p, gid, 'r', rsb) : p;
+  const m = p.glyphs[gid].meta?.metrics; const free = isLink(m?.w) ? setMeta(p, [gid], { metrics: { ...m, w: undefined } }) : p;
+  if (advance !== undefined) return setOwnWidth(free, gid, advance);
+  const now = sidesOf(p, gid); return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(free, gid, 'r', rsb) : p;
 };
 
 /**

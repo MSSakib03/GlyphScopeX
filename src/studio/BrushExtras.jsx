@@ -69,7 +69,7 @@ export const BrushAdvanced = ({ brush, onChange, size = 80, upm = 1000, flat = f
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1 -ml-2">
         {!flat && <button type="button" data-brush-advanced aria-expanded={open} onClick={() => setOpen(o => !o)} className={btn}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{t('More settings')}</button>}
-        <button type="button" data-brush-surprise onClick={() => onChange(surprise(brush))} title={t('A variation of this brush by chance. Put back, at the top, brings the brush as it was made.')} className={btn}><Dices size={13} />{t('Surprise me')}</button>
+        <button type="button" data-brush-surprise onClick={() => onChange(surprise(brush))} title={t(flat ? 'A variation of this brush by chance. Put back, under Your own brush, brings the brush as it was made.' : 'A variation of this brush by chance. Put back, at the top, brings the brush as it was made.')} className={btn}><Dices size={13} />{t('Surprise me')}</button>
       </div>
       {open && <div className="space-y-2">
         <Slide id="pressure" label={t('Pressure')} title={t('How much thinner a light touch of a stylus is')} value={pct(moveDepth(brush, 'pressure'))} onChange={v => onChange(withDepth(brush, 'pressure', v / 100))} />
