@@ -13,6 +13,7 @@ import { setMeta } from './source';
 import { shapeMark } from './counts';
 import { hasDrawing } from './drawn';
 import { combine, pathOpsReady } from './pathops';
+import { drawnInMasters } from './generators';
 
 const r = Math.round;
 const shift = (cs, dx, dy = 0) => cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })));
@@ -85,5 +86,6 @@ export const beginningOf = (p, ch, { parent = null } = {}) => {
   const gid = parent && parent !== ch ? drawn(parent) : -1; if (gid < 0) return null; const g = p.glyphs[gid];
   return { from: parent, gid, how: `the strokes of ${parent}, to change into ${ch}`, contours: resolveContours(p, gid).map(c => c.map(q => ({ ...q }))), advance: g.advance, live: !g.components?.length && g.meta?.live?.length ? g.meta.live : null };
 };
-/** Put a beginning into its glyph. A glyph with a drawing is left as it is. */
-export const beginLetter = (p, ch, o) => { const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid < 1 || hasDrawing(p, p.glyphs[gid])) return { project: p, gid }; const b = beginningOf(p, ch, o); if (!b) return { project: p, gid }; const q = setSpacing(setOutline(p, gid, { contours: b.contours, components: [] }), gid, { advance: b.advance }); return { project: setMeta(q, [gid], { begun: shapeMark(q.glyphs[gid].contours), ...(b.live && { live: b.live }) }), gid }; };
+/** Put a beginning into its glyph, in every master from the letter there. A glyph with a drawing is left as it is. */
+export const beginLetter = (p, ch, o) => { const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); if (gid < 1 || hasDrawing(p, p.glyphs[gid])) return { project: p, gid }; const b = beginningOf(p, ch, o); if (!b) return { project: p, gid }; let q = setSpacing(setOutline(p, gid, { contours: b.contours, components: [] }), gid, { advance: b.advance });
+  q = drawnInMasters(p)(q, gid, b.gid, (mp) => { const there = mp.glyphs[gid].contours.length ? null : beginningOf(mp, ch, o); return there?.gid === b.gid ? there : null; }); return { project: setMeta(q, [gid], { begun: shapeMark(q.glyphs[gid].contours), ...(b.live && { live: b.live }) }), gid }; };

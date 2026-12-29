@@ -15,6 +15,7 @@ import { resolveContours } from './project';
 import { boundsOfContours, exactBounds } from './outline';
 import { placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
 import { addNamed } from './joining';
+import { drawnInMasters } from './generators';
 import { shapeMark } from './counts';
 import { sourceOf, setMeta, setSource } from './source';
 
@@ -56,15 +57,15 @@ export const stemHold = (cs, side) => { const b = boundsOfContours(cs); return b
 /** A letter without what it has under the baseline as shapes of their own (the foot of ญ and ฐ): its outline, or null when nothing is loose there. */
 export const withoutFoot = (cs) => { const kept = cs.filter((c) => { const b = exactBounds([c]); return !b || b.yMax > 0; }); return kept.length && kept.length < cs.length ? kept : null; };
 
-/** Points set in a group by the proposal, and remembered as its own. */
+/** Points set in a group by the proposal, and remembered as its own: `stem`, role → name → where it was put. */
 const withStem = (p, id, role, entries) => { const q = setAnchors(p, id, role, entries); return { ...q, anchors: q.anchors.map(c => (c.id === id ? { ...c, stem: { ...c.stem, [role]: { ...c.stem?.[role], ...Object.fromEntries(entries.map(([n]) => [n, c[role][n]])) } } } : c)) }; };
 
 /**
  * The places of Thai or Lao marks, proposed: the groups of marks above and below are made (or worked out again), the
  * points of letters and marks are set by the right stem, and the footless forms are made with their rule.
  * Points set by hand before are left alone. The points this sets count as set by hand afterwards: they do not jump
- * back to the middle when a letter is redrawn (work the proposal out again instead). `stem` in a group remembers where
- * they were put, which tells them from points moved by hand since.
+ * back to the middle when a letter is redrawn (work the proposal out again instead). `stem` in a group remembers which
+ * they are; one that is moved by hand since is no longer among them (setAnchors).
  * @returns {{ project, letters: number, tall: string[], deep: string[], forms: string[], marks: number, why?: string }}
  */
 export const proposeStemMarks = (p, id) => {
@@ -79,7 +80,7 @@ export const proposeStemMarks = (p, id) => {
   const tall = []; const deep = []; let letters = 0; let marks = 0;
   ['above', 'below'].forEach((side) => {
     const c = (q.anchors || []).find(x => x.id === `auto-${key}-${side}-base`); if (!c) return;
-    const moved = (role) => new Set((c.own?.[role] || []).filter(n => String(c.stem?.[role]?.[n]) !== String(c[role][n]))); const hand = moved('bases'); const handMarks = moved('marks');
+    const moved = (role) => new Set((c.own?.[role] || []).filter(n => !c.stem?.[role]?.[n])); const hand = moved('bases'); const handMarks = moved('marks');
     const bases = []; Object.keys(c.bases).forEach((n) => {
       if (hand.has(n)) return; const cs = drawn(n); if (!cs.length) return; const s = stemPlaces(cs, ways); if (!s) return;
       bases.push([n, s[side]]); if (side === 'above') { letters++; if (s.tall) tall.push(char(n)); } else if (s.deep) deep.push(char(n));
@@ -92,7 +93,7 @@ export const proposeStemMarks = (p, id) => {
   FOOT_LETTERS[id].forEach((cp) => {
     const gid = byCode(q, cp); if (gid < 0 || !below.length) return; const g = q.glyphs[gid]; const name = `${g.name}.${FOOTLESS}`;
     const had = q.glyphs.findIndex(x => !x.removed && x.name === name); const bare = withoutFoot(resolveContours(q, gid));
-    if (had < 0) { if (!bare) return; const made = addNamed(q, { name, advance: g.advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) }); forms.push(String.fromCodePoint(cp)); }
+    if (had < 0) { if (!bare) return; const made = addNamed(q, { name, advance: g.advance, contours: bare.map(c => c.map(pt => ({ ...pt }))) }); q = setMeta(made.project, [made.gid], { begun: shapeMark(made.project.glyphs[made.gid].contours) }); q = drawnInMasters(p)(q, made.gid, gid, (mp) => { const contours = withoutFoot(resolveContours(mp, gid)); return contours && { contours, advance: mp.glyphs[gid].advance }; }); forms.push(String.fromCodePoint(cp)); }
     const rule = { kind: 'ctx', feature: 'ccmp', backtrack: [], input: [[g.name]], lookahead: [below], output: name };
     if (!(q.rules || []).some(x => x.kind === 'ctx' && x.feature === 'ccmp' && x.output === name)) q = { ...q, rules: [...(q.rules || []), rule] };
     // the form carries marks as its letter does

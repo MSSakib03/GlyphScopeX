@@ -63,6 +63,8 @@ export const placeOf = (base, mark) => {
   if (/\p{Mc}/u.test(String.fromCodePoint(mark))) return 'side';
   return isBelow(mark) ? 'below' : 'above';
 };
+/** Vowel signs that stand before the letter they are typed after (ি in কি). */
+export const LEFT_SIGNS = new Set([0x093F, 0x094E, 0x09BF, 0x09C7, 0x09C8, 0x0A3F, 0x0ABF, 0x0B47, 0x0BC6, 0x0BC7, 0x0BC8, 0x0D46, 0x0D47, 0x0D48, 0x0DD9, 0x0DDB, 0x0F3F, 0x1031, 0x1084, 0x17C1, 0x17C2, 0x17C3, 0x1A19, 0x1B3E, 0x1B3F, 0x1BA6, 0xA9BA, 0xA9BB, 0xAA2F, 0xAA30, 0xAAEB, 0xAAEE]);
 /** Whether a combining mark leaves the space over its letter free, so that i and j keep their dot. */
 export const staysAbove = (cp) => !isBelow(cp) && !isOver(cp) && ![0x31B, 0x327, 0x328].includes(cp);
 /** The mark that is drawn when it is not the one Unicode takes the letter apart into: Latvian and Livonian letters have a comma below, ģ a turned one above, and ď ľ Ľ ť an apostrophe at the right. */

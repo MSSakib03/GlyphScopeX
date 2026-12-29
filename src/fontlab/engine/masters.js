@@ -52,6 +52,9 @@ export const masterGlyph = (p, gid, name) => {
   return { contours: g.contours, advance: g.advance, own: false };
 };
 
+/** A glyph drawn by hand that is made of parts from now on: its drawings in the other masters go with the one it had, or it would vary no more. There it is made of the parts as they are drawn there. */
+export const withoutOwnDrawings = (g) => { if (!g.contours?.length || !g.meta?.masters) return g; const { masters: _, ...meta } = g.meta; return { ...g, meta }; };
+
 /** `other`: in that master the glyph is made of other parts, which can't vary. */
 export const setMasterGlyph = (p, gid, name, { contours, advance, parts, other = false }) => {
   const g = p.glyphs[gid];

@@ -14,7 +14,8 @@ import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
 import { strokeWeight } from './stems';
 import { GLYPH_NAME_RULE, validGlyphName } from './kerning';
-import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph } from './masters';
+import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph, withoutOwnDrawings } from './masters';
+import { drawnInMasters } from './generators';
 
 const r = Math.round;
 
@@ -259,7 +260,7 @@ const placeBuilt = (p, built, at) => {
 };
 const putBuilt = (p, gid, built, at) => {
   const lay = placeBuilt(p, built, at); if (!lay) return null;
-  const g = p.glyphs[gid]; return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
+  const g = withoutOwnDrawings(p.glyphs[gid]); return { ...g, contours: [], components: lay.components, advance: lay.advance, edited: true, instructions: null, vars: null, meta: { ...(g.meta || {}), built: { ...built } } }; // (a new one each time: followBuilt tells a move by hand from this)
 };
 const own = (p, g) => !!g.contours?.length || (!!g.components?.length && !g.meta?.built && !(g.components.length === 1 && g.components.every(c => c.a === 1 && c.d === 1 && !c.dx && !c.dy))); // a plain copy of its letter is only a placeholder
 
@@ -474,16 +475,20 @@ export const splitLetter = (contours) => {
   const marks = parts.filter((_, i) => area[i] < most * 0.35);
   return marks.length ? { shape: parts.filter((_, i) => area[i] >= most * 0.35).flat(), marks } : null;
 };
-/** Fill an undrawn shape (and the dot) from a letter of its family that is drawn. */
+/** Fill an undrawn shape (and the dot) from a letter of its family that is drawn, in every master from the letter there. */
 export const shapeFromLetter = (p, cp) => {
   const how = recipeOf(cp); const at = index(p); const gid = at.cp.get(cp); if (!how || !inked(p, gid)) return { project: p, done: false };
   const cut = splitLetter(resolveContours(p, gid)); if (!cut) return { project: p, done: false };
   let q = p; let b = at.cp.get(how.base); if (b === undefined) ({ project: q, gid: b } = addNamed(q, { name: uniName(how.base), unicodes: [how.base] }));
   if (inked(q, b)) return { project: p, done: false };
+  const inMasters = drawnInMasters(p); const cutThere = (mp) => splitLetter(resolveContours(mp, gid));
   q = replaceGlyphs(q, new Map([[b, { ...q.glyphs[b], contours: cut.shape, components: [], advance: p.glyphs[gid].advance, edited: true }]]));
+  q = inMasters(q, b, gid, (mp) => { const there = cutThere(mp); return there && { contours: there.shape, advance: mp.glyphs[gid].advance }; });
   if (how.mark === 'dot' && cut.marks.length === how.n && !inked(p, at.name.get(MARKS.dot.name))) {
-    const { project, gid: d } = ensureMark(q, 'dot'); const m = cut.marks[0]; const mb = exactBounds(m); const dx = r(project.glyphs[d].advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2);
-    q = replaceGlyphs(project, new Map([[d, { ...project.glyphs[d], contours: m.map(c => c.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))), components: [] }]]));
+    const { project, gid: d } = ensureMark(q, 'dot'); const { advance } = project.glyphs[d];
+    const centred = (m) => { const mb = exactBounds(m); const dx = r(advance / 2 - (mb.xMin + mb.xMax) / 2); const dy = -r((mb.yMin + mb.yMax) / 2); return m.map(c => c.map(pt => ({ ...pt, x: pt.x + dx, y: pt.y + dy }))); };
+    q = replaceGlyphs(project, new Map([[d, { ...withoutOwnDrawings(project.glyphs[d]), contours: centred(cut.marks[0]), components: [] }]]));
+    q = inMasters(q, d, gid, (mp) => { const there = cutThere(mp); return there && { contours: centred(there.marks[0]), advance }; });
   }
   return { project: q, done: true };
 };
