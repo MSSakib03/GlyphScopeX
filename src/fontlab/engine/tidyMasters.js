@@ -9,6 +9,7 @@ import { asLines, reverseContour, wrongDirection } from './outline';
 import { distanceTo } from './carry';
 import { setOutline } from './edits';
 import { keepLinks } from './conjunctBuilder';
+import { plainContours } from './layerRuns';
 
 const FAR = 0.002; // of the em: so far an outline may move when points go
 const looksAs = (a, b, upm) => [[a, b], [b, a]].every(([x, y]) => { const far = distanceTo(y); return x.every(c => asLines(c).every(q => far(q) <= upm * FAR)); });
@@ -50,11 +51,13 @@ const linked = (p, q, gids) => keepLinks(p, q, gids.filter(i => q.glyphs[i] !== 
 export const fixInMasters = (p, gids, kind) => linked(p, inEachMaster(p, gids, (cs, others) => fixAcross(cs, others, kind, p.upm)), gids);
 
 const turned = (cs, wrong) => cs.map((c, i) => (wrong.has(i) ? reverseContour(c) : c));
+/** The contours of a glyph that run the wrong way round (a shape that is cut out of it stands in it like a hole, and is none). */
+export const wrongWay = (g, contours = g.contours) => { const n = plainContours(g); return wrongDirection(n < g.contours.length ? contours.slice(0, n) : contours); };
 /** Turn the contours that run the wrong way round. `shown`: the master that is looked at, when it is not the main one. */
 export const turnInMasters = (p, gids, shown = null) => {
   const alone = shown ? gids.filter(i => glyphMasterStatus(p, i)[shown] === 'differs') : []; // (drawn with other points there: the others have nothing to do with it)
-  const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongDirection(m.contours)); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
+  const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongWay(p.glyphs[i], m.contours)); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
   return linked(p, inEachMaster(there, gids.filter(i => !alone.includes(i)), (cs, others, gid) => {
-    const wrong = new Set(wrongDirection((shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs)); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
+    const wrong = new Set(wrongWay(p.glyphs[gid], (shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs)); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
   }), gids);
 };

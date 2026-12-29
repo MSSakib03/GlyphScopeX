@@ -210,7 +210,7 @@ export const runAction = (p, action, settings, gids) => {
   if (!s) return { project: p, changed: [], failed };
   // colour layers whose letter is in the run too are made again from what that becomes (followColours), not changed by themselves
   const layers = followingLayers(p, gids); const live = gids.filter(gid => p.glyphs[gid] && !p.glyphs[gid].removed && !layers.has(gid));
-  if (action.id === 'overlaps' && hasMasters(p)) { // in every master at once, so that the glyph still varies
+  if (action.id === 'overlaps' && (hasMasters(p) || live.some(gid => p.glyphs[gid].meta?.layers))) { // in every master at once, so that the glyph still varies, and beside the layers that are cut out
     try {
       const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
       res.changed.forEach(gid => changes.set(gid, res.project.glyphs[gid])); failed.push(...res.left);

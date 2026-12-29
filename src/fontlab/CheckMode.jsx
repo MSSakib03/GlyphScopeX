@@ -13,7 +13,7 @@ import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
-import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
+import { loadPathOps, overlapsInGlyph, removeOverlapsIn } from './engine/pathops';
 import { hasMasters, joinInMasters } from './engine/masters';
 
 const looked = new Map(); // font → what was found so far, while the app is open
@@ -112,7 +112,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   );
 };
 
-const overlaps = new WeakMap(); // contours → whether they overlap (an edit makes new ones)
+const overlaps = new WeakMap(); // glyph → whether its contours overlap (an edit makes a new one)
 
 /** Glyphs whose contours overlap: fine for most apps, but some tools and older printers draw them wrongly. */
 const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
@@ -128,11 +128,11 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
       for (let i = 0; i < project.glyphs.length && live; i++) {
         const g = project.glyphs[i];
         if (g.removed || g.components?.length || !g.contours.length) continue;
-        if (!overlaps.has(g.contours)) {
+        if (!overlaps.has(g)) {
           if (performance.now() - from > 12) { await new Promise((next) => { setTimeout(next, 0); }); from = performance.now(); }
-          overlaps.set(g.contours, hasOverlaps(g.contours));
+          overlaps.set(g, overlapsInGlyph(g));
         }
-        if (overlaps.get(g.contours)) gids.push(i);
+        if (overlaps.get(g)) gids.push(i);
       }
       if (live) { setFound({ project, gids }); setFailed(false); }
     };

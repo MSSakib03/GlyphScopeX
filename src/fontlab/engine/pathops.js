@@ -7,6 +7,7 @@
 
 import { asLines, asNumbers, correctDirections } from './outline';
 import { inOneGo } from './pieces';
+import { plainContours, withPlain } from './layerRuns';
 import { wholeShapes } from './contourOps';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
@@ -290,6 +291,9 @@ const overlapsIn = (contours) => {
 };
 
 // --- whole glyphs ------------------------------------------------------------------------------
+const heads = new WeakMap(); // a glyph with a layer that is cut out → whether what lies under it overlaps
+/** Whether a glyph has shapes that can be joined: what is cut out of it, kept or left out of the font stays a layer of its own. */
+export const overlapsInGlyph = (g) => { const n = plainContours(g); if (n === g.contours.length) return hasOverlaps(g.contours); if (!heads.has(g)) heads.set(g, hasOverlaps(g.contours.slice(0, n))); return heads.get(g); };
 
 /**
  * Remove overlaps in glyphs (contour glyphs only; composites keep their parts). In a variable
@@ -303,8 +307,9 @@ export const removingOverlapsIn = function* (p, gids) {
   const glyphs = p.glyphs.slice(); const changed = [];
   for (const gid of gids) {
     const g = glyphs[gid]; yield;
-    if (!g || g.removed || g.components?.length || !g.contours.length || !hasOverlaps(g.contours)) continue;
-    glyphs[gid] = { ...g, contours: removeOverlaps(g.contours), overlap: false, edited: true, instructions: null, vars: null };
+    if (!g || g.removed || g.components?.length || !g.contours.length || !overlapsInGlyph(g)) continue;
+    const n = plainContours(g); const part = n < g.contours.length; const joined = removeOverlaps(part ? g.contours.slice(0, n) : g.contours);
+    glyphs[gid] = { ...g, contours: part ? [...joined, ...g.contours.slice(n)] : joined, overlap: false, edited: true, instructions: null, vars: null, ...(part && { meta: { ...g.meta, layers: withPlain(g, joined.length) } }) };
     changed.push(gid);
   }
   return { project: changed.length ? { ...p, glyphs } : p, changed };
@@ -314,7 +319,7 @@ export const removingOverlapsIn = function* (p, gids) {
 export const glyphsWithOverlaps = (p) => inOneGo(findOverlaps(p));
 /** The same letter by letter, for `inPieces`. */
 export const findOverlaps = function* (p) {
-  const out = []; for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (g.removed || g.components?.length || !g.contours.length) continue; if (hasOverlaps(g.contours)) out.push(i); yield out.length; }
+  const out = []; for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (g.removed || g.components?.length || !g.contours.length) continue; if (overlapsInGlyph(g)) out.push(i); yield out.length; }
   return out;
 };
 
