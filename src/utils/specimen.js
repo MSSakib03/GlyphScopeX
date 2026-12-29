@@ -1,9 +1,10 @@
 // Printable type specimen: one self-contained HTML document with the font embedded,
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
-import { cssQuoted, escapeXml } from './utils';
+import { cssQuoted, drawnBy, escapeXml } from './utils';
 import { glyphIdOf, mappedCodes } from './codepoints';
 import { NOTDEF_FAMILY, notdefFont } from './notdefFont';
+import { TESTER_DEFAULTS } from './typeTester';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 
 // weight: how much one character of the script counts when picking the main script. A font made for an
@@ -94,11 +95,21 @@ export const sampleTexts = (font, mapped = mappedCharacters(font)) => {
 /** What a page starts with when the font can't write its usual `text`: the sample of the font's own script; null when it can. */
 export const ownSample = (font, text) => {
   // a letter of a font still being drawn may have a place and no shape yet
-  const drawn = (cp) => { const id = glyphIdOf(font, cp); const g = id ? font.glyphs?.get?.(id) : null; return !g || (g.path?.commands?.length ?? 1) > 0; };
+  const drawn = (cp) => { const id = glyphIdOf(font, cp); const g = id ? font.glyphs?.get?.(id) : null; return !g || (g.path?.commands?.length ?? 1) > 0 || drawnBy(font, id)[0] !== id; };
   const mapped = mappedCharacters(font);
   if (coverage(text, new Set(Array.from(text, c => c.codePointAt(0)).filter(cp => (mapped.has(cp) || glyphIdOf(font, cp)) && drawn(cp)))) >= 0.95) return null;
   const shown = new Set([...mapped].filter(drawn));
   return sampleTexts(font, shown.size ? shown : mapped)[0].text || null;
+};
+
+/** The sample of the font's main script, for the Type Tester. */
+export const fontSample = (font) => ownSample(font, TESTER_DEFAULTS.text) || sampleTexts(font)[0].text || TESTER_DEFAULTS.text;
+/** The settings the Type Tester begins with. Nothing typed yet, and the font can't write the usual text: a sample of its own script. */
+export const startWith = (kept, mainFont) => {
+  if (!mainFont) return kept;
+  if (kept.pangramKey === 'font') return { ...kept, text: fontSample(mainFont.fontObj) };
+  const usual = TESTER_DEFAULTS.text; const own = kept.pangramKey === 'english' && kept.text === usual && ownSample(mainFont.fontObj, usual);
+  return own ? { ...kept, text: own, pangramKey: 'font' } : kept;
 };
 
 /**

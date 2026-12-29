@@ -15,6 +15,8 @@ export const hasSymbolMap = (buffer) => {
 };
 /** In a symbol font programs draw U+0020 to 00FF with the glyphs of U+F020 to F0FF: that other code, or undefined. */
 export const symbolCode = (cp) => (cp >= 0x20 && cp <= 0xFF ? 0xF000 + cp : undefined);
+/** The way back: the plain character that a code of a symbol font is typed as (any other code is itself). */
+export const typedAs = (cp) => (cp >= 0xF020 && cp <= 0xF0FF ? cp - 0xF000 : cp);
 /** The glyph id a program draws for a character, 0 when the font (opentype.js) has none. */
 export const glyphIdOf = (font, cp) => {
   const map = font?.tables?.cmap?.glyphIndexMap || {};

@@ -1,7 +1,7 @@
 // The facts the Compare page puts side by side: which characters, features and scripts each
 // font has, its vertical metrics, how its glyphs are spaced, and the reports it can download.
 // Everything here works on opentype.js fonts and plain data, so it can be tested without a page.
-import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils';
+import { capAndXHeight, fontVersion, getFontName, variedWidth } from './utils';
 import { missingChars } from './typeTester';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
@@ -181,11 +181,9 @@ export const glyphForCodepoint = (font, cp) => {
  * they are (B minus A). Sorted by code point. `coords`: the axis values each font is set to.
  */
 export const widthDifferences = (a, b, cps, coords = [null, null]) => cps.map(cp => {
-  const glyphIn = (f, at) => { const g = glyphForCodepoint(f, cp); return g && getVariedGlyph(f, g, at); };
-  const ga = glyphIn(a, coords[0]);
-  const gb = glyphIn(b, coords[1]);
-  const wa = ga ? Math.round((ga.advanceWidth || 0) * 1000 / a.unitsPerEm) : null;
-  const wb = gb ? Math.round((gb.advanceWidth || 0) * 1000 / b.unitsPerEm) : null;
+  const widthIn = (f, at) => { const g = glyphForCodepoint(f, cp); return g ? Math.round(variedWidth(f, g, at) * 1000 / f.unitsPerEm) : null; };
+  const wa = widthIn(a, coords[0]);
+  const wb = widthIn(b, coords[1]);
   return { cp, a: wa, b: wb, diff: wa !== null && wb !== null ? wb - wa : null };
 });
 
