@@ -11,7 +11,7 @@ import { fieldCls } from './styles';
 import { ROWS, keyboardsFor, keysOf, ownKeyboard } from './keyboards';
 import { faceOf } from './typedInto';
 
-const LAYERS = ['No other key', 'With Shift', 'With AltGr'];
+const LAYERS = ['Plain', 'With Shift', 'With AltGr'];
 
 /** script: the script typed here; lacks: (text) => the letters the font has not; onType: a letter for the field, null for one letter back. */
 const TypingHelp = ({ script, lacks = () => [], onType, startOpen = false }) => {
@@ -40,7 +40,7 @@ const TypingHelp = ({ script, lacks = () => [], onType, startOpen = false }) => 
               );
             })}</div>)}
           </div></div>
-          <p className="text-[11px] text-gray-600 dark:text-gray-400">{board.joins ? t('The keyboard joins these letters into syllables as you type.') : t('Turn the keyboard on in the settings of your device to type with it. Here a key types its letter when you press it.')} {t('Dashed: not in the font yet.')}</p>
+          <p className="text-[11px] text-gray-600 dark:text-gray-400">{board.joins ? t('The keyboard joins these letters into syllables as you type.') : t('Turn the keyboard on in the settings of your device to type with it. Here a key types its letter when you press it.')}{keys.some(k => k.gives[at] && lacks(k.gives[at].text).length > 0) && ` ${t('Dashed: not in the font yet.')}`}</p>
         </div>
       )}
       {open && !board && <p className="px-3 pb-3 text-xs text-gray-600 dark:text-gray-400">{t('The browser does not say what the keys of {script} give on this device.', { script: SCRIPT_BY_ID[script]?.name || script })}</p>}

@@ -48,6 +48,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
     try { const name = `Proof beside ${Date.now()}`; const made = await new FontFace(name, await f.arrayBuffer()).load(); if (face.current) document.fonts.delete(face.current); document.fonts.add(made); face.current = made; setOther({ name: f.name, family: name }); } catch { setOther({ name: '', family: '', failed: f.name }); }
   };
   const wordButton = (w) => { const no = lacking(w).length > 0; return <button key={w} type="button" onClick={() => { setLine(w); setView('waterfall'); }} title={no ? 'Some of its letters are not in the font yet' : 'Set this word in every size'} className={cn('px-2.5 py-1 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 rounded-md border text-2xl leading-snug', no ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-400 dark:text-gray-500' : 'border-gray-200 dark:border-gray-800 text-gray-950 dark:text-gray-50 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }} dir={dir}>{w}</button>; };
+  const help = <TypingHelp key={sample.script} script={sample.script} lacks={lacking} onType={type} />;
   return (
     <Card title="Proof" text="The font as it is now, as a reader meets it. Nothing here changes the font: the spacing sliders only show what looser or tighter setting would look like.">
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Proof views">{[...PROOF_VIEWS, ...(down ? [DOWNWARDS] : [])].map(v => <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} className={chip(view === v.id)}>{v.label}</button>)}</div>
@@ -61,6 +62,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
       )}
       {view === 'waterfall' && <>
         <label className="block"><span className={labelCls}>The line</span><input {...keep} value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
+        {help}
         <div className={cn(paper, 'divide-y divide-gray-200 dark:divide-gray-800 overflow-hidden')} aria-label="Waterfall">
           {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}
         </div>
@@ -92,7 +94,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
           {pick && <dl className="grid gap-2 sm:grid-cols-3">{[['At the start', places.start], ['Inside', places.middle], ['At the end', places.end]].map(([name, list]) => <div key={name} className={cn(paper, 'px-3 py-2 min-w-0')}><dt className={cn(labelCls, 'font-sans')}>{name}</dt><dd dir={dir} className="mt-1 text-2xl leading-relaxed break-words" style={{ fontFamily: mine.fontFamily }}>{list.length ? list.slice(0, 8).join(' ') : <span className="block font-sans text-xs leading-normal text-gray-500 dark:text-gray-400">No word here has it there.</span>}</dd></div>)}</dl>}
         </div>}
       </>}
-      {['waterfall', 'paragraph', 'down'].includes(view) && <TypingHelp key={sample.script} script={sample.script} lacks={lacking} onType={type} />}
+      {['paragraph', 'down'].includes(view) && help}
       {lacks.length > 0 && view !== 'words' && <p className="text-[11px] text-amber-700 dark:text-amber-300">Not in the font, shown in another one: {lacks.slice(0, 16).join(' ')}</p>}
     </Card>
   );
