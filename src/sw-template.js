@@ -6,11 +6,13 @@ const PATIENCE = 2500; // ms a page may take over the network before the kept on
 
 self.addEventListener('install', (event) => {
   // a few at a time, so that the page the person is working in keeps its line and its processor
-  const all = async (cache) => { for (let i = 0; i < FILES.length; i += 4) await cache.addAll(FILES.slice(i, i + 4)); };
+  // (assets/ files are named by their content; one of another name may lie in the browser's own cache from the version before)
+  const fresh = (f) => (f.startsWith('assets/') ? f : new Request(f, { cache: 'no-cache' }));
+  const all = async (cache) => { for (let i = 0; i < FILES.length; i += 4) await cache.addAll(FILES.slice(i, i + 4).map(fresh)); };
   event.waitUntil(caches.open(CACHE).then((cache) => all(cache)
     // the app works without the guides, so one that can't be had, or never comes, doesn't stop the rest
     .then(() => Promise.all(GUIDES.map(async (f) => {
-      try { await cache.add(new Request(f, { signal: AbortSignal.timeout(15000) })); } catch { /* read online */ }
+      try { await cache.add(new Request(f, { cache: 'no-cache', signal: AbortSignal.timeout(15000) })); } catch { /* read online */ }
     })))));
 });
 

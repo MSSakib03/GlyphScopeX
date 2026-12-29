@@ -39,7 +39,7 @@ import { Button, AppLogo, ConfirmationModal, ExportOptionsModal, CheckboxOption,
 import { initialSidebarWidth } from './utils/sidebarWidth';
 import { setThemeFavicon } from './utils/favicon';
 import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, withoutIndices } from './utils/clipSession';
-import { loadFontEdits, saveFontEdits, mergeFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
+import { loadFontEdits, saveFontEdits, mergeFontEdits, clearFontEdits, fontEditsKey, olderEditsKey, takeStoredEdits } from './utils/fontEdits';
 import { pageOfLocation, addressForPage, PAGES } from './utils/route';
 import site from '../site/pages.json';
 import { inPieces } from './fontlab/engine/pieces';
@@ -1082,6 +1082,7 @@ export default function GlyphScopeX() {
   const applyStoredEdits = (fonts, edits) => {
     fonts.forEach(f => syncedEditsRef.current.set(f.id, edits.get(fontEditsKey(f)) || {}));
     const { overrides: kept, fixes, axes } = takeStoredEdits(fonts, edits, latestRef.current.globalSettings?.positioning);
+    fonts.map(olderEditsKey).filter(Boolean).forEach(key => closedEditKeysRef.current.add(key)); // from now on kept under the new key
     kept.forEach(([id, o]) => overridesByFontRef.current.set(id, o));
     if (fixes.length) setClipHistory(h => { const next = new Map(h); fixes.forEach(([id, set]) => next.set(id, set)); return next; });
     // (positions kept by an older version carry rounding noise: 10.5000076 for 10.5)
