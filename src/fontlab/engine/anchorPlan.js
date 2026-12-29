@@ -4,7 +4,7 @@
 const charOf = (p, name) => { const g = p.glyphs.find(x => x.name === name && !x.removed); return g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : null; };
 /** @returns {{ role: 'marks'|'bases', cls: object|null, where: 'top'|'bottom', name: string, moves: boolean, says: string }} */
 export const anchorPlan = (p, g, pt, wanted = null) => {
-  const ch = g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : ''; const role = wanted || (/\p{M}/u.test(ch) || /comb|mark|sign/i.test(g.name) ? 'marks' : 'bases'); const classes = p.anchors || [];
+  const ch = g.unicodes[0] !== undefined ? String.fromCodePoint(g.unicodes[0]) : ''; const role = wanted || ((ch ? /\p{M}/u.test(ch) : /comb|mark|sign/i.test(g.name)) ? 'marks' : 'bases'); const classes = p.anchors || [];
   // the group of the side clicked, by where its letters have their places; one this glyph has no place in yet comes first
   const half = (p.os2?.sxHeight || p.upm * 0.5) / 2; const where = pt.y > half ? 'top' : 'bottom';
   const sideOf = (c) => { const ys = Object.values(Object.keys(c.bases || {}).length ? c.bases : c.marks || {}).map(a => a[1]).sort((a, b) => a - b); return ys.length ? (ys[ys.length >> 1] > half ? 'top' : 'bottom') : where; };

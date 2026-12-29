@@ -13,7 +13,7 @@
 
 import { replaceGlyphs, decompose } from './edits';
 import { resolveContours, inkBounds, hasInk } from './project';
-import { NUKTA, SPACING, drawnMark, letterOf, placeOf, spotFor, staysAbove } from './accentSpots';
+import { DAGESH, NUKTA, SPACING, drawnMark, letterOf, placeOf, spotFor, staysAbove } from './accentSpots';
 import { layoutBuilt } from './families';
 import { scriptOf } from './scripts';
 
@@ -97,7 +97,7 @@ export const layoutRecipe = (p, recipe, { names, codes } = mapsOf(p)) => {
   if (r.error) return r;
   const missing = [];
   const comps = []; const placed = [];
-  let x = 0; let base = null; let seat = null; let baseX = 0; let on = []; // seat: the base's component; on: those of the marks it has so far
+  let x = 0; let base = null; let seat = null; let baseX = 0; let off = [0, 0]; let turned = false; let on = []; // seat: the base's component; off: how far it was moved by hand, which its marks go along with; on: those of the marks it has so far
   const mark = (gid, dx, dy, how) => { const c = { glyph: gid, dx, dy }; comps.push(c); on.push(c); placed.push(how); };
   r.parts.forEach((part) => {
     const gid = resolveRef(p, part.ref, names, codes);
@@ -111,35 +111,35 @@ export const layoutRecipe = (p, recipe, { names, codes } = mapsOf(p)) => {
     if (part.join === '&' || base === null) {
       seat = { glyph: gid, dx: Math.round(x + part.dx + (turn?.mx || 0)), dy: part.dy + (turn?.my || 0), ...(turn && { a: turn.a, d: turn.d }) }; comps.push(seat);
       placed.push('side');
-      base = gid; baseX = x; on = [];
+      base = gid; baseX = x; off = [part.dx, part.dy]; turned = !!turn; on = [];
       x += g.advance;
       return;
     }
     const moved = part.dx || part.dy; // placed by hand, counted from where it stands on the base
     // a second mark: on the anchor of the mark before it
     if (!moved) for (const m of on.slice().reverse()) { const to = anchorOffset(p, m.glyph, gid, ['mark']); if (to) { mark(gid, Math.round(m.dx + to[0]), Math.round(m.dy + to[1]), 'anchor'); return; } }
-    const at = anchorOffset(p, base, gid);
+    const at = turned ? null : anchorOffset(p, base, gid); // (the points of a letter are not where a mirrored one has its top)
     if (at) {
-      const mx = Math.round(baseX + at[0] + part.dx); let my = Math.round(at[1] + part.dy); const mb = inkBounds(p, gid); const bb = inkBounds(p, base);
+      const mx = Math.round(baseX + off[0] + at[0] + part.dx); let my = Math.round(off[1] + at[1] + part.dy); const mb = inkBounds(p, gid); const bb = inkBounds(p, base);
       // two marks on one anchor: the second goes clear of the first
-      if (!moved && mb && bb) { const up = my + (mb.yMin + mb.yMax) / 2 > (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04); on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
+      if (!moved && mb && bb) { const up = my + (mb.yMin + mb.yMax) / 2 > off[1] + (bb.yMin + bb.yMax) / 2; const gap = Math.round(p.upm * 0.04); on.map(m => ({ m, b: inkBounds(p, m.glyph) })).filter(({ b }) => b).sort((a, b) => (up ? 1 : -1) * (a.m.dy + a.b.yMin - b.m.dy - b.b.yMin)).forEach(({ m, b }) => {
         if (mx + mb.xMax <= m.dx + b.xMin || mx + mb.xMin >= m.dx + b.xMax || my + mb.yMax <= m.dy + b.yMin || my + mb.yMin >= m.dy + b.yMax) return;
         my = Math.round(up ? m.dy + b.yMax + gap - mb.yMin : m.dy + b.yMin - gap - mb.yMax);
       }); }
       mark(gid, mx, my, 'anchor'); return;
     }
     // else by the ink, clear of the marks there are
-    const where = placeOn(p, base, gid); const name = (i) => p.glyphs[i].name; const plain = resolveContours(p, base); const m = resolveContours(p, gid);
-    const inBowl = (p.glyphs[base].unicodes.some(cp => scriptOf(cp) === 'Arab') || p.glyphs[gid].unicodes.some(cp => NUKTA.has(cp))) && !on.length ? layoutBuilt(p, { base: name(base), mark: name(gid), n: 1, at: where })?.components[1] : null;
-    const whole = moved || !on.length ? plain : [...plain, ...on.flatMap(o => resolveContours(p, o.glyph).map(c => c.map(q => ({ ...q, x: q.x + o.dx - baseX, y: q.y + o.dy }))))];
-    const letter = on.length && !moved ? letterOf(p, base, plain, codes) : letterOf(p, base, whole, codes); const { advance } = p.glyphs[base];
+    const where = placeOn(p, base, gid); const name = (i) => p.glyphs[i].name; const plain = turned ? resolveContours(p, base).map(c => c.map(q => ({ ...q, x: q.x * seat.a + seat.dx - baseX - off[0], y: q.y * seat.d + seat.dy - off[1] }))) : resolveContours(p, base); const m = resolveContours(p, gid);
+    const inBowl = (p.glyphs[base].unicodes.some(cp => scriptOf(cp) === 'Arab') || p.glyphs[gid].unicodes.some(cp => NUKTA.has(cp) || cp === DAGESH)) && !on.length && !turned ? layoutBuilt(p, { base: name(base), mark: name(gid), n: 1, at: where })?.components[1] : null;
+    const whole = moved || !on.length ? plain : [...plain, ...on.flatMap(o => resolveContours(p, o.glyph).map(c => c.map(q => ({ ...q, x: q.x + o.dx - baseX - off[0], y: q.y + o.dy - off[1] }))))];
+    const letter = turned ? plain : on.length && !moved ? letterOf(p, base, plain, codes) : letterOf(p, base, whole, codes); const { advance } = p.glyphs[base];
     const s = inBowl ? { ...inBowl, by: 0, advance } : spotFor(p, { whole, letter, advance, mark: m, at: where }) || { dx: 0, dy: 0, by: 0, advance };
     if (s.by) { comps.forEach((c) => { if (c === seat || on.includes(c)) c.dx += s.by; }); baseX += s.by; }
     x = Math.max(x + s.by, baseX - s.by + s.advance + (where === 'side' ? p.glyphs[gid].advance : 0));
-    mark(gid, Math.round(baseX - s.by + s.dx + part.dx), Math.round(s.dy + part.dy), 'centred');
+    mark(gid, Math.round(baseX - s.by + off[0] + s.dx + part.dx), Math.round(off[1] + s.dy + part.dy), 'centred');
   });
   if (missing.length) return { error: `Not in the font: ${missing.join(', ')}`, missing };
-  return { components: comps, width: r.width ?? Math.round(x), placed };
+  return { components: comps, width: Math.max(0, r.width ?? Math.round(x)), placed };
 };
 
 /** Whether glyph `from` is drawn with glyph `gid` somewhere among its parts. */

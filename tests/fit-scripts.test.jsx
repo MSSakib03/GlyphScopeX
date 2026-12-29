@@ -27,7 +27,7 @@ describe('text presets come from the font’s own scripts (H2-035)', () => {
     });
     expect(presetsFor(F.ta).map(x => x.label)).toEqual(['Tamil: between ந and ப', 'Tamil: with vowel signs', 'Tamil: letters written as one', 'Tamil words']);
     expect(presetsFor(F.th).map(x => x.label)).toEqual(['Thai: between น and อ', 'Thai: with vowel signs', 'Thai words', 'Thai: a line to read']);
-    expect(presetsFor(F.ja).map(x => x.label.split(/[: ]/)[0])).toEqual(['Hiragana', 'Hiragana', 'Hiragana', 'Katakana', 'Katakana', 'Han', 'Han']);
+    expect(presetsFor(F.ja).map(x => x.label.split(/[: ]/)[0])).toEqual(['Hiragana', 'Hiragana', 'Hiragana', 'Katakana', 'Katakana', 'Katakana', 'Han', 'Han']);
     expect(presetsFor(F.ar).map(x => x.label)).toEqual(['Arabic: between ه and ب', 'Arabic: joined on both sides', 'Arabic words', 'Arabic: a line to read']);
   });
   it('has a conjunct test only where the script makes conjuncts', () => {

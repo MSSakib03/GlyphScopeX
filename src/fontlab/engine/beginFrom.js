@@ -40,7 +40,7 @@ const MAKE = {
   L: ['E', 'E without its upper arms', (E, h) => { const b = exactBounds(E); const s = stemsAt(E, h.cap * 0.25); const cs = s && cut(E, [rect(s.first[1], h.cap * 0.3, b.xMax + 50, b.yMax + 50)], 'difference'); return cs && { cs }; }],
   F: ['E', 'E without its foot', (E, h) => { const b = exactBounds(E); const s = stemsAt(E, h.cap * 0.25); const cs = s && cut(E, [rect(s.first[1], b.yMin - 50, b.xMax + 50, h.cap * 0.3)], 'difference'); return cs && { cs }; }],
   Q: ['O', 'O: add the tail', O => ({ cs: O })], C: ['O', 'O opened at the right', (O, h) => { const b = exactBounds(O); const cs = cut(O, [rect((b.xMin + b.xMax) / 2 + (b.xMax - b.xMin) * 0.12, h.cap * 0.33, b.xMax + 50, h.cap * 0.67)], 'difference'); return cs && { cs }; }], G: ['C', 'C: add the bar', C => ({ cs: C })],
-  R: ['P', 'P: add the leg', P => ({ cs: P })], B: ['P', 'P: add the lower bowl', P => ({ cs: P })], W: ['V', 'two V side by side', (v) => { const b = exactBounds(v); const by = (b.xMax - b.xMin) * 0.8; return { cs: [...v, ...shift(v, by)], wider: by }; }], 9: ['6', '6 turned round', (s, h) => { const b = exactBounds(s); return { cs: turned(s, (b.xMin + b.xMax) / 2, h.cap / 2) }; }], 6: ['9', '9 turned round', (s, h) => { const b = exactBounds(s); return { cs: turned(s, (b.xMin + b.xMax) / 2, h.cap / 2) }; }],
+  R: ['P', 'P: add the leg', P => ({ cs: P })], B: ['P', 'P: add the lower bowl', P => ({ cs: P })], W: ['V', 'two V side by side', (v) => { const b = exactBounds(v); const by = (b.xMax - b.xMin) * 0.8; return { cs: [...v, ...shift(v, by)], wider: by }; }], 9: ['6', '6 turned round', (s) => { const b = exactBounds(s); return { cs: turned(s, (b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2) }; }], 6: ['9', '9 turned round', (s) => { const b = exactBounds(s); return { cs: turned(s, (b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2) }; }], // (figures need not be as high as the capitals: they turn about their own middle)
   c: ['o', 'o opened at the right', (o, h) => { const b = exactBounds(o); const cs = cut(o, [rect((b.xMin + b.xMax) / 2 + (b.xMax - b.xMin) * 0.12, h.x * 0.33, b.xMax + 50, h.x * 0.67)], 'difference'); return cs && { cs }; }], e: ['c', 'c: add the bar', c => ({ cs: c })],
 };
 /** o with a stem at one side, from `bottom` to `top`, as thick as the o is there. */
@@ -65,7 +65,9 @@ const ORDERS = [null,
 ];
 const LEGS = new Set('ሐሰሸበቨአከኸዘዠደጀጠጰጸ'); // (rows whose seventh form is made that way)
 const orderOf = (ch) => { const cp = ch.codePointAt(0); if (cp < 0x1200 || cp > 0x1357 || [...ch].length !== 1) return null; const o = (cp - 0x1200) % 8; if (o < 1 || o > 6) return null; const from = String.fromCodePoint(cp - o); const way = o === 6 && !LEGS.has(from) ? null : ORDERS[o]; return { from, how: `${from} ${way?.[0] || ''}`, make: way?.[1] || (() => null) }; };
-const heights = (p) => { const x = p.os2.sxHeight || r(p.upm * 0.5); const cap = p.os2.sCapHeight || r(p.upm * 0.7); return { x, cap, asc: Math.max(cap, r(x * 1.45)), desc: -r(x * 0.42) }; };
+// (an old font does not say its heights: they are read from x and H then)
+const topOf = (p, ch) => { const i = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0))); const b = i < 0 ? null : exactBounds(resolveContours(p, i)); return b ? r(b.yMax) : 0; };
+const heights = (p) => { const x = p.os2.sxHeight || topOf(p, 'x') || r(p.upm * 0.5); const cap = p.os2.sCapHeight || topOf(p, 'H') || r(p.upm * 0.7); return { x, cap, asc: Math.max(cap, r(x * 1.45)), desc: -r(x * 0.42) }; };
 /**
  * What an undrawn letter could begin from.
  * @param {string} ch  @param {{ parent?: string|null }} o  parent: the letter its group is named after (drawingOrder.js `parentOf`)

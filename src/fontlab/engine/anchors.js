@@ -18,7 +18,7 @@ import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
-import { ACCENT_SPOTS, accentHold, accentMarks, accentOnMark, letterOf, spotFor } from './accentSpots';
+import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, isBelow, isOver, letterOf, spotFor } from './accentSpots';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -26,43 +26,9 @@ export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 
 let nextClass = 1;
 export const newAnchorClass = (name, kind = 'base') => ({ id: `a${Date.now().toString(36)}${(nextClass++).toString(36)}`, name, kind, marks: {}, bases: {} });
 
-/** Bangla marks that sit above or below a letter, for the quick starts. */
-export const BANGLA_MARKS = {
-  above: ['\u0981'], // chandrabindu
-  below: ['\u09C1', '\u09C2', '\u09C3', '\u09C4', '\u09CD', '\u09BC'], // u, uu, ri, rri, hasanta, nukta
-};
-/** Bangla letters (independent vowels, consonants, khanda ta, ড় ঢ় য়) as bases for the quick starts. */
-const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-export const BANGLA_BASES = [...range(0x985, 0x98C), 0x98F, 0x990, ...range(0x993, 0x9A8), ...range(0x9AA, 0x9B0), 0x9B2, ...range(0x9B6, 0x9B9), 0x9CE, 0x9DC, 0x9DD, 0x9DF]
-  .map(cp => String.fromCodePoint(cp)).join('');
-
-// Which side of the letter a mark goes on when it isn't drawn yet. Indic blocks share one layout
-// (ISCII), so the below signs sit at the same offsets in each block.
-const INDIC_BELOW = [0x3C, 0x41, 0x42, 0x43, 0x44, 0x4D, 0x62, 0x63];
-// where a block differs from that: the viramas of the south stand above, some signs of single scripts below
-const INDIC_ABOVE_TOO = new Set([0x0BCD, 0x0C4D, 0x0CCD, 0x0D3C, 0x0D4D]); const INDIC_BELOW_TOO = new Set([0x0952, 0x0956, 0x0957, 0x0A51, 0x0A75, 0x0C56, 0x0DD4, 0x0DD6]);
-const DAGESH = 0x05BC;
-const BELOW_SETS = [
-  [0x0316, 0x0319], [0x031C, 0x0333], [0x0339, 0x033C], [0x0345, 0x0345], [0x0347, 0x0349], [0x034D, 0x034E], [0x0353, 0x0356], [0x0359, 0x035A], [0x035C, 0x035C], [0x035F, 0x035F], [0x0362, 0x0362], // combining marks
-  [0x1AB5, 0x1ABA], [0x1ABD, 0x1ABD], [0x1ABF, 0x1AC0], [0x1DC2, 0x1DC2], [0x1DCA, 0x1DCA], [0x1DCF, 0x1DCF], [0x1DF9, 0x1DF9], [0x1DFD, 0x1DFD], [0x1DFF, 0x1DFF],
-  [0x0591, 0x0591], [0x0596, 0x0596], [0x059B, 0x059B], [0x05A2, 0x05A7], [0x05AA, 0x05AA], [0x05B0, 0x05B8], [0x05BB, 0x05BB], [0x05BD, 0x05BD], [0x05C5, 0x05C5], [0x05C7, 0x05C7], // Hebrew
-  [0x061A, 0x061A], [0x064D, 0x064D], [0x0650, 0x0650], [0x0655, 0x0656], [0x065C, 0x065C], [0x065F, 0x065F], [0x06E3, 0x06E3], [0x06EA, 0x06EA], [0x06ED, 0x06ED], [0x0899, 0x089B], [0x08CF, 0x08D3], [0x08E3, 0x08E3], [0x08E6, 0x08E6], [0x08E9, 0x08E9], [0x08ED, 0x08EF], [0x08F6, 0x08F6], [0x08F9, 0x08FA], // Arabic
-  [0x0731, 0x0731], [0x0734, 0x0734], [0x0737, 0x0739], [0x073B, 0x073C], [0x073E, 0x073E], [0x0742, 0x0742], [0x0744, 0x0744], [0x0746, 0x0746], [0x0748, 0x0748], // Syriac
-  [0x07A8, 0x07A9], [0x07F2, 0x07F2], [0x0859, 0x085B], // Thaana, N'Ko, Mandaic
-  [0x0E38, 0x0E3A], [0x0EB8, 0x0EBA], [0x0EBC, 0x0EBC], // Thai, Lao
-  [0x0F18, 0x0F19], [0x0F35, 0x0F35], [0x0F37, 0x0F37], [0x0F71, 0x0F71], [0x0F74, 0x0F75], [0x0F84, 0x0F84], [0x0F8D, 0x0FBC], [0x0FC6, 0x0FC6], // Tibetan, with its subjoined letters
-  [0x102F, 0x1030], [0x1037, 0x1037], [0x103D, 0x103E], [0x1058, 0x1059], [0x105E, 0x1060], [0x1082, 0x1082], [0x108D, 0x108D], // Myanmar
-  [0x1713, 0x1714], [0x1733, 0x1734], [0x1753, 0x1753], [0x1773, 0x1773], [0x17BB, 0x17BD], [0x1922, 0x1922], [0x193B, 0x193B], [0x1A18, 0x1A18], // Philippine scripts, Khmer, Limbu, Buginese
-  [0x1A56, 0x1A56], [0x1A5B, 0x1A5E], [0x1A69, 0x1A6A], [0x1A6C, 0x1A6C], [0x1A7F, 0x1A7F], // Tai Tham
-  [0x1B38, 0x1B3A], [0x1B6C, 0x1B6C], [0x1BA2, 0x1BA3], [0x1BA5, 0x1BA5], [0x1BAC, 0x1BAD], [0x1C37, 0x1C37], [0xA9B8, 0xA9B9], [0xA9BD, 0xA9BD], [0xAA2D, 0xAA2D], [0xAA32, 0xAA32], [0xAA35, 0xAA36], [0xAAB4, 0xAAB4], [0xABE8, 0xABE8], [0xABED, 0xABED], // Balinese, Sundanese, Lepcha, Javanese, Cham, Tai Viet, Meetei
-  [0xA825, 0xA825], [0xA82C, 0xA82C], [0xA8C4, 0xA8C4], [0xA92B, 0xA92D], // Syloti Nagri, Saurashtra, Kayah Li
-  [0x1103C, 0x11041], [0x110B3, 0x110B4], [0x110B9, 0x110BA], [0x1112A, 0x1112B], [0x11131, 0x11132], [0x111B6, 0x111BB], [0x111CA, 0x111CA], [0x1122F, 0x1122F], [0x112E3, 0x112E4], [0x1133C, 0x1133C], [0x11438, 0x1143D], [0x11442, 0x11442], [0x11446, 0x11446], [0x114B3, 0x114B8], [0x114C2, 0x114C3], [0x115B2, 0x115B5], [0x115BF, 0x115C0],
-  [0x11633, 0x11638], [0x1163F, 0x1163F], [0x116B0, 0x116B1], [0x116B7, 0x116B7], [0x11724, 0x11725], [0x1182F, 0x11832], [0x11839, 0x1183A], [0x11F36, 0x11F3A], // Brahmi, Kaithi, Chakma, Sharada, Khojki, Khudawadi, Grantha, Newa, Tirhuta, Siddham, Modi, Takri, Ahom, Dogra, Kawi
-];
-
 /**
  * Whether a mark sits above or below: from its drawing when it has one (its middle against
- * half the x-height), else from the tables above.
+ * half the x-height), else from its character (accentSpots.js).
  * @returns {'above'|'below'}
  */
 export const markSide = (p, gid) => {
@@ -75,18 +41,18 @@ export const markSide = (p, gid) => {
   }
   const cp = g?.unicodes?.[0];
   if (cp === undefined) return 'above';
-  if (INDIC_BELOW_TOO.has(cp)) return 'below';
-  if (cp >= 0x0900 && cp <= 0x0DFF && INDIC_BELOW.includes(cp & 0x7F)) return INDIC_ABOVE_TOO.has(cp) ? 'above' : 'below';
-  return BELOW_SETS.some(([a, b]) => cp >= a && cp <= b) ? 'below' : 'above';
+  return isBelow(cp) ? 'below' : 'above';
 };
 
 /**
  * Marks and letters of one script, for a quick start: { above: names[], below: names[], inside: names[], bases: names[] }
- * (inside: the Hebrew dagesh).
+ * (inside: the Hebrew dagesh, the strokes drawn over a letter and the rings around one). A mark that spans two letters
+ * (the tie of t͡s) stands between them and is in none of these.
  * Marks are combining characters of the script (or shared marks for Latin, Greek and Cyrillic);
  * letters are its encoded letters that aren't marks, and the glyphs made from them (joining forms,
  * conjuncts). Forms without a width of their own (below forms, a reph) count as marks.
  */
+const SPANS_TWO = (cp) => (cp >= 0x035C && cp <= 0x0362) || cp === 0x1DCD || cp === 0x1DFC;
 const CLUSTER_MARK = { below: 'below', reph: 'above', kinzi: 'above' };
 export const scriptMarksAndBases = (p, scriptId) => {
   const above = []; const below = []; const inside = []; const bases = [];
@@ -102,7 +68,7 @@ export const scriptMarksAndBases = (p, scriptId) => {
     }
     const cp = g.unicodes[0]; const ch = String.fromCodePoint(cp);
     const sc = scriptOf(cp);
-    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) (cp === DAGESH ? inside : markSide(p, gid) === 'below' ? below : above).push(g.name); }
+    if (/[\p{Mn}\p{Me}]/u.test(ch)) { if (sc === scriptId || (sharedMarks && (sc === 'Zinh' || sc === 'Zyyy'))) { if (!SPANS_TWO(cp)) (cp === DAGESH || isOver(cp) ? inside : markSide(p, gid) === 'below' ? below : above).push(g.name); } }
     // vowel signs with a width of their own (ा া) carry marks like letters do
     else if (sc === scriptId && /[\p{L}\p{Mc}]/u.test(ch)) bases.push(g.name);
   });
@@ -292,6 +258,8 @@ export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}
   };
   const names = (role) => Object.keys(c[role]).filter(n => (!only || only.has(n)) && !(only || side ? c.own?.[role]?.includes(n) : false));
   let q = setAnchors(p, id, 'marks', names('marks').map(n => place(n, 'marks')), { auto: true });
+  // every point asked for: none of them was put there by hand any more (one taken out of the group stays out)
+  if (!only && !side && c.own) q = withClass(q, id, x => ({ ...x, own: Object.fromEntries(['marks', 'bases'].map(role => [role, (x.own[role] || []).filter(n => !x[role][n])])) }));
   q = setAnchors(q, id, 'bases', names('bases').map(n => place(n, 'bases')), { auto: true });
   return q;
 };
@@ -536,6 +504,7 @@ export const markReach = (p, inkOf) => {
 // Building the lookups
 // ---------------------------------------------------------------------------
 
+const MOST_BASES = 4000;
 const writeCoverage = (w, gids) => { w.u16(1).u16(gids.length); gids.forEach(g => w.u16(g)); };
 
 /**
@@ -630,7 +599,7 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
     if (!marks.size || !bases.size) return;
     if (c.kind === 'base') bases.forEach((_, g) => allBases.add(g));
     marks.forEach((_, g) => allMarks.add(g));
-    const put = (type, subtable) => { const index = lookupStart + lookups.length; lookups.push({ type, subtables: [subtable] }); (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index)); };
+    const put = (type, ...subtables) => { const index = lookupStart + lookups.length; lookups.push({ type, subtables }); (ANCHOR_FEATURES[c.kind] || ANCHOR_FEATURES.base).forEach(f => (byFeature.get(f) || byFeature.set(f, []).get(f)).push(index)); };
     // a ligature holds the marks of each letter in a place of its own: the one its source gave, where the
     // letter it is put together from has it (unless it was moved by hand), or over the letter's part of the ink
     const ligs = new Map(); if (c.kind === 'base') [...bases].forEach(([g, [x, y]]) => {
@@ -639,7 +608,8 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
       ligs.set(g, own || (parts ? parts.map((q) => { const [ax, ay] = c.bases[p.glyphs[q.glyph].name]; return [q.a * ax + q.c * ay + q.dx, q.b * ax + q.d * ay + q.dy].map(Math.round); }) : lig.by.map(d => [x + d, y])));
       bases.delete(g);
     });
-    if (bases.size) put(c.kind === 'mark' ? 6 : 4, markAttachSubtable(marks, bases));
+    // (a table holds 64 KB: the letters of a very large group go in several, one after the other)
+    const all = [...bases]; if (all.length) put(c.kind === 'mark' ? 6 : 4, ...Array.from({ length: Math.ceil(all.length / MOST_BASES) }, (_, i) => markAttachSubtable(marks, new Map(all.slice(i * MOST_BASES, (i + 1) * MOST_BASES)))));
     if (ligs.size) put(5, markLigSubtable(marks, ligs));
   });
   const features = [...byFeature].map(([tag, idx]) => ({ tag, lookups: idx }));

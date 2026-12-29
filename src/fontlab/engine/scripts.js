@@ -174,24 +174,13 @@ export const sharedByScript = (id, skipBlocks = null) => {
   return out;
 };
 
-/** The model's OpenType features, in the order a shaper applies them. */
-export const FEATURES_BY_MODEL = {
-  simple: ['ccmp', 'locl', 'mark', 'mkmk', 'kern', 'liga', 'calt'],
-  arabic: ['ccmp', 'locl', 'isol', 'fina', 'medi', 'init', 'rlig', 'calt', 'liga', 'curs', 'kern', 'mark', 'mkmk'],
-  hebrew: ['ccmp', 'locl', 'kern', 'mark', 'mkmk', 'liga'],
-  indic: ['locl', 'nukt', 'akhn', 'rphf', 'blwf', 'half', 'pstf', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln', 'calt', 'kern', 'dist', 'abvm', 'blwm'],
-  use: ['locl', 'ccmp', 'nukt', 'akhn', 'rphf', 'pref', 'rkrf', 'abvf', 'blwf', 'half', 'pstf', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln', 'calt', 'liga', 'kern', 'dist', 'abvm', 'blwm'],
-  thai: ['ccmp', 'locl', 'kern', 'mark', 'mkmk', 'liga'],
-  hangul: ['ccmp', 'ljmo', 'vjmo', 'tjmo', 'locl', 'kern', 'palt', 'vert', 'vrt2'],
-  cjk: ['ccmp', 'locl', 'kern', 'palt', 'halt', 'vert', 'vrt2', 'vkrn', 'vpal'],
-  mongolian: ['ccmp', 'locl', 'isol', 'init', 'medi', 'fina', 'rlig', 'calt', 'kern', 'mark', 'mkmk', 'vert'],
-};
-
 const inRanges = (ranges, cp) => !!ranges?.some(([a, b]) => cp >= a && cp <= b);
 /** Whether a code point is one of a script's consonants (the letters clusters are built from). */
 export const isConsonant = (script, cp) => inRanges(SCRIPT_BY_ID[script]?.consonants, cp);
+// the vowels that Unicode put after the signs (ৠ ৡ, ॠ ॲ): seldom written, so they are not among those a script begins with
+const LATER_VOWELS = { Deva: [[0x0960, 0x0961], [0x0972, 0x0977]], Beng: [[0x09E0, 0x09E1]], Gujr: [[0x0AE0, 0x0AE1]], Orya: [[0x0B60, 0x0B61]], Telu: [[0x0C60, 0x0C61]], Knda: [[0x0CE0, 0x0CE1]], Mlym: [[0x0D5F, 0x0D61]] };
 /** Whether a code point is one of a script's independent vowels. */
-export const isIndependentVowel = (script, cp) => inRanges(SCRIPT_BY_ID[script]?.vowels, cp);
+export const isIndependentVowel = (script, cp) => inRanges(SCRIPT_BY_ID[script]?.vowels, cp) || inRanges(LATER_VOWELS[script], cp);
 /** Hebrew vav, zayin and yod: too narrow for a dagesh inside, which stands at their left. */
 export const DAGESH_LEFT = new Set([0x05D5, 0x05D6, 0x05D9]);
 /** A script's consonants, as code points. */
@@ -209,12 +198,13 @@ const TOOL_NAMES = /^(?:dot\.nuqta|\w+\.mark|orn\..*|(?:reph|hamza|nukta|virama|
 /** The script a glyph name points to (uni0995_uni09CD, ka-deva, beh-ar.init, f_i), or null. */
 export const scriptOfName = (name) => {
   if (TOOL_NAMES.test(name)) return null;
-  const hex = /(?:uni|u)([0-9A-F]{4,6})/i.exec(name);
+  // uni0995, uni00CA0304 (four digits for each character) and u1F600
+  const hex = /uni([1-9A-F][0-9A-F]{4,5})(?![0-9A-F])/.exec(name) || /uni([0-9A-F]{4})/i.exec(name) || /(?:^|[^a-z])u([0-9A-F]{4,6})/i.exec(name);
   if (hex) { const id = scriptOf(parseInt(hex[1], 16)); if (SCRIPT_BY_ID[id]) return id; }
   const chars = [...name].filter(ch => ch.codePointAt(0) > 0x7F);
   if (chars.length) { const id = scriptOf(chars[0].codePointAt(0)); if (SCRIPT_BY_ID[id]) return id; }
   const suf = /-([a-z]+)(?:[._]|$)/i.exec(name);
-  if (suf && SUFFIX_SCRIPTS[suf[1].toLowerCase()]) return SUFFIX_SCRIPTS[suf[1].toLowerCase()];
+  if (suf && Object.hasOwn(SUFFIX_SCRIPTS, suf[1].toLowerCase())) return SUFFIX_SCRIPTS[suf[1].toLowerCase()];
   const base = name.split(/[._]/)[0];
   if (/^[A-Za-z]+$/.test(base) && base.length <= 12) return 'Latn';
   return null;
@@ -300,7 +290,7 @@ const EXTREMES = {
   Beng: '১২৩ ক্ষ ক্ক র্কি শ্রী রূপ ঋণ ঐ ঔ শত্রু গ্রুপ ভ্রূণ স্ক্রু হৃদয় ড়ু ঢ়ৃ র্ঠিঁ হুঁ।', Deva: 'क्ष र्कि श्री रूप ऋण ऐ औ ॐ ट्रू द्रु र्ट्रीं।',
   Gujr: 'ક્ષ ર્કિ શ્રી રૂપ ઋણ ઐ ઔ ટ્રૂ દ્રુ હૃ ર્ટ્રીં', Guru: 'ਸ੍ਰੀ ਪ੍ਰੂ ਸ੍ਰੁ ਲੂ ਕੈਂ ਉੱ ਐ ਔ', Arab: 'إلى ﷲ كِتَابٌ لَجٌ أَلَّا ۝١٢٣', Hebr: 'שָׁלוֹם לְךָ ק ך ף',
   Thai: 'ปฏิบัติ ญี่ปุ่น เปี๊ยะ ปิ๊ ฐ ฎ ฤ ๑๒๓', Laoo: 'ເຈົ້າ ປີ້ ປູ່ ໝູ່ ຫຼ', Khmr: 'ស្ត្រី ក្ខ ញ្ញ ខ្ញុំ ប៉ុន្តែ ៗ', Mymr: 'မြန်မာ ကျွန်ုပ် နှုတ် ရွှေ ဿ', Tibt: 'བོད་ཡིག་ སྒྲ་ ཀྵ རྒྱུ ཧཱུྃ', Sinh: 'ශ්‍රී ක්‍ෂ ඥ',
-  Viet: 'Ỡ ỡ Ậ ậ Ể ể', Latn: 'Ýy Ǻǻ Hxgjy 1234',
+  Latn: 'Ýy Ǻǻ Hxgjy 1234',
 };
 
 /** Words of a script with its highest and lowest letters and marks. */

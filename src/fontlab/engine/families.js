@@ -13,10 +13,10 @@ import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './jo
 import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
 import { strokeWeight } from './stems';
+import { GLYPH_NAME_RULE, validGlyphName } from './kerning';
 import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph } from './masters';
 
 const r = Math.round;
-const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
 
 /** Arabic, Persian, Urdu, Pashto and Sindhi: the shapes that letters share, each a character of its own. */
 const SHAPES = {
@@ -303,7 +303,7 @@ export const ONE_MARK = ['side', 'corner', 'on'];
 export const buildOwn = (p, { to, base, mark, n = 1, at: where = 'above', redo = false }) => {
   let q = p; let at = index(q); const find = (t) => at.name.get(t) ?? ([...t].length === 1 ? at.cp.get(t.codePointAt(0)) : undefined);
   const b = find(base); const m = find(mark); if (b === undefined || m === undefined) return { project: p, error: `Not in the font: ${b === undefined ? base : mark}` };
-  if (find(to) === undefined) { const made = addNamed(q, [...to].length === 1 ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to.replace(/[^A-Za-z0-9._]/g, '') || 'letter' }); q = made.project; at = index(q); at.name.set(to, made.gid); }
+  if (find(to) === undefined) { const one = [...to].length === 1; if (!one && !validGlyphName(to)) return { project: p, error: GLYPH_NAME_RULE }; const made = addNamed(q, one ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to }); q = made.project; at = index(q); at.name.set(to, made.gid); }
   const gid = find(to); if (madeFrom(q, b, gid) || madeFrom(q, m, gid)) return { project: p, error: 'A letter can’t be built from itself.' };
   if (own(q, q.glyphs[gid]) && !redo) return { project: p, drawn: true, error: `${to} is drawn by hand.` };
   const g = putBuilt(q, gid, { base: q.glyphs[b].name, mark: q.glyphs[m].name, n: ONE_MARK.includes(where) ? 1 : n, at: where, ink: true }, at);
@@ -483,6 +483,3 @@ export const shapeFromLetter = (p, cp) => {
   }
   return { project: q, done: true };
 };
-
-/** Name of a shape for the page: its character, or U+ when a system font may not have it. */
-export const shapeName = (cp) => `${String.fromCodePoint(cp)} U+${hex(cp)}`;
