@@ -73,8 +73,8 @@ export const systemsOf = (p) => {
   return all.filter((x, i) => all.findIndex(y => y.join() === x.join()) === i);
 };
 /**
- * The lines that name them before the features, or '' when the default does for all of it. A script that is not named goes by the
- * default, where no shaper forms conjuncts or joined letters, and in a language that is named for one feature alone the others would stop.
+ * The lines that name them before the features, or '' when the default does for all of it. An Indic script that is not
+ * named goes by the default, where its conjuncts are not formed, and in a language that is named for one feature alone the others would stop.
  */
 export const systemsFor = (p) => { const all = systemsOf(p); return p.rules?.length && all.some(([s, l]) => l !== 'dflt' || (s !== 'DFLT' && s !== 'latn')) ? `${all.map(([s, l]) => `languagesystem ${s} ${l};`).join('\n')}\n` : ''; };
 /** The project's own rules and kerning as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
