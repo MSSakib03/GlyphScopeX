@@ -143,7 +143,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   // a language's less common letters (Hebrew points, Persian harakat): with them or without
   const moreOf = (id) => {
     const plain = id.replace(/^lang\+:/, 'lang:'); const big = largerSet(plain); if (!big) return null; const on = id === big.id;
-    return { on, label: `${on ? '✓ ' : '+ '}${big.more}`, title: `${plural(big.more, 'less common letter')}`, onClick: () => { const to = on ? plain : big.id; setPickList([...new Set(picks.map(x => (x === id ? to : x)))]); } };
+    return { on, label: `${on ? '✓ ' : '+ '}${big.more}`, title: big.words || plural(big.more, 'less common letter'), onClick: () => { const to = on ? plain : big.id; setPickList([...new Set(picks.map(x => (x === id ? to : x)))]); } };
   };
   const blockPicks = picks.filter(id => id.startsWith('block:')).map(id => id.slice(6));
   const toggleBlock = (name) => { const id = `block:${name}`; if (picks.includes(id)) removePick(id); else addPick(id); };
