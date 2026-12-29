@@ -18,7 +18,7 @@ import { verticalFrame } from '../fontlab/labUtils';
 
 import NumberField from './NumberField';
 import PairView, { PairDrawing } from './PairView';
-import { fieldTakes } from './commands';
+import { typingIn } from './commands';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { kernFor, setKern, setKerning, glyphNamesIn } from '../fontlab/engine/kerning';
 import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
@@ -221,7 +221,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
   const autoOne = () => { if (!pair) return; const v = autoPair(project, pair.left, pair.right, frame); if (v === null) toast('Draw both letters and a straight letter of the script first.', { id: 'kern-auto' }); else setPair(v); };
   useEffect(() => {
     const onKey = (e) => {
-      if (fieldTakes(e) || e.ctrlKey || e.metaKey || e.altKey || !pair || proposed /* (the pair is not on the page then) */ || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (typingIn(e) || e.target?.type === 'range' /* (the arrows move the slider) */ || e.ctrlKey || e.metaKey || e.altKey || !pair || proposed /* (the pair is not on the page then) */ || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const n = e.shiftKey ? 10 : 1;
       const act = { ArrowUp: () => step(-1), ArrowDown: () => step(1), ArrowLeft: () => setPair(pair.value - n), ArrowRight: () => setPair(pair.value + n), ';': autoOne }[e.key];
       if (act) { e.preventDefault(); act(); }

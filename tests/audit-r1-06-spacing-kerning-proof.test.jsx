@@ -15,7 +15,7 @@ import { measureHeightKern, heightKernOf } from '../src/fontlab/engine/heightKer
 import { shapeFrom, shapesMeet, shapeWords } from '../src/fontlab/engine/collisions.js';
 import { proposeSides, sidesSetByHand, sidesState, staleSides } from '../src/fontlab/engine/sidesAfterStroke.js';
 import { rhythmInMasters } from '../src/fontlab/engine/rhythm.js';
-import { fitLetters, nudgeLetters, resizeAll } from '../src/fontlab/engine/lineUp.js';
+import { fitLetters, nudgeLetters, resizeAll, wallOf } from '../src/fontlab/engine/lineUp.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { compileProject, openProject } from '../src/fontlab/engine/project.js';
 import { specimenOf } from '../src/fontlab/specimenPage.js';
@@ -111,6 +111,18 @@ describe('the same change in every master', () => {
   });
   it('a letter built from one that is drawn there goes along with it', async () => {
     const p = built(await twoMasters()); const q = rhythmInMasters(p, { letters: 20 }, edit); expect(sides(q, 'é')).toEqual(sides(q, 'n')); expect(sides(bold(q), 'é')).toEqual(sides(bold(q), 'n'));
+  });
+});
+
+describe('letters on their line', () => {
+  const round = (y0 = -12, y1 = 512) => [[[0, 250], [0, y1], [240, y1], [480, y1], [480, 250], [480, y0], [240, y0], [0, y0]].map(([x, y], i) => ({ x, y, on: i % 2 === 0 }))];
+  const font = async () => { let p = await make('nxzoecsauçðøі17230689'); [...'nxz'].forEach((c) => { p = draw(p, c, N); }); [...'oecsau'].forEach((c) => { p = draw(p, c, round()); }); [...'17'].forEach((c) => { p = draw(p, c, [box(0, 0, 90, 700)]); }); p = draw(p, '2', [box(0, 0, 400, 90), box(0, 600, 400, 700)]); [...'30689'].forEach((c) => { p = draw(p, c, round(-12, 712)); });
+    p = draw(p, 'ç', [...round(), box(200, -220, 260, 0)]); p = draw(p, 'ð', [...round(), box(300, 400, 380, 720)]); p = draw(p, 'ø', [...round(), box(220, -40, 260, 540)]); return draw(p, 'і', [box(0, 0, 80, 500), box(0, 620, 80, 700)]); };
+  it('flat letters are not off it where most of the letters are round, and a part that passes the line belongs to the letter', async () => {
+    const p = await font(); const wall = wallOf(p); expect(wall.filter(x => x.off).map(x => x.ch)).toEqual([]); expect(wall.find(x => x.ch === 'n')).toMatchObject({ wantTop: 500, wantFoot: 0 }); expect(wall.find(x => x.ch === '1').wantFoot).toBe(0); expect(fitLetters(p).project).toBe(p);
+  });
+  it('a letter that stands off it is still put back', async () => {
+    const p = nudgeLetters(await font(), [at(await font(), 'x')], { up: 40 }); expect(wallOf(p).filter(x => x.off).map(x => x.ch)).toEqual(['x']); const q = fitLetters(p).project; expect(wallOf(q).filter(x => x.off)).toEqual([]);
   });
 });
 

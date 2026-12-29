@@ -14,7 +14,11 @@ import { SCRIPT_BY_ID, scriptOf } from './scripts';
 
 const r = Math.round;
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-const TALL = new Set('bdfhklißþđħťďľĺľłβδζθλξφψбђћ'); const LOW = new Set('gjpqyþçęįųηγμρφχψξζςруфцщ'); const FREE_FOOT = new Set('QJÇЦЩД'); const NO_TOP = new Set('ijt');
+const TALL = new Set('bdfhklißþđħťďľĺľłβδζθλξφψбфђћ'); const LOW = new Set('gjpqyþçęįųβηγμρφχψξζςдруфцщ'); const FREE_FOOT = new Set('QJÇЦЩДФΦ'); const FREE_TOP = new Set('ФΦ'); const NO_TOP = new Set('ijt');
+/** Scripts whose small letters share one height, and whose capitals share another. */
+const hasLines = (script) => ['Latn', 'Grek', 'Cyrl'].includes(script);
+/** The letters whose shapes are listed above: a to z, and the first Greek and Cyrillic ones. Any other can have a part of its own that passes a line (ð ŋ ø ç і ķ ạ). */
+const isListed = (cp) => cp < 0x80 || (cp >= 0x391 && cp <= 0x3C9) || (cp >= 0x410 && cp <= 0x44F);
 
 /** What kind of letter a glyph is: { cp, ch, kind, script } or null. kind: 'small' | 'capital' | 'figure' | 'headline' | 'other'. */
 export const lineKind = (g) => {
@@ -39,15 +43,19 @@ export const wallOf = (p) => {
   const lines = new Map([...groups].map(([key, list]) => {
     const kind = list[0].kind; const plain = (x) => x.ch.normalize('NFD').length === 1; const flat = (list2, which) => { const l = list2.filter(plain).filter(x => endKind(x.cs, which, upm * 0.02) === 'flat').map(x => (which === 'top' ? x.top : x.foot)); return l.length > 1 ? median(l) : null; };
     // the height the letters really keep, once most of them agree on one; until then the height set for the font
-    const agreed = (list2, key2, set) => { const at = list2.filter(plain).map(x => x[key2]); const mid = median(at); return at.length > 4 && at.filter(v => Math.abs(v - mid) <= upm * 0.01).length > at.length * 0.55 ? r(mid) : set; };
+    // (the flat ends near it say where the line is: most letters can be round, and those pass it)
+    const agreed = (list2, key2, set) => { const own = list2.filter(plain); const at = own.map(x => x[key2]); const mid = median(at); if (at.length <= 4 || at.filter(v => Math.abs(v - mid) <= upm * 0.02).length <= at.length * 0.55) return set; const level = own.filter(x => (isListed(x.cp) || !hasLines(x.script)) && Math.abs(x[key2] - mid) <= upm * 0.03 && endKind(x.cs, key2 === 'top' ? 'top' : 'bottom', upm * 0.02) === 'flat').map(x => x[key2]); return r(level.length > 1 ? median(level) : mid); };
     if (kind === 'headline') return [key, { top: band?.hi ?? median(list.map(x => x.top)), foot: null }];
+    // (another script with capitals, Armenian or Coptic, has tall and low letters of its own: only a line most of them keep is one)
+    if (['small', 'capital'].includes(kind) && !hasLines(list[0].script)) return [key, { top: agreed(list, 'top', null), foot: agreed(list, 'foot', null) }];
     if (kind === 'small') { const body = list.filter(x => !TALL.has(x.ch) && !NO_TOP.has(x.ch)); return [key, { top: agreed(body, 'top', p.os2.sxHeight) || flat(body, 'top') || median(body.map(x => x.top)), foot: agreed(list.filter(x => !LOW.has(x.ch)), 'foot', 0) }]; }
     if (kind === 'capital' || kind === 'figure') return [key, { top: agreed(list, 'top', p.os2.sCapHeight) || flat(list, 'top') || median(list.map(x => x.top)), foot: agreed(list, 'foot', 0) }];
     return [key, { top: list.length > 3 ? median(list.map(x => x.top)) : null, foot: list.length > 3 ? median(list.map(x => x.foot)) : null, loose: true }];
   }));
   const out = all.map(({ cs, head, ...x }) => {
     const l = lines.get(x.group); const marked = x.ch.normalize('NFD').length > 1; const base = x.ch.normalize('NFD')[0];
-    const wantTop = l.top === null || marked || (x.kind === 'headline' && !head) || (x.kind === 'small' && (TALL.has(base) || NO_TOP.has(base))) ? null : l.top; const wantFoot = l.foot === null || (x.kind === 'small' && LOW.has(base)) || (x.kind === 'capital' && FREE_FOOT.has(x.ch)) ? null : l.foot;
+    let wantTop = l.top === null || marked || (x.kind === 'headline' && !head) || (x.kind === 'small' && (TALL.has(base) || NO_TOP.has(base))) || (x.kind === 'capital' && FREE_TOP.has(x.ch)) ? null : l.top; let wantFoot = l.foot === null || (x.kind === 'small' && LOW.has(base)) || (x.kind === 'capital' && FREE_FOOT.has(x.ch)) ? null : l.foot;
+    if (['small', 'capital'].includes(x.kind) && !isListed(x.cp)) { const own = (past) => past > over * 1.6 || (past < -upm * 0.06 && !hasLines(x.script)); if (wantTop !== null && own(x.top - wantTop)) wantTop = null; if (wantFoot !== null && own(wantFoot - x.foot)) wantFoot = null; }
     const by = (v, want, which) => { if (want === null) return 0; const d = v - want; const past = which === 'top' ? d : -d; if (past > 0 && past <= over * 1.6 && !head && endKind(cs, which, upm * 0.02) !== 'flat') return 0; return Math.abs(d) <= near ? 0 : r(d); };
     const offTop = by(x.top, wantTop, 'top'); const offFoot = by(x.foot, wantFoot, 'bottom'); const wide = l.loose ? upm * 0.06 : 0; // (a script without fixed lines: only what is far off is said)
     const said = (v) => (Math.abs(v) <= wide ? 0 : v); return { ...x, headed: !!head, wantTop, wantFoot, offTop: said(offTop), offFoot: said(offFoot), off: !!(said(offTop) || said(offFoot)) };
