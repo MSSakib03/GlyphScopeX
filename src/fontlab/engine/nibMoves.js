@@ -87,25 +87,28 @@ const lowest = (v, at, reach) => {
 /** How much a stroke going this way counts as a downstroke: none going up or level, all from about 50° down. */
 export const downGate = (ty) => smooth(clamp((-ty - 0.05) / 0.75));
 
+/** How quick a hand was at each of its places, in units a ms; null for a line without times. */
+const pacesOf = (raw) => (raw.length > 3 && raw[raw.length - 1].t > raw[0].t ? raw.map((q, i) => { const o = raw[Math.max(0, i - 1)]; const p = raw[Math.max(1, i)]; const dt = i ? q.t - o.t : p.t - q.t; return Math.hypot((i ? q : p).x - (i ? o : q).x, (i ? q : p).y - (i ? o : q).y) / Math.max(1, dt); }) : null);
+const middle = (v) => (v && [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)]) || 0;
+/** The usual pace of a hand along a whole line, which its quick and slow parts are measured by (0: not known). */
+export const usualPace = (raw) => middle(pacesOf(raw));
 /**
  * The moves of a brush read along a stroke.
  * @param moves  clean moves
  * @param st  places along the centre line: { s (units from the start), tx, ty (unit direction) }
  * @param raw  the hand's line with what the stylus said: { x, y, p, t, turn, twist }
+ * @param usual  the usual pace of the hand (`usualPace`), where `raw` is only a piece of its line
  * @returns { scale, thin (both multiply), turn (degrees to add), set (degrees, or null where none) } per place
  */
-export const movesAlong = (moves, size, st, raw = []) => {
+export const movesAlong = (moves, size, st, raw = [], usual = 0) => {
   const n = st.length; const total = st[n - 1].s || 1; const at = Float64Array.from(st, q => q.s);
   const scale = new Float64Array(n).fill(1); const thin = new Float64Array(n).fill(1); const turn = new Float64Array(n); let set = null;
   const has = (k) => raw.some(q => q[k] != null);
   let pace = null;
   const paceAt = () => {
     if (pace !== null) return pace;
-    const last = raw[raw.length - 1]; pace = false;
-    if (raw.length > 3 && last.t > raw[0].t) {
-      const v = raw.map((q, i) => { const o = raw[Math.max(0, i - 1)]; const p = raw[Math.max(1, i)]; const dt = i ? q.t - o.t : p.t - q.t; return Math.hypot((i ? q : p).x - (i ? o : q).x, (i ? q : p).y - (i ? o : q).y) / Math.max(1, dt); });
-      const usual = [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)] || 1; const m = new Map(raw.map((q, i) => [q, v[i] / usual])); pace = readAlong(raw, q => m.get(q));
-    }
+    pace = false; const v = pacesOf(raw);
+    if (v) { const by = usual || middle(v) || 1; const m = new Map(raw.map((q, i) => [q, v[i] / by])); pace = readAlong(raw, q => m.get(q)); }
     return pace;
   };
   // an edge is the same after half a turn: no jumps from 179° to −179°
