@@ -1,6 +1,7 @@
 // Small rules the drawing window (TextTab.jsx) goes by, apart from it so that they can be tested.
 
 import { keyOf, parseKey } from '../fontlab/editorOps';
+import { reverseContour } from '../fontlab/engine/outline';
 
 /** What caught a point (`snapTo`, drawTools.js) when it may only go one way ('x' across, 'y' up; null: any): what lies the other way does not move it. (x, y): where it was asked for. */
 export const caughtAlong = (got, way, x, y) => (way === 'x' ? { ...got, y, sy: null } : way === 'y' ? { ...got, x, sx: null } : got);
@@ -24,3 +25,20 @@ export const wholeChosen = (contours, sel) => {
 export const drawnSides = (items, tidied, raws) => items.map((it, i) => ({ ids: [it.id, tidied[i]?.id].filter(Boolean), raw: raws[i] })).filter(q => q.raw?.length > 1);
 /** Whether one of those strokes is in a letter that has these live strokes (after an Undo it is not). */
 export const sidesThere = (sides, items) => items.some(it => sides?.some(q => q.ids.includes(it.id)));
+
+const lastAt = (p, q) => !!p && p.on && p.x === q.x && p.y === q.y;
+/**
+ * The shape the Pen stopped at without closing it, to be gone on with. `left`: { pen: where and with what handles, last: the point it stopped at,
+ * made: the contour as the pen left it (turned round when the hand went the other way), count: how many contours there were }.
+ * The shape is found again when others were added or taken away, and when it was moved: its handles go along then.
+ * @returns {{ contours, pen } | null}  the outline with the shape running as it was drawn; null when it is no longer there
+ */
+export const takenUp = (contours, { pen, last, made, count }) => {
+  let ci = contours.findIndex(c => c.length === made.length && c.every((p, i) => p.x === made[i].x && p.y === made[i].y && !!p.on === !!made[i].on));
+  if (ci < 0) ci = contours.length >= count && contours[pen.ci]?.length === made.length ? pen.ci : -1;
+  const c = contours[ci]; if (!c) return null;
+  const turned = lastAt(c[c.length - 1], last) ? false : lastAt(c[1], last) || !lastAt(made[made.length - 1], last);
+  const own = turned ? reverseContour(c) : c; const end = own[own.length - 1]; if (!end.on) return null;
+  const by = (h) => (h ? { ...h, x: h.x + end.x - last.x, y: h.y + end.y - last.y } : h);
+  return { contours: turned ? contours.map((x, i) => (i === ci ? own : x)) : contours, pen: { ...pen, ci, handle: by(pen.handle), handles: Object.fromEntries(Object.entries(pen.handles || {}).map(([n, h]) => [n, by(h)])) } };
+};
