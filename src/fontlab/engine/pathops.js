@@ -7,6 +7,7 @@
 
 import { asLines, asNumbers, correctDirections } from './outline';
 import { inOneGo } from './pieces';
+import { wholeShapes } from './contourOps';
 import { refit, steady, steadyLoop, fitLine, fitLoop } from './curveFit';
 
 let PK = null;
@@ -317,17 +318,17 @@ export const findOverlaps = function* (p) {
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect
- * the last one picked is the shape that cuts (or is kept where it overlaps) the others.
+ * the last one picked is the shape that cuts (or is kept where it overlaps) the others; its holes, picked with it, go with it.
  * @returns {number[][]|null} the new contours, or null when there is nothing to do
  */
 export const combineContours = (contours, picked, op) => {
-  const idx = [...new Set(picked)].filter(i => contours[i]).sort((a, b) => a - b);
+  const idx = [...new Set(picked)].filter(i => contours[i]?.length);
   if (op === 'union' ? idx.length < 1 : idx.length < 2) return null;
   const rest = contours.filter((_, i) => !idx.includes(i));
   if (op === 'union') return [...rest, ...removeOverlaps(idx.map(i => contours[i]))];
-  const tool = idx[idx.length - 1];
-  const shapes = idx.slice(0, -1).map(i => contours[i]);
-  return [...rest, ...combine(shapes, [contours[tool]], op)];
+  const last = idx[idx.length - 1]; const whole = wholeShapes(contours, idx).find(s => s.includes(last));
+  const tool = whole.length < idx.length ? whole : [last]; // (a contour and what is cut out of it alone: the two with each other)
+  return [...rest, ...combine(idx.filter(i => !tool.includes(i)).map(i => contours[i]), tool.map(i => contours[i]), op)];
 };
 
 /**

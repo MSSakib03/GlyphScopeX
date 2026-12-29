@@ -141,7 +141,7 @@ export const fixJoins = (p, group, rows = null) => {
   (rows || res.rows).forEach((x) => {
     const g = q.glyphs[x.gid]; if (!['height', 'weight', 'gap'].includes(x.kind) || !g.contours.length) return;
     if (x.kind === 'gap') { // the end stops short of the side: it is drawn out to it
-      const all = g.contours.flat(); const xs = all.map(o => o.x); const edge = x.side === 'left' ? Math.min(...xs) : Math.max(...xs); const by = x.side === 'left' ? -edge - 4 : g.advance + 4 - edge;
+      const ink = exactBounds(g.contours); if (!ink) return; const edge = x.side === 'left' ? ink.xMin : ink.xMax; /* (the ink, not a handle that stands out over it) */ const by = x.side === 'left' ? -edge - 4 : g.advance + 4 - edge;
       if (Math.abs(by) > g.advance * 0.25) return;
       const reach = Math.max(20, g.advance * 0.35); q = setOutline(q, x.gid, { contours: warp(g.contours, (px) => [by * (1 - smooth(Math.abs(px - edge) / reach)), 0]) }); fixed++; return;
     }

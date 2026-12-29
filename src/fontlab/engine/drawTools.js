@@ -59,11 +59,12 @@ export const knifeCut = (contours, a, b) => {
   // each contour as a ring of segments with an end at every cut; there the outline goes across and on along the other side
   const ends = cuts.flat(); const ring = []; const arrive = new Map(); const leave = new Map();
   segs.forEach((list, ci) => {
-    const first = ring.length;
+    const first = ring.length; const near = (h, p) => dist(h, p) < 0.5;
+    const at = list.map((s, si) => { const here = ends.filter(h => h.ci === ci && h.si === si).sort((p, q) => p.u - q.u); const start = here.filter(h => near(h, s.P[0])); const stop = here.filter(h => !start.includes(h) && near(h, s.P[s.P.length - 1])); return { start, stop, mid: here.filter(h => !start.includes(h) && !stop.includes(h)) }; });
     list.forEach((s, si) => {
-      const here = ends.filter(h => h.ci === ci && h.si === si).sort((p, q) => p.u - q.u);
-      const near = (h, p) => dist(h, p) < 0.5;
-      const start = here.filter(h => near(h, s.P[0])); const stop = here.filter(h => !start.includes(h) && near(h, s.P[s.P.length - 1])); const mid = here.filter(h => !start.includes(h) && !stop.includes(h));
+      const { start, stop, mid } = at[si];
+      // one cut ends in this corner and the next begins there (a notch the line just touches): a side of no length keeps the two apart
+      if (start.length && at[(si + list.length - 1) % list.length].stop.length) { start.forEach(h => arrive.set(h, ring.length)); ring.push({ kind: 'line', P: [s.P[0], s.P[0]], next: 0 }); }
       const parts = mid.length ? splitAny(s, mid.map(h => h.u)) : [s]; const base = ring.length;
       ring.push(...parts.map(q => ({ ...q, next: 0 })));
       start.forEach(h => leave.set(h, base));
@@ -91,7 +92,8 @@ export const knifeCut = (contours, a, b) => {
     pieces.push(loop);
   });
   const area = (c) => Math.abs(c.reduce((s, p, i) => { const q = c[(i + 1) % c.length]; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
-  return [...contours.filter((_, i) => !used.has(i)), ...pieces.map(fromSegments).filter(c => c.length > 2 && area(c) >= 1)];
+  const none = (s) => s.kind === 'line' && r(s.P[0].x) === r(s.P[1].x) && r(s.P[0].y) === r(s.P[1].y);
+  return [...contours.filter((_, i) => !used.has(i)), ...pieces.map(l => fromSegments(l.filter(s => !none(s)))).filter(c => c.length > 2 && area(c) >= 1)];
 };
 
 /** Whether point p is inside the polygon of a contour's points (even-odd). */

@@ -216,8 +216,8 @@ export const lockedShapes = (g) => layersOf(g).flatMap(l => (l.kind === 'ink' ? 
 const workOf = (g) => layersOf(g).map(l => (l.kind === 'ink' ? { ...l, run: range(l.start, l.end) } : { ...l }));
 const find = (work, id) => work.findIndex(l => l.id === id);
 const commit = (g, work, { master = '', meta = null } = {}) => {
-  // a hidden (or locked) shape stays so wherever it goes, and so does its copy
-  [['hid', hiddenShapes(g)], ['fix', lockedShapes(g)]].forEach(([key, those]) => { const out = new Set(those); work.forEach((l) => { if (l.kind === 'ink') l[key] = out.size ? l.run.flatMap((e, k) => (out.has(typeof e === 'number' ? e : e.dup ?? e.from) ? [k] : [])) : []; }); });
+  // a hidden (or locked) shape stays so wherever it goes, and so does its copy (a layer that comes from elsewhere says itself which are: `marks`)
+  [['hid', hiddenShapes(g)], ['fix', lockedShapes(g)]].forEach(([key, those]) => { const out = new Set(those); work.forEach((l) => { if (l.kind === 'ink') l[key] = l.marks ? numbersIn(l.marks[key], l.run.length) : out.size ? l.run.flatMap((e, k) => (out.has(typeof e === 'number' ? e : e.dup ?? e.from) ? [k] : [])) : []; }); });
   const plan = work.flatMap(l => (l.kind === 'ink' ? l.run : []));
   const still = plan.length === g.contours.length && plan.every((e, i) => e === i);
   const inPlace = plan.length === g.contours.length && plan.every((e, i) => e === i || e.from === i);
@@ -443,15 +443,22 @@ export const layersNeedShapes = (p) => p.glyphs.some(g => !g.removed && Array.is
 
 /**
  * The project as the font is made from it: a glyph with layers that are cut out, kept or left out of the font has
- * the outline of `exportContours` (in each master that fits) and no layers. The project itself when there is none.
+ * the outline of `exportContours` (in each master that fits; `ops.match` puts what was cut there in the main one's order)
+ * and no layers. The project itself when there is none.
  */
 export const forExport = (p, ops = {}) => {
   let glyphs = null;
   p.glyphs.forEach((g, i) => {
     if (g.removed || !g.meta?.layers?.some?.(l => l?.kind === 'ink' && (l.out === false || l.mode === 'cut' || l.mode === 'keep'))) return;
     const contours = exportContours(g, ops); if (contours === g.contours) return;
-    let { masters } = g.meta;
-    Object.entries(listsOf(g)).forEach(([name, list]) => { if (name) masters = { ...masters, [name]: { ...masters[name], contours: exportContours({ ...g, contours: list }, ops) } }; });
+    let { masters } = g.meta; const drawn = new Set(g.contours); const remade = contours.flatMap((c, k) => (drawn.has(c) ? [] : [k]));
+    Object.entries(listsOf(g)).forEach(([name, list]) => {
+      if (!name) return; let there = exportContours({ ...g, contours: list }, ops);
+      // what was cut or kept may begin at another point there: put in the main one's order, or the styles between would be twisted
+      const fit = ops.match && remade.length && there.length === contours.length ? ops.match(remade.map(k => contours[k]), remade.map(k => there[k])) : null;
+      if (fit) { there = there.slice(); remade.forEach((k, j) => { there[k] = fit[j]; }); }
+      masters = { ...masters, [name]: { ...masters[name], contours: there } };
+    });
     glyphs ||= p.glyphs.slice();
     glyphs[i] = { ...g, contours, vars: null, instructions: null, meta: cleanMeta({ ...g.meta, layers: undefined, masters }) || undefined };
   });
@@ -577,7 +584,7 @@ export const copyLayerTo = (p, gid, id, gids, { move = false } = {}) => {
       const work = workOf(g); const base = { id: freshIn(new Set(work.map(x => x.id)), l.kind), name: l.name };
       if (l.kind === 'ink') {
         const run = range(l.start, l.end).map(j => ({ c: copyOf(lists[''][j]), in: Object.fromEntries(Object.keys(lists).filter(Boolean).map(name => [name, copyOf(lists[name][j])])) }));
-        work.push({ ...less(l, ['start', 'end']), ...(l.fx?.live && { fx: { ...l.fx, live: again(l.fx.live) } }), ...base, run });
+        work.push({ ...less(l, ['start', 'end']), marks: { hid: l.hid, fix: l.fix }, ...(l.fx?.live && { fx: { ...l.fx, live: again(l.fx.live) } }), ...base, run });
         return commit(g, work, { meta: liveWith(g, again(pieces)) });
       }
       work.splice(placeFor(work, l.kind), 0, l.kind === 'sketch' ? { ...l, ...base, contours: l.contours.map(copyOf), live: again(l.live) } : { ...l, ...base });
@@ -738,11 +745,15 @@ export const restoreLayer = (nowProject, olderProject, gid, id) => {
   let back = { ...src };
   if (src.kind === 'ink') {
     const there = listsOf(old); const here = i >= 0 ? work[i] : null;
-    back = { ...less(src, ['start', 'end']), run: range(src.start, src.end).map(j => ({ c: old.contours[j], in: Object.fromEntries(Object.keys(there).filter(Boolean).map(name => [name, there[name][j]])) })) };
-    // (a contour that is still the same one keeps its place in the plan, so the other masters keep theirs)
-    if (here) back.run = back.run.map((e) => { const j = range(here.start, here.end).find(n => g.contours[n] === e.c); return j === undefined ? e : j; });
-    const has = new Set((metaOf(g).live || []).map(it => it.id));
-    meta = liveWith(g, piecesIn(old, src.start, src.end).filter(it => !has.has(it.id)));
+    back = { ...less(src, ['start', 'end']), marks: { hid: src.hid, fix: src.fix }, run: range(src.start, src.end).map(j => ({ c: old.contours[j], in: Object.fromEntries(Object.keys(there).filter(Boolean).map(name => [name, there[name][j]])) })) };
+    // (a contour that is still the same one keeps its place in the plan: a master that is newer than the old state keeps its own)
+    if (here) back.run = back.run.map((e) => { const j = range(here.start, here.end).find(n => g.contours[n] === e.c); return j === undefined ? e : { ...e, from: j }; });
+    // a recipe as it was takes the place of the one it has become; one that is another layer's by now stays there
+    const live = metaOf(g).live || []; const mine = piecesIn(old, src.start, src.end);
+    if (!mine.every(it => live.includes(it))) {
+      const away = new Set(livePieces(g).filter(x => !here || !x.idx.every(n => n >= here.start && n < here.end)).map(x => x.item.id)); const ids = new Set(mine.map(it => it.id));
+      meta = { live: [...live.filter(it => !ids.has(it.id) || away.has(it.id)), ...mine.flatMap(it => (away.has(it.id) ? again([it]) : [it]))] };
+    }
   }
   if (i >= 0) work[i] = back;
   else {
