@@ -622,8 +622,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
   masters; avar maps style values to design values. Kerning is read per master by glyph name
   (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup whose
-  values are 0 plus a VariationIndex device (in GDEF 1.3's store); each mark lookup whose anchors
-  differ gets a copy with format 3 anchors placed after it, so it wins.
+  values are 0 plus a VariationIndex device (in GDEF 1.3's store); a mark lookup whose anchors
+  differ keeps its number and gets format 3 anchors, since contextual lookups may call it.
 
 - **Drawing without waiting**: what a gesture shows is painted by hand on canvases over the scene (`draft.js`,
   `inkDraft.js`, `DraftLayer.jsx`), so nothing of React runs while the pointer moves. When the hand lifts, the outline is

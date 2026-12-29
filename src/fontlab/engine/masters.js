@@ -134,6 +134,7 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
   let matched = 0; const differs = []; const missing = [];
   const upmScale = source ? p.upm / (source.upm || p.upm) : 1;
   const partNames = (x, y) => (y.components || []).map(c => x.glyphs[c.glyph]?.name).join('|');
+  const sameParts = (g, own) => partNames(p, g) === partNames(source, own) && own.components.every((c, k) => ['a', 'b', 'c', 'd'].every(f => Math.abs(c[f] - g.components[k][f]) <= 1e-4)); // (a part's place can vary, its size and turn can't)
   p.glyphs.forEach((g, gid) => {
     if (g.removed) return;
     if (!drawn(g)) { // a space or a glyph of parts: its width, and where the parts sit
@@ -141,7 +142,7 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       const own = source.glyphs[byName.get(g.name)];
       if (!own) { missing.push(g.name); return; }
       let parts = null; let other = false;
-      if (g.components?.length) { if (partNames(p, g) === partNames(source, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; } }
+      if (g.components?.length) { if (sameParts(g, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; } }
       q = setMasterGlyph(q, gid, clean, { contours: [], advance: own.advance * upmScale, parts, other });
       return;
     }
@@ -317,6 +318,12 @@ export const masterProjects = (p) => {
   });
 };
 
+/** The same as the variable font is made from them: a letter that a master makes of other parts fits none of them, so it stays as the main one has it. */
+export const fittingProjects = (p) => {
+  const { all } = mastersOf(p); const other = (g, m) => { const own = !m.main && metaOf(g).masters?.[m.name]; return !!own && !own.contours.length && (!!own.other || (!!own.parts && own.parts.length !== (g.components?.length || 0))); };
+  return masterProjects(p).map((q, k) => (p.glyphs.some(g => other(g, all[k])) ? { ...q, glyphs: q.glyphs.map((g, i) => (other(p.glyphs[i], all[k]) ? { ...g, components: [] } : g)) } : q));
+};
+
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Every pair a project kerns, its own over the font's: "left right" → value. */
 const pairsOf = (p) => readKerning({ glyphs: p.glyphs, raw: positionsOf(kernsOnly({ ...p, anchors: [] })) }, { limit: ALL_PAIRS });
@@ -469,6 +476,8 @@ const joinedInMasters = (p, gids) => {
   return { project: out, changed, left };
 };
 
+/** The axes some master moves along: one on which all stand at one place would be a slider that does nothing. */
+const movingAxes = (axes) => axes.filter(a => a.min < a.max);
 /**
  * A variable font project from the masters, with a named style at each master and at the
  * places the project names (design.styles, from a designspace). It is called "… Variable" unless `family`
@@ -479,7 +488,7 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
   const p = forFont(withoutAxes(made)); // (what the layers make together, in every master)
   const info = mastersOf(p);
   if (!info.masters.length) throw new Error('Add a second master first.');
-  const projects = masterProjects(p); let layouts = null;
+  const projects = fittingProjects(p); let layouts = null;
   const spots = info.all.map(m => (m.main ? p.anchors : anchorsThere(p, m.name)));
   if (info.masters.some((m, i) => m.layout || !same(spots[i + 1], p.anchors))) {
     // kerning, marks and joins of every master vary together, so those of the project go into the tables first
@@ -487,14 +496,14 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
     projects[0] = { ...setSource(p, { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
     layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m).own : m.main || spots[i] === p.anchors ? projects[0] : { ...projects[0], glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }));
   }
-  const axes = info.axes.map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
+  const axes = movingAxes(info.axes).map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
   const instances = info.all.filter(m => !m.adjust).map(m => ({ name: m.name, location: m.location }));
   const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const named = new Set(instances.map(i => place(i.location)));
   (sourceOf(p).styles || []).forEach((s) => {
     if (named.has(place(s.location)) || axes.some(a => (s.location[a.tag] ?? a.default) < a.min || (s.location[a.tag] ?? a.default) > a.max)) return;
     named.add(place(s.location)); instances.push({ name: s.name, location: s.location });
   });
-  const avar = Object.fromEntries(info.axes.filter(a => a.map?.length).map(a => [a.tag, a.map]));
+  const avar = Object.fromEntries(movingAxes(info.axes).filter(a => a.map?.length).map(a => [a.tag, a.map]));
   const spaced = info.all.flatMap((m, i) => (m.adjust ? [] : [i])); // (an adjustment changes drawings: kerning and marks run on between the masters around it)
   return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar, layouts, ...(spaced.length < info.all.length && { layoutAt: spaced }) });
 };
@@ -506,7 +515,7 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
 export const stylesFromMasters = (p) => {
   const { axes, masters } = mastersOf(p); if (!p.raw.fvar || !masters.length) return p;
   const own = readFvar(p.raw.fvar).axes; const key = (list) => list.map(a => [a.tag, a.min, a.default, a.max].join()).join(';');
-  if (key(own) !== key(axes)) return p; // a variable font that masters were added to
+  if (key(own) !== key(movingAxes(axes))) return p; // a variable font that masters were added to
   const { project } = buildFromMasters(p, { family: familyName(p) });
   return { ...project, names: p.names, raw: { ...project.raw, ...Object.fromEntries(['fvar', 'STAT', 'avar'].flatMap(t => (p.raw[t] ? [[t, p.raw[t]]] : []))) } };
 };

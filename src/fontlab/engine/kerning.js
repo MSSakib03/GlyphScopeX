@@ -93,7 +93,7 @@ const readerOf = (font) => {
 export const kernsByTable = (p) => { try { return kernTableUsed(p.raw); } catch { return !!p.raw?.kern; } };
 
 /** The OpenType scripts a pair is written in: by its characters, else by a glyph's name; null when nothing says. */
-const pairTags = (a, b) => {
+export const pairTags = (a, b) => {
   const cp = (g) => g?.unicodes[0]; const byChar = (g) => (cp(g) === undefined ? null : SCRIPT_BY_ID[scriptOf(cp(g))]?.ot);
   const known = byChar(a) || byChar(b); if (known) return known;
   // joining forms, conjuncts and alternates have no character; a plain name that reads as Latin says nothing

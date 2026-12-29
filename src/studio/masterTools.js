@@ -2,7 +2,7 @@
 // and places changed after the fact, one master as a font of its own, and which glyphs vary.
 
 import { checkMasters, nameInstance } from '../fontlab/engine/variable';
-import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, masterProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
+import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, fittingProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
 import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
@@ -13,6 +13,7 @@ import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
 import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
+import { contoursToPath } from '../fontlab/engine/outline';
 
 /** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
 export const PLACES = {
@@ -65,7 +66,7 @@ export const moveMaster = (p, name, tag, value) => {
 /** Glyphs that stay as the main master has them everywhere in the variable font: their points or parts differ, or no other master has them. */
 export const stayingGlyphs = (p) => {
   const info = mastersOf(p); if (!info.masters.length) return [];
-  const stay = new Set(checkMasters(masterProjects(p)).problems.map(x => x.gid));
+  const stay = new Set(checkMasters(fittingProjects(p)).problems.map(x => x.gid));
   p.glyphs.forEach((g, gid) => {
     if (g.removed) return;
     if (g.contours?.length && !g.components?.length && !info.masters.some(m => g.meta?.masters?.[m.name])) stay.add(gid);
@@ -214,4 +215,10 @@ const runDrawn = (p, steps, gids, whole) => {
     res.changed.forEach((i) => { if (p.glyphs[i] && fitted(i, name) && outlined(i) && !fits(q, i, name)) lost.add(i); });
   });
   return { ...res, project: q, failed: [...failed], lost: [...lost], also: names, not: [] };
+};
+
+/** The drawings of a word set side by side: { items: { x, d }[], width }. `letters`: { contours, advance } in the order they are read, a space without contours; `rtl`: that order runs to the left. */
+export const wordLine = (letters, rtl) => {
+  let x = 0; const width = letters.reduce((s, m) => s + m.advance, 0);
+  return { width, items: letters.flatMap((m) => { const at = rtl ? width - x - m.advance : x; x += m.advance; return m.contours ? [{ x: at, d: contoursToPath(m.contours, 1) }] : []; }) };
 };

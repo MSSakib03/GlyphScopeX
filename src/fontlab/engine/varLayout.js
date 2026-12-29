@@ -11,9 +11,10 @@
 import { Writer } from './binary';
 import { readLayout, writeLayout, readKernPairs, kernAsGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { ligPlaces, readFontAnchors, readLigAnchors } from './anchors';
+import { ligPlaces, markGlyphs, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
 import { varyingAdjustments } from './varAdjust';
+import { ownKern, pairTags } from './kerning';
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
 const xAdvanceAt = (v, p, vf) => {
@@ -24,23 +25,36 @@ const xAdvanceAt = (v, p, vf) => {
 
 /**
  * Horizontal kerning (x advance of the first glyph) of every pair the 'kern' feature holds,
- * by glyph name, plus an old 'kern' table's pairs when the font has no GPOS kerning.
+ * by glyph name, plus an old 'kern' table's pairs when the font has no GPOS kerning. Of a pair that lookups of
+ * several scripts hold, the value is the one in its own script: they never act together.
  * `limit` keeps a font that kerns whole classes from filling the memory; what is written to a file asks for ALL_PAIRS.
  * @returns {Map<string, number>} "left right" → value; its `truncated` is true when the limit left some out
  */
 export const ALL_PAIRS = 4e6;
-export const readKerning = (p, { limit = 300000 } = {}) => {
+export const readKerning = (p, { limit = 300000, only = null } = {}) => {
   const out = new Map();
   const name = (g) => p.glyphs[g]?.name;
   const gpos = p.raw.GPOS;
   const L = gpos ? readLayout(gpos, 'GPOS') : null;
   const kernLookups = L ? [...new Set(L.features.filter(f => f.tag === 'kern').flatMap(f => f.lookups))].sort((a, b) => a - b) : [];
-  if (L && kernLookups.length) {
+  // the lookups that kern the text of each script, first those for any language of it
+  const listOf = (ls) => [...new Set((ls?.features || []).flatMap(i => (L.features[i]?.tag === 'kern' ? L.features[i].lookups : [])))].sort((a, b) => a - b);
+  const byScript = new Map(L ? L.scripts.map(s => [s.tag, [s.dflt, ...s.langs.values()].map(listOf).filter(l => l.length)]).filter(([, l]) => l.length) : []);
+  const lists = new Map([...byScript.values()].flat().map(l => [l.join(), l]));
+  if (!only && lists.size > 1) {
+    const read = new Map([...lists].map(([key, l]) => [key, readKerning(p, { limit, only: l })])); const mapsOf = (tag) => (byScript.get(tag) || []).map(l => read.get(l.join()));
+    const all = [...new Set([...mapsOf('DFLT'), ...mapsOf('latn'), ...read.values()])]; const usual = [mapsOf('DFLT'), mapsOf('latn'), all].find(l => l.length); const glyphOf = new Map(); p.glyphs.forEach((g) => { if (g && !glyphOf.has(g.name)) glyphOf.set(g.name, { ...g, unicodes: g.unicodes || [] }); });
+    all.forEach((m) => { if (m.truncated) out.truncated = true; m.forEach((_, key) => {
+      if (out.has(key)) return; const tags = pairTags(...key.split(' ').map(n => glyphOf.get(n))); const tag = tags?.find(t => byScript.has(t));
+      const from = (tags ? (tag ? mapsOf(tag) : usual) : all).find(x => x.has(key)); if (!from) return;
+      if (out.size < limit) out.set(key, from.get(key)); else out.truncated = true;
+    }); });
+  } else if (L && kernLookups.length) {
     const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
     const u16 = (q) => v.getUint16(q);
     const firstOf = new Map(); p.glyphs.forEach((g, i) => { if (!firstOf.has(g?.name)) firstOf.set(g?.name, i); }); const alone = firstOf.size === p.glyphs.length; // (every glyph with a name of its own)
     const one = alone ? (g) => g : (g) => firstOf.get(name(g)) ?? g;
-    kernLookups.forEach(li => {
+    (only || [...lists.values()][0] || kernLookups).forEach(li => {
       const look = L.lookups[li];
       if (!look || look.type !== 2) return;
       // pairs this lookup already decided (first subtable wins): glyph → the glyphs after it. Two glyphs of one name count as one
@@ -70,8 +84,10 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
             closed.add(first);
             const c1 = cd1.get(first) || 0;
             if (c1 >= c1n) return; const had = done.get(first); const left = name(first);
-            for (let c2 = 1; c2 < c2n; c2++) {
+            for (let c2 = 0; c2 < c2n; c2++) {
               const val = xAdvanceAt(v, st + 16 + (c1 * c2n + c2) * (s1 + s2), vf1);
+              if (!c2 && !val) continue;
+              if (!c2 && !byClass2.has(0)) byClass2.set(0, p.glyphs.flatMap((g, i) => (cd2.get(i) || !g?.name ? [] : [i]))); // class 0: every glyph that no other class has
               if (!val && alone) continue; // (nothing after this subtable asks for `first` again)
               (byClass2.get(c2) || []).forEach(second => {
                 if (alone ? had?.has(second) : seen(first, second)) return;
@@ -95,19 +111,18 @@ const writeVarIdx = (w, inner) => w.u16(0).u16(inner).u16(0x8000);
 
 /** PairPos format 1 subtables: x advance 0 plus a device table into the variation store; right-to-left pairs (`moved`) move as much. */
 const variablePairSubtables = (byLeft, moved = false) => {
-  const lefts = [...byLeft.keys()].sort((a, b) => a - b);
-  const chunks = []; let cur = []; let size = 0;
-  lefts.forEach(l => { const s = 6 + byLeft.get(l).length * (moved ? 16 : 12); if (size + s > 50000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; });
+  const bytes = moved ? 16 : 12; const most = 4000; const chunks = []; let cur = []; let size = 0;
+  // (a first glyph with more pairs than one set holds goes on in the next subtable)
+  [...byLeft].sort((a, b) => a[0] - b[0]).forEach(([l, list]) => { const all = list.slice().sort((x, y) => x[0] - y[0]); for (let i = 0; i < all.length; i += most) { const part = all.slice(i, i + most); const s = 6 + part.length * bytes; if (cur.length && (i || size + s > 50000)) { chunks.push(cur); cur = []; size = 0; } cur.push([l, part]); size += s; } });
   if (cur.length) chunks.push(cur);
-  return chunks.map(ls => {
+  return chunks.map((sets) => {
     const w = new Writer(1024);
-    w.u16(1).u16(0).u16(moved ? 0x0055 : 0x0044).u16(0).u16(ls.length);
-    const setRec = ls.map(() => { const at = w.pos; w.u16(0); return at; });
-    w.setU16(2, w.pos); w.u16(1).u16(ls.length); ls.forEach(l => w.u16(l));
+    w.u16(1).u16(0).u16(moved ? 0x0055 : 0x0044).u16(0).u16(sets.length);
+    const setRec = sets.map(() => { const at = w.pos; w.u16(0); return at; });
+    w.setU16(2, w.pos); w.u16(1).u16(sets.length); sets.forEach(([l]) => w.u16(l));
     // a device table's offset counts from the start of its PairSet (OpenType spec)
-    ls.forEach((l, i) => {
+    sets.forEach(([, recs], i) => {
       const set = w.pos; w.setU16(setRec[i], set);
-      const recs = byLeft.get(l).slice().sort((x, y) => x[0] - y[0]);
       w.u16(recs.length);
       const fix = [];
       recs.forEach(([r, inner]) => { w.u16(r).i16(0); if (moved) w.i16(0); fix.push({ at: w.pos, inner }); w.u16(0); if (moved) { fix.push({ at: w.pos, inner }); w.u16(0); } });
@@ -239,7 +254,8 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   const gidOf = new Map(); base.glyphs.forEach((g, i) => { if (!gidOf.has(g.name)) gidOf.set(g.name, i); });
 
   // --- kerning: deltas from the default's values, in a lookup of their own -----------------
-  const kerns = projects.map(p => p.kerning || readKerning(p, { limit: ALL_PAIRS })); const have = projects.map(p => new Set(p.glyphs.map(g => g.name)));
+  // (an old 'kern' table still kerns the scripts that GPOS does not)
+  const kerns = projects.map(p => p.kerning || readKerning(p.raw.kern && p.raw.GPOS ? { ...p, raw: kernAsGpos(p.raw, rightToLeftPairs(p.glyphs)) } : p, { limit: ALL_PAIRS })); const have = projects.map(p => new Set(p.glyphs.map(g => g.name)));
   if (kerns.some(k => k.truncated)) report.skipped.push('some of the kerning, which has too many pairs');
   const keys = new Set(kerns.flatMap(k => [...k.keys()]));
   const byLeft = new Map();
@@ -311,10 +327,15 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   if (varied.size || moves.added.length) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, expand: (_, __, li, k) => varied.get(`${li} ${k}`), more: moves.added });
   // --- the kerning that varies, after the default's own ------------------------------------
   if (byLeft.size) {
-    const rtl = rightToLeftPairs(base.glyphs); const parts = [new Map(), new Map()];
-    byLeft.forEach((list, l) => list.forEach((pair) => { const to = parts[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
+    const rtl = rightToLeftPairs(base.glyphs); const marks = markGlyphs(base); const over = !base.glyphs.some((g, i) => !g.removed && g.advance > 0 && marks.has(i));
+    // a pair with a mark between its letters changes too where the font's own kerning looks past marks (as in rules.js)
+    const own = [defaultIndex, ...projects.map((_, m) => m).filter(m => m !== defaultIndex)].flatMap((m) => { const read = ownKern({ glyphs: projects[m].glyphs.map(g => ({ ...g, unicodes: g.unicodes || [] })), raw: projects[m].raw }); return read ? [[read, idIn[m]]] : []; });
+    const past = (l, r) => { const names = [base.glyphs[l].name, base.glyphs[r].name]; for (const [read, ids] of own) { const [a, b] = names.map(n => ids.get(n)); const [value, skips] = a === undefined || b === undefined ? [0] : read(a, b); if (value) return skips; } return over && !marks.has(l) && !marks.has(r); };
+    const parts = [8, 0].map(flag => ({ flag, sides: [new Map(), new Map()] }));
+    byLeft.forEach((list, l) => list.forEach((pair) => { const to = parts[past(l, pair[0]) ? 0 : 1].sides[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
+    const lookups = parts.map(({ flag, sides }) => ({ type: 2, flag, subtables: sides.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) })).filter(l => l.subtables.length);
     const scripts = L0 && L0.scripts.length ? L0.scripts.map(s => s.tag) : ['DFLT', 'latn'];
-    const added = writeLayout('GPOS', scripts, [{ tag: 'kern', lookups: [0] }], [{ type: 2, subtables: parts.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) }]);
+    const added = writeLayout('GPOS', scripts, [{ tag: 'kern', lookups: lookups.map((_, i) => i) }], lookups);
     // an old 'kern' table stops working once the font has GPOS kerning: turn it into GPOS first
     if (base.raw.kern) GPOS = kernAsGpos({ kern: base.raw.kern, ...(GPOS && { GPOS }) }, rtl, scripts).GPOS || null;
     GPOS = mergeLayout('GPOS', GPOS, added, { glyphOffset: 0 });
