@@ -18,7 +18,7 @@ import { readCoverage } from './layout';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
 import { onDrawings, drawnOf, toolOnDrawings } from './headStyle';
-import { needsDrawing } from './drawn';
+import { needsDrawing, showsNothing } from './drawn';
 
 const r = Math.round;
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
@@ -147,7 +147,7 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (!g.components?.length) {
         // a letter still to be drawn: one that is drawn there keeps that drawing, one that waits there too will follow the main master
         const contours = transformContours(resolveContours(source, byName.get(g.name)), [upmScale, 0, 0, upmScale, 0, 0]).map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
-        if (contours.length || !needsDrawing(g, p)) q = setMasterGlyph(q, gid, clean, { contours, advance: own.advance * upmScale });
+        if (contours.length || !(needsDrawing(g, p) || (g.unicodes.length && showsNothing(g, p)))) q = setMasterGlyph(q, gid, clean, { contours, advance: own.advance * upmScale });
         return;
       }
       let parts = null; let other = false;

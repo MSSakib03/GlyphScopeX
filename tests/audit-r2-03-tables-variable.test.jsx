@@ -41,6 +41,7 @@ describe('a letter that is still to be drawn', () => {
     let p = bold(half, { source: half }); expect(p.glyphs[V].meta?.masters).toBe(undefined); expect(p.glyphs[1].meta.masters.Bold.contours).toEqual([]); // (a space keeps its width there)
     p = E.setOutline(p, V, { contours: whole.glyphs[V].contours }); expect(glyphMasterStatus(p, V).Bold).toBe('none');
     expect(masterFont(p, 'Bold').glyphs[V].contours).toHaveLength(1);
+    expect(bold({ ...half, opened: true, glyphs: half.glyphs.map(g => ({ ...g, edited: false })) }, { source: half }).glyphs[V].meta?.masters).toBe(undefined); // (also a letter that an opened font left empty)
   });
   it('keeps the drawing that the other font has of it', async () => {
     const whole = await font(); const p = bold(E.setOutline(whole, V, { contours: [], components: [] }), { source: { ...whole, upm: 500 } });
