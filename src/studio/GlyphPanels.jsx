@@ -97,8 +97,8 @@ export const GuidesPanel = ({ project, apply, current }) => {
   );
 };
 
-export const PartsLibraryPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) => (
+export const PartsLibraryPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, main = true }) => (
   <Panel id="parts" title="Parts library" defaultOpen={false}>
-    <PartsPanel project={project} apply={apply} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} />
+    <PartsPanel project={project} apply={apply} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} main={main} />
   </Panel>
 );

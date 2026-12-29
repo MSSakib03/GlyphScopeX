@@ -19,6 +19,7 @@ import { followLayers } from './layers';
 import { followBars } from './matraBar';
 import { followHeld } from './holdSides';
 import { followPen } from './penWeight';
+import { followParts } from './designs';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
 export const followAll = (prev, next) => inOneGo(following(prev, next));
@@ -41,7 +42,7 @@ const following = function* (prev, next, { hold = null, gently = false } = {}) {
   next = followBars(prev, next); // (a headline laid by the Studio reaches from edge to edge of its letter, whatever its width is now)
   const steps = [followMetrics, null, followBuilt, followJoined]; const seen = steps.map(() => prev);
   // what is made from letters is made from their drawings; a headline style goes on afterwards
-  const shown = followStyle(prev, followHeadline(prev, linkAgain(prev, followLive(prev, next)))); const plain = drawnOf(prev); seen.fill(plain); let q = drawnOf(shown); const drawn = q;
+  const shown = followStyle(prev, followHeadline(prev, linkAgain(prev, followLive(prev, next)))); const plain = drawnOf(prev); seen.fill(plain); const drawn = drawnOf(shown); let q = followParts(plain, drawn);
   for (let round = 0; round < 4; round++) {
     const before = q;
     for (let i = 0; i < steps.length; i++) { q = steps[i] ? steps[i](seen[i], q) : yield* followingConjuncts(seen[i], q, hold); seen[i] = q; if (gently) yield; }

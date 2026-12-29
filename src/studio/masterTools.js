@@ -38,9 +38,10 @@ export const renameMaster = (p, from, to) => {
   if (info.mainName === from) return setSource(p, { mainMaster: name });
   const q = setSource(p, { masters: info.masters.map(m => (m.name === from ? { ...m, name } : m)) });
   const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
+  const layersNamed = (o) => (o.layers?.some?.(l => l?.fx?.from?.[from]) ? { layers: o.layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) } : {}); // (also the layers that rest under a design or a headline style)
   const renamed = (meta) => {
     const { masters: own, conjunct, headed, designed, layers } = meta; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from] && !layers?.some?.(l => l?.fx?.from?.[from])) return meta;
-    return { ...meta, ...(own && { masters: named(own) }), ...(layers?.some?.(l => l?.fx?.from?.[from]) && { layers: layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) }), ...(meta.penMade && { penMade: named(meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) };
+    return { ...meta, ...(own && { masters: named(own) }), ...layersNamed(meta), ...(meta.penMade && { penMade: named(meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, ...layersNamed(headed), masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, ...layersNamed(designed), masters: named(designed.masters) } }) };
   };
   return { ...q, glyphs: q.glyphs.map((g) => {
     if (!g.meta) return g; let meta = renamed(g.meta);

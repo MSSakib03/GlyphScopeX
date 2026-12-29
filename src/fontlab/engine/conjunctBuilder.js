@@ -35,7 +35,7 @@ import { SCRIPTS, consonantsOf } from './scripts';
 import { markMove } from './anchors';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
-import { bandIn, headlineBand, headlineIn, keepBands } from './headline';
+import { bandIn, headlineBand, reachesLine, keepBands } from './headline';
 import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
 import { inOneGo } from './pieces';
 import { widthGrid } from './newFont';
@@ -390,7 +390,7 @@ export const withCuts = (p, conj) => {
 /** What the layout goes by in a letter: how far it reaches above its headline, what it loses under another, its headline and its outer stems. */
 const lookAt = (it, band, cutting) => keep(it.contours, `look ${band ? `${band.lo} ${band.hi} ${band.thick}` : ''} ${cutting}`, () => lookNow(it, band, cutting));
 const lookNow = ({ contours, box }, band, cutting) => ({
-  over: band && box.yMax > band.hi + band.thick * 0.35 && headlineIn(contours, band) ? box.yMax - band.hi : 0,
+  over: band && box.yMax > band.hi + band.thick * 0.35 && reachesLine(contours, band) ? box.yMax - band.hi : 0,
   cut: band && cutting ? headOff({ contours, box }, band) : null, bar: headlineShare(contours), stem: outerStems(contours),
 });
 /** The same in another master, with a number for just what the main one has: `was`, seen in the letter `from` there. */
@@ -518,7 +518,7 @@ const thicken = (placed, before, scale) => {
  * making the strokes thicker) took it from: a new height for each height, or null where there is nothing to do. `shape`: the part's outline about its own middle.
  */
 const headlineShift = (shape, { part, contours, box }, { band, upm, auto }) => {
-  if (!band || part.crop?.t || part.rot || part.flipY || (part.sx === 1 && part.sy === 1) || !headlineIn(contours, band)) return null;
+  if (!band || part.crop?.t || part.rot || part.flipY || (part.sx === 1 && part.sy === 1) || !reachesLine(contours, band)) return null;
   const m = partMatrix(part, box); const lo = m[3] * band.lo + m[5]; const hi = m[3] * band.hi + m[5];
   if (Math.abs(hi - band.hi) > upm * (auto ? 0.2 : 0.03)) return null; // it isn't the conjunct's own headline
   // where it runs now: the stretches of ink at its height that are about as thick

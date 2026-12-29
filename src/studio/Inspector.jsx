@@ -442,7 +442,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
       {tab === 'glyph' && !onFontTab && g && <Panel id="model" title="Pale letter behind" defaultOpen><ModelPanel project={project} apply={apply} gid={current} /></Panel>}
       {tab === 'glyph' && !onFontTab && g && <GuidesPanel project={project} apply={apply} current={current} />}
       {tab === 'glyph' && panels.glyph}
-      {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} />}
+      {tab === 'edit' && !onFontTab && g && <PartsLibraryPanel project={seen} apply={applySeen} current={current} pointSel={pointSel} onOpenGlyph={onOpenGlyph} main={seen === project} />}
       {tab === (drawing ? 'layers' : 'glyph') && g && !many && current > 0 && <ColorPanel project={project} apply={apply} current={current} onOpenGlyph={onOpenGlyph} />}
       {tab === 'history' && panels.history}
       {tab === 'history' && <HistoryPanel doc={doc} undo={undo} redo={redo} jump={jump} current={onFontTab ? null : current} apply={apply} />}
