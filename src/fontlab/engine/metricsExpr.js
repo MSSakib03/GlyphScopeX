@@ -10,6 +10,7 @@
 
 import { inkBounds, partsFirst } from './project';
 import { setSpacing } from './edits';
+import { inkChanged } from './layerOps';
 import { formulaParts, linkCall, linkParts } from './glyphRefs';
 import { mastersOf, masterProjects, setMasterGlyph } from './masters';
 
@@ -220,8 +221,8 @@ const hasLinks = (g) => !!g.meta?.metrics && Object.values(g.meta.metrics).some(
 
 /** Whether a glyph is drawn or spaced in another way than it was: in the main master, or in the one called `name`. */
 const redrawn = (was, g, name) => {
-  const main = was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance; if (!name) return main;
-  const a = was.meta?.masters?.[name]; const b = g.meta?.masters?.[name]; return b ? a !== b || (!b.contours.length && was.components !== g.components) : !!a || main;
+  const main = inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance; if (!name) return main;
+  const a = was.meta?.masters?.[name]; const b = g.meta?.masters?.[name]; return b ? a !== b || (!b.contours.length && was.components !== g.components) || (was.meta?.layers !== g.meta?.layers && inkChanged({ ...was, contours: a.contours }, { ...g, contours: b.contours })) : !!a || main;
 };
 /**
  * After a change: glyphs linked to one that changed move with it, in the master it changed in. The changed glyphs themselves

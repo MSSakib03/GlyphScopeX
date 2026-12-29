@@ -304,6 +304,12 @@ const activeRules = (p, rules) => {
   });
 };
 
+/** A rule in context for the letters of its classes that are in the font (`has`): one that was deleted does not stop it for the others. Null when it can't act any more. */
+export const contextHere = (r, has) => {
+  const sets = (list) => (list || []).map(l => l.filter(has)); const [backtrack, lookahead] = [sets(r.backtrack), sets(r.lookahead)]; const to = [].concat(r.output); const stay = r.input[0].map((_, i) => i).filter(i => has(r.input[0][i]) && has(to.length === 1 ? to[0] : to[i]));
+  return !stay.length || [...backtrack, ...lookahead].some(l => !l.length) ? null : { ...r, backtrack, input: [stay.map(i => r.input[0][i])], lookahead, output: to.length === 1 ? r.output : stay.map(i => to[i]) };
+};
+
 /**
  * Lookups for a project's rules.
  * @returns {{ GSUB: Uint8Array|null, GPOS: Uint8Array|null, problems: { index: number, message: string }[] }}
@@ -337,17 +343,12 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
     }
     if (r.feature === 'locl' && !r.lang) problems.push({ index, message: 'This has no language, so it changes the text of every language. Remove it and add it again with one.' });
     if (r.kind === 'ctx') {
-      const sets = (list) => (list || []).map(idsOf);
-      const all = [...(r.backtrack || []), ...r.input, ...(r.lookahead || [])].flat();
-      const outNames = [].concat(r.output);
-      const missing = [...all, ...outNames].filter(n => !byName.has(n));
-      if (missing.length) { problems.push({ index, message: `Not in the font: ${[...new Set(missing)].join(', ')}` }); return; }
+      const to = [].concat(r.output); const has = (n) => byName.has(n);
       if (r.input.length !== 1) { problems.push({ index, message: 'A rule in context replaces one marked glyph (or class).' }); return; }
-      const from = idsOf(r.input[0]); const to = idsOf(outNames);
-      if (to.length !== 1 && to.length !== from.length) { problems.push({ index, message: 'The marked class and the result need the same number of glyphs.' }); return; }
-      const map = new Map(from.map((g, k) => [g, to.length === 1 ? to[0] : to[k]]));
-      const c = { backtrack: sets(r.backtrack), input: [from], lookahead: sets(r.lookahead), map };
-      put(r, 'ctx', [...c.backtrack, from, ...c.lookahead], to, c);
+      if (to.length !== 1 && to.length !== r.input[0].length) { problems.push({ index, message: 'The marked class and the result need the same number of glyphs.' }); return; }
+      const here = contextHere(r, has); if (!here) { problems.push({ index, message: `Not in the font: ${[...new Set([...(r.backtrack || []), ...r.input, ...(r.lookahead || []), to].flat().filter(n => !has(n)))].join(', ')}` }); return; }
+      const [from, outs] = [here.input[0], [].concat(here.output)].map(idsOf); const c = { backtrack: here.backtrack.map(idsOf), input: [from], lookahead: here.lookahead.map(idsOf), map: new Map(from.map((g, k) => [g, outs.length === 1 ? outs[0] : outs[k]])) };
+      put(r, 'ctx', [...c.backtrack, from, ...c.lookahead], outs, c);
       return;
     }
     const outs = r.kind === 'alt' ? (r.alternates || []) : r.kind === 'sub' ? (r.outputs?.length ? r.outputs : [r.output]) : [];

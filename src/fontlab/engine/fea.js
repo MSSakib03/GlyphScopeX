@@ -63,7 +63,7 @@ const rtlPairs = (p, groups = {}) => {
 /** A pair's value: in right-to-left text the first glyph moves as well as its advance. */
 const kernValue = (v, rtl) => (rtl ? `<${Math.round(v)} 0 ${Math.round(v)} 0>` : Math.round(v));
 
-const sameRule = (r) => JSON.stringify([r.feature, r.input, r.output, r.flag || 0, (r.lang || '').trim()]);
+const sameRule = (r) => JSON.stringify([r.feature, r.input, r.kind === 'ctx' ? [r.backtrack, r.lookahead, [].concat(r.output)] : r.output, r.flag || 0, (r.lang || '').trim()]);
 /** Whether some rules of a font are left out in one language (the traditional joins of Malayalam, in text marked as reformed), and the script tags that needs. */
 const apartIn = (rules) => (rules.some(r => r?.not) ? { not: rules.find(r => r?.not).not, beside: 'MAL', scripts: SCRIPT_BY_ID.Mlym.ot } : null);
 /** Every script and language the project's rules act in: [['DFLT', 'dflt'], ['bng2', 'dflt'], ['latn', 'TRK'], …]. */
@@ -453,8 +453,8 @@ export const parseFea = (text, p) => {
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p); const apart = leftOut(p);
   // rules that are written as the font gets them go back to what they were made as
-  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && r !== old[i]) as.set(sameRule(r), old[i]); });
-  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (r.kind === 'sub' && as.get(sameRule(r))) || r);
+  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== old[i] || r.made)) as.set(sameRule(r), old[i]); }); // (or are known as made on a page: joined writing)
+  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
   const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });

@@ -24,6 +24,7 @@
 import { resolveContours, inkBounds } from './project';
 import { asLines, transformContours, multiply, makeMatrix, exactBounds, wrongDirection } from './outline';
 import { lineHits } from './contourOps';
+import { inkChanged } from './layerOps';
 import { inkSpans, outerStems, perOutline, strokeWeight } from './stems';
 import { replaceGlyphs } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
@@ -38,6 +39,7 @@ import { refit } from './curveFit';
 import { bandIn, headlineBand, reachesLine, keepBands } from './headline';
 import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
 import { inOneGo } from './pieces';
+import { forFontAt } from './layerOps';
 import { widthGrid } from './newFont';
 
 export const PRESETS = [
@@ -288,11 +290,11 @@ export const layoutPreset = (parts, boxes, preset, { bars = [], cuts = [], headl
 
 const usedBy = (p, gid, out = []) => { const g = p.glyphs[gid]; if (g && !out.includes(g)) { out.push(g); g.components?.forEach(c => usedBy(p, c.glyph, out)); } return out; };
 const drawnFrom = new WeakMap(); // a glyph of parts → master → its outline, and the glyphs it came from
-/** The outline and width of a part's glyph, in one master. */
+/** The outline and width of a part's glyph, in one master, as the font has it: a layer may be cut out of it or left out. */
 const letterIn = (p, gid, master = null) => {
   const g = p.glyphs[gid];
   if (!g) return { contours: [], advance: 0 };
-  if (!g.components?.length) return masterGlyph(p, gid, master);
+  if (!g.components?.length) return masterGlyph(forFontAt(p, gid), gid, master);
   const had = drawnFrom.get(g) || drawnFrom.set(g, new Map()).get(g); const uses = usedBy(p, gid); const last = had.get(master);
   if (last && last.uses.length === uses.length && uses.every((x, i) => x === last.uses[i])) return last.made;
   const made = (master && masterDrawnOut(p, gid, master)) || { contours: resolveContours(p, gid), advance: g.advance };
@@ -878,10 +880,10 @@ const changedIn = (prev, next, names) => {
   const out = new Map(['', ...names].map(n => [n, new Set()])); const old = new Set(mastersOf(prev).masters.map(m => m.name)); const main = out.get('');
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (was === g) return;
-    if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance || was.name !== g.name) main.add(g.name);
+    if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance || was.name !== g.name) main.add(g.name); const other = !!was && was.meta?.layers !== g.meta?.layers;
     names.forEach((n) => {
       const a = was?.meta?.masters?.[n]; const b = g.meta?.masters?.[n];
-      if (b ? !a || a.contours !== b.contours || a.advance !== b.advance || a.parts !== b.parts : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
+      if (b ? !a || a.contours !== b.contours || a.advance !== b.advance || a.parts !== b.parts || (other && inkChanged({ ...was, contours: a.contours }, { ...g, contours: b.contours })) : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
     });
   });
   out.forEach((set) => { if (set.size) for (let k = 0; k < 4; k++) { const n = set.size; next.glyphs.forEach((g) => { if (!set.has(g.name) && g.components?.some(c => set.has(next.glyphs[c.glyph]?.name))) set.add(g.name); }); if (set.size === n) break; } });
@@ -944,7 +946,8 @@ export const followingConjuncts = function* (prev, next, hold = null) {
     for (let gid = 0; gid < q.glyphs.length; gid++) {
       const g = q.glyphs[gid]; const conj = g.meta?.conjunct;
       if (g.removed || !conj || conj.live === false || conj.parts.some(x => x.glyph === g.name)) continue;
-      const at = nameMap(q); const forms = [...formsIn(q, conj, at).values()].map(i => q.glyphs[i].name); const uses = [...conj.parts.map(x => x.glyph), ...forms];
+      // (the reph and the phalas it has now, and those it had: one that was cleared is a small letter again)
+      const formsOf = (x) => [...formsIn(x, conj, nameMap(x)).values()].map(i => x.glyphs[i].name); const forms = [...new Set([...formsOf(q), ...(pass ? [] : formsOf(prev))])]; const uses = [...conj.parts.map(x => x.glyph), ...forms];
       const pinned = forms.length > 0 && !pass && uses.some(n => pins.has(n)); const hit = (n) => pinned || uses.some(u => wave.get(n).has(u));
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)

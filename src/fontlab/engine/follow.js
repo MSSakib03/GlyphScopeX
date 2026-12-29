@@ -12,7 +12,7 @@ import { followBuilt } from './families';
 import { followJoined } from './joining';
 import { followEnds } from './nastaliq';
 import { followMarks, placesAhead } from './anchors';
-import { masterProjects, mastersOf, onlyRenamed, setMasterGlyph } from './masters';
+import { followPlaces, masterProjects, mastersOf, onlyRenamed, setMasterGlyph } from './masters';
 import { followMetrics } from './metricsExpr';
 import { followColours } from './color';
 import { followLayers } from './layers';
@@ -35,6 +35,7 @@ const following = function* (prev, next, { hold = null, gently = false } = {}) {
   if (!prev || !next || next === prev || onlyRenamed(prev, next)) return next;
   // each step looks at what changed since it last ran, and one can give another more to do: a letter
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
+  next = followPlaces(prev, next); // (a glyph of parts that is drawn now has no places for them any more)
   next = followEffects(prev, next); // (a layer with lasting effects: what was drawn into it gets them too)
   next = keepAsleep(prev, next); // (a stroke whose outline was changed by hand keeps what it was made from)
   const plain = drawnOf(prev); if (plain === prev) next = followPen(prev, next); // (a master written with a thicker pen has the strokes of the main one)

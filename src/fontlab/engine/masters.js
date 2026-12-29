@@ -59,6 +59,16 @@ export const masterGlyph = (p, gid, name) => {
 /** A glyph drawn by hand that is made of parts from now on: its drawings in the other masters go with the one it had, or it would vary no more. There it is made of the parts as they are drawn there. */
 export const withoutOwnDrawings = (g) => { if (!g.contours?.length || !g.meta?.masters) return g; const { masters: _, ...meta } = g.meta; return { ...g, meta }; };
 
+/** After a change: where the parts of a glyph stood in another master goes with the parts. One that has a drawing instead would be empty there; now it is the main one, until it is drawn there. */
+export const followPlaces = (prev, next) => {
+  if (!prev || prev.glyphs === next.glyphs || !hasMasters(next)) return next; let glyphs = null;
+  next.glyphs.forEach((g, i) => {
+    if (g === prev.glyphs[i] || !g.meta?.masters || !g.contours?.length || g.components?.length) return; const all = Object.entries(g.meta.masters); const left = all.filter(([, m]) => m.contours?.length || !(m.parts || m.other)); if (left.length === all.length) return;
+    const { masters: _, ...meta } = g.meta; glyphs ||= next.glyphs.slice(); glyphs[i] = { ...g, meta: left.length ? { ...meta, masters: Object.fromEntries(left) } : Object.keys(meta).length ? meta : undefined };
+  });
+  return glyphs ? { ...next, glyphs } : next;
+};
+
 /** `other`: in that master the glyph is made of other parts, which can't vary. */
 export const setMasterGlyph = (p, gid, name, there) => setMeta(p, [gid], g => ownDrawing(g, name, there));
 const ownDrawing = (g, name, { contours, advance, parts, other = false }) => {
@@ -342,6 +352,26 @@ export const masterProjects = (p) => {
     if (m.main) return p; const slnt = m.location.slnt ?? upright; const leans = slnt === upright ? null : { leans: -slnt }; if (m.adjust) return { ...p, ...leans, glyphs: between(p, m.name) };
     return { ...p, ...leans, glyphs: p.glyphs.map(g => inMaster(g, m.name)) };
   });
+};
+
+/**
+ * For tools that begin glyphs from others (a joining form as a copy of its letter, a ligature as its letters side by side), in a font
+ * with other masters: `tool` is asked on the font as each of them draws it too, so what it makes is as wide there, with its parts
+ * where they stand there. @param {(p) => { project }} tool  @returns the tool's answer
+ */
+export const laidInMasters = (p, tool) => {
+  const res = tool(p); const { masters } = mastersOf(p); const isNew = (g, i) => g !== p.glyphs[i] && !g.removed && (g.components?.length > 0 || g.contours.length > 0); if (!masters.length || !res.project.glyphs.some(isNew)) return res;
+  const all = masterProjects(p); let { glyphs } = res.project;
+  masters.forEach(({ name, adjust }, k) => {
+    if (adjust) return; const there = tool(setSource(all[k + 1], { masters: [] })).project;
+    glyphs = glyphs.map((g, i) => {
+      const own = there.glyphs[i]; if (!isNew(res.project.glyphs[i], i) || !own || own.name !== g.name || metaOf(g).masters?.[name]) return g; const cs = g.components || []; const list = own.components || [];
+      if (list.length !== cs.length || list.some((c, n) => c.glyph !== cs[n].glyph)) return g; const contours = !own.contours.length || sameShape(own.contours, g.contours) ? own.contours : matchContours(g.contours, own.contours)?.contours || own.contours;
+      if (own.advance === g.advance && list.every((c, n) => c.dx === cs[n].dx && c.dy === cs[n].dy) && JSON.stringify(contours) === JSON.stringify(g.contours)) return g;
+      return { ...g, meta: { ...g.meta, masters: { ...g.meta?.masters, [name]: { contours: copyContours(contours), advance: r(own.advance), ...(list.length && { parts: list.map(c => ({ dx: r(c.dx), dy: r(c.dy) })) }) } } } };
+    });
+  });
+  return { ...res, project: { ...res.project, glyphs } };
 };
 
 /** The same as the variable font is made from them: a letter that a master makes of other parts fits none of them, so it stays as the main one has it. */

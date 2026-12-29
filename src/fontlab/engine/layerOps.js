@@ -27,6 +27,9 @@ export const shippedContours = (g) => {
   shipped.set(g, { ready, contours });
   return contours;
 };
+const samePoints = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c === b[i] || (c.length === b[i].length && c.every((q, k) => { const o = b[i][k]; return q.x === o.x && q.y === o.y && !q.on === !o.on && !q.cubic === !o.cubic; }))));
+/** Whether a glyph has another outline in the font than it had: drawn anew, or a layer of it was cut out, kept, left out of the font or put back in. */
+export const inkChanged = (was, g) => was.contours !== g.contours || (was.meta?.layers !== g.meta?.layers && !samePoints(shippedContours(was), shippedContours(g)));
 /** The project as the font is made from it (layers.js `forExport`). */
 export const forFont = (p) => forExport(p, layerOps());
 const alone = new WeakMap(); // a glyph → the same as it goes into the font, and whether the shape tools were there when it was made
