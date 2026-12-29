@@ -163,7 +163,7 @@ const tokenize = (text) => {
   return out;
 };
 
-const IGNORED = new Set(['subtable', 'useExtension', 'featureNames', 'parameters', 'sizemenuname', 'cvParameters']);
+const IGNORED = new Set(['subtable', 'useExtension']);
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
@@ -327,6 +327,7 @@ export const parseFea = (text, p) => {
     }
     if (kw === 'markClass') { problems.push({ line: at, message: 'Mark classes come from anchors in Marks; skipped.' }); skipStatement(); return; }
     if (IGNORED.has(kw)) { skipStatement(); return; }
+    if (kw === 'featureNames' || kw === 'cvParameters') { problems.push({ line: at, message: 'Names of sets aren’t read from code; name a set in Design › Other shapes.' }); skipStatement(); return; }
     problems.push({ line: at, message: `Not understood: ${kw}` });
     skipStatement();
   };

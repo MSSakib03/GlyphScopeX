@@ -2,9 +2,8 @@
 // font the same line spacing, names, vendor, version, licence and embedding, remove overlaps,
 // add or remove hinting. Each step returns a new project, so a font can be shown before and after.
 
-import { checkProject } from './health';
+import { checkProject, inkReach } from './health';
 import { setVerticalMetrics, setNames, setOS2, setHead, renameFamily } from './edits';
-import { allBounds } from './health';
 import { styleName, resolveContours } from './project';
 import { getName, uniqueName } from './tables/name';
 import { flatDeltas } from './gvar';
@@ -53,12 +52,12 @@ const variableExtent = (p) => {
   return { top, bottom };
 };
 
-/** The tallest and deepest ink across fonts (font units of each font scaled to the first one's em); every style of a variable font counts. */
+/** The tallest and deepest ink across fonts (font units of each font scaled to the first one's em); every style of a variable font counts, and marks where they stand on their letters. */
 export const familyExtent = (projects) => {
   let top = 0; let bottom = 0;
   projects.forEach(p => {
     const k = projects[0].upm / p.upm;
-    allBounds(p).forEach(b => { if (!b) return; top = Math.max(top, b.yMax * k); bottom = Math.min(bottom, b.yMin * k); });
+    const r = inkReach(p); if (r) { top = Math.max(top, r.yMax * k); bottom = Math.min(bottom, r.yMin * k); }
     if (p.gvarInfo) { const v = variableExtent(p); top = Math.max(top, v.top * k); bottom = Math.min(bottom, v.bottom * k); }
   });
   return { top: Math.ceil(top), bottom: Math.floor(bottom) };

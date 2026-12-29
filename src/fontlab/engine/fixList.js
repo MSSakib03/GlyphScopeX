@@ -6,16 +6,14 @@ import { exactBounds } from './outline';
 import { resolveContours } from './project';
 
 const RANK = { error: 0, warning: 1, info: 2 };
-/** How often each character comes in some words: character → share of the words it is in (0 to 1). */
-export const sharesIn = (words) => { const n = new Map(); words.forEach(w => new Set(w).forEach(c => n.set(c, (n.get(c) || 0) + 1))); return new Map([...n].map(([c, k]) => [c, k / Math.max(1, words.length)])); };
 /**
  * Of a hundred words of a text, how many show a problem: those with one of its letters. null for a problem of the whole font.
  * @param {{ glyphs?: number[] }} issue  @param {string[]} words
  */
 export const wordsTouched = (p, issue, words) => {
-  if (!issue.glyphs?.length || !words.length) return null; const chars = new Set(); let forms = 0;
-  issue.glyphs.forEach((i) => { const g = p.glyphs[i]; if (!g) return; if (g.unicodes?.length) g.unicodes.forEach(c => chars.add(String.fromCodePoint(c))); else if (g.meta?.conjunct?.text) chars.add(g.meta.conjunct.text); else forms++; });
-  const hit = words.filter(w => [...chars].some(c => w.includes(c))).length; return Math.min(100, Math.round((hit / words.length) * 100) || (chars.size || forms ? 0 : 0));
+  if (!issue.glyphs?.length || !words.length) return null; const chars = new Set();
+  issue.glyphs.forEach((i) => { const g = p.glyphs[i]; if (!g) return; if (g.unicodes?.length) g.unicodes.forEach(c => chars.add(String.fromCodePoint(c))); else if (g.meta?.conjunct?.text) chars.add(g.meta.conjunct.text); });
+  const hit = words.filter(w => [...chars].some(c => w.includes(c))).length; return Math.round((hit / words.length) * 100);
 };
 /** Problems first by how grave they are, then by how much of a text shows them; those of the whole font before those of a few letters. */
 export const inOrder = (p, issues, words) => issues.map(i => ({ ...i, seen: wordsTouched(p, i, words) })).sort((a, b) => RANK[a.severity] - RANK[b.severity] || (b.seen ?? 101) - (a.seen ?? 101));

@@ -6,6 +6,7 @@ import { setMeta, setSource, sourceOf } from './source';
 import { replaceGlyphs, clearGlyphs, putGlyph } from './edits';
 import { hasDrawing } from './drawn';
 import { SET_TAGS, isSetTag } from './setNames';
+import { readLayoutSummary } from './layout';
 
 const isSet = isSetTag;
 export { SET_TAGS };
@@ -15,7 +16,9 @@ export const setsOf = (p) => {
   (p.rules || []).forEach((r) => { if (r.kind !== 'sub' || r.input?.length !== 1 || !isSet(r.feature)) return; const base = id.get(r.input[0]); const alt = id.get(r.output); if (base === undefined || alt === undefined) return; (by.get(r.feature) || by.set(r.feature, []).get(r.feature)).push({ base, alt }); });
   return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([tag, items]) => ({ tag, name: names[tag] || '', items }));
 };
-export const freeSet = (p) => { const used = new Set([...setsOf(p).map(s => s.tag), ...(p.raw?.GSUB ? (p.rules || []).map(r => r.feature) : [])]); return SET_TAGS.find(t => !used.has(t)) || null; };
+const ownTags = (p) => { try { return readLayoutSummary(p.raw?.GSUB).features.map(f => f.tag); } catch { return []; } }; // (damaged: the rules take its place)
+/** The first set that neither the rules nor the font's own table use: another shape in a set the font has would switch on with that one, and take its name. */
+export const freeSet = (p) => { const used = new Set([...setsOf(p).map(s => s.tag), ...(p.rules || []).map(r => r.feature), ...ownTags(p)]); return SET_TAGS.find(t => !used.has(t)) || null; };
 /** Give a set a name (an empty one keeps the set without a name, null takes the empty set away). */
 export const nameSet = (p, tag, name) => { const s = sourceOf(p).settings || {}; const names = { ...(s.setNames || {}) }; if (name === null) delete names[tag]; else names[tag] = String(name).slice(0, 80); return setSource(p, { settings: { ...s, setNames: Object.keys(names).length ? names : undefined } }); };
 
@@ -35,5 +38,5 @@ export const swapShapes = (p, base, alt) => {
   const [a, b] = [p.glyphs[base], p.glyphs[alt]]; const take = (to, from) => ({ ...to, contours: from.contours, components: from.components, advance: from.advance, instructions: null, vars: from.vars || null, edited: true });
   const q = replaceGlyphs(p, new Map([[base, take(a, b)], [alt, take(b, a)]])); const meta = (g) => Object.fromEntries(DRAWING.map(k => [k, g.meta?.[k]])); return setMeta(setMeta(q, [base], meta(b)), [alt], meta(a));
 };
-/** Take another shape out of a set, with its rule and its glyph. */
-export const dropFromSet = (p, tag, alt) => { const name = p.glyphs[alt]?.name; const q = { ...p, rules: (p.rules || []).filter(r => !(r.feature === tag && r.kind === 'sub' && r.output === name)) }; return (q.rules || []).some(r => r.output === name || r.input?.includes?.(name)) ? q : clearGlyphs(q, [alt]); };
+/** Take another shape out of a set, with its rule and its glyph (which stays when any other rule names it). */
+export const dropFromSet = (p, tag, alt) => { const name = p.glyphs[alt]?.name; const q = { ...p, rules: (p.rules || []).filter(r => !(r.feature === tag && r.kind === 'sub' && r.output === name)) }; const said = JSON.stringify(name); return (q.rules || []).some(r => JSON.stringify(r).includes(said)) ? q : clearGlyphs(q, [alt]); };

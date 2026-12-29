@@ -373,7 +373,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
     const was = parts.filter(f => f.L === varied).map(f => f.index);
     // two features with the same lookups are one, unless they vary apart
     const key = `${ftag}:${sorted.join(',')}${varied.variations.length ? `:${was.join(',')}` : ''}`;
-    if (!featureKey.has(key)) { featureKey.set(key, features.length); features.push({ tag: ftag, lookups: sorted, params: required ? null : parts.find(f => f.L === A)?.params || null, parts }); }
+    if (!featureKey.has(key)) { featureKey.set(key, features.length); features.push({ tag: ftag, lookups: sorted, params: required ? null : parts.find(f => f.L === (a ? A : B0))?.params || null, parts }); }
     return featureKey.get(key);
   };
   const featureAt = (L, i, offset) => (L.features[i] ? [{ ...L.features[i], L, index: i, lookups: L.features[i].lookups.map(x => x + offset) }] : []);
@@ -631,9 +631,21 @@ export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map
   return w.toBytes();
 };
 
-/** Join two GDEF tables; the second font's glyphs move by glyphOffset (its caret places are scaled) and its mark classes and sets come after the first's. */
-export const mergeGdef = (a, b, glyphOffset, scale = 1) => {
+/** The glyphs a GPOS table places as marks. */
+export const placedMarks = (gpos) => {
+  const out = new Set(); if (!gpos) return out;
+  const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
+  readLayout(gpos, 'GPOS').lookups.forEach(l => l.type >= 4 && l.type <= 6 && l.subtables.forEach(p => readCoverage(gpos, p + v.getUint16(p + 2)).forEach(g => out.add(g))));
+  return out;
+};
+
+/**
+ * Join two GDEF tables; the second font's glyphs move by glyphOffset (its caret places are scaled) and its mark classes and sets come after the first's.
+ * `guessed`: the glyph classes of each font for when it lists none and the other does: with a list, shapers no longer work the marks out for themselves.
+ */
+export const mergeGdef = (a, b, glyphOffset, scale = 1, guessed = []) => {
   const A = readGdef(a); const B = readGdef(b);
+  if (!A.glyphClasses.size !== !B.glyphClasses.size) [A, B].forEach((x, i) => { if (!x.glyphClasses.size && guessed[i]) x.glyphClasses = guessed[i](); });
   const markClassOffset = Math.max(0, ...A.markAttach.values());
   const shift = (m, add = 0) => new Map([...m].map(([g, c]) => [g + glyphOffset, c + add]));
   const merged = {

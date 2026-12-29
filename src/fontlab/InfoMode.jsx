@@ -14,7 +14,6 @@ const NAME_FIELDS = [
 const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
 const WIDTHS = ['', 'UltraCondensed', 'ExtraCondensed', 'Condensed', 'SemiCondensed', 'Normal', 'SemiExpanded', 'Expanded', 'ExtraExpanded', 'UltraExpanded'];
 const EMBEDDING = [[0, 'Installable: no restrictions'], [8, 'Editable: may be embedded and edited'], [4, 'Preview & print only'], [2, 'Restricted: may not be embedded']];
-const RIBBI = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
 
 // Keyed by its value by the caller, so a change from elsewhere (undo) shows at once
 const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', maxLength }) => {

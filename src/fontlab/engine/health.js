@@ -1,7 +1,7 @@
 // Font checks: what's wrong, which glyphs, and how to fix it.
 
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { inkBounds, partsFirst, resolveContours } from './project';
+import { inkBounds, partsFirst } from './project';
 import { widthGrid } from './newFont';
 import { needsDrawing } from './drawn';
 import { undrawnOutputs } from './rules';
@@ -50,10 +50,16 @@ const charsOf = keptWhile([g => g.unicodes], (p) => {
   const zeros = [...cps].filter((c) => { if (!isDigit(c)) return false; let first = c; while (isDigit(first - 1)) first--; return (c - first) % 10 === 0; });
   return { cps, perScript, at, zeros, words: unicodeRangeWords(cps) };
 });
-/** Every glyph's resolved bounds (null for empty glyphs). */
+/** Every glyph's resolved bounds (null for empty glyphs, and for deleted ones, which are in no file). */
 export const allBounds = (p) => {
   const cache = new Map();
-  return p.glyphs.map((g, i) => (g.components?.length ? inkBounds(p, i, cache) : kept(boundsOf, g.contours, exactBounds)));
+  return p.glyphs.map((g, i) => (g.removed ? null : g.components?.length ? inkBounds(p, i, cache) : kept(boundsOf, g.contours, exactBounds)));
+};
+
+/** How far the ink of a font goes up and down, with marks counted where they stand on their letters; null for a font without ink. */
+export const inkReach = (p) => {
+  const bounds = allBounds(p); const all = [...bounds.filter(Boolean), ...markReach(p, i => bounds[i])]; if (!all.length) return null;
+  return all.reduce((r, b) => ({ yMin: Math.min(r.yMin, b.yMin), yMax: Math.max(r.yMax, b.yMax) }), { yMin: Infinity, yMax: -Infinity });
 };
 
 /** Where browsers cut a line with `line-height: 1`: the em box centred on hhea's ascent and descent. */
@@ -74,14 +80,6 @@ export const fixOutlineIn = (p, gids, kind) => keepLinks(p, gids.reduce((acc, gi
   const contours = fixOutline(g.contours, kind);
   return contours === g.contours ? acc : setOutline(acc, gid, { contours });
 }, p), gids, { tidy: true });
-
-/** Checks the user can turn off (outline kinds and a few font-wide groups). */
-export const CHECK_GROUPS = [
-  ...OUTLINE_CHECKS.map(c => ({ id: c.id, label: c.label, group: 'Outlines' })),
-  { id: 'names', label: 'Glyph names', group: 'Glyphs' },
-  { id: 'codes', label: 'Code points used twice', group: 'Glyphs' },
-  { id: 'kerning', label: 'Kerning to missing glyphs', group: 'Spacing' },
-];
 
 /**
  * Run every check. `waits`: (glyph, project) → whether an empty glyph still needs a drawing.
@@ -244,7 +242,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
 
   yield; // 8. Marks with width
   const classes = readGlyphClasses(p.raw.GDEF);
-  const wideMarks = [...classes.entries()].filter(([gid, c]) => c === GLYPH_CLASS.MARK && p.glyphs[gid] && p.glyphs[gid].advance !== 0).map(([gid]) => gid);
+  const wideMarks = [...classes.entries()].filter(([gid, c]) => c === GLYPH_CLASS.MARK && p.glyphs[gid] && !p.glyphs[gid].removed && p.glyphs[gid].advance !== 0).map(([gid]) => gid);
   if (wideMarks.length) {
     issues.push({
       id: 'mark-width', severity: 'info', title: `${n(wideMarks.length)} combining mark${wideMarks.length === 1 ? ' has' : 's have'} a width`,
@@ -287,7 +285,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   yield; // 10. Contour direction
   if (!variable) {
     const wrong = [];
-    for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (!g.components?.length && g.contours.length) { if (kept(directions, g.contours, wrongDirection).length) wrong.push(i); yield; } }
+    for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (!g.removed && !g.components?.length && g.contours.length) { if (kept(directions, g.contours, wrongDirection).length) wrong.push(i); yield; } }
     if (wrong.length) {
       issues.push({
         id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
@@ -338,7 +336,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   if (!variable) {
     const byKind = new Map();
     for (let i = 0; i < p.glyphs.length; i++) {
-      yield; const g = p.glyphs[i];
+      yield; const g = p.glyphs[i]; if (g.removed) continue;
       glyphOutlineProblems(g, off).forEach((x) => { if (!byKind.has(x.kind)) byKind.set(x.kind, new Map()); const m = byKind.get(x.kind); m.set(i, (m.get(i) || 0) + 1); });
     }
     OUTLINE_CHECKS.forEach((c) => {
@@ -362,7 +360,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
     p.glyphs.forEach((g, i) => { if (g.removed) return; if (seenName.has(g.name)) { dupNames.add(i); dupNames.add(seenName.get(g.name)); } else seenName.set(g.name, i); });
     if (dupNames.size) {
       issues.push({ id: 'dup-names', severity: 'warning', title: `${n(dupNames.size)} glyphs share a name`, detail: 'Each glyph needs its own name. Rules, kerning and apps that copy text by glyph name pick the wrong one.', glyphs: listOf([...dupNames]),
-        fixes: [{ label: 'Number the copies', apply: (q) => { const used = new Set(); return q.glyphs.reduce((acc, g, i) => { if (g.removed) return acc; if (!used.has(g.name)) { used.add(g.name); return acc; } let k = 1; while (used.has(`${g.name}.${k}`)) k++; used.add(`${g.name}.${k}`); return setGlyphProps(acc, i, { name: `${g.name}.${k}` }); }, q); } }] });
+        fixes: [{ label: 'Number the copies', apply: (q) => { const used = new Set(q.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const met = new Set(); /* (a copy takes no name that another glyph has) */ return q.glyphs.reduce((acc, g, i) => { if (g.removed) return acc; if (!met.has(g.name)) { met.add(g.name); return acc; } let k = 1; while (used.has(`${g.name}.${k}`)) k++; used.add(`${g.name}.${k}`); return setGlyphProps(acc, i, { name: `${g.name}.${k}` }); }, q); } }] });
     }
     const badNames = p.glyphs.map((g, i) => (i > 0 && !g.removed && g.name && !validGlyphName(g.name) ? i : -1)).filter(i => i >= 0);
     if (badNames.length) issues.push({ id: 'bad-names', severity: 'info', title: `${n(badNames.length)} glyph name${badNames.length === 1 ? ' isn’t' : 's aren’t'} allowed`, detail: `${GLYPH_NAME_RULE} Some tools refuse other names.`, glyphs: badNames });
@@ -399,5 +397,3 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
 };
 
 export { wrongDirection };
-export const SEVERITY_ORDER = { error: 0, warning: 1, info: 2 };
-export { resolveContours };

@@ -18,7 +18,7 @@ import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
 import { glyphNamesIn, dropKernGroup } from '../fontlab/engine/kerning';
 import { GDEF_CLASSES, glyphClassOf, readCarets } from '../fontlab/engine/gdef';
 import { readGdef } from '../fontlab/engine/layoutMerge';
-import { useFontFace, verticalFrame } from '../fontlab/labUtils';
+import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 
 const isKernGroup = (n) => n.startsWith('@kern1.') || n.startsWith('@kern2.');
@@ -214,7 +214,7 @@ const GlyphClassesPage = ({ project, apply }) => {
             </select>
             {cls === 'ligature' && (
               <>
-                <input key={`${gid}:${(g.meta?.carets || fontCarets.get(gid) || []).join(' ')}`} defaultValue={(g.meta?.carets || fontCarets.get(gid) || []).join(' ')} onBlur={(e) => { if (e.target.value.trim() !== e.target.defaultValue) setCarets(gid, e.target.value); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                <input key={`${gid}:${(g.meta?.carets || fontCarets.get(gid) || []).join(' ')}`} defaultValue={(g.meta?.carets || fontCarets.get(gid) || []).join(' ')} onBlur={(e) => { const typed = e.target.value; if (typed.trim() === e.target.defaultValue) return; setCarets(gid, typed); if (!/\d/.test(typed) && !g.meta?.carets) e.target.value = e.target.defaultValue; /* (nothing of one's own: the font's stay) */ }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   placeholder="Carets, e.g. 320 640" aria-label={`Carets of ${g.name}`} className={cn(fieldCls, 'w-40 tabular-nums')} />
                 <button type="button" onClick={() => evenCarets(gid)} className="text-[11px] text-brand-700 dark:text-brand-300 hover:underline">Even</button>
               </>
@@ -254,7 +254,6 @@ const TracePage = ({ project, buffer, family }) => {
   const [features, setFeatures] = useState('');
   const [trace, setTrace] = useState(null);
   const [error, setError] = useState(null);
-  useFontFace(buffer);
   useEffect(() => {
     if (!buffer || !text) return undefined;
     let live = true;
@@ -288,7 +287,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
   const list = lists[mode] ?? (mode && mode !== 'joining' ? clusterList(project, mode).join(' ') : '');
   const [show, setShow] = useState('problems');
   const [tested, setTested] = useState(null); // { buffer, mode, results }: results go stale when the font changes
-  const run = () => getHarfBuzz().then(hb => setTested({ buffer, mode, results: mode === 'joining' ? testJoining(hb, buffer, project) : testConjuncts(hb, buffer, project, list.split(/\s+/).filter(Boolean)) })).catch(err => { console.error(err); toast.error(`The test didn’t run: ${err?.message || err}`); });
+  const run = () => getHarfBuzz().then(hb => setTested({ buffer, mode, results: mode === 'joining' ? testJoining(hb, buffer, project) : testConjuncts(hb, buffer, project, [...new Set(list.split(/\s+/).filter(Boolean))]) })).catch(err => { console.error(err); toast.error(`The test didn’t run: ${err?.message || err}`); });
   const results = tested?.buffer === buffer && tested.mode === mode ? tested.results : null;
   const shown = (results || []).filter(r => show === 'all' || r.status !== 'ok');
   const counts = results ? { ok: results.filter(r => r.status === 'ok').length, broken: results.filter(r => r.status === 'broken').length, missing: results.filter(r => r.status === 'missing').length } : null;
