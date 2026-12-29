@@ -2,6 +2,7 @@
 // map at the left, the canvas in the middle with the preview under it, panels at the right.
 
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
+import { panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -147,7 +148,7 @@ const keptView = () => { const v = getPref(VIEW_PREF, null); return v && typeof 
 const startView = () => {
   const v = keptView(); const [w, h] = typeof window === 'undefined' ? [1400, 900] : [window.innerWidth, window.innerHeight];
   return {
-    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), hands: readHands(v.hands), preview: v.preview ?? h >= 700, inspector: w >= 768 && (v.inspector ?? !(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches && w < 1200)), map: v.map ?? !(w < 1200 && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches), // on phones it slides over the page, so it starts closed
+    toolNames: v.toolNames, snap: v.snap ?? true, aids: readAids(v.aids), hands: readHands(v.hands), ...panelsAtStart(v, w, h, !!globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches),
     display: { fill: true, points: true, metrics: true, kerning: true, ...(v.display && typeof v.display === 'object' ? v.display : null) },
   };
 };
