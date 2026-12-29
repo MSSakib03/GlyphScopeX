@@ -9,7 +9,7 @@ import { RULE_FEATURES, RULE_LANGUAGES, buildRuleTables } from './engine/rules';
 import { autoFeatureRules } from './engine/autoFeatures';
 import { readLayoutSummary } from './engine/layout';
 import { shownProject } from './engine/nastaliq';
-import { fieldCls, labelCls, panelCls, namesFrom, verticalFrame } from './labUtils';
+import { fieldCls, labelCls, panelCls, namesFrom, ruleGlyphName, verticalFrame } from './labUtils';
 import { SCRIPT_BY_ID, mainScriptOf, scriptOf } from './engine/scripts';
 import { GlyphThumb } from '../studio/FontTab';
 import { examplesOf } from '../studio/glyphWords';
@@ -156,7 +156,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
       if (parsed.names.length !== 2) { toast.error(`A kerning pair is two glyphs, such as ${eg.pair}.`); return; }
       apply((p) => ({ ...p, rules: [...(p.rules || []), { kind: 'kern', feature: 'kern', input: parsed.names, value: Number(value), adds: false }] }), `Added kerning ${parsed.names.join(' ')}`);
     } else {
-      const out = (to.trim() || parsed.names.join('_')).replace(/\s+/g, '_');
+      const out = (to.trim() || ruleGlyphName(parsed.names, feature, lang)).replace(/\s+/g, '_');
       apply((p) => {
         // a single character as the result means its glyph; anything else is a glyph's name
         const cp = [...out].length === 1 ? out.codePointAt(0) : null;
@@ -221,7 +221,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
             <label className="block"><span className={labelCls}>Move closer (−) or apart (+), units</span><input type="number" value={value} onChange={(e) => setValue(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
           ) : (
             <label className="block"><span className={labelCls}>With</span>
-              <input value={to} onChange={(e) => setTo(e.target.value)} list="lab-glyph-names" onFocus={() => setNamesAsked(true)} placeholder={parsed.names.join('_') || 'f_i'} className={cn(fieldCls, 'mt-0.5 text-sm')} />
+              <input value={to} onChange={(e) => setTo(e.target.value)} list="lab-glyph-names" onFocus={() => setNamesAsked(true)} placeholder={parsed.names.length ? ruleGlyphName(parsed.names, feature, lang) : 'f_i'} className={cn(fieldCls, 'mt-0.5 text-sm')} />
               <datalist id="lab-glyph-names">{namesAsked && names.slice(0, 2000).map(n => <option key={n} value={n} />)}</datalist>
             </label>
           )}

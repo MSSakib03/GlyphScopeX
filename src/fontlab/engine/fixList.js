@@ -13,9 +13,9 @@ export const sharesIn = (words) => { const n = new Map(); words.forEach(w => new
  * @param {{ glyphs?: number[] }} issue  @param {string[]} words
  */
 export const wordsTouched = (p, issue, words) => {
-  if (!issue.glyphs?.length || !words.length) return null; const chars = new Set(); let forms = 0;
-  issue.glyphs.forEach((i) => { const g = p.glyphs[i]; if (!g) return; if (g.unicodes?.length) g.unicodes.forEach(c => chars.add(String.fromCodePoint(c))); else if (g.meta?.conjunct?.text) chars.add(g.meta.conjunct.text); else forms++; });
-  const hit = words.filter(w => [...chars].some(c => w.includes(c))).length; return Math.min(100, Math.round((hit / words.length) * 100) || (chars.size || forms ? 0 : 0));
+  if (!issue.glyphs?.length || !words.length) return null; const chars = new Set();
+  issue.glyphs.forEach((i) => { const g = p.glyphs[i]; if (!g) return; if (g.unicodes?.length) g.unicodes.forEach(c => chars.add(String.fromCodePoint(c))); else if (g.meta?.conjunct?.text) chars.add(g.meta.conjunct.text); });
+  const hit = words.filter(w => [...chars].some(c => w.includes(c))).length; return Math.round((hit / words.length) * 100);
 };
 /** Problems first by how grave they are, then by how much of a text shows them; those of the whole font before those of a few letters. */
 export const inOrder = (p, issues, words) => issues.map(i => ({ ...i, seen: wordsTouched(p, i, words) })).sort((a, b) => RANK[a.severity] - RANK[b.severity] || (b.seen ?? 101) - (a.seen ?? 101));

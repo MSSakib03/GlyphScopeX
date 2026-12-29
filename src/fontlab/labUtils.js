@@ -20,6 +20,9 @@ export const charOf = (g) => {
   return ch;
 };
 
+/** Some glyphs as text, the first `most` of them. A number the font has no glyph for (undone since the list was made) shows nothing. */
+export const lettersOf = (p, gids, most = 40) => gids.slice(0, most).map(i => (p.glyphs[i] ? charOf(p.glyphs[i]) : '')).filter(Boolean).join(' ') + (gids.length > most ? ' …' : '');
+
 /** SVG path data of a glyph (font units, y up), memoised per glyph object. */
 const pathCache = new WeakMap();
 export const glyphPath = (p, gid) => {
@@ -131,6 +134,9 @@ export const labelCls = 'text-[11px] font-medium text-gray-500 dark:text-gray-40
 export const panelCls = 'rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900';
 export const checkRow = 'flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none';
 export const checkCls = 'rounded text-brand-600 dark:text-brand-400 focus:ring-brand-500';
+
+/** What the new glyph of a rule is called when no name is typed: a_b for several letters, a.smcp for another form of one. */
+export const ruleGlyphName = (names, feature, lang = '') => (names.length === 1 ? `${names[0]}.${feature}${feature === 'locl' ? lang : ''}` : names.join('_'));
 
 /** What a person typed → glyph names: glyph names split by spaces, or characters. */
 export const namesFrom = (project, text) => {

@@ -5,6 +5,7 @@
 
 import { Writer } from './binary';
 import { readClassDef } from './layout';
+import { readGdef } from './layoutMerge';
 
 export const GDEF_CLASSES = [
   { id: 'base', label: 'Letter (base)', value: 1 },
@@ -37,7 +38,7 @@ const classDefBytes = (map) => {
   return w.toBytes();
 };
 
-/** LigCaretList: coverage of the ligatures, then each one's carets as plain x coordinates. */
+/** LigCaretList: coverage of the ligatures, then each one's carets as plain x coordinates (or as a point of the outline, where the font had it so). */
 const caretListBytes = (entries) => {
   const n = entries.length;
   const head = 4 + n * 2;
@@ -51,7 +52,7 @@ const caretListBytes = (entries) => {
     const k = e.carets.length;
     w.u16(k);
     for (let i = 0; i < k; i++) w.u16(2 + k * 2 + i * 4);
-    e.carets.forEach(x => w.u16(1).i16(x));
+    e.carets.forEach(c => (c.point === undefined ? w.u16(1).i16(c.at ?? c) : w.u16(2).u16(c.point)));
   });
   w.u16(1).u16(n); entries.forEach(e => w.u16(e.gid));
   return w.toBytes();
@@ -72,8 +73,10 @@ export const gdefWithDesign = (p, gdef) => {
   p.glyphs.forEach((g, i) => { if (!g.removed && g.meta?.gdef && VALUE[g.meta.gdef]) classes.set(i, VALUE[g.meta.gdef]); });
   const carets = p.glyphs.map((g, gid) => ({ gid, carets: (g.removed ? [] : g.meta?.carets || []).filter(Number.isFinite).map(Math.round).sort((a, b) => a - b) })).filter(e => e.carets.length);
   carets.forEach(e => { if (!classes.has(e.gid) || (!listed && !p.glyphs[e.gid].meta?.gdef)) classes.set(e.gid, 2); });
+  // the font's own carets stay in the ligatures that got none here
+  const all = carets.length ? [...carets, ...[...readGdef(gdef).carets].filter(([gid]) => p.glyphs[gid] && !p.glyphs[gid].removed && !p.glyphs[gid].meta?.carets).map(([gid, list]) => ({ gid, carets: list }))].sort((a, b) => a.gid - b.gid) : [];
   const cd = classDefBytes(classes);
-  const cl = carets.length ? caretListBytes(carets) : null;
+  const cl = all.length ? caretListBytes(all) : null;
   const start = base.length + (base.length % 2);
   const clAt = start + cd.length + (cd.length % 2);
   if ((cl ? clAt : start) > 0xFFFF) return null; // offsets are 16-bit

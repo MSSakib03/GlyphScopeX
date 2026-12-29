@@ -3,7 +3,7 @@ import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { setVerticalMetrics } from './engine/edits';
-import { allBounds } from './engine/health';
+import { allBounds, inkReach } from './engine/health';
 import { styleExtent } from './engine/styleExtent';
 import { SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { FS } from './engine/tables/os2';
@@ -76,9 +76,9 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
     return [...acc, { y, at: Math.min(y, prev - project.upm * 0.045), text: byY.get(y).join(', ') }];
   }, []);
 
-  // The presets cover every style of a variable font, which can reach further than the default one drawn here.
-  // Worked out when one is pressed, as it takes a moment.
-  const reach = (p) => { const e = styleExtent(p); return e ? { yMax: Math.max(yMax, e.yMax), yMin: Math.min(yMin, e.yMin) } : { yMax, yMin }; };
+  // The presets cover marks where they stand on their letters, and every style of a variable font: both can reach
+  // further than the glyphs drawn here. Worked out when one is pressed, as it takes a moment.
+  const reach = (p) => { const all = [inkReach(p), styleExtent(p)].filter(Boolean); return { yMax: Math.max(yMax, ...all.map(e => Math.ceil(e.yMax))), yMin: Math.min(yMin, ...all.map(e => Math.floor(e.yMin))) }; };
   const presets = [
     {
       label: 'Stop clipping, keep spacing',
@@ -110,7 +110,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <div className="flex flex-wrap gap-1.5">
           {presets.map(pr => <Button key={pr.label} variant="outline" size="sm" title={pr.title} onClick={() => apply(pr.fn, pr.label)}><Wand2 size={13} /> {pr.label}</Button>)}
         </div>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}{project.raw.fvar ? ' in the default style; the buttons cover the other styles too' : ''}. {project.upm} units to the em.</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}{project.raw.fvar ? ' in the default style; the buttons cover the other styles too' : ''}. The buttons count marks where they stand on their letters. {project.upm} units to the em.</p>
       </div>
       <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
         <svg viewBox={`${-pad} ${-top - pad} ${width + pad * 2 + project.upm * 1.6} ${top - bottom + pad * 2}`} className="w-full min-w-[520px] max-h-[360px]" role="img" aria-label="Glyphs against the line metrics">

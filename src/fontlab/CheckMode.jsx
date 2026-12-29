@@ -5,9 +5,9 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { checkProject } from './engine/health';
 import { accentsToLook, inOrder, progressOf, scriptsWithLetters } from './engine/fixList';
-import { familyName } from './engine/project';
+import { familyName, styleName } from './engine/project';
 import { bankOf } from '../studio/wordBank';
-import { charOf, panelCls } from './labUtils';
+import { lettersOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
@@ -16,6 +16,7 @@ import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
 import { hasMasters, joinInMasters } from './engine/masters';
 
 const looked = new Map(); // font → what was found so far, while the app is open
+const fontKey = (p) => `${familyName(p)}|${styleName(p)}`; // (each style of a family has a list of its own)
 const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
 const TONE = {
   error: 'text-red-600 dark:text-red-400',
@@ -32,7 +33,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   const accents = useMemo(() => { const l = accentsToLook(seen); const say = [['touch', 'touch the letter'], ['far', 'stand far off it'], ['line', 'reach out of the line']].flatMap(([k, s]) => { const n = l.filter(x => x.why === k).length; return n ? [`${n} ${s}`] : []; }); return l.length ? [{ id: 'accents', severity: 'info', title: `${plural(l.length, 'accented letter')} to look at`, detail: `Built from a letter and its accent, and worth a look: ${say.join(', ')}. The others sit as they should.`, glyphs: l.map(x => x.gid) }] : []; }, [seen]);
   const issues = useMemo(() => inOrder(seen, [...checkProject(seen, { madeHere }), ...accents], words), [seen, madeHere, words, accents]);
   // how far one is: what was found since this font was first looked at, and what of it is solved
-  const [, again] = useState(0); const progress = useMemo(() => { const k = familyName(seen); const next = progressOf(looked.get(k), issues); looked.set(k, next); return next; }, [issues, seen]);
+  const [, again] = useState(0); const progress = useMemo(() => { const k = fontKey(seen); const next = progressOf(looked.get(k), issues); looked.set(k, next); return next; }, [issues, seen]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
@@ -63,7 +64,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
           <div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700 dark:text-gray-200" data-fix-progress>
             <span className="font-medium tabular-nums">{progress.done === progress.total ? `All ${progress.total} solved` : `${progress.done} of ${progress.total} solved`}</span>
             <div className="flex-1 min-w-[6rem] max-w-md h-1.5 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-emerald-600 motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
-            {progress.done > 0 && <><span className="min-w-0 text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 4).join(' · ')}</span><button type="button" className="text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(familyName(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button></>}
+            {progress.done > 0 && <><span className="min-w-0 text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 4).join(' · ')}</span><button type="button" className="text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(fontKey(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button></>}
           </div>
         )}
       </div>
@@ -82,7 +83,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
                   {issue.glyphs?.length > 0 && (
                     // characters without a shape can't be shown in the font itself
                     <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family && issue.id !== 'empty' ? `"${family}"` : undefined }}>
-                      {issue.glyphs.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{issue.glyphs.length > 40 ? ' …' : ''}
+                      {lettersOf(seen, issue.glyphs)}
                     </p>
                   )}
                 </div>
@@ -152,7 +153,7 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
         <div className="min-w-0 flex-1 space-y-1">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{plural(gids.length, 'glyph')} {gids.length === 1 ? 'has' : 'have'} overlapping contours</h3>
           <p className="text-xs text-gray-600 dark:text-gray-400">Shapes drawn over each other are fine in most apps, but some editors, cutting machines and older printers show the overlap as a hole or a dark patch. Removing overlaps joins them into one outline and keeps the look.</p>
-          <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>{gids.slice(0, 40).map(i => charOf(project.glyphs[i]) || '').filter(Boolean).join(' ')}{gids.length > 40 ? ' …' : ''}</p>
+          <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family ? `"${family}"` : undefined }}>{lettersOf(project, gids)}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 pl-7">

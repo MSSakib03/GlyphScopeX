@@ -166,7 +166,7 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
   const stem = (sanitizeFileName(family) || 'Family').replace(/\s+/g, '-');
   const files = []; let css = `/* ${inNote(family)}: made with GlyphScopeX */\n`;
   for (const { project, name } of styles) {
-    const fileName = `${stem}-${name.replace(/\s+/g, '')}.${ext}`;
+    const fileName = `${stem}-${(sanitizeFileName(name) || 'Regular').replace(/\s+/g, '')}.${ext}`; // (a / in the name would make a folder in the ZIP)
     files.push({ fileName, buffer: await buildFontFile(project, { format: ext, hinting, compact: true, removeOverlaps: true }) });
     css += `@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(fileName)}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
   }
