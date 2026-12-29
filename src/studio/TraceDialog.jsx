@@ -24,7 +24,7 @@ import { addTraced } from './tracedGlyph';
 import { layerInHand, whyNot } from './layerEdit';
 import { useEscape } from './toolHelpers';
 import { keyText } from './commands';
-import { newestWins, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
+import { newestWins, sliderLevel, WHOLE, cropPixels, isWhole, cornersOf, cornersFit, turnFor, fingerOnly, withoutKeys, placeOnPicture, placeForInk, contoursAt, pictureAt, strokesAt, pointsIn } from './traceFlow';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Choice, PictureStage, CropHandles, CornerHandles } from './traceUi';
 import { greyToPng } from './traceCanvas';
 import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
@@ -54,7 +54,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
   const [image, setImage] = useState(null); // the picture as it came: { data, width, height }
   const [found, setFound] = useState(0); // how far the engine would turn it
   const [ready, setReady] = useState(false);
-  const [turn, setTurn] = useState(0);
+  const [turn, setTurn] = useState(0); const byHand = useRef(false);
   const [corners, setCorners] = useState(null); // the paper's corners in the picture as it came, once used
   const [pull, setPull] = useState(null); // the corners while they are being put
   const [crop, setCrop] = useState(WHOLE);
@@ -87,17 +87,21 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
   useEffect(() => {
     if (!source) return undefined;
     let live = true;
-    setImage(null); setPrep(null); setMade(null); setReady(false); setError(null); setCorners(null); setPull(null); setCrop(WHOLE);
+    setImage(null); setPrep(null); setMade(null); setReady(false); setError(null); setCorners(null); setPull(null); setCrop(WHOLE); byHand.current = false;
     (async () => {
       try {
-        const data = await pixelsOf(source, SIDE); if (!live) return;
-        setImage(data);
-        const look = await runTrace('look', { image: data, invert }); if (!live) return;
-        const by = turnFor(look); setFound(by); setTurn(by); setReady(true);
+        const data = await pixelsOf(source, SIDE); if (live) setImage(data);
       } catch (err) { if (live) setError(err?.message || String(err)); }
     })();
     return () => { live = false; };
-  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source]);
+  // how far the writing is turned, asked again when ink and paper change places: a turn set by hand stays
+  useEffect(() => {
+    if (!image) return undefined;
+    let live = true;
+    runTrace('look', { image, invert }).then((look) => { if (!live) return; const by = turnFor(look); setFound(by); if (!byHand.current) setTurn(by); setReady(true); }, (err) => { if (live) setError(err?.message || String(err)); });
+    return () => { live = false; };
+  }, [image, invert]);
 
   useEffect(() => {
     if (!image || !ready) return;
@@ -118,8 +122,8 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
       const out = mode === 'centre'
         ? await runTrace('centre', { mask: m.mask, width: cut.width, height: cut.height })
         : await runTrace('outline', { mask: m.mask, grey: cut.data, width: cut.width, height: cut.height, level: m.level, smooth: smooth / 2, ...(sharp ? { edge: true, minArea: 4 } : {}) });
-      return { prep, box, level: m.level, mask: m.mask, cut, contours: out.contours || null, strokes: out.strokes || null };
-    }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else setMade(out); });
+      return { prep, box, level: m.level, weight, mask: m.mask, cut, contours: out.contours || null, strokes: out.strokes || null };
+    }, (out, err) => { setTracing(false); if (err) setError(err.message || String(err)); else { setError(null); setMade(out); } });
   }, [prep, crop, auto, level, weight, clean, sharp, smooth, mode]);
 
   const take = (list) => { const pdf = [...(list || [])].find(isPdf); if (pdf) { pdfPicture(pdf).then(setFile, err => toast.error(t(err.message), { duration: 7000 })); return; } const f = [...(list || [])].find(isPicture); if (f) setFile(f); else if (list?.length) toast.error(t('That is not a picture.')); };
@@ -263,17 +267,17 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
                 <div className="space-y-2">
                   <Note tone="plain">{t('Put the four rings on the four corners of the paper. What lies between them is pulled square.')}</Note>
                   <div className="flex gap-2">
-                    <BigButton size="sm" onClick={() => { setCorners(pull); setPull(null); setTurn(0); setCrop(WHOLE); }} disabled={!cornersFit(pull)}>{t('Use these corners')}</BigButton>
+                    <BigButton size="sm" onClick={() => { setCorners(pull); setPull(null); byHand.current = true; setTurn(0); setCrop(WHOLE); }} disabled={!cornersFit(pull)}>{t('Use these corners')}</BigButton>
                     <BigButton size="sm" variant="secondary" onClick={() => setPull(null)}>{t('Back')}</BigButton>
                   </div>
                 </div>
               ) : (
                 <>
-                  <Slide label={t('Turn')} value={turn} min={-20} max={20} step={0.1} onChange={setTurn} show={`${turn > 0 ? '+' : ''}${turn.toFixed(1)}°`} disabled={!ready}
-                    after={<button type="button" onClick={() => setTurn(found)} disabled={turn === found} title={t('Back to the turn that was found')} aria-label={t('Reset the turn')} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30"><RotateCcw size={15} /></button>} />
+                  <Slide label={t('Turn')} value={turn} min={-20} max={20} step={0.1} onChange={(v) => { byHand.current = true; setTurn(v); }} show={`${turn > 0 ? '+' : ''}${turn.toFixed(1)}°`} disabled={!ready}
+                    after={<button type="button" onClick={() => { byHand.current = false; setTurn(found); }} disabled={turn === found} title={t('Back to the turn that was found')} aria-label={t('Reset the turn')} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30"><RotateCcw size={15} /></button>} />
                   <div className="flex flex-wrap gap-2">
                     <BigButton size="sm" variant="secondary" onClick={() => setPull(corners || cornersOf(image.width, image.height))} disabled={!image}>{corners ? t('Move the corners') : t('Pull the corners square')}</BigButton>
-                    {corners && <BigButton size="sm" variant="secondary" onClick={() => { setCorners(null); setCrop(WHOLE); setTurn(found); }}>{t('Corners as they were')}</BigButton>}
+                    {corners && <BigButton size="sm" variant="secondary" onClick={() => { setCorners(null); setCrop(WHOLE); byHand.current = false; setTurn(found); }}>{t('Corners as they were')}</BigButton>}
                     {!isWhole(crop) && <BigButton size="sm" variant="secondary" onClick={() => setCrop(WHOLE)}>{t('Whole picture')}</BigButton>}
                   </div>
                 </>
@@ -281,8 +285,8 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
             </Step>
 
             <Step n={2} title={t('Ink')} hint={t('The coloured shape over the photo is the outline it will make.')}>
-              <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && fresh) setLevel(Math.round(fresh.level)); }}>{t('Find the ink automatically')}</Tick>
-              <Slide label={t('Ink and paper')} value={auto && fresh ? Math.round(fresh.level) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
+              <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && fresh) setLevel(sliderLevel(fresh.level, fresh.weight)); }}>{t('Find the ink automatically')}</Tick>
+              <Slide label={t('Ink and paper')} value={auto && fresh ? sliderLevel(fresh.level, fresh.weight) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
               <Slide label={t('Ink weight')} value={weight} min={-60} max={60} onChange={setWeight} show={weight > 0 ? `+${weight}` : weight} />
               {mode === 'outline' && <Slide label={t('Smoothing')} value={smooth} min={0} max={6} onChange={setSmooth} disabled={sharp} />}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-x-3">

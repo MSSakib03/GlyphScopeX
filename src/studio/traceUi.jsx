@@ -7,6 +7,7 @@ import { Button, DialogPanel } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { cornersFit, dragCrop } from './traceFlow';
 import { paintPicture, dragOn } from './traceCanvas';
+import { radioKeys } from './tools';
 
 /**
  * A tracing dialog: a sheet over the whole screen on a phone, a panel on anything wider. Enter does `onEnter`
@@ -94,7 +95,7 @@ export const Working = ({ text, done = 0, total = 0, onCancel, cancelLabel }) =>
  * laid over it that are not SVG. `pad`: room kept round it, for handles and names that reach over its edge.
  */
 export const PictureStage = ({ pic, label, children, html = null, className, pad = 16 }) => {
-  const room = useRef(null); const canvas = useRef(null); const [size, setSize] = useState(null);
+  const room = useRef(null); const canvas = useRef(null); const { data = null, width = 0, height = 0 } = pic || {}; const [size, setSize] = useState(null);
   useEffect(() => {
     const el = room.current; if (!el) return undefined;
     const fit = () => setSize((old) => { const w = el.clientWidth; const h = el.clientHeight; return old && old.w === w && old.h === h ? old : { w, h }; });
@@ -104,10 +105,10 @@ export const PictureStage = ({ pic, label, children, html = null, className, pad
   const s = pic && size && size.w > 4 * pad && size.h > 4 * pad ? Math.min((size.w - 2 * pad) / pic.width, (size.h - 2 * pad) / pic.height) : 0;
   const shown = s > 0;
   useEffect(() => {
-    if (!pic || !shown || !canvas.current) return undefined;
-    let live = true; paintPicture(canvas.current, pic, () => live);
+    if (!data || !shown || !canvas.current) return undefined;
+    let live = true; paintPicture(canvas.current, { data, width, height }, () => live);
     return () => { live = false; };
-  }, [pic, shown]);
+  }, [data, width, height, shown]); // (by the pixels: painted once for a picture, not again at every move of a handle or a slider)
   return (
     <div ref={room} className={cn('relative w-full h-full min-h-0 flex items-center justify-center overflow-hidden', className)}>
       {shown && (
@@ -173,11 +174,12 @@ export const CornerHandles = ({ w, h, s, corners, onChange, names }) => {
   );
 };
 
-/** A row of choices where one is taken, each 40 px tall under a finger. */
+const choiceKeys = radioKeys();
+/** A row of choices where one is taken, each 40 px tall under a finger: one stop for Tab, the arrow keys go through them. */
 export const Choice = ({ options, value, onChange, label }) => (
-  <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+  <div role="radiogroup" aria-label={label} onKeyDown={choiceKeys} className="flex flex-wrap gap-1.5">
     {options.map(o => (
-      <button type="button" key={o.value} role="radio" aria-checked={value === o.value} disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}
+      <button type="button" key={o.value} role="radio" aria-checked={value === o.value} tabIndex={value === o.value ? 0 : -1} disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}
         className={cn('flex-1 min-w-[7rem] min-h-10 px-2.5 py-1.5 rounded-lg border text-left text-xs leading-tight transition-colors disabled:opacity-40',
           value === o.value ? 'border-brand-600 bg-brand-50 text-brand-900 dark:bg-brand-950/50 dark:text-brand-100 dark:border-brand-500' : 'border-gray-200 text-gray-700 hover:border-gray-300 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600')}>
         <span className="block font-medium">{o.label}</span>

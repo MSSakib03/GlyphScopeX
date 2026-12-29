@@ -2,6 +2,7 @@
 // of "A page of cells". The photo stays on the device.
 
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { Camera, Download, Printer } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
@@ -67,7 +68,7 @@ const PaperForm = ({ project, apply, onOpen }) => {
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100 dark:border-gray-800"><Button size="sm" onClick={() => file.current?.click()} disabled={!!busy} className={finger}>{busy || t('Read the written pages')}</Button><Button size="sm" variant="outline" onClick={() => cam.current?.click()} disabled={!!busy} className={cn(finger, 'hidden [@media(pointer:coarse)]:inline-flex')}><Camera size={14} /> {t('Take a photo')}</Button><span className="text-xs text-gray-600 dark:text-gray-300">{t('A letter that is drawn already is kept as a version.')}</span></div>
         <input ref={file} type="file" accept={`image/*,${PDF_ACCEPT}`} multiple className="hidden" onChange={pick} /><input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
       </div>
-      {wall && wallGids.length > 0 && <SheetWall project={project} apply={apply} gids={wallGids} onOpen={onOpen} onClose={() => setWall(null)} />}
+      {wall && wallGids.length > 0 && createPortal(<SheetWall project={project} apply={apply} gids={wallGids} onOpen={onOpen} onClose={() => setWall(null)} />, document.body) /* (over the whole page: inside the card it stood a line lower) */}
     </Card>
   );
 };

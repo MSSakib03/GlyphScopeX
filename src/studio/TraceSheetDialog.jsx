@@ -22,7 +22,7 @@ import { useEscape } from './toolHelpers';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
 import SheetWall from './SheetWall';
-import { cornersFit, cornersOf, fingerOnly, newestWins, sheetLabel } from './traceFlow';
+import { cornersFit, cornersOf, fingerOnly, newestWins, sheetLabel, sliderLevel } from './traceFlow';
 import { dragOn } from './traceCanvas';
 import { TraceShell, BigButton, Slide, Tick, Step, Note, Working, PictureStage, CornerHandles } from './traceUi';
 import { withColumnOps, columnCut, sheetVerdict, boxKey, wholeOf, sheetText, sheetPresets, NO_EDITS, reviewOf, countLine, retypeItem, leaveOutItem, mergeItems, splitItem, putBackItem, isChanged, moveBase, keepEdits, sheetScale, partJobs, lettersToPlace, placedSay, columnSheet, typedLetter } from './traceReview';
@@ -108,7 +108,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
     setPreparing(true);
     queues.current.prep.ask(
       () => runTrace('prepare', { image, options: { invert, corners, straighten: straight ? 'auto' : false, level: auto ? 'auto' : level, weight, rules } }),
-      (out, err) => { setPreparing(false); if (err) setError(err.message || String(err)); else { setError(null); setPrep(out); } },
+      (out, err) => { setPreparing(false); if (err) setError(err.message || String(err)); else { setError(null); setPrep({ ...out, weight }); } },
     );
   }, [image, invert, corners, straight, auto, level, weight, rules]);
 
@@ -116,7 +116,8 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
   const outKey = columns ? `${edits.out.join('|')} ${JSON.stringify(colOps)}` : '';
   useEffect(() => {
     if (!prep) return;
-    if (columns) { // the older way, on the page
+    if (columns) { // the older way, on the page (and rows that are being read are not wanted any more)
+      queues.current.letters.drop(); setFinding(false);
       const seg = withColumnOps(segmentSheet(prep.mask, prep.width, prep.height, { direction, square: true }), colOps);
       setSheet({ ...columnSheet(seg, typed.letters, edits.out), seg, prep, key: listKey });
       return;
@@ -138,7 +139,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
   const verdict = current && review && !busy ? sheetVerdict(review, current) : null;
   const replacing = toPlace.filter(it => drawn.has(it.letter.codePointAt(0))).length;
   const reviewing = stage === 'review' && !!review;
-  const leave = () => { if (work) return; if (reviewing) { setStage('setup'); setSel(null); } else onClose(); };
+  const leave = () => { if (work) return; if (pull) setPull(null); else if (reviewing) { setStage('setup'); setSel(null); } else onClose(); };
   useEscape(leave);
 
   const change = (fn) => setEdits(e => fn(e));
@@ -154,7 +155,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
   const toReview = () => {
     if (!image) { fileRef.current?.click(); return; }
     if (!typed.letters.length) { toast(t('Type the letters that are on the sheet first.'), { id: 'sheet-text' }); return; }
-    if (!review || busy) return;
+    if (!review || busy || pull) return;
     lastText = text; setStage('review'); setSel(null);
   };
 
@@ -194,6 +195,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
       if (!stopped.current) { console.error(err); toast.error(err?.message || String(err)); }
       return;
     }
+    if (stopped.current) { setWork(null); return; }
     if (!letters.length) { setWork(null); toast(t('Nothing in these boxes could be traced.')); return; }
     const one = (p0, l) => {
       let p = p0; let gid = p.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(l.cp)); const added = gid < 0;
@@ -302,7 +304,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
     <>
       <span data-trace-status className="w-full sm:w-auto sm:flex-1 empty:hidden sm:empty:block text-xs text-gray-500 dark:text-gray-400">{error || (image && !current ? t('Reading the sheet…') : current ? t('{b} found on the sheet; {c} typed.', { b: plural(found, 'shape'), c: plural(typed.letters.length, 'letter') }) : '')}</span>
       <BigButton variant="secondary" onClick={onClose}>{t('Cancel')}</BigButton>
-      <BigButton onClick={toReview} disabled={!!image && (!review || busy || !typed.letters.length)}>{image ? t('Check the letters') : t('Pick a picture')} {image && <ChevronRight size={15} />}</BigButton>
+      <BigButton onClick={toReview} disabled={!!image && (!review || busy || !!pull || !typed.letters.length)}>{image ? t('Check the letters') : t('Pick a picture')} {image && <ChevronRight size={15} />}</BigButton>
     </>
   );
 
@@ -395,8 +397,8 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
                 {!vertical && <Tick checked={square} onChange={setSquare}>{t('Square characters in parts (Chinese, Japanese, Korean)')}</Tick>}
               </Step>
               <Step n={3} title={t('Ink and paper')} hint={image ? null : t('Sliders for a pale or uneven scan: they show their work once a picture is chosen.')}>
-                <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && prep) setLevel(Math.round(prep.level)); }}>{t('Find the ink automatically')}</Tick>
-                <Slide label={t('Ink and paper')} value={auto && prep ? Math.round(prep.level) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
+                <Tick checked={auto} onChange={(v) => { setAuto(v); if (!v && prep) setLevel(sliderLevel(prep.level, prep.weight)); }}>{t('Find the ink automatically')}</Tick>
+                <Slide label={t('Ink and paper')} value={auto && prep ? sliderLevel(prep.level, prep.weight) : level} min={5} max={250} onChange={(v) => { setAuto(false); setLevel(v); }} />
                 <Slide label={t('Ink weight')} value={weight} min={-60} max={60} onChange={setWeight} show={weight > 0 ? `+${weight}` : weight} />
                 <Tick checked={straight} onChange={setStraight}>{prep?.angle ? t('Straighten the page (it was turned {d}°)', { d: Math.abs(prep.angle).toFixed(1) }) : t('Straighten the page')}</Tick>
                 <div className="flex flex-wrap gap-1.5 py-1"><BigButton size="sm" variant="secondary" onClick={() => setPull(corners || cornersOf(image.width, image.height))} disabled={!image}>{corners ? t('Move the corners') : t('Pull the corners square')}</BigButton>{corners && <BigButton size="sm" variant="secondary" onClick={() => setCorners(null)}>{t('Corners as they were')}</BigButton>}</div>
