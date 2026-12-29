@@ -2,7 +2,7 @@
 //
 // A sheet is plain SVG in millimetres on A4: a row for each letter or word, first dark, then pale or dotted to write over,
 // then the ruled lines alone. A letter that was drawn with strokes is dotted along the middle of each stroke, with its number
-// at the start; any other one along its outline.
+// at the start; any other one, and what stands beside the strokes in a letter, along its outline.
 
 import { contoursToPath } from '../fontlab/engine/outline';
 import { livePieces, pieceNow } from '../fontlab/engine/live';
@@ -12,6 +12,9 @@ import { profileOf } from '../fontlab/engine/scriptProfiles';
 const n1 = (v) => Math.round(v * 100) / 100;
 /** The strokes of a glyph in the order they were drawn, as lines of [x, y]; [] when it was not drawn with strokes. */
 export const strokesOf = (g) => livePieces(g).map(pieceNow).filter(it => it.kind === 'stroke' && it.line.length > 1).map(it => ({ line: it.line.map(([x, y]) => [x, y]), size: it.size }));
+
+/** What of a glyph's outline no such stroke made (a shape beside them, a stroke changed by its points since): it is dotted round its edge. */
+const besideStrokes = (g, contours) => { const made = new Set(livePieces(g).filter(({ item }) => item.kind === 'stroke' && item.line.length > 1).flatMap(x => x.idx.map(i => g.contours[i]))); return made.size ? contours.filter(c => g.contours.includes(c) && !made.has(c)) : contours; };
 
 export const PAPER = { w: 210, h: 297, margin: 13 };
 export const SHEET_KINDS = [{ id: 'pale', name: 'Pale letters' }, { id: 'dots', name: 'Dotted letters' }, { id: 'lines', name: 'Ruled lines only' }];
@@ -30,8 +33,8 @@ export const sheetPages = (p, words, { kind = 'pale', body = 12, empty = true, t
   const per = Math.max(1, Math.floor((h - margin * 2 - head + gap) / (rowH + gap))); const defs = new Map(); const id = (gid) => `g${gid}`;
   const rule = (y0) => { const at = (u) => n1(y0 + (L.top - u) * k); const line = (u, extra) => `<line x1="${margin}" x2="${w - margin}" y1="${at(u)}" y2="${at(u)}" ${extra}/>`; return [line(L.top, 'stroke="#d5d5d5" stroke-width=".15"'), line(L.bottom, 'stroke="#d5d5d5" stroke-width=".15"'), L.cap ? line(L.cap, 'stroke="#c4c4c4" stroke-width=".15" stroke-dasharray="1 1"') : '', line(L.body, 'stroke="#8aa0c0" stroke-width=".22"'), line(0, 'stroke="#4a648c" stroke-width=".32"')].join(''); };
   const glyph = (gid) => {
-    if (defs.has(gid)) return; const g = p.glyphs[gid]; const cs = resolveContours(p, gid); const strokes = strokesOf(g); const d = cs.length ? contoursToPath(cs, 1) : '';
-    const dotted = strokes.length ? strokes.map(({ line }, i) => `<path d="M${line.map(([x, y]) => `${n1(x)} ${n1(y)}`).join('L')}" fill="none" stroke="#666" stroke-width="${n1(0.45 / k)}" stroke-linecap="round" stroke-dasharray="0 ${n1(1.1 / k)}"/><circle cx="${n1(line[0][0])}" cy="${n1(line[0][1])}" r="${n1(0.55 / k)}" fill="#c2410c"/><text transform="translate(${n1(line[0][0])} ${n1(line[0][1])}) scale(1 -1)" x="${n1(0.9 / k)}" y="${n1(-0.4 / k)}" font-size="${n1(2.3 / k)}" fill="#c2410c" font-family="sans-serif">${i + 1}</text>`).join('') : d && `<path d="${d}" fill="none" stroke="#777" stroke-width="${n1(0.28 / k)}" stroke-dasharray="${n1(0.28 / k)} ${n1(0.75 / k)}" stroke-linecap="round"/>`;
+    if (defs.has(gid)) return; const g = p.glyphs[gid]; const cs = resolveContours(p, gid); const strokes = strokesOf(g); const d = cs.length ? contoursToPath(cs, 1) : ''; const beside = besideStrokes(g, cs); const edge = beside.length ? `<path d="${contoursToPath(beside, 1)}" fill="none" stroke="#777" stroke-width="${n1(0.28 / k)}" stroke-dasharray="${n1(0.28 / k)} ${n1(0.75 / k)}" stroke-linecap="round"/>` : '';
+    const dotted = edge + strokes.map(({ line }, i) => `<path d="M${line.map(([x, y]) => `${n1(x)} ${n1(y)}`).join('L')}" fill="none" stroke="#666" stroke-width="${n1(0.45 / k)}" stroke-linecap="round" stroke-dasharray="0 ${n1(1.1 / k)}"/><circle cx="${n1(line[0][0])}" cy="${n1(line[0][1])}" r="${n1(0.55 / k)}" fill="#c2410c"/><text transform="translate(${n1(line[0][0])} ${n1(line[0][1])}) scale(1 -1)" x="${n1(0.9 / k)}" y="${n1(-0.4 / k)}" font-size="${n1(2.3 / k)}" fill="#c2410c" font-family="sans-serif">${i + 1}</text>`).join('');
     defs.set(gid, `<path id="${id(gid)}" d="${d}"/><g id="${id(gid)}d">${dotted}</g>`);
   };
   const put = (word, x, y0, how) => word.glyphs.map((g) => { if (!p.glyphs[g.gid]) return ''; glyph(g.gid); return `<use href="#${id(g.gid)}${how === 'dots' ? 'd' : ''}" transform="translate(${n1(x + g.x * k)} ${n1(y0 + (L.top - g.y) * k)}) scale(${(k).toFixed(5)} ${(-k).toFixed(5)})"${how === 'dots' ? '' : ` fill="${how === 'dark' ? '#111' : '#cfcfcf'}"`}/>`; }).join('');

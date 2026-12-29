@@ -6,7 +6,7 @@
 
 import { fitLoop } from './curveFit';
 import { fitCubic } from './curveMath';
-import { correctDirections } from './outline';
+import { directed } from './outline';
 import { fixOutline } from './outlineChecks';
 
 /**
@@ -330,7 +330,8 @@ export const traceOutline = (mask, w, h, place, { grey = null, level = 128, smoo
     const pts = steadied.map(p => ({ ...(p.corner && { corner: true }), x: place.x + p.x * sx, y: place.y + place.height - p.y * sy }));
     const tolerance = (edge ? 0.35 : loose + 1.2 * rough) * scale;
     const c = fitLoop(pts, { tolerance, corner: edge ? 38 : 46, span: Math.min(loop.n / 20, edge ? 2 : 4) * scale });
-    if (c) contours.push(refineCurves(c, pts, tolerance));
+    // (the picture says which edges are holes: judged by where the drawn curves lie, one beside a hair line, which may cross it by a unit, would be filled)
+    if (c) contours.push(directed(refineCurves(c, pts, tolerance), loop.area > 0));
   });
-  return fixOutline(fixOutline(correctDirections(contours), 'close'), 'extrema');
+  return fixOutline(fixOutline(contours, 'close'), 'extrema');
 };

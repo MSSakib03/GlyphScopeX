@@ -236,14 +236,15 @@ export const sheetVerdict = (review, sheet) => {
  * The writer's own joins and cuts laid over what the older way found, before the letters are given out: in columns and
  * squares every later letter moves up or down by them.
  * @param {{ join?: string[], cut?: string, at?: number, axis?: 'x'|'y' }[]} ops  names are boxKey of the boxes as they stand when the op is made
+ * @param {boolean} rtl  rows are read from the right: of a box cut in two the right part comes first
  */
-export const withColumnOps = (seg, ops = []) => ops.reduce((s, op) => ({ ...s, lines: s.lines.map((line) => {
+export const withColumnOps = (seg, ops = [], rtl = false) => ops.reduce((s, op) => ({ ...s, lines: s.lines.map((line) => {
   if (op.join) {
     const mine = line.boxes.filter(b => op.join.includes(boxKey(b))); if (mine.length < 2) return line;
     const one = { x0: Math.min(...mine.map(b => b.x0)), y0: Math.min(...mine.map(b => b.y0)), x1: Math.max(...mine.map(b => b.x1)), y1: Math.max(...mine.map(b => b.y1)), ids: mine.every(b => b.ids) ? [...new Set(mine.flatMap(b => b.ids))] : undefined };
     return { ...line, boxes: line.boxes.flatMap(b => (b === mine[0] ? [one] : mine.includes(b) ? [] : [b])) };
   }
-  const at = line.boxes.findIndex(b => boxKey(b) === op.cut); if (at < 0) return line; const b = line.boxes[at]; const parts = op.axis === 'y' ? [{ ...b, y1: op.at }, { ...b, y0: op.at }] : [{ ...b, x1: op.at }, { ...b, x0: op.at }];
+  const at = line.boxes.findIndex(b => boxKey(b) === op.cut); if (at < 0) return line; const b = line.boxes[at]; const parts = op.axis === 'y' ? [{ ...b, y1: op.at }, { ...b, y0: op.at }] : [{ ...b, x1: op.at }, { ...b, x0: op.at }]; if (rtl && op.axis === 'x') parts.reverse();
   return { ...line, boxes: [...line.boxes.slice(0, at), ...parts, ...line.boxes.slice(at + 1)] };
 }) }), seg);
 /** Where a box of a column (axis 'y') or a square row (axis 'x') is best cut in two: the thinnest line across it, not far from the middle. null: too small to cut. */

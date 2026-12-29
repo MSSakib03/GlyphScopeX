@@ -2,7 +2,7 @@
 // pixels' edges are followed into closed loops, steadied, then drawn with a few curves.
 
 import { steady, steadyLoop, fitLoop } from './curveFit';
-import { correctDirections } from './outline';
+import { directed } from './outline';
 import { fixOutline } from './outlineChecks';
 
 /**
@@ -112,8 +112,8 @@ export const traceToContours = (mask, w, h, place, { smooth = 1.6, minArea = 12,
     const pts = calm.map(p => ({ ...(p.corner && { corner: true }), x: place.x + p.x * sx, y: place.y + place.height - p.y * sy }));
     const c = fitLoop(pts, { tolerance: Math.max(0.35, by * 0.4) * Math.max(sx, sy), corner: rough ? 38 : 46, span: Math.min(small / 5, rough ? 2 : 3 + by) * sx });
     // `edge`: the grain of the paper stays; only the stairs of the pixels go, in as few points as that takes
-    if (c) contours.push(c);
+    if (c) contours.push(directed(c, a > 0)); // (an outer edge or a hole: the picture says which)
   });
   // tidy: no points on top of each other, and points at the extremes as type designers expect
-  return fixOutline(fixOutline(correctDirections(contours), 'close'), 'extrema');
+  return fixOutline(fixOutline(contours, 'close'), 'extrema');
 };

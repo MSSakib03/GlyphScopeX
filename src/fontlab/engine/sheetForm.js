@@ -20,8 +20,8 @@ export const readCode = (bits) => { if (bits.length !== CODE.n) return null; let
 export const cellAt = (i) => ({ x: GRID.x + (i % GRID.cols) * GRID.cw + 1, y: GRID.y + Math.floor(i / GRID.cols) * GRID.ch + GRID.head, w: GRID.cw - 2, h: GRID.ch - GRID.head - 1.4 });
 /** How a font stands in a cell: `k` mm for a unit, the height of the baseline and the left edge in it. */
 export const cellFrame = ({ top, bottom }) => { const { h } = cellAt(0); const k = (h - 1) / (top - bottom); return { k, base: 0.5 + top * k, left: 4 }; };
-/** A form of a project: { id, chars, top, bottom }. The number says what is on it, so the same letters give the same form. */
-export const newForm = (chars, { top, bottom }) => { let h = 2166136261; const s = chars.join('') + top + bottom; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return { id: ((h >>> 0) % 0x7FFE) + 1, chars, top: Math.round(top), bottom: Math.round(bottom) }; };
+/** A form of a project: { id, chars, top, bottom }. The number says what is on it, so the same letters give the same form; `known`: the project's forms by number, so that another one never takes a number that is given away. */
+export const newForm = (chars, { top, bottom }, known = {}) => { let h = 2166136261; const s = chars.join('') + top + bottom; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); const form = { chars, top: Math.round(top), bottom: Math.round(bottom) }; const other = (f) => !!f && (f.top !== form.top || f.bottom !== form.bottom || f.chars.join() !== chars.join()); let id = ((h >>> 0) % 0x7FFE) + 1; for (let k = 0; k < 0x7FFE && other(known[id]); k++) id = (id % 0x7FFE) + 1; return { id, ...form }; };
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /**

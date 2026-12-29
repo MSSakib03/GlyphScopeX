@@ -44,6 +44,9 @@ export const signedArea = (c) => {
   return a / 2;
 };
 
+/** A contour turned to the TrueType direction of an outer edge (clockwise), or of a hole. */
+export const directed = (c, outer) => ((signedArea(c) < 0) === outer ? c : reverseContour(c));
+
 export const boundsOfContours = (contours) => {
   let xMin = Infinity; let yMin = Infinity; let xMax = -Infinity; let yMax = -Infinity;
   contours.forEach(c => c.forEach(p => {
