@@ -9,8 +9,9 @@ import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fitLetters, nudgeLetters, resizeAll, sizeBeside, wallGroups, wallOf } from '../fontlab/engine/lineUp';
+import { placesResized } from '../fontlab/engine/masters';
 import { typingIn } from './commands';
-import { drawnInMasters } from './everyMaster';
+import { drawnInMasters } from './beneathDesigns';
 import { Card } from './pageBits';
 import { fieldCls } from './styles';
 
@@ -68,7 +69,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
         <label className={cn('flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200', finger)}><input type="checkbox" checked={between} onChange={e => setBetween(e.target.checked)} className="rounded text-brand-600 accent-brand-600" /> Each between two letters of an ordinary font</label>
         {between && <input value={other} onChange={e => setOther(e.target.value)} aria-label="The ordinary font, by name" placeholder="Arial, Georgia, Nirmala UI…" spellCheck={false} className={cn(fieldCls, '!w-44 max-md:h-10 [@media(pointer:coarse)]:h-10')} />}
       </div>
-      {between && ratio && <p className="flex flex-wrap items-center gap-2 text-xs text-gray-800 dark:text-gray-100">{Math.abs(ratio - 1) < 0.03 ? `Your letters look as large as those of ${other}.` : <><span>Beside {other} your letters are {Math.round(Math.abs(1 - ratio) * 100)}% {ratio < 1 ? 'smaller' : 'larger'} at the same size of text.</span><Button size="sm" variant="outline" onClick={() => { const by = 1 / ratio; if (apply(p => drawnInMasters(p, (_, q) => resizeAll(q, by)), `Every letter ${Math.round(Math.abs(by - 1) * 100)}% ${by > 1 ? 'larger' : 'smaller'}`) !== false) toast.success('Every letter, its width and the font’s heights changed together. Undo brings them back.', { id: 'wall' }); }} className={finger}>Make every letter {Math.round(Math.abs(1 / ratio - 1) * 100)}% {ratio < 1 ? 'larger' : 'smaller'}</Button></>}</p>}
+      {between && ratio && <p className="flex flex-wrap items-center gap-2 text-xs text-gray-800 dark:text-gray-100">{Math.abs(ratio - 1) < 0.03 ? `Your letters look as large as those of ${other}.` : <><span>Beside {other} your letters are {Math.round(Math.abs(1 - ratio) * 100)}% {ratio < 1 ? 'smaller' : 'larger'} at the same size of text.</span><Button size="sm" variant="outline" onClick={() => { const by = 1 / ratio; if (apply(p => placesResized(drawnInMasters(p, (_, q) => resizeAll(q, by)), by), `Every letter ${Math.round(Math.abs(by - 1) * 100)}% ${by > 1 ? 'larger' : 'smaller'}`) !== false) toast.success('Every letter, its width, the font’s heights, its kerning and the places of its marks changed together. Undo brings them back.', { id: 'wall' }); }} className={finger}>Make every letter {Math.round(Math.abs(1 / ratio - 1) * 100)}% {ratio < 1 ? 'larger' : 'smaller'}</Button></>}</p>}
     </Card>
   );
 };

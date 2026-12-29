@@ -12,7 +12,7 @@ import { addPiece, strokePiece } from '../fontlab/engine/live';
 import { setOutline } from '../fontlab/engine/edits';
 import { setMeta } from '../fontlab/engine/source';
 import { hasInk } from '../fontlab/engine/project';
-import { withProposedSides } from '../fontlab/engine/sidesAfterStroke';
+import { proposedAsDrawn } from './beneathDesigns';
 import { Card } from './pageBits';
 import { drawGroups } from './drawingOrder';
 import { paleText } from './ghost';
@@ -58,7 +58,7 @@ const CellsPage = ({ project, apply, ready, onOpen }) => {
   const lines = useMemo(() => { const L = ruleLines(project); return [[L.top, false], [L.bottom, false], [L.body, false], [0, true]]; }, [project]);
   const [hand, setHand] = useState(null); // (the pale shape stays under a letter until the next is begun)
   const { brush, size } = brushOf({}, project.upm); const at = useRef(null); // the letter in hand: it gets its sides when the next one is begun, so that it does not move under the pen
-  const sides = useCallback(() => { const gid = at.current; at.current = null; setHand(null); if (gid !== null) apply(p => (hasInk(p, p.glyphs[gid]) ? withProposedSides(p, [gid]).project : p), 'Set the sides of a letter', { merge: 'cells' }); }, [apply]);
+  const sides = useCallback(() => { const gid = at.current; at.current = null; setHand(null); if (gid !== null) apply(p => (hasInk(p, p.glyphs[gid]) ? proposedAsDrawn(p, [gid]).project : p), 'Set the sides of a letter', { merge: 'cells' }); }, [apply]);
   const later = useRef(sides); useEffect(() => { later.current = sides; }); useEffect(() => () => later.current(), []);
   const stroke = (gid, line) => {
     if (at.current !== null && at.current !== gid) sides();

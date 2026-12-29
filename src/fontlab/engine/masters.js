@@ -98,6 +98,16 @@ const layoutFrom = (source, upm) => {
   let GPOS = plainTable(positionsOf(source).GPOS, 'GPOS'); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
   return { glyphs: source.glyphs.map(g => (g.removed ? '' : g.name)), ...(GPOS && { GPOS: toText(GPOS) }) };
 };
+/** What stands between letters and on them, `k` times as large, after all letters were made so: kerning, the places of marks and joins, those of the font's own tables and of its masters too. Groups of mark places that follow the outlines are left to followMarks. */
+export const placesResized = (p, k) => {
+  const at = (q) => q && [r(q[0] * k), r(q[1] * k)]; const each = (o, f) => o && Object.fromEntries(Object.entries(o).map(([n, v]) => [n, f(v)])); const table = (b) => mergeLayout('GPOS', null, b, { glyphOffset: 0, scale: k });
+  const groups = (list) => list?.map(c => (c.auto ? c : { ...c, marks: each(c.marks, at), bases: each(c.bases, at) })); const rules = (list) => list?.map(x => (x.kind === 'kern' ? { ...x, value: r(x.value * k) } : x)); const curs = (c) => ({ ...c, ...(c.entry && { entry: at(c.entry) }), ...(c.exit && { exit: at(c.exit) }) });
+  const src = sourceOf(p); const high = src.settings?.heightKern; const raw = kernAsGpos(p.raw, rightToLeftPairs(p.glyphs)); let q = p;
+  if (raw.GPOS) try { q = { ...q, raw: { ...raw, GPOS: table(raw.GPOS) } }; } catch { /* damaged: it stays as it came */ }
+  const masters = src.masters?.map((m) => { const l = m.layout; if (!l) return m; const { since } = l; return { ...m, layout: { ...l, ...(l.GPOS && { GPOS: toText(table(toBytes(l.GPOS))) }), ...(since && { since: { ...since, ...(since.kerning && { kerning: each(since.kerning, v => r(v * k)) }), ...(since.rules && { rules: rules(since.rules) }), ...(since.anchors && { anchors: groups(since.anchors) }), ...(since.curs && { curs: each(since.curs, curs) }) } }) } }; });
+  q = setSource(q, { ...(src.kerning && { kerning: each(src.kerning, v => r(v * k)) }), ...(masters && { masters }), ...(high && { settings: { ...src.settings, heightKern: { ...high, step: r(high.step * k), rows: high.rows.map(x => ({ ...x, by: x.by.map(v => r(v * k)) })) } } }) });
+  const joined = q.glyphs.some(g => g.meta?.curs); return { ...q, ...(q.anchors && { anchors: groups(q.anchors) }), ...(q.rules && { rules: rules(q.rules) }), ...(joined && { glyphs: q.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: curs(g.meta.curs) } } : g)) }) };
+};
 const some = (o) => Object.keys(o || {}).length > 0;
 /** The kerning, mark places and joins made in the project so far: what is changed after a master came is meant for that master too (see layoutChanges). */
 const madeSoFar = (p) => {

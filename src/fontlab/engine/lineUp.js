@@ -97,7 +97,7 @@ export const wallGroups = (wall) => { const m = new Map(); wall.forEach((x) => {
 export const resizeAll = (p, size) => {
   if (Math.abs(size - 1) < 0.001) return p; const gids = p.glyphs.flatMap((g, i) => (!g.removed && (g.contours?.length || g.components?.length) ? [i] : []));
   const q = transformGlyphs(p, gids, { sx: size, sy: size, ox: 0, oy: 0 }, { scaleAdvance: true }); const s = q.design?.settings || {};
-  return { ...q, os2: { ...q.os2, ...(q.os2.sxHeight && { sxHeight: r(q.os2.sxHeight * size) }), ...(q.os2.sCapHeight && { sCapHeight: r(q.os2.sCapHeight * size) }) }, ...(s.headline && { design: { ...q.design, settings: { ...s, headline: r(s.headline * size) } } }) };
+  return { ...q, os2: { ...q.os2, ...(q.os2.sxHeight && { sxHeight: r(q.os2.sxHeight * size) }), ...(q.os2.sCapHeight && { sCapHeight: r(q.os2.sCapHeight * size) }) }, ...((s.headline || s.headThick) && { design: { ...q.design, settings: { ...s, ...(s.headline && { headline: r(s.headline * size) }), ...(s.headThick && { headThick: Math.max(1, r(s.headThick * size)) }) } } }) };
 };
 /** How large the letters look beside another font's: the middle of their heights against each other. `theirs(ch)`: the height of the ink of a letter there, in units of an em of 1000, or null. */
 export const sizeBeside = (p, wall, theirs) => { const seen = wall.filter(x => x.wantTop !== null && x.ch.normalize('NFD').length === 1).slice(0, 24).flatMap((x) => { const t = theirs(x.ch); return t > 0 ? [((x.top * 1000) / p.upm) / t] : []; }); return seen.length > 1 ? median(seen) : null; };

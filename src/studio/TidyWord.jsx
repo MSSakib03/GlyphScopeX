@@ -8,7 +8,7 @@ import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { hasInk } from '../fontlab/engine/project';
 import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { tidyHand } from '../fontlab/engine/tidyHand';
-import { drawnInMasters } from './everyMaster';
+import { drawnInMasters } from './beneathDesigns';
 import { Card, Range } from './pageBits';
 import { bankOf, glyphOf, lacksIn, lettersOf } from './wordBank';
 import { fieldCls } from './styles';

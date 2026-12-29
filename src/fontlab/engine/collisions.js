@@ -23,11 +23,14 @@ import { asLines, exactBounds } from './outline';
 import { resolveContours } from './project';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { shownBesides, shownProject } from './nastaliq';
+import { kernAsGposFile } from './layoutMerge';
 
 const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
 
 // --- 1. words as HarfBuzz sets them ---------------------------------------------------------------------
 
+const kerned = new WeakMap(); // a font file → the same with the pairs of an old 'kern' table where HarfBuzz reads them here, as utils/hb.js gives it
+const kernedFile = (buffer) => { if (!kerned.has(buffer)) { let to = buffer; try { to = kernAsGposFile(buffer); } catch { /* a table that can't be read: as it is */ } kerned.set(buffer, to); } return kerned.get(buffer); };
 /**
  * Shape words with the compiled font.
  * @param {object} hb  the harfbuzzjs API (utils/hb.js `getHarfBuzz`)
@@ -36,7 +39,7 @@ const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
  * @returns {{ text: string, advance: number, glyphs: { gid: number, x: number, y: number, cluster: number }[] }[]}  places in font units, y up
  */
 export const shapeWords = (hb, buffer, words) => {
-  const font = new hb.Font(new hb.Face(new hb.Blob(buffer)));
+  const font = new hb.Font(new hb.Face(new hb.Blob(kernedFile(buffer))));
   return words.map((text) => {
     const buf = new hb.Buffer(); buf.addText(text); buf.guessSegmentProperties(); hb.shape(font, buf);
     const infos = buf.getGlyphInfos(); const pos = buf.getGlyphPositions(); let x = 0; let y = 0;
