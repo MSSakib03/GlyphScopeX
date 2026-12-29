@@ -24,6 +24,7 @@
 import { resolveContours, inkBounds } from './project';
 import { asLines, transformContours, multiply, makeMatrix, exactBounds, wrongDirection } from './outline';
 import { lineHits } from './contourOps';
+import { inkChanged } from './layerOps';
 import { inkSpans, outerStems, perOutline, strokeWeight } from './stems';
 import { replaceGlyphs } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
@@ -878,10 +879,10 @@ const changedIn = (prev, next, names) => {
   const out = new Map(['', ...names].map(n => [n, new Set()])); const old = new Set(mastersOf(prev).masters.map(m => m.name)); const main = out.get('');
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (was === g) return;
-    if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance || was.name !== g.name) main.add(g.name);
+    if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance || was.name !== g.name) main.add(g.name); const other = !!was && was.meta?.layers !== g.meta?.layers;
     names.forEach((n) => {
       const a = was?.meta?.masters?.[n]; const b = g.meta?.masters?.[n];
-      if (b ? !a || a.contours !== b.contours || a.advance !== b.advance || a.parts !== b.parts : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
+      if (b ? !a || a.contours !== b.contours || a.advance !== b.advance || a.parts !== b.parts || (other && inkChanged({ ...was, contours: a.contours }, { ...g, contours: b.contours })) : a || main.has(g.name)) { if (!old.has(n) && b && b.advance === g.advance && equal(b.contours, g.contours)) return; out.get(n).add(g.name); } // (a new master is a copy at first)
     });
   });
   out.forEach((set) => { if (set.size) for (let k = 0; k < 4; k++) { const n = set.size; next.glyphs.forEach((g) => { if (!set.has(g.name) && g.components?.some(c => set.has(next.glyphs[c.glyph]?.name))) set.add(g.name); }); if (set.size === n) break; } });

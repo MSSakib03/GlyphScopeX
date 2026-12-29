@@ -5,6 +5,7 @@
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { addNamed, ruleOutputs } from './joining';
+import { laidInMasters } from './masters';
 
 const CJK = ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii'];
 /** Whether a font writes vertically: it is for an East Asian script, or already had vertical metrics. */
@@ -80,7 +81,8 @@ const fontVert = (gsub) => {
  * turned or moved, that can be redrawn. Characters the font itself has a vertical form of are left out.
  * @returns {{ project, added: number, rules: number }}
  */
-export const makeVerticalForms = (p) => {
+export const makeVerticalForms = (p) => laidInMasters(p, formsAdded);
+const formsAdded = (p) => {
   const u = p.upm;
   const byCp = new Map(); const names = new Set();
   p.glyphs.forEach((g, i) => { if (!g.removed) { names.add(g.name); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); } });

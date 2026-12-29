@@ -3,6 +3,7 @@
 
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf, isConsonant, consonantsOf, EVERYDAY_CLUSTERS } from './scripts';
 import { addNamed, joiningType, joiningSamples, ruleOutputs } from './joining';
+import { laidInMasters } from './masters';
 import { planLigatures, makeLigatures, nameFor, placesIn, ruleFor, conjunctHalves } from './ligature';
 import { hasDrawing, needsDrawing, showsNothing } from './drawn';
 import { addParts } from './edits';
@@ -311,7 +312,8 @@ export const formsInFont = (hb, buffer, project, script) => {
  * `inFont` (from formsInFont) are forms the font has already.
  * @returns {{ project, added: number, rules: number, kind: 'half'|'below'|'own' }}
  */
-export const makeClusterForms = (p, script, { essential = false, inFont = null } = {}) => {
+export const makeClusterForms = (p, script, o) => laidInMasters(p, q => formsAdded(q, script, o));
+const formsAdded = (p, script, { essential = false, inFont = null } = {}) => {
   const sc = SCRIPT_BY_ID[script];
   const kind = ['half', 'own'].includes(CLUSTER_FORM[script]) ? CLUSTER_FORM[script] : 'below';
   const none = { project: p, added: 0, rules: 0, kind };

@@ -119,9 +119,10 @@ export const signForms = (p, { add = true, letters, there = () => [], make, setT
     const output = q.glyphs[gid].name;
     if (add) reph.forEach((n) => { if (rules.some(x => x.kind === 'sub' && x.input?.join(' ') === `${n} ${sign.name}`)) return; rules.push({ kind: 'sub', feature: 'psts', input: [n, sign.name], output }); changed = true; });
     const g = q.glyphs[gid]; const [a, b] = g.components || []; const same = (x, t) => x && x.glyph === t && x.a === 1 && x.d === 1 && !x.b && !x.c;
-    if (g.contours?.length || g.components?.length !== 2 || !same(a, s) || !same(b, hook) || a.dx || a.dy || (g.meta?.madeAs !== undefined && g.meta.madeAs !== `${b.dx} ${b.dy}`)) return; // by hand
+    const led = g.meta?.designed; const [[ax, ay], [bx, by]] = led?.parts?.length === 2 ? led.parts : [[0, 0], [0, 0]]; // (what designs moved the parts by is nobody's hand: designs.js)
+    if (g.contours?.length || g.components?.length !== 2 || !same(a, s) || !same(b, hook) || a.dx !== ax || a.dy !== ay || (g.meta?.madeAs !== undefined && g.meta.madeAs !== `${b.dx - bx} ${b.dy - by}`)) return; // by hand
     const [dx, dy] = afterArch(p, resolveContours(p, s), resolveContours(p, hook));
-    if (b.dx !== dx || b.dy !== dy || g.advance !== sign.advance || g.meta?.madeAs === undefined) { q = { ...q, glyphs: q.glyphs.map((x, k) => (k === gid ? { ...x, components: [part(s), part(hook, dx, dy)], advance: sign.advance, edited: true } : x)) }; q = setMeta(q, [gid], { madeAs: `${dx} ${dy}` }); }
+    if (led || b.dx !== dx || b.dy !== dy || g.advance !== sign.advance || g.meta?.madeAs === undefined) { q = { ...q, glyphs: q.glyphs.map((x, k) => (k === gid ? { ...x, components: [part(s), part(hook, dx, dy)], advance: sign.advance, edited: true } : x)) }; q = setMeta(q, [gid], { madeAs: `${dx} ${dy}`, designed: undefined }); }
     there().forEach(({ name, p: mp }) => {
       if (![s, hook].some(k => p.glyphs[k].meta?.masters?.[name])) return;
       const [x, y] = afterArch(mp, resolveContours(mp, s), resolveContours(mp, hook)); const { advance } = mp.glyphs[s]; const had = q.glyphs[gid].meta?.masters?.[name]; if (had && had.advance === advance && had.parts?.[1]?.dx === x && had.parts[1].dy === y) return;

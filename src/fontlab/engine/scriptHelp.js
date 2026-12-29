@@ -13,7 +13,7 @@ import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { linesOf, metricsIn, profileIn } from './scriptProfiles';
 import { resolveContours } from './project';
 import { boundsOfContours, exactBounds } from './outline';
-import { placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
+import { leanOf, placeMarks, setAnchors, scriptMarksAndBases } from './anchors';
 import { addNamed } from './joining';
 import { drawnInMasters } from './generators';
 import { shapeMark } from './counts';
@@ -54,6 +54,18 @@ export const stemPlaces = (cs, { body, top, bottom, gap }) => {
 /** Where a mark holds on: the lower right corner of its ink when it stands above, the upper right when below. */
 export const stemHold = (cs, side) => { const b = boundsOfContours(cs); return b ? [r(b.xMax), r(side === 'below' ? b.yMax : b.yMin)] : null; };
 
+/** What a font says to `stemPlaces`: the script's lines, and how far its letters lean (`tan`). */
+const stemWays = (p, id) => { const lines = linesOf(profileIn(p, id), metricsIn(p), p.upm); const y = (name, or) => lines.find(l => l.id === name)?.y ?? or; return { body: y('body', p.upm * 0.5), top: y('tone', p.upm * 0.9), bottom: y('below', -p.upm * 0.25), gap: r(p.upm * 0.03), tan: leanOf(p) }; };
+// (letters that lean are looked at stood upright, and the place leans with them)
+const upright = (cs, tan) => (tan ? cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))) : cs); const leant = (at, tan) => at && [r(at[0] + tan * at[1]), at[1]];
+const placesOf = (cs, ways) => { const s = stemPlaces(upright(cs, ways.tan), ways); return s && { ...s, above: leant(s.above, ways.tan), below: leant(s.below, ways.tan) }; };
+const holdOf = (cs, side, ways) => leant(stemHold(upright(cs, ways.tan), side), ways.tan);
+/** Where the proposal puts the points of a group that are its own, by the drawings of `p` (the font as one of its masters draws it): { marks, bases }. */
+export const stemPoints = (p, c) => {
+  const ways = stemWays(p, c.auto.scripts[0]); const { side } = c.auto; const at = gidsByName(p); const put = (role, fn) => Object.fromEntries(Object.keys(c.stem?.[role] || {}).flatMap((n) => { const cs = at.has(n) ? resolveContours(p, at.get(n)) : []; const to = cs.length && fn(cs); return to ? [[n, to]] : []; }));
+  return { bases: put('bases', cs => placesOf(cs, ways)?.[side]), marks: put('marks', cs => holdOf(cs, side, ways)) };
+};
+
 /** A letter without what it has under the baseline as shapes of their own (the foot of ญ and ฐ): its outline, or null when nothing is loose there. */
 export const withoutFoot = (cs) => { const kept = cs.filter((c) => { const b = exactBounds([c]); return !b || b.yMax > 0; }); return kept.length && kept.length < cs.length ? kept : null; };
 
@@ -73,8 +85,7 @@ export const proposeStemMarks = (p, id) => {
   if (!STEM_MARK_SCRIPTS.includes(id)) return { ...none, why: 'script' };
   const found = scriptMarksAndBases(p, id); if (!found.bases.length || !(found.above.length + found.below.length)) return { ...none, why: 'nothing' };
   let q = placeMarks(p, [id]).project; const key = SCRIPT_BY_ID[id].name; const at = gidsByName(q);
-  const lines = linesOf(profileIn(q, id), metricsIn(q), q.upm); const y = (name, or) => lines.find(l => l.id === name)?.y ?? or;
-  const ways = { body: y('body', q.upm * 0.5), top: y('tone', q.upm * 0.9), bottom: y('below', -q.upm * 0.25), gap: r(q.upm * 0.03) };
+  const ways = stemWays(q, id);
   const drawn = (n) => (at.has(n) ? resolveContours(q, at.get(n)) : []);
   const char = (n) => { const cp = q.glyphs[at.get(n)]?.unicodes[0]; return cp ? String.fromCodePoint(cp) : n; };
   const tall = []; const deep = []; let letters = 0; let marks = 0;
@@ -82,10 +93,10 @@ export const proposeStemMarks = (p, id) => {
     const c = (q.anchors || []).find(x => x.id === `auto-${key}-${side}-base`); if (!c) return;
     const moved = (role) => new Set((c.own?.[role] || []).filter(n => !c.stem?.[role]?.[n])); const hand = moved('bases'); const handMarks = moved('marks');
     const bases = []; Object.keys(c.bases).forEach((n) => {
-      if (hand.has(n)) return; const cs = drawn(n); if (!cs.length) return; const s = stemPlaces(cs, ways); if (!s) return;
+      if (hand.has(n)) return; const cs = drawn(n); if (!cs.length) return; const s = placesOf(cs, ways); if (!s) return;
       bases.push([n, s[side]]); if (side === 'above') { letters++; if (s.tall) tall.push(char(n)); } else if (s.deep) deep.push(char(n));
     });
-    const holds = []; Object.keys(c.marks).forEach((n) => { if (handMarks.has(n)) return; const h = stemHold(drawn(n), side); if (h) { holds.push([n, h]); marks++; } });
+    const holds = []; Object.keys(c.marks).forEach((n) => { if (handMarks.has(n)) return; const h = holdOf(drawn(n), side, ways); if (h) { holds.push([n, h]); marks++; } });
     q = withStem(withStem(q, c.id, 'bases', bases), c.id, 'marks', holds);
   });
   // the footless forms, with the rule that uses them before a vowel below
@@ -97,7 +108,7 @@ export const proposeStemMarks = (p, id) => {
     const rule = { kind: 'ctx', feature: 'ccmp', backtrack: [], input: [[g.name]], lookahead: [below], output: name };
     if (!(q.rules || []).some(x => x.kind === 'ctx' && x.feature === 'ccmp' && x.output === name)) q = { ...q, rules: [...(q.rules || []), rule] };
     // the form carries marks as its letter does
-    const fresh = gidsByName(q); (q.anchors || []).filter(c => c.kind !== 'mark' && c.bases[g.name] && !c.bases[name]).forEach((c) => { const cs = resolveContours(q, fresh.get(name)); const s = stemPlaces(cs, ways); const side = c.auto?.side === 'below' ? 'below' : 'above'; if (s) q = withStem(q, c.id, 'bases', [[name, s[side]]]); });
+    const fresh = gidsByName(q); (q.anchors || []).filter(c => c.kind !== 'mark' && c.bases[g.name] && !c.bases[name]).forEach((c) => { const cs = resolveContours(q, fresh.get(name)); const s = placesOf(cs, ways); const side = c.auto?.side === 'below' ? 'below' : 'above'; if (s) q = withStem(q, c.id, 'bases', [[name, s[side]]]); });
   });
   return { project: q, letters, tall, deep, forms, marks };
 };

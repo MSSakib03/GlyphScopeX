@@ -4,7 +4,7 @@ import { Plus, Trash2, X, Copy, RotateCcw, Anchor, Download, Wand2 } from 'lucid
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { inkBounds, glyphBounds } from './engine/project';
-import { buildAnchorLookups, newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
+import { buildAnchorLookups, newAnchorClass, addAnchorClass, removeAnchorClass, renameAnchorClass, setAnchors, spreadAnchor, autoPlaceAnchors, letGoOfPoint, readFontAnchors, fontPlacement, anchorsFromFont, scriptMarksAndBases } from './engine/anchors';
 import { scriptOf, SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { useLater, useSlices, useWindow } from '../studio/windowed';
 import { charOf, glyphPath, verticalFrame, fieldCls, labelCls, panelCls, namesFrom } from './labUtils';
@@ -191,6 +191,8 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   const bGid = gidOf.get(base); const mGid = gidOf.get(mark);
   const bBox = bGid !== undefined ? glyphBounds(project, bGid) : null;
   const mBox = mGid !== undefined ? glyphBounds(project, mGid) : null;
+  // in a group that follows the outlines, a pair the font itself has no place for goes back to the place worked out
+  const byOutlines = !!cls?.auto && !fontPlacement(fontAnchors, bGid, mGid);
   const left = Math.min(0, bBox?.xMin ?? 0, origin && mBox ? origin[0] + mBox.xMin : 0) - project.upm * 0.15;
   const right = Math.max(project.glyphs[bGid]?.advance || project.upm / 2, bBox?.xMax ?? 0, origin && mBox ? origin[0] + mBox.xMax : 0) + project.upm * 0.15;
   const top = Math.max(frame.top, origin && mBox ? origin[1] + mBox.yMax : 0) + project.upm * 0.05;
@@ -302,7 +304,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex-1 min-w-0 truncate">{label(project, mark)} on {label(project, base)}</h3>
             <Button size="sm" variant="outline" onClick={() => apply(p => autoPlaceAnchors(p, cls.id, inkOf), `Placed every point of “${cls.name}” from the outlines`)} title="Each mark’s point at the bottom (or top) centre of its ink, each letter’s at its top (or bottom) centre"><Wand2 size={14} /> Place all from the outlines</Button>
             <Button size="sm" variant="outline" onClick={() => apply(p => spreadAnchor(p, cls.id, base, baseNames, inkOf), `Used ${label(project, base)}'s place on every letter`)} title="Every other letter in the group gets its point at the same distance from its ink"><Copy size={14} /> Same place on every letter</Button>
-            <Button size="sm" variant="ghost" onClick={() => apply(p => setAnchors(p, cls.id, 'bases', [[base, add(currentOrigin(base, mark), markAt)]]), `Reset ${label(project, base)}`)} title="Back to where the font puts it"><RotateCcw size={14} /> Reset</Button>
+            <Button size="sm" variant="ghost" onClick={() => apply(p => (byOutlines ? letGoOfPoint(p, cls.id, base) : setAnchors(p, cls.id, 'bases', [[base, add(currentOrigin(base, mark), markAt)]])), `Reset ${label(project, base)}`)} title={byOutlines ? 'Back to the place worked out from the outlines' : 'Back to where the font puts it'}><RotateCcw size={14} /> Reset</Button>
           </div>
           <div className="grid lg:grid-cols-[minmax(0,1fr)_14rem] gap-3">
             <svg ref={svgRef} viewBox={`${view.left} ${-view.top} ${vw} ${vh}`} className="w-full h-[min(52vh,420px)] touch-none select-none rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-100 dark:border-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"

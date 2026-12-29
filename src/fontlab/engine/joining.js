@@ -10,7 +10,7 @@ import { exactBounds, correctDirections } from './outline';
 import { lineHits } from './contourOps';
 import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters';
+import { laidInMasters, masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters';
 import { matchContours } from './matchmaker';
 import { carry } from './carry';
 import { strokeWeight } from './stems';
@@ -83,7 +83,8 @@ export const hasJoiningLetters = (p) => p.glyphs.some(g => !g.removed && g.unico
  * A form that an opened font puts in by its own rules is there, whatever its name.
  * @returns {{ project, added: number, rules: number }}
  */
-export const makeJoiningForms = (p, cps = null) => {
+export const makeJoiningForms = (p, cps = null) => laidInMasters(p, q => formsAdded(q, cps));
+const formsAdded = (p, cps) => {
   let q = p; let added = 0; let rules = 0;
   const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
   const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}:${r.input[0]}`));
@@ -103,7 +104,7 @@ export const makeJoiningForms = (p, cps = null) => {
     });
   });
   if (newRules.length) q = { ...q, rules: [...(q.rules || []), ...newRules] };
-  if (!cps) { const res = makeLamAlef(q); q = res.project; added += res.added; rules += res.rules; }
+  if (!cps) { const res = lamAlefAdded(q); q = res.project; added += res.added; rules += res.rules; }
   return { project: q, added, rules };
 };
 
@@ -131,7 +132,8 @@ const LAMS = [PLAIN_LAM, 0x06B5, 0x06B6, 0x06B7, 0x06B8, 0x076A, 0x08A6]; const 
  * rules replace those: lam's first form + alef's last → the pair, lam's middle form → the pair
  * joined to the letter before it. The new glyphs start as the two letters side by side.
  */
-export const makeLamAlef = (p) => {
+export const makeLamAlef = (p) => laidInMasters(p, lamAlefAdded);
+const lamAlefAdded = (p) => {
   const byCp = new Map(); const byName = new Map();
   p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
   let q = p; let added = 0; const rules = [];
@@ -248,7 +250,8 @@ const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : /[\p{Mn}\p{Me}]/u.test(String.f
  * start of a join, one for after a joining letter, and, when its last letter joins on, those too.
  * @returns {{ project, gids: number[], missing: string[] }}
  */
-export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
+export const joinedLigature = (p, text, o) => laidInMasters(p, q => ligatureAdded(q, text, o));
+const ligatureAdded = (p, text, { feature = 'liga' } = {}) => {
   const cps = [...text].map(ch => ch.codePointAt(0)); const gidOf = (q, cp) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
   const missing = [...text].filter(ch => gidOf(p, ch.codePointAt(0)) < 0); if (missing.length || cps.length < 2) return { project: p, gids: [], missing };
   let q = makeJoiningForms(p, cps).project; const types = cps.map(joinsAs); const gids = []; const rules = []; const formed = q; const letters = cps.map(cp => gidOf(q, cp)); const names = letters.map(i => q.glyphs[i].name);

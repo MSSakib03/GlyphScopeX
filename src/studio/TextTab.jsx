@@ -699,8 +699,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const farFrom = (L) => (q) => Math.hypot(SX(act.ox + q.x) - L.sx, SY(act.by + q.y) - L.sy);
   const anchorAt = (L) => (act ? nearestOf(glyphAnchors, farFrom(L), reachOf(L, 7)) : null);
   const addAnchorAt = (pt) => {
-    const { role, cls, where } = anchorPlan(project, g, pt, tab.anchorRole); const over = tab.anchorMiddle && inkBox; const at = [r(over ? (over.xMin + over.xMax) / 2 : pt.x), r(pt.y)];
-    const fresh = cls ? null : newAnchorClass(where, 'base');
+    const { role, kind, cls, where } = anchorPlan(project, g, pt, tab.anchorRole); const over = tab.anchorMiddle && inkBox; const at = [r(over ? (over.xMin + over.xMax) / 2 : pt.x), r(pt.y)];
+    const fresh = cls ? null : newAnchorClass(where, kind);
     if (cls) apply((p) => setAnchors(p, cls.id, role, [[g.name, at]]), `Placed the ${cls.name} anchor on ${g.name}`);
     else apply((p) => setAnchors(addAnchorClass(p, fresh), fresh.id, role, [[g.name, at]]), `Placed the ${where} anchor on ${g.name}`);
     if (role !== 'bases' || Object.keys(cls?.marks || {}).length) return;
