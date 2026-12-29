@@ -873,7 +873,13 @@ const changedIn = (prev, next, names) => {
  * hand stops following its letters (new side bearings are kept as its own), there too. Works on the drawings: a headline
  * style is no change here.
  */
-export const followConjuncts = (prev, next) => {
+export const followConjuncts = (prev, next) => inOneGo(followingConjuncts(prev, next));
+const MANY = 6; // so many outlines to build take longer than a glance
+/**
+ * The same, giving way after each outline (pieces.js). `hold`: an object; when many conjuncts are to be built they are left as
+ * they are, and it gets `held`: the glyphs.
+ */
+export const followingConjuncts = function* (prev, next, hold = null) {
   if (!prev || (prev.glyphs === next.glyphs && prev.anchors === next.anchors) || !next.glyphs.some(g => g.meta?.conjunct && !g.removed)) return next;
   let q = next; const names = mastersOf(next).masters.map(m => m.name); const old = new Set(mastersOf(prev).masters.map(m => m.name));
   const pins = placedAgain(prev, next); const changed = changedIn(prev, next, names);
@@ -909,6 +915,10 @@ export const followConjuncts = (prev, next) => {
   }
   // a conjunct can be a part of another: follow along until nothing more changes
   let wave = changed;
+  if (hold) {
+    const held = q.glyphs.flatMap((g, gid) => { const conj = g.meta?.conjunct; return !g.removed && conj && conj.live !== false && conj.parts.some(x => pins.has(x.glyph) || [...changed.values()].some(set => set.has(x.glyph))) ? [gid] : []; });
+    if (held.length * (1 + names.length) >= MANY) { hold.held = held; return q; }
+  }
   for (let pass = 0; pass < 4 && ([...wave.values()].some(set => set.size) || (!pass && pins.size)); pass++) {
     const more = new Map(['', ...names].map(n => [n, new Set()]));
     for (let gid = 0; gid < q.glyphs.length; gid++) {
@@ -919,14 +929,14 @@ export const followConjuncts = (prev, next) => {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
+      yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
       if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null }]])), gid);
       if (!done) continue;
       // (built as it was: the same drawing stays)
       if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
       // the other masters keep theirs when the main one has the same points and none of them went far
-      done = buildThere(done, gid, main && !within(was.contours, done.glyphs[gid].contours, 3) ? names : there, { quiet: names.filter(n => !there.includes(n)) });
+      if (names.length) yield; done = buildThere(done, gid, main && !within(was.contours, done.glyphs[gid].contours, 3) ? names : there, { quiet: names.filter(n => !there.includes(n)) });
       if (done === q) continue;
       if (main) more.get('').add(g.name);
       names.forEach((n) => { if (done.glyphs[gid].meta.masters?.[n] !== was.meta.masters?.[n]) more.get(n).add(g.name); }); q = done;

@@ -5,6 +5,7 @@ import { capAndXHeight, fontVersion, getFontName, getVariedGlyph } from './utils
 import { missingChars } from './typeTester';
 import { SCRIPTS } from '../fontlab/engine/scripts';
 import { findBlockIndex } from './fontLoader';
+import { toCsv } from './csv';
 
 /** Characters a font maps (glyph 0, the missing-glyph box, doesn't count). */
 export const codepointsOf = (font) => {
@@ -239,11 +240,7 @@ export const fontFacts = (entry) => {
   };
 };
 
-const csvCell = (v) => {
-  const s = v === undefined || v === null ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-export const toCsv = (rows) => rows.map(r => r.map(csvCell).join(',')).join('\n');
+export { toCsv };
 
 /** The rows of the metrics table: [label, value for each font]. */
 export const metricRows = (entries) => {

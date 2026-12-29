@@ -627,8 +627,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
-        <div className={cn('min-w-0', notes.length ? 'lg:col-span-3' : 'lg:col-span-5')}>{specimen}</div>
-        {notes.length > 0 && <div className={cn(panelCls, 'lg:col-span-2 p-4 space-y-2')}>
+        {specimen && <div className={cn('min-w-0', notes.length ? 'lg:col-span-3' : 'lg:col-span-5')}>{specimen}</div>}
+        {notes.length > 0 && <div className={cn(panelCls, specimen ? 'lg:col-span-2' : 'lg:col-span-5', 'p-4 space-y-2')}>
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">What differs</h3>
           <ul className="space-y-1">
             {notes.map(item => (

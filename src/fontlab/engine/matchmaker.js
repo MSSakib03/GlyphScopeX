@@ -4,11 +4,14 @@
 
 import { signedArea, reverseContour } from './outline';
 
-const centre = (c) => { let x = 0; let y = 0; c.forEach(p => { x += p.x; y += p.y; }); return { x: x / c.length, y: y / c.length }; };
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
 const bbox = (cs) => { const pts = cs.flat(); const xs = pts.map(p => p.x); const ys = pts.map(p => p.y); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; };
 // positions inside the glyph's box, 0…1, so a bold and a light master can be compared
 const rel = (p, b) => ({ x: (p.x - b.x0) / Math.max(1, b.x1 - b.x0), y: (p.y - b.y0) / Math.max(1, b.y1 - b.y0) });
+
+/** Where a contour stands and how large it is, in the glyph's box: the inside of an o has the same middle as its outside. */
+const place = (c, b) => { const own = bbox([c]); return [rel({ x: own.x0, y: own.y0 }, b), rel({ x: own.x1, y: own.y1 }, b)]; };
+const apart = (a, b) => (Math.hypot(a[0].x - b[0].x, a[0].y - b[0].y) + Math.hypot(a[1].x - b[1].x, a[1].y - b[1].y)) / 2;
 
 /** Rotate a contour so it starts at index k (a contour starts at an on-curve point). */
 const rotate = (c, k) => [...c.slice(k), ...c.slice(0, k)];
@@ -20,13 +23,13 @@ const rotate = (c, k) => [...c.slice(k), ...c.slice(0, k)];
 export const matchContours = (ref, other) => {
   if (ref.length !== other.length) return null;
   const rb = bbox(ref); const ob = bbox(other);
-  const refC = ref.map(c => rel(centre(c), rb));
-  const othC = other.map(c => rel(centre(c), ob));
-  // pair contours: same point count first, then nearest relative centre (greedy, closest pairs first)
+  const refC = ref.map(c => place(c, rb));
+  const othC = other.map(c => place(c, ob));
+  // pair contours: same point count first, then nearest relative place and size (greedy, closest pairs first)
   const pairs = [];
   ref.forEach((rc, i) => other.forEach((oc, j) => {
     if (rc.length !== oc.length) return;
-    pairs.push({ i, j, d: Math.hypot(refC[i].x - othC[j].x, refC[i].y - othC[j].y) });
+    pairs.push({ i, j, d: apart(refC[i], othC[j]) });
   }));
   pairs.sort((a, b) => a.d - b.d);
   const toOther = new Array(ref.length).fill(-1); const usedO = new Set();
@@ -62,12 +65,50 @@ export const matchContours = (ref, other) => {
  */
 const sameOrder = (ref, other) => {
   if (ref.length < 2) return null;
-  const rb = bbox(ref); const ob = bbox(other); const refC = ref.map(c => rel(centre(c), rb)); const othC = other.map(c => rel(centre(c), ob)); const far = (i, j) => Math.hypot(refC[i].x - othC[j].x, refC[i].y - othC[j].y);
+  const rb = bbox(ref); const ob = bbox(other); const refC = ref.map(c => place(c, rb)); const othC = other.map(c => place(c, ob)); const far = (i, j) => apart(refC[i], othC[j]);
   const pairs = ref.flatMap((_, i) => other.map((__, j) => ({ i, j, d: far(i, j) }))).filter(({ i, j }) => kinds(ref[i]) === kinds(other[j])).sort((a, b) => a.d - b.d);
   const to = new Array(ref.length).fill(-1); const used = new Set(); pairs.forEach(({ i, j }) => { if (to[i] < 0 && !used.has(j)) { to[i] = j; used.add(j); } });
   if (to.some(j => j < 0) || to.every((j, i) => j === i)) return null;
   const sum = (at) => ref.reduce((s, _, i) => s + far(i, at(i)), 0);
   return sum(i => to[i]) < sum(i => i) * 0.6 ? to.map(j => other[j]) : null;
+};
+
+const distance = (rc, rcb, c) => { const cb = bbox([c]); let d = 0; for (let q = 0; q < c.length; q++) { const a = rel(rc[q], rcb); const b = rel(c[q], cb); d += Math.hypot(a.x - b.x, a.y - b.y); } return d; };
+/**
+ * Contours that have the same points as those of `ref` one for one, but begin at another of them (a bar that starts at its
+ * other corner would turn over between the two): each begun where its points lie as in `ref`. A glyph drawn the other way
+ * round is turned first. Null when nothing is clearly wrong.
+ */
+export const sameStarts = (ref, other) => {
+  if (!ref.length) return null;
+  let from = other; const sized = ref.map((c, i) => [signedArea(c), signedArea(other[i])]).filter(([a, b]) => a && b);
+  if (sized.length && sized.every(([a, b]) => (a < 0) !== (b < 0))) from = other.map(reverseContour);
+  const out = from.map((c, i) => {
+    const rc = ref[i]; const want = kinds(rc); const rcb = bbox([rc]); const now = kinds(c) === want ? distance(rc, rcb, c) : Infinity; let best = null;
+    // (points of the default master and of this one never lie farther apart than this when they are the same ones)
+    if (now < rc.length * 0.02) return c;
+    for (let k = 1; k < c.length; k++) { const t = rotate(c, k); if (kinds(t) !== want) continue; const d = distance(rc, rcb, t); if (!best || d < best.d - 1e-9) best = { t, d }; }
+    return best && best.d < now * 0.6 ? best.t : now < Infinity ? c : null;
+  });
+  return out.includes(null) || out.every((c, i) => c === other[i]) ? null : out;
+};
+
+/**
+ * Whether a contour shrinks to little or turns over on the way from one outline to another with the same points, as they
+ * stand for other places in it: halfway far less of it is left than either has. (A slit that closes in a heavier style
+ * is no such thing: its points hardly move.)
+ */
+export const foldsBetween = (a, b) => {
+  if (a === b || !a.length) return false; const known = folded.get(a) || folded.set(a, new WeakMap()).get(a);
+  if (!known.has(b)) known.set(b, folding(a, b)); return known.get(b);
+};
+const folded = new WeakMap(); // (the pages of the Studio ask for every glyph after each change)
+const folding = (a, b) => {
+  const box = bbox(a); const least = 0.01 * (box.x1 - box.x0) * (box.y1 - box.y0);
+  return a.some((c, i) => {
+    const d = b[i]; const [A, B] = [signedArea(c), signedArea(d)]; const low = Math.min(Math.abs(A), Math.abs(B)); if (low <= least || distance(c, bbox([c]), d) < c.length * 0.25) return false;
+    return [0.25, 0.5, 0.75].some(t => signedArea(c.map((p, k) => ({ x: p.x + (d[k].x - p.x) * t, y: p.y + (d[k].y - p.y) * t }))) * Math.sign(A) < low * 0.5);
+  });
 };
 
 /**
@@ -89,9 +130,9 @@ export const matchMasters = (projects, defaultIndex = 0) => {
       const o = p.glyphs[oi];
       if (o.components?.length) return;
       const same = o.contours.length === g.contours.length && o.contours.every((c, i) => kinds(c) === kinds(g.contours[i]));
-      const swapped = same ? sameOrder(g.contours, o.contours) : null;
-      if (same && !swapped) return;
-      const r = same ? { contours: swapped, changed: true } : matchContours(g.contours, o.contours);
+      const swapped = same ? sameOrder(g.contours, o.contours) : null; const begun = same ? sameStarts(g.contours, swapped || o.contours) : null;
+      if (same && !swapped && !begun) return;
+      const r = same ? { contours: begun || swapped, changed: true } : matchContours(g.contours, o.contours);
       if (!r || !r.changed) { left.add(g.name); return; }
       glyphs ||= p.glyphs.slice();
       glyphs[oi] = { ...o, contours: r.contours, edited: true, instructions: null };

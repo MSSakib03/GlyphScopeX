@@ -75,6 +75,10 @@ describe('a style is a function of the drawing', () => {
       const [a, b] = [(await styleFrom(styled(one, ['wavy', 30]), p => makeStyle(p, style))).project, (await styleFrom(one, p => makeStyle(p, style))).project]; expect(shapes(plain(a))).toEqual(shapes(b)); expect(others(a, styled(b, ['wavy', 30]))).toEqual([]); expect(others(step(a, foot('ন', 10)), styled(step(b, foot('ন', 10)), ['wavy', 30]), 3)).toEqual([]);
     }
   }, 30000);
+  it('a letter that a tool takes off the headline is as drawn in every master, so it goes on fitting', () => {
+    const small = (q) => runInMasters(q, [{ id: 'scale', settings: { x: 90, y: 90 } }], [at(q, 'ক')]).project; const want = step(two, small); expect(differs(want)).toEqual([]);
+    STYLES.forEach((s) => { const got = step(styled(two, s), small); expect([s, differs(got)]).toEqual([s, []]); expect([s, others(plain(got), want)]).toEqual([s, []]); });
+  }, 30000);
   it('a glyph of parts that is drawn out under a style has a drawing', () => {
     const parts = step(one, (q) => { const n = duplicateGlyphs(q, [at(q, 'ক')]); const i = n.glyphs.length - 1; return { ...n, glyphs: n.glyphs.map((g, k) => (k === i ? { ...g, contours: [], components: [{ glyph: at(q, 'ক'), a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] } : g)) }; });
     expect(pts(plain(step(styled(parts, ['wavy', 30]), q => decompose(q, q.glyphs.length - 1))).glyphs.at(-1).contours)).toEqual(pts(one.glyphs[at(one, 'ক')].contours));

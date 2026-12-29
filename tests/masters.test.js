@@ -45,9 +45,10 @@ describe('masters in one project', () => {
     expect(carried[0][0].x).toBe(before[0][0].x + 7);
     expect(carryEdit(before, before, before)).toBe(null);
 
-    // a master drawn the other way round is put right
+    // a master drawn the other way round would turn over on the way: Match puts it right
     p = setMasterGlyph(p, A, 'Light', { contours: before.map(c => [...c].reverse()), advance: 600 });
-    expect(glyphMasterStatus(p, A).Light).toBe('same'); // same point kinds even reversed for an all-on-curve shape
+    expect(glyphMasterStatus(p, A).Light).toBe('differs');
+    const met = matchMasterGlyph(p, A, 'Light'); expect(met.ok).toBe(true); p = met.project; expect(glyphMasterStatus(p, A).Light).toBe('same');
     p = removeMaster(p, 'Light');
     expect(mastersOf(p).masters).toEqual([]);
     expect(p.glyphs[A].meta?.masters).toBeUndefined();

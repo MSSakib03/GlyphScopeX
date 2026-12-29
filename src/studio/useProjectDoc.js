@@ -5,6 +5,7 @@
 import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
 import { sameProject } from '../fontlab/engine/equal';
+import { makeRest, soon } from './afterChange';
 import { followSelections } from './savedPoints';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -43,6 +44,7 @@ const guard = ({ S, isDirty, save, settle = null }) => {
 export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
+const didNotWork = (err) => { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); };
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
 const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
 /** What the editor asks for first of a font (its letters in order, its groups), worked out before it is shown, one thing at a time: it is kept, so the editor opens at once. */
@@ -116,9 +118,16 @@ export default function useProjectDoc() {
   // Every change goes through `put`, so two changes made before the page draws again both count
   useEffect(() => { S.show = setDoc; setDoc(docRef.current); return () => { S.show = null; }; }, [S, docRef]);
   const put = useCallback((d) => { docRef.current = d; S.show?.(d); }, [S, docRef]);
+  // (conjuncts made anew after a change of their letter: afterChange.js)
+  const rest = S.rest ||= makeRest({ docRef, put: (d) => { docRef.current = d; S.show?.(d); }, failed: didNotWork });
+  // a press or a key goes to a page where all of it is done, so nothing begins from a conjunct that is behind; a stroke on the letter itself need not wait
+  useEffect(() => {
+    const press = (e) => { if (!rest.waits()) return; const ui = uiRef.current; const tab = ui?.tabs?.find(t => t.id === ui.active); if (e.type === 'pointerdown' && tab && (tab.mode || 'draw') === 'draw' && e.target?.closest?.('[data-stage]') && !rest.waits(selectionRef.current?.current)) return; rest.finish(); };
+    const kinds = ['pointerdown', 'keydown', 'paste', 'drop']; kinds.forEach(k => window.addEventListener(k, press, true)); return () => kinds.forEach(k => window.removeEventListener(k, press, true));
+  }, [rest]);
   // a project that opens: the editor is made ready behind what is on screen, which goes on answering
-  const putNew = useCallback((d) => { docRef.current = d; startTransition(() => S.show?.(d)); }, [S, docRef]);
-  const change = useCallback((fn) => { const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef]);
+  const putNew = useCallback((d) => { rest.drop(); docRef.current = d; startTransition(() => S.show?.(d)); }, [S, docRef, rest]);
+  const change = useCallback((fn) => { rest.finish(); const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef, rest]);
   // the selection to record with the next step (set by the editor)
   const selectionRef = useRef(null);
 
@@ -137,6 +146,7 @@ export default function useProjectDoc() {
   const save = useCallback(async (given, atOnce = false) => {
     // one at a time, and each looks at the project as it is by then: it may have a name of its own now
     while (S.saving) await S.saving;
+    rest.finish();
     const cur0 = docRef.current; const d = cur0 && given && (cur0.key || cur0.id) === (given.key || given.id) ? cur0 : given;
     if (!isDirty(d)) { if (d === cur0) calm(); return true; }
     let done; S.saving = new Promise((resolve) => { done = resolve; });
@@ -170,7 +180,7 @@ export default function useProjectDoc() {
       S.failed = message; setSaveError({ message, at: Date.now() });
       return false;
     } finally { S.saving = null; S.rush = null; done(); }
-  }, [S, docRef, isDirty, calm, change, showList]);
+  }, [S, docRef, isDirty, calm, change, showList, rest]);
   const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
@@ -217,7 +227,7 @@ export default function useProjectDoc() {
       stopAway = () => { off(); clearInterval(again); };
     };
   }, [S, docRef, save, isDirty, settle]);
-  useEffect(() => () => keepLabSession(docRef.current ? { S, ui: uiRef.current } : null), [S, docRef]);
+  useEffect(() => () => { rest.finish(); keepLabSession(docRef.current ? { S, ui: uiRef.current } : null); }, [S, docRef, rest]);
 
   // ---------------------------------------------------------------------------
   // Opening
@@ -335,14 +345,14 @@ export default function useProjectDoc() {
   const close = useCallback(async () => {
     if (!docRef.current) return true;
     if (!(await settle())) return false;
-    resumedUi.current = null; put(null);
+    resumedUi.current = null; rest.drop(); put(null);
     return true;
-  }, [settle, put, docRef]);
+  }, [settle, put, docRef, rest]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
-    if (docRef.current?.id === id) put(null);
+    if (docRef.current?.id === id) { rest.drop(); put(null); }
     refreshList();
-  }, [refreshList, put, docRef]);
+  }, [refreshList, put, docRef, rest]);
   const rename = useCallback(async (id, name) => {
     if (docRef.current?.id === id) { change(d => ({ ...d, name })); return; }
     try { await renameProject(id, name); } catch (err) { toast.error(`The project could not be renamed: ${err?.message || err}`); }
@@ -364,17 +374,17 @@ export default function useProjectDoc() {
   // { record: false } keeps a change out of the undo history (remembered texts and the like): it is
   // made in the kept steps too, so Undo does not take it away. Returns whether anything changed.
   const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
-    const d = docRef.current;
+    rest.finish(); const d = docRef.current;
     if (!d) return false;
-    let next; let lost = [];
+    let next; let lost = []; let later = null;
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); if (record && next && next !== d.project) ({ project: next, rest: later } = soon(d.project, next)); else next = followSelections(d.project, followAll(d.project, next)); } catch (err) { didNotWork(err); return false; }
     if (!next || sameProject(d.project, next)) return false; // (what was there already, put in again: no step, and Redo stays)
-    put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
+    put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current })); if (later) rest.begin(later, d);
     // an outline that was replaced as a whole (traced again, pasted over, an action) has nothing left of the layers it had
     if (lost.length) toast(lost.length === 1 ? `The layers of ${next.glyphs[lost[0]]?.name} became one: the outline was replaced.` : `The layers of ${lost.length} glyphs became one: their outlines were replaced.`, { id: 'layers-lost', duration: 6000 });
     return true;
-  }, [put, docRef]);
+  }, [put, docRef, rest]);
   const undo = useCallback(() => change(undoStep), [change]);
   const redo = useCallback(() => change(redoStep), [change]);
   /** Go back to the state before step i; the later steps can be redone in order. */
