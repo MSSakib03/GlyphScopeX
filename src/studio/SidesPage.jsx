@@ -28,7 +28,7 @@ const SideDrawing = ({ project, gid, frame, className }) => {
     <svg viewBox={`${x0} ${-frame.top} ${x1 - x0} ${h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {b && <><rect x={Math.min(0, b.xMin)} y={-frame.top} width={Math.abs(b.xMin)} height={h} className="fill-brand-500/15" /><rect x={Math.min(b.xMax, g.advance)} y={-frame.top} width={Math.abs(g.advance - b.xMax)} height={h} className="fill-brand-500/15" /></>}
       <path d={glyphPath(project, gid)} transform="scale(1,-1)" fill="currentColor" />
-      {[0, g.advance].map(x => <line key={x} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} strokeWidth={w * 2} className="stroke-brand-600" />)}
+      {[0, g.advance].map((x, i) => <line key={i} x1={x} x2={x} y1={-frame.top} y2={-frame.bottom} strokeWidth={w * 2} className="stroke-brand-600" />)}
       <line x1={x0} x2={x1} y1={0} y2={0} strokeWidth={w} className="stroke-gray-400/60" />
     </svg>
   );

@@ -411,7 +411,7 @@ const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, 
   return (
     <div className="touch-40 h-full flex min-h-0">
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
-        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}<KashidaLink script={script} page={page} onOpen={onKashida} /></div></KeptScroll>
+        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} fresh={compiled.of === project} onOpen={onOpenGlyph} />}<KashidaLink script={script} page={page} onOpen={onKashida} /></div></KeptScroll>
     </div>
   );
 };

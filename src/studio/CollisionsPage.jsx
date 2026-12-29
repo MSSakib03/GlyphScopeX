@@ -29,6 +29,7 @@ export const HitPicture = ({ project, row, className }) => {
   );
 };
 
+/** `buffer`: the font as a file, made from this very project (else it is made here). */
 const CollisionsPage = ({ project, buffer = null, texts, onKernPair, onShowText }) => {
   const [gap, setGap] = useState(0); const [state, setState] = useState(null); // { project, gap, rows, words, share: 0..1 | null, error }
   const run = useRef(0); const shaped = useRef(null); // the words as set, kept for another gap: { project, words }

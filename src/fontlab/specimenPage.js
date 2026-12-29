@@ -31,7 +31,7 @@ export const specimenOf = (project) => {
   const chars = [...inked].sort((x, y) => x - y).map(cp => String.fromCodePoint(cp)).filter(c => /[\p{L}\p{N}\p{P}\p{S}\p{M}\p{Co}]/u.test(c));
   const family = familyName(project); const writes = (text) => [...text].every(c => /\s/.test(c) || inked.has(c.codePointAt(0)));
   // the falling line: the first sample cut to a line, else the font's own name, else its first characters
-  const first = samples[0]; const line = first ? [...first.text].slice(0, 42).join('').replace(/\s+\S*$/, '').replace(/[\s,;:.،、。]+$/u, '') || first.text : writes(family) && family.trim() ? family : chars.filter(c => !/\p{M}/u.test(c)).slice(0, 24).join('');
+  const first = samples[0]; const chs = [...(first?.text || '')]; const line = first ? (chs.length > 42 ? chs.slice(0, 43).join('').replace(/\s+\S*$/, '').replace(/[\s,;:.،、。]+$/u, '') : first.text) || first.text : writes(family) && family.trim() ? family : chars.filter(c => !/\p{M}/u.test(c)).slice(0, 24).join('');
   return { family, style: styleName(project), inked, samples, chars, line, rtl: !!first?.rtl, titled: writes(family) && !!family.trim(), features: featuresOf(project), glyphs: project.glyphs.filter(g => !g.removed && !g.meta?.noExport).length, upm: project.upm };
 };
 

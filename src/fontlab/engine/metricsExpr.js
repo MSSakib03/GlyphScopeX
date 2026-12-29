@@ -26,7 +26,7 @@ const tokenize = (s, known) => formulaParts(s, known).map(x => x.t);
  * @param {{ only?: number[], keep?: number[] }} [opts] only these glyphs and the ones that follow them; `keep`: stay as they are
  * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[] }}
  */
-const resolveHere = (p, { only = null, keep = [] } = {}) => {
+const resolveOnce = (p, { only = null, keep = [] } = {}) => {
   const byName = new Map();
   const byChar = new Map();
   p.glyphs.forEach((g, i) => {
@@ -181,6 +181,17 @@ const resolveHere = (p, { only = null, keep = [] } = {}) => {
     changed.push(gid);
   });
   return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed };
+};
+
+/** The same, and then what follows a glyph that only went along with its letter (é with a linked e). */
+const resolveHere = (p, opts = {}) => {
+  let res = resolveOnce(p, opts); let was = p;
+  for (let n = 0; n < 3 && res.changed.length; n++) { // (a few rounds: links could go in a circle through such glyphs)
+    const own = new Set(res.last || res.changed); const along = res.project.glyphs.flatMap((g, i) => (g !== was.glyphs[i] && !own.has(i) ? [i] : [])); if (!along.length) break;
+    const more = resolveOnce(res.project, { ...opts, only: along }); if (!more.changed.length) break;
+    was = res.project; res = { project: more.project, problems: res.problems, changed: [...new Set([...res.changed, ...more.changed])], last: more.changed };
+  }
+  return { project: res.project, problems: res.problems, changed: res.changed };
 };
 
 /** The links worked out in another master, by the drawings there, and put into it. */

@@ -72,7 +72,7 @@ const EndsStage = ({ project, apply, gid, onOpen }) => {
   );
 };
 
-const NastaliqForms = ({ project, apply, buffer, onOpen, ready }) => {
+const NastaliqForms = ({ project, apply, buffer, fresh = false, onOpen, ready }) => {
   const [pick, setPick] = useState(null); const [all, setAll] = useState(false);
   const forms = useMemo(() => joiningEnds(project), [project]); const shown = pick !== null && forms.some(f => f.gid === pick) ? pick : forms[0]?.gid; const tips = useMemo(() => tipsToOpen(project), [project]);
   const worth = useMemo(() => { const at = new Map(project.glyphs.map((g, i) => [g.removed ? '' : g.name, i])); return nearWorth().map((x) => { const gid = at.get(nearGlyphName(project, x)); return { ...x, gid, drawn: gid !== undefined && hasInk(project, project.glyphs[gid]) }; }); }, [project]);
@@ -104,7 +104,7 @@ const NastaliqForms = ({ project, apply, buffer, onOpen, ready }) => {
         <p className="text-xs text-gray-800 dark:text-gray-100" role="status">{project.raw?.fvar ? 'In a variable font dots stay where you drew them.' : `${dots.twins ? `${plural(dots.twins, 'letter form')} with moved dots go into the font. ` : 'No dot has to move. '}${dots.left.length ? `In some words no step clears these, so give them more room${tipsToOpen(project) ? ', or let the strokes run on where they join (above)' : ''}:` : ''}`}</p>
         {dots.left.length > 0 && <ul className="flex flex-wrap gap-1.5 text-xs text-gray-700 dark:text-gray-200">{dots.left.slice(0, 12).map(x => <li key={`${x.a} ${x.b}`} className="rounded-md border border-gray-200 dark:border-gray-700 px-2 py-1">{named(x.a)}, then {named(x.b)}</li>)}{dots.left.length > 12 && <li className="px-2 py-1">and {dots.left.length - 12} more</li>}</ul>}
       </Card>}
-      {forms.length > 0 && <LineRoom project={project} apply={apply} buffer={buffer} words={[...LONG, ...WORDS]} title="Room for long words" text="A long word begins high above the line. The slope is not made flatter for it, since the letters would no longer meet; the line is made high enough instead." />}
+      {forms.length > 0 && <LineRoom project={project} apply={apply} buffer={fresh ? buffer : null} words={[...LONG, ...WORDS]} title="Room for long words" text="A long word begins high above the line. The slope is not made flatter for it, since the letters would no longer meet; the line is made high enough instead." />}
     </>
   );
 };
