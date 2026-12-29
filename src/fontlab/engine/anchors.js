@@ -16,6 +16,7 @@ import { charClasses, classDefBytes, gdefWithLists } from './gdef';
 import { addNamed, joinsPastMarks } from './joining';
 import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
+import { inkChanged } from './layerOps';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
 import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
@@ -411,7 +412,7 @@ export const followMarks = (prev, next, others = {}) => {
   const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && autos.some(c => c.auto.scripts.some(id => EUROPE.includes(id))) && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
   if (!prev || !autos.length || (prev.glyphs === next.glyphs && !wider)) return next;
   const changed = new Set(); const names = new Set(); let more = wider || prev.glyphs.length !== next.glyphs.length;
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || inkChanged(was, g) || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });
   // the reph after an arch stands elsewhere in another master once its signs are drawn there
   const signs = autos.some(c => c.auto.place) ? spotSigns(next) : new Set(); const hooks = signs.size ? new Set([...signs, ...spotMarks(next, 'Beng').reph]) : signs;
   if (others.there && hooks.size && next.glyphs.some((g, i) => hooks.has(g.name) && prev.glyphs[i]?.meta?.masters !== g.meta?.masters)) next = withSignForms(next, prev, others.there, others.setThere);

@@ -19,7 +19,7 @@ import { changePieces, strokesOf } from './live';
 import { inkSpans } from './stems';
 import { spreadDots } from './dotsApart';
 import { scriptOf } from './scripts';
-import { forFont } from './layerOps';
+import { forFont, inkChanged } from './layerOps';
 import { handsOf } from './fontTypes';
 
 const r = Math.round; const ch = (cp) => String.fromCodePoint(cp);
@@ -134,7 +134,7 @@ export const followEnds = (prev, next) => {
   const was = !!prev && isNastaliq(prev); if (!isNastaliq(next)) return was ? dropEnds(next) : next; if (was && prev.glyphs === next.glyphs) return next;
   const at = index(next); const list = new Map(formsIn(next, at).map(f => [f.gid, f])); let q = next; const fresh = new Set();
   partsFirst(next, [...list.keys()]).forEach((gid) => {
-    const g = q.glyphs[gid]; const old = was ? prev.glyphs[gid] : null; const touched = !old || (old !== next.glyphs[gid] && (old.contours !== g.contours || old.components !== g.components)) || !g.meta?.curs || g.components?.some(c => fresh.has(c.glyph) || prev?.glyphs[c.glyph]?.meta?.curs !== next.glyphs[c.glyph]?.meta?.curs); if (!touched) return;
+    const g = q.glyphs[gid]; const old = was ? prev.glyphs[gid] : null; const touched = !old || (old !== next.glyphs[gid] && (inkChanged(old, g) || old.components !== g.components)) || !g.meta?.curs || g.components?.some(c => fresh.has(c.glyph) || prev?.glyphs[c.glyph]?.meta?.curs !== next.glyphs[c.glyph]?.meta?.curs); if (!touched) return;
     const had = g.meta?.curs || {}; const own = (had.own || []).filter(k => had[k]); const by = own.length && old ? movedBy(old, g) : null; const curs = { ...proposeEnds(q, gid, list.get(gid)) };
     own.forEach((k) => { curs[k] = by ? [r(had[k][0] + by[0]), r(had[k][1] + by[1])] : had[k]; });
     if (same(curs.entry, had.entry) && same(curs.exit, had.exit)) return; q = setMeta(q, [gid], { curs: curs.entry || curs.exit ? { ...curs, by: 'stroke', ...(own.length && { own }) } : undefined }); fresh.add(gid);

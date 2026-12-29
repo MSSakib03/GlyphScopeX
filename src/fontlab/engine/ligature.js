@@ -7,6 +7,7 @@ import { svgToContours } from './svgImport';
 import { SCRIPTS, SCRIPT_BY_ID, consonantsOf, scriptOf } from './scripts';
 import { asSet } from './signOrder';
 import { addNamed, joinedLigature, makeJoiningForms, makeLamAlef, ruleOutputs } from './joining';
+import { laidInMasters } from './masters';
 
 // Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra. The letters that stand after the virama in a
 // way of their own: `post` after the letter, `under` below it (as ra does), `pre` in front of it; `below`: all the others go below.
@@ -136,7 +137,8 @@ export const planLigatures = (p, input) => {
  * side by side in the direction of the script (marks and the virama left out), unless `fromParts` is false.
  * @returns {{ project, gids: number[], halves: number[] }}  halves: the half forms the new conjuncts got as well
  */
-export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
+export const makeLigatures = (p, plan, o) => laidInMasters(p, q => ligaturesAdded(q, plan, o));
+const ligaturesAdded = (p, plan, { fromParts = true } = {}) => {
   let q = p; const gids = [];
   plan.filter(x => !x.missing.length && !x.exists).forEach(x => {
     let gid; ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];

@@ -40,6 +40,8 @@ const ownOf = (p) => {
   return tables.get(bytes);
 };
 
+/** Where a form that is made here as a copy of its letter stands, and how wide it is, in parts of the letter's width: [x, width]. The others stand as the letter does. */
+export const COPY_PLACES = { half: [0, 0.7], below: [-0.8, 0] };
 const byName = perFont((p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; });
 const ruled = new WeakMap(); // rules → "init|letter" → the name of the form a rule of the project puts there
 const byRule = (rules, form, name) => {

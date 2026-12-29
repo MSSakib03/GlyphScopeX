@@ -10,12 +10,12 @@ import { exactBounds, correctDirections } from './outline';
 import { lineHits } from './contourOps';
 import { combine } from './pathops';
 import { scriptOf, SCRIPT_BY_ID } from './scripts';
-import { masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters';
+import { laidInMasters, masterDrawnOut, mastersOf, sameShape, setMasterGlyph } from './masters';
 import { matchContours } from './matchmaker';
 import { carry } from './carry';
 import { strokeWeight } from './stems';
 import { shapeMark } from './counts';
-import { formOf, ownLigature } from './ownForms';
+import { COPY_PLACES, formOf, ownLigature } from './ownForms';
 
 /** Add a glyph under a name. One that was removed comes back in its own slot, so the rules and parts that name it work again. */
 export { addNamed };
@@ -83,7 +83,8 @@ export const hasJoiningLetters = (p) => p.glyphs.some(g => !g.removed && g.unico
  * A form that an opened font puts in by its own rules is there, whatever its name.
  * @returns {{ project, added: number, rules: number }}
  */
-export const makeJoiningForms = (p, cps = null) => {
+export const makeJoiningForms = (p, cps = null) => laidInMasters(p, q => formsAdded(q, cps));
+const formsAdded = (p, cps) => {
   let q = p; let added = 0; let rules = 0;
   const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
   const ruled = new Set((p.rules || []).filter(r => r.kind === 'sub').map(r => `${r.feature}:${r.input[0]}`));
@@ -103,7 +104,7 @@ export const makeJoiningForms = (p, cps = null) => {
     });
   });
   if (newRules.length) q = { ...q, rules: [...(q.rules || []), ...newRules] };
-  if (!cps) { const res = makeLamAlef(q); q = res.project; added += res.added; rules += res.rules; }
+  if (!cps) { const res = lamAlefAdded(q); q = res.project; added += res.added; rules += res.rules; }
   return { project: q, added, rules };
 };
 
@@ -131,7 +132,8 @@ const LAMS = [PLAIN_LAM, 0x06B5, 0x06B6, 0x06B7, 0x06B8, 0x076A, 0x08A6]; const 
  * rules replace those: lam's first form + alef's last → the pair, lam's middle form → the pair
  * joined to the letter before it. The new glyphs start as the two letters side by side.
  */
-export const makeLamAlef = (p) => {
+export const makeLamAlef = (p) => laidInMasters(p, lamAlefAdded);
+const lamAlefAdded = (p) => {
   const byCp = new Map(); const byName = new Map();
   p.glyphs.forEach((g, i) => { if (g.removed) return; if (!byName.has(g.name)) byName.set(g.name, i); g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
   let q = p; let added = 0; const rules = [];
@@ -157,23 +159,47 @@ export const makeLamAlef = (p) => {
 };
 
 /**
- * After a change: ligatures still made of their letters side by side (لا) are laid out again when one of
- * the letters gets another width. One whose parts were moved by hand, or that is drawn, stays.
+ * How a glyph that is still made of its letters is laid out, by how wide they are: (gid → width) → { advance, dx }. A copy that waits for
+ * its drawing (uni0628.init, uni0995.half) goes by its letter, a ligature (لا) has its letters side by side. Null for any other glyph.
+ */
+const layoutOf = (p, g, made) => {
+  const cs = g.components || []; if (g.removed || g.contours?.length || g.meta?.built || !cs.length || cs.some(c => c.b || c.c || !p.glyphs[c.glyph])) return null;
+  if (cs.length === 1) { const base = p.glyphs[cs[0].glyph].name; if (!g.name.startsWith(`${base}.`)) return null; const [x, w] = COPY_PLACES[g.name.slice(g.name.lastIndexOf('.') + 1)] || [0, 1]; return (wide) => ({ advance: Math.round(wide(cs[0].glyph) * w), dx: [Math.round(wide(cs[0].glyph) * x)] }); }
+  const input = made().get(g.name); if (!input || cs.length !== input.length || cs.some(c => (c.a ?? 1) !== 1 || (c.d ?? 1) !== 1 || c.dy)) return null;
+  if (cs.map(c => p.glyphs[c.glyph].name).sort().join() !== [...input].sort().join() || !input.some(n => /\.(init|medi|fina)$/.test(n))) return null;
+  return (wide) => { let x = 0; const dx = cs.map((c) => { const at = x; x += wide(c.glyph); return at; }); return { advance: x, dx }; };
+};
+const byRules = (p) => { let made = null; return () => (made ||= new Map((p.rules || []).flatMap(r => (r.kind === 'sub' && r.input.length > 1 && typeof r.output === 'string' ? [[r.output, r.input]] : [])))); };
+const widthsIn = (p, name) => (gid) => (name && p.glyphs[gid]?.meta?.masters?.[name]?.advance) ?? p.glyphs[gid]?.advance;
+const laidAlike = (a, b) => a.advance === b.advance && a.dx.every((x, i) => Math.abs(x - b.dx[i]) < 0.5);
+/** The masters that draw letters of their own (one that only adjusts gets the rest from those around it). */
+const drawingMasters = (p) => mastersOf(p).masters.filter(m => !m.adjust).map(m => m.name);
+/** A glyph of parts laid out like this in another master. */
+const laidThere = (g, name, { advance, dx }) => ({ ...g, meta: { ...g.meta, masters: { ...g.meta?.masters, [name]: { ...g.meta?.masters?.[name], contours: [], advance, parts: g.components.map((c, i) => ({ dx: dx[i], dy: c.dy || 0 })) } } } });
+/**
+ * After a change: what is still a copy of a letter, and ligatures still made of their letters side by side (لا), are laid out again
+ * when one of the letters gets another width, in the master where it did. One whose parts were moved by hand, or that is drawn, stays.
  */
 export const followJoined = (prev, next) => {
-  if (!prev || prev.glyphs === next.glyphs || !next.rules?.length) return next;
-  const wide = new Set(next.glyphs.flatMap((g, i) => (prev.glyphs[i] && prev.glyphs[i] !== g && prev.glyphs[i].advance !== g.advance ? [i] : []))); if (!wide.size) return next;
-  const made = new Map(next.rules.flatMap(r => (r.kind === 'sub' && r.input.length > 1 && typeof r.output === 'string' ? [[r.output, r.input]] : []))); const changes = new Map();
-  const empty = Math.round(next.upm * 0.55); // (the width of a letter not drawn yet)
-  next.glyphs.forEach((g, gid) => {
-    const cs = g.components || []; const input = made.get(g.name); if (g.removed || g.contours?.length || !input || cs.length !== input.length || !cs.some(c => wide.has(c.glyph))) return;
-    const plain = (c) => (c.a ?? 1) === 1 && (c.d ?? 1) === 1 && !c.b && !c.c && !c.dy; if (!cs.every(plain) || cs.map(c => next.glyphs[c.glyph]?.name).sort().join() !== [...input].sort().join() || !input.some(n => /\.(init|medi|fina)$/.test(n))) return;
-    const sideBySide = (widthOf) => { let x = 0; return cs.every((c) => { const ok = c.dx === x; x += widthOf(c); return ok; }) && g.advance === x; };
-    if (!sideBySide(c => prev.glyphs[c.glyph]?.advance) && !sideBySide(() => empty)) return;
-    let x = 0; const components = cs.map((c) => { const at = { ...c, dx: x }; x += next.glyphs[c.glyph].advance; return at; });
-    changes.set(gid, { ...g, components, advance: x });
+  if (!prev || prev.glyphs === next.glyphs) return next;
+  const names = [null, ...drawingMasters(next)]; const now = names.map(n => widthsIn(next, n)); const then = names.map(n => widthsIn(prev, n));
+  const wide = new Set(next.glyphs.flatMap((g, i) => { const was = prev.glyphs[i]; return was && was !== g && names.some((n, k) => (n ? was.meta?.masters?.[n] !== g.meta?.masters?.[n] || was.advance !== g.advance : was.advance !== g.advance) && then[k](i) !== now[k](i)) ? [i] : []; })); if (!wide.size) return next;
+  const made = byRules(next); const empty = () => Math.round(next.upm * 0.55); /* (the width of a letter not drawn yet) */ let q = next;
+  [false, true].forEach((ligatures) => {
+    const changes = new Map();
+    next.glyphs.forEach((g, gid) => {
+      const cs = g.components; if (!cs?.length || (cs.length > 1) !== ligatures || !cs.some(c => wide.has(c.glyph))) return; const lay = layoutOf(next, g, made); if (!lay) return;
+      const main = { advance: g.advance, dx: cs.map(c => c.dx) }; let to = g;
+      names.forEach((n, k) => {
+        const own = n && g.meta?.masters?.[n]; if (own && (own.contours.length || own.other)) return; const seen = own ? { advance: own.advance, dx: cs.map((c, i) => own.parts?.[i]?.dx ?? c.dx) } : main;
+        if (!laidAlike(seen, lay(then[k])) && !(ligatures && laidAlike(seen, lay(empty)))) return; const laid = lay(widthsIn(q, n));
+        if (!n) { if (!laidAlike(laid, main)) to = { ...to, advance: laid.advance, components: cs.map((c, i) => ({ ...c, dx: laid.dx[i] })) }; } else if (own ? !laidAlike(laid, seen) : !laidAlike(laid, { advance: to.advance, dx: to.components.map(c => c.dx) })) to = laidThere(to, n, laid);
+      });
+      if (to !== g) { changes.set(gid, to); wide.add(gid); }
+    });
+    if (changes.size) q = replaceGlyphs(q, changes);
   });
-  return changes.size ? replaceGlyphs(next, changes) : next;
+  return q;
 };
 
 /** Test words for a joining letter: alone, first, middle and last, joined with the tatweel or ZWJ. */
@@ -248,7 +274,8 @@ const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : /[\p{Mn}\p{Me}]/u.test(String.f
  * start of a join, one for after a joining letter, and, when its last letter joins on, those too.
  * @returns {{ project, gids: number[], missing: string[] }}
  */
-export const joinedLigature = (p, text, { feature = 'liga' } = {}) => {
+export const joinedLigature = (p, text, o) => laidInMasters(p, q => ligatureAdded(q, text, o));
+const ligatureAdded = (p, text, { feature = 'liga' } = {}) => {
   const cps = [...text].map(ch => ch.codePointAt(0)); const gidOf = (q, cp) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
   const missing = [...text].filter(ch => gidOf(p, ch.codePointAt(0)) < 0); if (missing.length || cps.length < 2) return { project: p, gids: [], missing };
   let q = makeJoiningForms(p, cps).project; const types = cps.map(joinsAs); const gids = []; const rules = []; const formed = q; const letters = cps.map(cp => gidOf(q, cp)); const names = letters.map(i => q.glyphs[i].name);

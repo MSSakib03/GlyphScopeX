@@ -11,6 +11,7 @@ import { inkSpans, strokeWeight } from './stems';
 import { combine } from './pathops';
 import { drawnSince, letterGids, shapeKey } from './variants';
 import { drawnInMasters } from './generators';
+import { IGNORE_MARKS } from './joining';
 import { toolOnDrawings } from './headStyle';
 
 const r = Math.round; const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
@@ -54,7 +55,7 @@ const cursiveOn = (p, gids, o) => {
     names.add(g.name);
   });
   const L = [...names].filter(n => at.has(n) && JOIN_FORMS.every(f => at.has(`${n}.${f}`))); const as = (f) => L.map(n => `${n}.${f}`); q = dropJoined(q); if (!L.length) return { project: q, made, kept, skipped };
-  const ctx = (f, backtrack, lookahead) => ({ kind: 'ctx', feature: 'calt', made: 'joined', ...(f === 'medi' && { of: L }), input: [L], output: as(f), backtrack, lookahead });
-  // the middle ones first, from left to right: the letter before may have its form already, the one after has not
+  const ctx = (f, backtrack, lookahead) => ({ kind: 'ctx', feature: 'calt', flag: IGNORE_MARKS, made: 'joined', ...(f === 'medi' && { of: L }), input: [L], output: as(f), backtrack, lookahead });
+  // the middle ones first, from left to right: the letter before may have its form already, the one after has not (accents typed on a letter are stepped over)
   return { project: { ...q, rules: [...(q.rules || []), ctx('medi', [[...L, ...as('medi')]], [L]), ctx('fina', [[...L, ...as('medi')]], []), ctx('init', [], [[...as('medi'), ...as('fina')]])] }, made, kept, skipped };
 };

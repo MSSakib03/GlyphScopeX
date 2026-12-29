@@ -6,6 +6,7 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { JOIN_FORMS, cursiveForms, dropJoined, joinDefaults, joinedLetters, joinedRules } from '../fontlab/engine/cursive';
+import { resolveContours } from '../fontlab/engine/project';
 import { SCRIPT_BY_ID, scriptOf } from '../fontlab/engine/scripts';
 import { runTool } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
@@ -30,7 +31,7 @@ const CursiveForms = ({ project, apply, script, family, buffer, onOpen, ready, g
           <Sample key={`${script}${words}`} project={project} family={family} start={words} /></>}
       </Card>
       {rules.length > 0 && <Card title={t('The forms')}><div className="overflow-x-auto"><table className="text-xs"><thead><tr className="text-left text-gray-500 dark:text-gray-400"><th className="pr-3 py-1 font-medium">{t('Letter')}</th>{JOIN_FORMS.map(f => <th key={f} className="pr-2 font-medium">{t(NAMES[f])}</th>)}</tr></thead>
-        <tbody>{(every ? formed : formed.slice(0, MOST)).map(i => <tr key={i}><th scope="row" className="pr-3 text-2xl font-normal text-gray-700 dark:text-gray-200">{String.fromCodePoint(project.glyphs[i].unicodes[0])}</th>{JOIN_FORMS.map((f) => { const id = at.get(`${project.glyphs[i].name}.${f}`); return <td key={f} className="pr-2 py-1">{id !== undefined && <button type="button" onClick={() => onOpen(id)} title={t('Open it')} className={cn('block w-20 h-14 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-500 p-1 text-gray-900 dark:text-gray-100')}><GlyphThumb contours={project.glyphs[id].contours} advance={project.glyphs[id].advance} className="w-full h-full" label={project.glyphs[id].name} /></button>}</td>; })}</tr>)}</tbody></table></div>{formed.length > MOST && !every && <Button size="sm" variant="ghost" onClick={() => setEvery(true)}>{t('Show all {n}', { n: formed.length })}</Button>}</Card>}
+        <tbody>{(every ? formed : formed.slice(0, MOST)).map(i => <tr key={i}><th scope="row" className="pr-3 text-2xl font-normal text-gray-700 dark:text-gray-200">{String.fromCodePoint(project.glyphs[i].unicodes[0])}</th>{JOIN_FORMS.map((f) => { const id = at.get(`${project.glyphs[i].name}.${f}`); return <td key={f} className="pr-2 py-1">{id !== undefined && <button type="button" onClick={() => onOpen(id)} title={t('Open it')} className={cn('block w-20 h-14 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-500 p-1 text-gray-900 dark:text-gray-100')}><GlyphThumb contours={resolveContours(project, id)} advance={project.glyphs[id].advance} className="w-full h-full" label={project.glyphs[id].name} /></button>}</td>; })}</tr>)}</tbody></table></div>{formed.length > MOST && !every && <Button size="sm" variant="ghost" onClick={() => setEvery(true)}>{t('Show all {n}', { n: formed.length })}</Button>}</Card>}
       {rules.length > 0 && <NeighbourGrid project={project} buffer={buffer} letters={letters} onOpen={onOpen} />}
     </>
   );

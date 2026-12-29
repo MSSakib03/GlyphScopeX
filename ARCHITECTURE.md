@@ -542,7 +542,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (a headline laid by the Studio) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
   (`engine/layersKept.js`, for headline styles too).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
-  the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
+  the text, the preset and each part's place, size, turn, flip and cut. The letters are taken as the font has them, without a layer that is
+  cut out or left out (`inkChanged` in `engine/layerOps.js` tells when that changed). `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it
   uses changed, unless the conjunct was drawn by hand (`live: false`). The main master is built from its
   own letters alone; every other master works out its numbers from its letters and takes the main outline
@@ -599,7 +600,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `script:Xxxx`) and for the coverage report (`languageCoverage`).
 - **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,
   Mandaic, Mongolian and Adlam; `makeJoiningForms` adds `.init/.medi/.fina` copies with their rules,
-  and `testJoining` checks each letter in each position with HarfBuzz.
+  and `testJoining` checks each letter in each position with HarfBuzz. A form that is still a copy, and a ligature still made of its
+  letters side by side, take new widths from their letters in every master (`followJoined`).
 - **Half and below forms** (`makeClusterForms` in `engine/conjuncts.js`): `CLUSTER_FORM` says how a
   script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
   a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the

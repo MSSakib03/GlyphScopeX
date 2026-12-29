@@ -26,6 +26,7 @@ import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
+import { contextHere } from './rules';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
 // ---------------------------------------------------------------------------
@@ -318,9 +319,11 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
   return { text: [systems.join('\n'), '', ...blocks, ...feats].join('\n'), skipped, systems };
 };
 
-/** The project's own substitution rules as feature code (applied after the font's); kerning is in kerning.plist. */
+/** The project's own substitution rules as feature code (applied after the font's); kerning is in kerning.plist. Without glyphs that were deleted: a compiler takes no name that is not in the font. */
 const rulesToFea = (p) => {
-  const rules = (p.rules || []).filter(r => r.kind !== 'kern');
+  const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
+  const here = (r) => (r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : !['sub', 'alt'].includes(r.kind) || [...r.input, ...(r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output])].every(has) ? r : null);
+  const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(here).filter(Boolean);
   return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } }, { systems: false })}` : '';
 };
 
