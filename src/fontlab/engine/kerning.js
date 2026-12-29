@@ -158,7 +158,7 @@ export const setKern = (p, left, right, value, { exception = false } = {}) => {
     const { [key]: _, ...without } = kerning;
     const bare = setKerning(p, without); const rest = projectKern(bare, left, right);
     const members = (n) => (n.startsWith('@') ? groupsOf(p)[n] || [] : [n]);
-    const under = rest.key ? rest.value && rankOf(rest.key) >= rankOf(key) : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
+    const under = rest.key ? rest.value : ownKern(p) && members(l).some(a => members(r).some(b => ownValue(p, a, b)));
     if (!under) return bare;
   }
   return setKerning(p, kerning);
@@ -185,7 +185,9 @@ export const flattenKerning = (p, { zeros = false } = {}) => {
   const k = sourceOf(p).kerning || {};
   const groups = groupsOf(p);
   const ids = idsOf(p);
-  const expand = (n) => (n.startsWith('@') ? (groups[n] || []) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
+  // (a file can have a glyph in two groups of one side: the first counts, as in kernFor)
+  const inGroup = (n) => { const side = /^@kern[12]\./.exec(n)?.[0]; return side ? (groups[n] || []).filter(x => groupOf(p, x, side) === n) : groups[n] || []; };
+  const expand = (n) => (n.startsWith('@') ? inGroup(n) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
   const best = new Map(); // "l,r" → [rank, value]
   Object.entries(k).forEach(([key, v]) => {
     const [l, r] = key.split('|');

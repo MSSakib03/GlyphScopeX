@@ -20,6 +20,7 @@ import { GDEF_CLASSES, glyphClassOf, readCarets } from '../fontlab/engine/gdef';
 import { readGdef } from '../fontlab/engine/layoutMerge';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
+import { groupEdge } from './kernPairs';
 
 const isKernGroup = (n) => n.startsWith('@kern1.') || n.startsWith('@kern2.');
 const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
@@ -142,7 +143,7 @@ const ClassesPage = ({ project, apply, gridNames, drafts, setDrafts }) => {
           {names.map(n => (
             <li key={n}><button type="button" onClick={() => setOpen(n)} className={cn('w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs', open === n ? 'bg-brand-50 text-brand-800 dark:bg-brand-950/50 dark:text-brand-200' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
               <span className="flex-1 truncate font-mono">{n}</span>
-              {isKernGroup(n) && <span className="text-[11px] text-gray-500 dark:text-gray-400">{n.startsWith('@kern1') ? 'right side' : 'left side'}</span>}
+              {isKernGroup(n) && <span className="text-[11px] text-gray-500 dark:text-gray-400">{groupEdge(project, n, groups[n] || [])} side</span>}
               {drafts[n] !== undefined && <span className="text-[11px] text-amber-700 dark:text-amber-300">not saved</span>}
               <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{groups[n]?.length || 0}</span>
             </button></li>

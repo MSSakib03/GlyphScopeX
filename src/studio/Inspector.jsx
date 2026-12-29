@@ -28,6 +28,7 @@ import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
 import ModelPanel from './ModelPanel';
 import { stepWord } from './glyphWords';
+import { pairSideOf } from './kernPairs';
 import { findPoints, savePoints } from './savedPoints';
 import { Panel, IconBtn } from './ui';
 import { chosenSide, keepSide, onShowSide, sideTab, sideTabs } from './sidePanel';
@@ -203,8 +204,7 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
               onCommit={(v) => { const { cps, bad } = parseCodePoints(v, g.unicodes); if (bad) { toast.error(`“${bad}” is not a character or a code point such as 0995.`); return false; } return apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <TextField label="Kern group, left side" value={kernGroupOf(project, g.name, 'right')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'right', v), `Kerning group of ${g.name}`)} />
-            <TextField label="Kern group, right side" value={kernGroupOf(project, g.name, 'left')} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, 'left', v), `Kerning group of ${g.name}`)} />
+            {['left', 'right'].map((edge) => { const side = pairSideOf(project, current, edge); return <TextField key={edge} label={`Kern group, ${edge} side`} value={kernGroupOf(project, g.name, side)} placeholder="O" onCommit={(v) => apply((p) => setKernGroup(p, g.name, side, v), `Kerning group of ${g.name}`)} />; })}
           </div>
           <TextField label="Tags" value={(g.meta?.tags || []).join(', ')} placeholder="done, check" onCommit={(v) => apply((p) => setMeta(p, [current], { tags: v.split(',').map(x => x.trim()).filter(Boolean) }), `Tags of ${g.name}`)} />
           <RecipeField project={project} apply={apply} current={current} />

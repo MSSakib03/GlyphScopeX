@@ -23,6 +23,9 @@ export const linkKind = (text) => {
   return m && !m[2] && m[1] !== '|' ? 'like' : 'formula';
 };
 
+/** The glyph a link means, as metricsExpr.js finds it: by its name first, then by any of its characters. */
+const finder = (p) => { const ids = new Map(); const put = (key, i) => ids.has(key) || ids.set(key, i); const live = p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g, i]])); live.forEach(([g, i]) => put(g.name, i)); live.forEach(([g, i]) => g.unicodes?.forEach(cp => put(String.fromCodePoint(cp), i))); return (text) => ids.get(text.trim().replace(/^["']|["']$/g, '')); };
+
 /** The two sides of a glyph as they are now, with their links. */
 export const sidesOf = (p, gid) => {
   const g = p.glyphs[gid]; const b = inkBounds(p, gid); const m = g.meta?.metrics || {};
@@ -75,8 +78,7 @@ export const setSideValue = (p, gid, field, value) => {
  * @returns {{ gid: number, also: number }|null}  null when the side follows no letter as it is; also: the other glyphs that follow the same side
  */
 export const linkedTo = (p, gid, field) => {
-  const ids = new Map(); p.glyphs.forEach((g, i) => { if (g.removed) return; if (!ids.has(g.name)) ids.set(g.name, i); const ch = charOf(g); if (ch && !ids.has(ch)) ids.set(ch, i); });
-  const next = (i) => { const t = p.glyphs[i]?.meta?.metrics?.[field]; return linkKind(t) === 'like' ? ids.get(t.trim()) : undefined; };
+  const find = finder(p); const next = (i) => { const t = p.glyphs[i]?.meta?.metrics?.[field]; return linkKind(t) === 'like' ? find(t) : undefined; };
   const root = (i) => { let at = i; for (let k = 0; k < 16; k++) { const to = next(at); if (to === undefined || to === gid) return at; at = to; } return at; };
   const to = root(gid); if (to === gid) return null;
   return { gid: to, also: p.glyphs.filter((g, i) => i !== gid && i !== to && !g.removed && isLink(g.meta?.metrics?.[field]) && root(i) === to).length };
@@ -84,6 +86,8 @@ export const linkedTo = (p, gid, field) => {
 /** Set a linked side by changing the letter it follows: that letter and everything like it change together. */
 export const setSideOfAll = (p, gid, field, value) => { const to = linkedTo(p, gid, field); return setSideValue(p, to ? to.gid : gid, field, value); };
 
+/** A link that takes the glyph's own other side: "|", "|+5", "=r()+5". */
+const OWN_OTHER = { l: /\||\b(rsb|r)\(\s*\)/, r: /\||\b(lsb|l)\(\s*\)/ };
 /** Links that do not work now (the glyph they name is gone, they go round in a circle …): gid → { l?: message, r?: message, w?: message }. */
 export const brokenLinks = (p) => {
   const out = new Map();
@@ -91,7 +95,7 @@ export const brokenLinks = (p) => {
   // each linked side is asked by itself: one broken link must not hide another
   p.glyphs.forEach((g, gid) => {
     const m = g.meta?.metrics; if (!m || g.removed) return;
-    const round = linkKind(m.l) === 'mirror' && linkKind(m.r) === 'mirror'; // each side waits for the other
+    const round = isLink(m.l) && isLink(m.r) && OWN_OTHER.l.test(m.l) && OWN_OTHER.r.test(m.r); // each side waits for the other
     ['l', 'r', 'w'].forEach((f) => { if (!isLink(m[f])) return; const r = round && f !== 'w' ? { error: 'Both sides mirror each other' } : previewLink(p, gid, f, m[f]); if (r?.error) out.set(gid, { ...(out.get(gid) || {}), [f]: r.error }); });
   });
   return out;
@@ -99,11 +103,10 @@ export const brokenLinks = (p) => {
 
 /** How many glyphs follow each glyph with a side: gid → count. */
 export const followersOf = (p) => {
-  const by = new Map(); const ids = new Map();
-  p.glyphs.forEach((g, i) => { if (g.removed) return; if (!ids.has(g.name)) ids.set(g.name, i); const ch = charOf(g); if (ch && !ids.has(ch)) ids.set(ch, i); });
+  const by = new Map(); const find = finder(p);
   p.glyphs.forEach((g, gid) => {
     const m = g.meta?.metrics; if (!m || g.removed) return; const seen = new Set();
-    ['l', 'r', 'w'].forEach((f) => { if (linkKind(m[f]) !== 'like') return; const to = ids.get(m[f].trim()); if (to !== undefined && to !== gid) seen.add(to); });
+    ['l', 'r', 'w'].forEach((f) => { if (linkKind(m[f]) !== 'like') return; const to = find(m[f]); if (to !== undefined && to !== gid) seen.add(to); });
     seen.forEach(to => by.set(to, (by.get(to) || 0) + 1));
   });
   return by;
@@ -116,7 +119,7 @@ export const sideRows = (p, { q = '', only = 'all', broken = null } = {}) => {
     if (!gid || !hasInk(p, g)) return [];
     const m = g.meta?.metrics || {}; const linked = ['l', 'r'].some(f => isLink(m[f]));
     if (only === 'linked' && !linked) return []; if (only === 'broken' && !bad.has(gid)) return [];
-    if (s && !(charOf(g) === s || g.name === s || ([...s].length > 1 && g.name.toLowerCase().startsWith(low)))) return [];
+    if (s && !(g.unicodes?.some(cp => String.fromCodePoint(cp) === s) || g.name === s || ([...s].length > 1 && g.name.toLowerCase().startsWith(low)))) return [];
     return [gid];
   });
 };
