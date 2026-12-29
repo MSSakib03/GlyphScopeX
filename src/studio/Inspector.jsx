@@ -389,7 +389,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
   const manyGids = useMemo(() => [...gridSel], [gridSel]);
   const t = useT(); const drawing = !onFontTab && !!g && !!panels.layers;
   const [chosen, setChosen] = useState(chosenSide); useEffect(() => onShowSide(setChosen), []);
-  const tabs = sideTabs(drawing); const tab = sideTab(chosen, drawing); const body = useRef(null);
+  const tabs = sideTabs(drawing, !!panels.tool); const tab = sideTab(chosen, drawing, !!panels.tool); const body = useRef(null);
   const show = (id) => { setChosen(id); keepSide(id); if (body.current) body.current.scrollTop = 0; };
   const keys = (e) => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); const at = (tabs.findIndex(x => x.id === tab) + by + tabs.length) % tabs.length; show(tabs[at].id); e.currentTarget.children[at]?.focus(); };
   const points = !onFontTab && sg ? pointSel.size : 0;

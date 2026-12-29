@@ -12,7 +12,7 @@ const parts = (more) => renderToString(<AidsParts aids={aids} onAids={none} axis
 describe('the Tool tab', () => {
   it('stands first while a letter is drawn, and is not there on the pages without one', () => {
     expect(SIDE_TABS.map(x => x.id)).toEqual(['tool', 'layers', 'glyph', 'edit', 'history']); expect(sideTab(null, true)).toBe('tool'); expect(sideTab('layers', true)).toBe('layers');
-    expect(sideTabs(false).map(x => x.id)).toEqual(['glyph', 'edit', 'history']); expect(sideTab('tool', false)).toBe('glyph');
+    expect(sideTabs(false).map(x => x.id)).toEqual(['glyph', 'edit', 'history']); expect(sideTab('tool', false)).toBe('glyph'); expect(sideTabs(true, false).map(x => x.id)).toEqual(['layers', 'glyph', 'edit', 'history']); expect(sideTab('tool', true, false)).toBe('layers');
   });
   it('the aids are folding groups there, those of the tool in hand only', () => {
     expect(panels(parts({ panels: true, tool: 'brush' }))).toEqual(['tool-tidy', 'tool-rulers', 'tool-mirror', 'tool-font']); expect(panels(parts({ panels: true, tool: 'eraser' }))).toEqual(['tool-rulers', 'tool-mirror']); expect(panels(parts({ narrowBar: true, tool: 'brush' }))).toEqual([]);

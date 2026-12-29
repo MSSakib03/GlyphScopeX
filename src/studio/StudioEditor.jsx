@@ -240,7 +240,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const [toolSlot, setToolSlot] = useState(null); // the place of the tool's settings in the right panel: the drawing tab fills it
   const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
   const [sideTall, setSideTall] = useState(false); // on a phone: the panels over the whole view
-  const phone = useNarrow(768); const tiny = useNarrow(640); // tiny: the status line has nothing to say on pages without a glyph
+  const phone = useNarrow(768); const tiny = useNarrow(640); const docked = !tiny && !low; // tiny: the status line has nothing to say on pages without a glyph
   const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
   useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
@@ -1023,7 +1023,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} hands={hands} onHands={openHands} history={history} onStatus={coords.set} fits={fits} active={!dialog && !pictures && !palette && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onOut={() => showTab('font')} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} canvasDo={canvasDo} onCommand={(id, ask = false) => { const c = commands.find(x => x.id === id); if (!c) return false; const ok = c.when ? c.when() : true; if (ask) return ok === true; if (ok === true) run(c); else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' }); return ok === true; }} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
-        docked={!tiny && !low} toolSlot={toolSlot} onToolPanel={(group) => { showSide('tool'); patchUi({ inspector: true, full: false }); if (group) setTimeout(() => openPanel(`tool-${group}`), 60); }}
+        docked={docked} toolSlot={toolSlot} onToolPanel={(group) => { showSide('tool'); patchUi({ inspector: true, full: false }); if (group) setTimeout(() => openPanel(`tool-${group}`), 60); }}
         layerPick={layerPick} picPick={picPick} applyMain={drawn(apply)} master={master} statusSlot={deskBar ? statusSlot || false : null} />
     );
   } else if (tab.type === 'conjunct') {
@@ -1089,11 +1089,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       layerPick={layerPick} picPick={picPick} onPick={pickLayer} onTrace={steady.trace} onPhoto={steady.photo} />
   </> : null), [tab.type, g, project, current, masterInfo, master, shown, apply, applyShown, pointSel, steady, layerPick, picPick, pickLayer]);
   const sidePanels = useMemo(() => ({
-    tool: <div ref={setToolSlot} data-tool-panel />, // (filled by the drawing tab: ControlBar.jsx)
+    tool: docked ? <div ref={setToolSlot} data-tool-panel /> : null, // (filled by the drawing tab: ControlBar.jsx; on a phone More has it)
     layers: layerPanels, edit: editPanels,
     glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} italic={project.post?.italicAngle} arabic={mainScriptOf(project) === 'Arab'} guides={ui.display.writing} onGuides={steady.guides} /> : null,
     history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
-  }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply]);
+  }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply, docked]);
   return (
     <Upright value={ui.display.upright !== false}>
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
