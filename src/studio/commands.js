@@ -12,6 +12,7 @@ import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 import { canDrawOn, layersOf, onGlyph, setContoursOfLayer } from '../fontlab/engine/layers';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
+import { swapKeys } from './keySet';
 
 export const MENUS = [
   { id: 'file', label: 'File' },
@@ -39,7 +40,7 @@ export const parseKeys = (keys) => {
 /** How a shortcut is shown on this computer. */
 export const showKeys = (keys) => (keys ? split(keys).map(k => (k === 'Ctrl' ? (isMac ? '⌘' : 'Ctrl') : k === 'Alt' ? (isMac ? '⌥' : 'Alt') : k === 'Shift' ? (isMac ? '⇧' : 'Shift') : k)).join(isMac ? '' : '+') : '');
 /** A help text that names keys as on a PC, for this computer: Ctrl-click on a Mac opens a menu, there ⌘ does that work. */
-export const keyText = (text, mac = isMac) => (mac && text ? text.replace(/\bCtrl(\+(?=\S)|\b)/g, '⌘').replace(/\bAlt(\+(?=\S)|\b)/g, '⌥') : text);
+export const keyText = (said, mac = isMac) => { const text = swapKeys(said); return mac && text ? text.replace(/\bCtrl(\+(?=\S)|\b)/g, '⌘').replace(/\bAlt(\+(?=\S)|\b)/g, '⌥') : text; };
 
 // where a key sits, for layouts that give another character there (Bangla digits, Option on a Mac)
 const CODES = { '[': 'BracketLeft', ']': 'BracketRight' };
@@ -55,6 +56,7 @@ export const pressed = (e, keys) => {
   if (key === k.key) return true;
   // keys pressed on another keyboard layout (Bangla): use the physical key
   if (k.key.length !== 1) return false;
+  if (/^[a-z]$/.test(key) && /[a-z]/.test(k.key)) return false; // (another Latin letter there: a French or Turkish keyboard)
   return /[a-z]/.test(k.key) ? e.code === `Key${k.key.toUpperCase()}` : e.code === `Digit${k.key}`;
 };
 

@@ -3,14 +3,20 @@
 
 import { LINE_TOOLS, TOOLS } from './tools';
 
+const listOf = (keys) => [].concat(keys || []).filter(Boolean);
+const NAMES = { undo: 'Undo', redo: 'Redo', repeat: 'Repeat the last command' };
 /**
- * @param {object[]} commands  as the menus hold them: { id, label, menuLabel, keys?, hint? }
- * @returns {{ name: string, rows: { keys: string[], does: string, id: string }[] }[]}
+ * @param {object[]} commands  as the menus hold them: { id, label, menuLabel, keys?, usual?, hint? }
+ * @param {boolean} [every]  also the commands without a key
+ * @returns {{ name: string, rows: { keys: string[], usual: string[], does: string, id: string }[] }[]}  `id` is the command's
  */
-export const keyGroups = (commands = []) => {
-  const seen = new Set(); const by = new Map(); const put = (name, row) => (by.get(name) || by.set(name, []).get(name)).push(row);
-  [...TOOLS, ...LINE_TOOLS].forEach((x) => { const keys = [].concat(x.keys || []).filter(Boolean); if (keys.length && !seen.has(x.id)) { seen.add(x.id); put('Tools', { keys, does: x.name, id: `tool-${x.id}` }); } });
-  commands.forEach((c) => { const keys = [].concat(c.keys || []).filter(Boolean); if (!c.id || !c.label || !keys.length || seen.has(`c-${c.id}`)) return; seen.add(`c-${c.id}`); if (c.id.startsWith('tool-') && seen.has(c.id.slice(5))) return; put(c.menuLabel || 'More', { keys, does: c.id === 'undo' ? 'Undo' : c.id === 'redo' ? 'Redo' : c.id === 'repeat' ? 'Repeat the last command' : c.label, id: c.id }); });
+export const keyGroups = (commands = [], every = false) => {
+  const seen = new Set(); const by = new Map();
+  const put = (name, id, does, now, usual) => { const keys = listOf(now); const first = listOf(usual ?? now); if (seen.has(id) || (!every && !keys.length && !first.length)) return; seen.add(id); (by.get(name) || by.set(name, []).get(name)).push({ keys, usual: first, does, id }); };
+  [...TOOLS, ...LINE_TOOLS].forEach(x => put('Tools', x.cmd, x.name, x.keys, x.usual));
+  const lines = new Set(LINE_TOOLS.map(x => x.cmd)); const full = new Map(commands.filter(c => lines.has(c.id)).map(c => [c.id, c]));
+  by.get('Tools').forEach((r) => { const c = full.get(r.id); if (c) { r.keys = listOf(c.keys); r.usual = listOf(c.usual ?? c.keys); } }); // (the two ways of working have a digit as well)
+  commands.forEach((c) => { if (c.id && c.label && !c.unlisted) put(c.menuLabel || 'More', c.id, NAMES[c.id] || c.label, c.keys, c.usual); });
   return [...by].map(([name, rows]) => ({ name, rows }));
 };
 const low = (s) => s.toLowerCase();

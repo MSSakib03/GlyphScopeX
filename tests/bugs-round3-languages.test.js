@@ -33,6 +33,12 @@ describe('language sets', () => {
   it('keeps what the build adds to the lists of CLDR in languages.json', () => {
     Object.entries(DATA).forEach(([code, row]) => { const { letters, signs, seqs } = additionsFor(code); expect([code, letters.filter(c => !row[0].includes(c)), signs.filter(c => !row[2].includes(c)), seqs.filter(s => !row[3].split(' ').includes(s))]).toEqual([code, [], [], []]); });
   });
+  it('offers Amharic, Malayalam and Sinhala the digits of their own script, beside those of daily use', () => {
+    for (const [code, digits] of [['am', '፩፪፫፬፭፮፯፰፱፲፳፴፵፶፷፸፹፺፻፼'], ['ml', '൦൧൨൩൪൫൬൭൮൯'], ['si', '෦෧෨෩෪෫෬෭෮෯']]) {
+      const plain = targetSet(`lang:${code}`).cps; const all = targetSet(`lang+:${code}`).cps; const own = [...digits].map(c => c.codePointAt(0));
+      expect([code, plain.filter(cp => own.includes(cp))]).toEqual([code, []]); expect([code, own.filter(cp => !all.includes(cp))]).toEqual([code, []]); expect(largerSet(`lang:${code}`).words, code).toContain(`${own.length} digits of its own`);
+    }
+  });
   it('offers the less common letters, and counts the strict ones only', () => {
     expect(largerSet('lang:he').more).toBeGreaterThan(14); expect(lacks('he', 'שָׁלוֹם', 'lang+')).toBe(''); expect(lacks('fa', 'کِتاب', 'lang+')).toBe(''); expect(largerSet('script:Hebr')).toBe(null);
     const covers = (code, cps) => languageCoverage(drawn(cps)).supported.some(l => l.code === code);

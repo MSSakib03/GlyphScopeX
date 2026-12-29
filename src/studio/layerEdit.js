@@ -5,7 +5,7 @@
 // made in a layer through `setContoursOfLayer` (layers.js), so the runs always add up; the functions here turn
 // what a tool made into that. Plain values in, plain values out.
 
-import { layersOf, canDrawOn, hiddenShapes, inkOf, lockedShapes, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
+import { addLayer, layersOf, newLayers, canDrawOn, hiddenShapes, inkOf, lockedShapes, setContoursOfLayer, onGlyph, pickable, shownContours } from '../fontlab/engine/layers';
 import { keyOf } from '../fontlab/editorOps';
 import { setOutline } from '../fontlab/engine/edits';
 import { masterAsProject } from '../fontlab/engine/masters';
@@ -146,6 +146,18 @@ export const outlineEdit = (p, gid, make, { master = null, hand = null, refused 
   const lists = spreadOutline(vg, vg.contours, next, l?.id);
   const closed = closedAmong(vg, [...lists.keys()]); if (closed) { refused?.(closed); return p; }
   return editLayers(p, gid, lists, { master });
+};
+const sameOutline = (a, b) => a.length === b.length && a.every((c, i) => c.length === b[i].length && c.every((q, k) => { const o = b[i][k]; return q.x === o.x && q.y === o.y && !q.on === !o.on; }));
+/**
+ * An outline copied behind the letter. It goes into a sketch layer that is empty, else into a new one above the sketches there are:
+ * a sketch that holds a drawing is never written over. One that holds this very outline already is enough.
+ * @returns {{ glyph, name: string|null, had: boolean }}  the layer it is in; `had`: it was there
+ */
+export const outlineBehind = (g, contours) => {
+  const sketches = layersOf(g).filter(l => l.kind === 'sketch'); const had = sketches.find(l => l.contours.length && sameOutline(l.contours, contours)); if (had) return { glyph: g, name: had.name, had: true };
+  const empty = sketches.find(l => !l.contours.length && !l.lock); const copy = contours.map(c => c.map(q => ({ ...q })));
+  const glyph = empty ? setContoursOfLayer(g, empty.id, copy, { open: [] }) : addLayer(g, { kind: 'sketch', contours: copy });
+  return { glyph, name: (empty ? empty : layersOf(glyph).find(l => newLayers(g, glyph).includes(l.id)))?.name || null, had: false };
 };
 /** Where the layer in hand lies in the letter's list: { start, end }; null for a sketch. */
 export const runInHand = (g, chosen = null) => { const l = layerInHand(g, chosen); return l?.kind === 'ink' ? { start: l.start, end: l.end } : null; };

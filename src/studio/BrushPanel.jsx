@@ -153,7 +153,7 @@ const OldSettings = ({ brush, set, sheet, end, panels = false }) => {
   const t = useT();
   if (brush.motif) return <><Slider label={t('Room between')} title={t('Room between the repeats of the pattern; below 0 they overlap')} value={brush.gap || 0} min={-50} max={200} onChange={v => set({ gap: v })} />{end}</>;
   const tip = <>
-      <Slider label={t('Thinnest side')} title={t('How thin the tip is, as a share of its width: 100% is as wide as long')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
+      <Slider label={t('Tip thickness')} title={t('How thick the tip is, as a share of its length: 100% is a round or square one')} value={brush.thin} min={4} onChange={v => set({ thin: v })} />
       <Slider label={t('Angle')} title={t('Which way the tip’s long side points')} value={brush.angle} min={-90} max={90} unit="°" onChange={v => set({ angle: v })} />
       <Choice label={t('Turning')} title={t('Held at one angle, turning with the line, or following how a stylus leans')} value={brush.turn} options={[['stay', t('Held')], ['line', t('With line')], ['pen', t('Stylus')]]} onChange={v => set({ turn: v })} />
       <Slider label={t('Corners')} title={t('0% is a sharp-edged tip, 100% an oval one')} value={brush.edge} onChange={v => set({ edge: v })} />
@@ -166,7 +166,7 @@ const OldSettings = ({ brush, set, sheet, end, panels = false }) => {
   </>;
   const force = <>
       <Slider label={t('Pressure')} title={t('How much pressing a stylus changes the width. A mouse has no pressure and paints at full width.')} value={brush.pressure} onChange={v => set({ pressure: v })} />
-      <Slider label={t('Thinnest')} title={t('The width at the lightest touch')} value={brush.least} min={2} off={!brush.pressure} onChange={v => set({ least: v })} />
+      <Slider label={t('Light touch')} title={t('How wide the line is when you hardly press, as a share of its full width')} value={brush.least} min={2} off={!brush.pressure} onChange={v => set({ least: v })} />
       <Slider label={t('Soft to firm')} title={t('Below 0 a light touch already paints wide; above 0 you have to press')} value={brush.feel} min={-100} unit="" off={!brush.pressure} onChange={v => set({ feel: v })} />
       <Slider label={t('Thin when quick')} title={t('Quick parts of a stroke grow thinner; works with a mouse too')} value={brush.speed} onChange={v => set({ speed: v })} />
       <Slider label={t('Swell downwards')} title={t('Strokes going down are thicker than those going up or across; works with a mouse too')} value={brush.swell} max={95} onChange={v => set({ swell: v })} />

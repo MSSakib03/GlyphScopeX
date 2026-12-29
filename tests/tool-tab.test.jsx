@@ -21,6 +21,6 @@ describe('the Tool tab', () => {
   it('a brush of the first kind has each heading once, with its ends and its pressure folded', () => {
     const old = { id: 'round', name: 'Round pen', thin: 100, angle: 0, turn: 'stay', edge: 100, rough: 0, start: 0, end: 0, cap: 'round', pressure: 0, least: 15, feel: 0, speed: 0, swell: 0 };
     const html = renderToString(<BrushGroups brush={old} onChange={none} shapeOf={null} glyphNames={[]} size={80} onSize={none} upm={1000} />); expect(panels(html).slice(0, 4)).toEqual(['tool-brush', 'tool-nib', 'tool-ends', 'tool-moves']);
-    expect(html.match(/>Tip</g)).toHaveLength(1); expect(html).toContain('Thinnest side'); expect(html).not.toContain('Thin start');
+    expect(html.match(/>Tip</g)).toHaveLength(1); expect(html).toContain('Tip thickness'); expect(html).not.toContain('Thinnest'); expect(html).not.toContain('Thin start');
   });
 });

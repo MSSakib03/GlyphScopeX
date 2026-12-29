@@ -13,6 +13,7 @@ import { addMaster } from '../src/fontlab/engine/masters.js';
 import { setHeadline } from '../src/fontlab/engine/headline.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { gestureBegan, gestureEnded, resetGestures } from '../src/fontlab/gesture.js';
+import { layersOf, lockShapes } from '../src/fontlab/engine/layers.js';
 import { makeRest, soon } from '../src/studio/afterChange.js';
 import { undoStep, withStep } from '../src/studio/useProjectDoc.js';
 
@@ -41,6 +42,13 @@ describe('A letter in many conjuncts', () => {
     expect(held.map(i => font.glyphs[i].meta.conjunct.text).sort()).toEqual(['ক্ত', 'ক্ন', 'ক্ল'].sort()); held.forEach(i => expect(project.glyphs[i].contours).toEqual(font.glyphs[i].contours)); expect(project.glyphs[at(font, 'ক')].contours).not.toEqual(font.glyphs[at(font, 'ক')].contours);
     let r; let pieces = 0; do { r = rest.next(); pieces++; } while (!r.done); expect(pieces).toBeGreaterThan(9); const whole = followAll(font, next);
     expect(all(r.value)).toEqual(all(whole)); expect(whole.glyphs[held[0]].contours).not.toEqual(font.glyphs[held[0]].contours);
+  });
+  it('a conjunct with a locked shape stays as it is drawn, and it is told; the others follow', () => {
+    resetGestures(); const g = at(font, 'ক্ত'); const other = at(font, 'ক্ন'); const locked = { ...font, glyphs: font.glyphs.map((x, i) => (i === g ? lockShapes(x, layersOf(x).find(l => l.kind === 'ink').id, [0]) : x)) }; expect(locked.glyphs[g]).not.toBe(font.glyphs[g]);
+    const docRef = { current: { project: locked, past: [], future: [] } }; const told = []; const rest = makeRest({ docRef, put: (d) => { docRef.current = d; }, failed: e => { throw e; }, told: k => told.push(...k) });
+    const go = (opts) => { const d = docRef.current; const got = soon(d.project, foot('ক')(d.project), opts); docRef.current = withStep(d, got.project, null, 'Change'); if (got.rest) rest.begin(got.rest, d); rest.finish(); return docRef.current.project; };
+    const now = go(); expect(now.glyphs[g]).toBe(locked.glyphs[g]); expect(told.map(k => k.gid)).toEqual([g]); expect(now.glyphs[other].contours).not.toEqual(locked.glyphs[other].contours);
+    docRef.current = { project: locked, past: [], future: [] }; expect(go({ over: true }).glyphs[g].contours).not.toEqual(locked.glyphs[g].contours);
   });
   it('a letter in one conjunct has it at once', () => { const { project, rest } = followSoon(font, foot('প')(font)); expect(rest).toBe(null); expect(all(project)).toEqual(all(followAll(font, foot('প')(font)))); });
   it('comes by itself, in the same step', async () => {

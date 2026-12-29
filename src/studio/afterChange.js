@@ -4,6 +4,7 @@
 // ever has a conjunct that is behind its letters: only the picture on the page is, for part of a second.
 
 import { followSoon } from '../fontlab/engine/follow';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
 import { breath, inOneGo } from '../fontlab/engine/pieces';
 import { gestureOn } from '../fontlab/gesture';
 import { followSelections } from './savedPoints';
@@ -14,18 +15,26 @@ const pause = async () => { await breath(); if (gestureOn()) await new Promise(g
 /** Work that is done, to be asked for like the other. */
 const ready = (project) => ({ next: () => ({ done: true, value: project }) });
 
-/** `next`, a change of `prev`, with what follows it: { project, rest }, the rest still to do or null. */
-export const soon = (prev, next) => { const { project, rest, held } = followSoon(prev, next); return { project: followSelections(prev, project), rest: rest && { gen: rest, held, prev } }; };
+/**
+ * `next`, a change of `prev`, with what follows it: { project, rest, kept }, the rest still to do or null.
+ * A letter whose locked layer the change would alter stays as it was (`kept`), by the change itself or as one that follows; `over`: a locked layer goes too.
+ */
+export const soon = (prev, next, { over = false } = {}) => {
+  const first = over ? { project: next, kept: [] } : keepLocked(prev, next); if (first.project === prev) return { project: prev, rest: null, kept: first.kept };
+  const { project, rest, held } = followSoon(prev, first.project); const then = over ? { project, kept: [] } : keepLocked(prev, project);
+  return { project: followSelections(prev, then.project), rest: rest && { gen: rest, held, prev, over }, kept: [...first.kept, ...then.kept.filter(k => !first.kept.some(x => x.gid === k.gid))] };
+};
 
 /**
  * Does the rest of the last change.
  * @param docRef  the document as it is now
  * @param put  (document) => void
  * @param failed  (error) => void: it did not work, and the step was taken back
+ * @param told  (kept) => void: letters that follow but have a locked layer, and so stayed as they were
  */
-export const makeRest = ({ docRef, put, failed }) => {
+export const makeRest = ({ docRef, put, failed, told }) => {
   let job = null; // { gen, prev, project: as it was put on the page, before: the document before the step }
-  const done = (j, project) => { const d = docRef.current; if (d?.project === j.project) put({ ...d, project: followSelections(j.prev, project) }); };
+  const done = (j, made) => { const { project, kept } = j.over ? { project: made, kept: [] } : keepLocked(j.prev, made); const d = docRef.current; if (d?.project !== j.project) return; put({ ...d, project: followSelections(j.prev, project) }); if (kept.length) told?.(kept); };
   const wrong = (j, error) => { const d = docRef.current; if (d?.project === j.project) put({ ...d, project: j.before.project, past: j.before.past, future: j.before.future }); failed(error); };
   const run = async (j) => {
     await pause(); let over = false;

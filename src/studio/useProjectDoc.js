@@ -6,6 +6,7 @@ import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
 import { sameProject } from '../fontlab/engine/equal';
 import { makeRest, soon } from './afterChange';
+import { keepLocked, lockedWords } from '../fontlab/engine/lockedLayers';
 import { followSelections } from './savedPoints';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -44,6 +45,8 @@ const guard = ({ S, isDirty, save, settle = null }) => {
 export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
+/** Letters that stayed as they were, since a layer of theirs is locked: said last, after what the command itself has to say. */
+const tellLocked = (kept, project, one) => { const words = lockedWords(kept, project, one); setTimeout(() => toast(words, { id: 'layer-closed', duration: 6000 }), 60); };
 const didNotWork = (err) => { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); };
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
 const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
@@ -119,7 +122,7 @@ export default function useProjectDoc() {
   useEffect(() => { S.show = setDoc; setDoc(docRef.current); return () => { S.show = null; }; }, [S, docRef]);
   const put = useCallback((d) => { docRef.current = d; S.show?.(d); }, [S, docRef]);
   // (conjuncts made anew after a change of their letter: afterChange.js)
-  const rest = S.rest ||= makeRest({ docRef, put: (d) => { docRef.current = d; S.show?.(d); }, failed: didNotWork });
+  const rest = S.rest ||= makeRest({ docRef, put: (d) => { docRef.current = d; S.show?.(d); }, failed: didNotWork, told: (kept) => tellLocked(kept, docRef.current.project, false) });
   // a press or a key goes to a page where all of it is done, so nothing begins from a conjunct that is behind; a stroke on the letter itself need not wait
   useEffect(() => {
     const press = (e) => { if (!rest.waits()) return; const ui = uiRef.current; const tab = ui?.tabs?.find(t => t.id === ui.active); if (e.type === 'pointerdown' && tab && (tab.mode || 'draw') === 'draw' && e.target?.closest?.('[data-stage]') && !rest.waits(selectionRef.current?.current)) return; rest.finish(); };
@@ -373,13 +376,19 @@ export default function useProjectDoc() {
   /** Change the project; `fn(project)` returns the new project (or the same one: no step). */
   // { record: false } keeps a change out of the undo history (remembered texts and the like): it is
   // made in the kept steps too, so Undo does not take it away. Returns whether anything changed.
-  const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
+  const apply = useCallback((fn, label = 'Change', { record = true, merge = false, over = false } = {}) => { // (`over`: a locked layer goes too, for another font in its place)
     rest.finish(); const d = docRef.current;
     if (!d) return false;
-    let next; let lost = []; let later = null;
+    let next; let lost = []; let later = null; let kept = [];
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); if (record && next && next !== d.project) ({ project: next, rest: later } = soon(d.project, next)); else next = followSelections(d.project, followAll(d.project, next)); } catch (err) { didNotWork(err); return false; }
-    if (!next || sameProject(d.project, next)) return false; // (what was there already, put in again: no step, and Redo stays)
+    try {
+      next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next);
+      if (record && next && next !== d.project) ({ project: next, rest: later, kept } = soon(d.project, next, { over }));
+      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next)); next = followSelections(d.project, next); }
+    } catch (err) { didNotWork(err); return false; }
+    const same = !next || sameProject(d.project, next); // (what was there already, put in again: no step, and Redo stays)
+    if (kept.length) { tellLocked(kept, d.project, same && kept[0].gid === selectionRef.current?.current); lost = lost.filter(i => !kept.some(k => k.gid === i)); }
+    if (same) return false;
     put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current })); if (later) rest.begin(later, d);
     // an outline that was replaced as a whole (traced again, pasted over, an action) has nothing left of the layers it had
     if (lost.length) toast(lost.length === 1 ? `The layers of ${next.glyphs[lost[0]]?.name} became one: the outline was replaced.` : `The layers of ${lost.length} glyphs became one: their outlines were replaced.`, { id: 'layers-lost', duration: 6000 });
@@ -396,7 +405,7 @@ export default function useProjectDoc() {
     try {
       const [original] = sound(await openProject(d.original, { parseCff, pause: breather() }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
-      apply(() => asOpened(original, d.original), 'Back to the original font');
+      apply(() => asOpened(original, d.original), 'Back to the original font', { over: true });
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 

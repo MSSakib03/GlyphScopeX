@@ -4,6 +4,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, Redo2, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignCenterVertical, AlignCenterHorizontal, ChevronRight, History } from 'lucide-react';
 import { layersOf, layerOfStep, restoreLayer } from '../fontlab/engine/layers';
+import { lockedWords } from '../fontlab/engine/lockedLayers';
 import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
@@ -116,7 +117,10 @@ const TransformPanel = ({ project, apply, current, pointSel, gridSel, onFontTab 
       return;
     }
     if (!gids.length) return;
-    apply((p) => keepLean(p, transformGlyphs(p, gids, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), gids, spec.skewX || 0), `${label}: ${target}`);
+    // (asked here and not only where the change is taken in: a mere move looks like a side bearing there)
+    const shut = gids.flatMap(gid => layersOf(project.glyphs[gid]).filter(l => l.kind === 'ink' && l.n && (l.lock || l.fix.length)).slice(0, 1).map(l => ({ gid, shape: !l.lock }))); const free = gids.filter(gid => !shut.some(x => x.gid === gid));
+    if (shut.length) toast(lockedWords(shut, project, !free.length), { id: 'layer-closed', duration: 6000 }); if (!free.length) return;
+    apply((p) => keepLean(p, transformGlyphs(p, free, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), free, spec.skewX || 0), `${label}: ${target}`);
   };
   const can = usePoints || gids.length > 0;
   return (

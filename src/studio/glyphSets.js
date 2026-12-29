@@ -12,6 +12,7 @@ import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName
 import LANGUAGES_DATA from '../data/languages.json';
 import { nextStep, stepSet } from './stepSets';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
+import { plural } from '../utils/utils';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const has = (re) => (cp) => re.test(String.fromCodePoint(cp));
@@ -185,12 +186,16 @@ const seqLetters = (row) => cpsOf((row[3] || '').split(' ').map(s => (NUKTA.has(
 /** The two parts of a vowel sign that stands on both sides of its letter (ৌ = ে + ৗ): a shaper takes it apart when the font has both. */
 const signParts = (cp) => { const ch = String.fromCodePoint(cp); return /\p{M}/u.test(ch) ? cpsOf(ch.normalize('NFD')) : []; };
 
+/** Digits of their own that languages of a script write seldom beside 0–9: they come with the larger set. (The Ethiopic ones go on to 100 and 10,000.) */
+const OWN_DIGITS = { Ethi: range(0x1369, 0x137C), Mlym: range(0xD66, 0xD6F), Sinh: range(0xDE6, 0xDEF), Taml: range(0xBE6, 0xBEF), Telu: range(0xC66, 0xC6F), Knda: range(0xCE6, 0xCEF), Gujr: range(0xAE6, 0xAEF), Guru: range(0xA66, 0xA6F), Orya: range(0xB66, 0xB6F), Thai: range(0xE50, 0xE59), Laoo: range(0xED0, 0xED9), Khmr: range(0x17E0, 0x17E9) };
+
 const langSet = (code, withAux) => {
   const row = LANGUAGES_DATA[code];
   if (!row) return null;
   const sc = scriptsOfText(row[0])[0];
   const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2]), ...seqLetters(row), ...ASCII_SIGNS, ...cpsOf(CURRENCY[code]), ...(sc === 'Latn' ? A_TO_Z : [])]);
   if (withAux) cpsOf(row[1]).forEach((cp) => { if (!/\p{Cf}/u.test(String.fromCodePoint(cp))) out.add(cp); });
+  if (withAux) (OWN_DIGITS[sc] || []).forEach(cp => out.add(cp));
   (row[3] || '').split(' ').forEach((s) => { const cp = NUKTA.get(s.normalize('NFD')); if (cp) out.add(cp); });
   if (!QUOTES.test(row[2])) cpsOf('“”‘’').forEach(cp => out.add(cp));
   [...out].forEach(cp => signParts(cp).forEach(x => out.add(x)));
@@ -253,11 +258,13 @@ export const targetSet = (id) => {
   return set;
 };
 
-/** The larger set of a language, with its less common letters (Hebrew points, Persian harakat): { id, more: how many are added }, or null when it has none. */
+/** The larger set of a language, with its less common letters (Hebrew points, Persian harakat) and the digits of its script: { id, more: how many are added, words: what they are }, or null when it has none. */
 export const largerSet = (id) => {
   const step = nextStep(id); if (step) return { id: step, more: targetSet(step).cps.length - targetSet(id).cps.length, step: true };
   const m = /^lang:(.+)$/.exec(id || ''); const all = m && targetSet(`lang+:${m[1]}`); if (!all) return null;
-  const more = all.cps.length - targetSet(id).cps.length; return more > 0 ? { id: all.id, more } : null;
+  const more = all.cps.length - targetSet(id).cps.length; if (more <= 0) return null;
+  const has = new Set(targetSet(id).cps); const digits = all.cps.filter(cp => !has.has(cp) && /\p{N}/u.test(String.fromCodePoint(cp))).length;
+  return { id: all.id, more, words: !digits ? plural(more, 'less common letter') : digits === more ? `${digits} digits of its own` : `${plural(more - digits, 'less common letter')} and ${digits} digits of its own` };
 };
 
 /** The target set id of a Unicode block ('block:Bengali'). */

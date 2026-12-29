@@ -232,7 +232,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className="flex-1 text-sm text-gray-800 dark:text-gray-100">{r.label}</span>
                     <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{r.done} / {r.total}</span>
-                    {largerSet(r.id) && !aimed(largerSet(r.id).id) && <button type="button" onClick={() => toggleSet(largerSet(r.id).id)} title="Aim for them as well" className="text-xs text-brand-700 dark:text-brand-300 hover:underline">+ {largerSet(r.id).step ? `the next ${largerSet(r.id).more.toLocaleString('en')}` : plural(largerSet(r.id).more, 'less common letter')}</button>}
+                    {largerSet(r.id) && !aimed(largerSet(r.id).id) && <button type="button" onClick={() => toggleSet(largerSet(r.id).id)} title="Aim for them as well" className="text-xs text-brand-700 dark:text-brand-300 hover:underline">+ {largerSet(r.id).step ? `the next ${largerSet(r.id).more.toLocaleString('en')}` : largerSet(r.id).words}</button>}
                     {r.done >= r.total && <Check size={14} className="text-emerald-600" />}
                   </div>
                   <Bar done={r.done} total={r.total} />

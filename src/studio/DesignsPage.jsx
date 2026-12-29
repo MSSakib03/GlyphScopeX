@@ -62,7 +62,7 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
           <Row items={shown} upm={project.upm} className="h-full w-auto max-w-full" />
           {guides.length > 0 && <svg viewBox={`${-project.upm * 0.08} ${-project.upm * 0.95} ${width + project.upm * 0.16} ${project.upm * 1.3}`} className="absolute inset-0 h-full w-full" aria-hidden="true"><Lines lines={guides} upm={project.upm} width={width + project.upm * 0.08} /></svg>}
         </div>
-      ) : <p className="px-3 text-center text-[11px] leading-snug text-gray-500 dark:text-gray-400">{design.how === 'pen' ? t('Draw a letter with the brush to see this.') : <>{t('Draw one of these to see it:')} <span className="text-base text-gray-800 dark:text-gray-200" lang={script || undefined}>{controlLetters(script || mainScriptOf(project)).slice(0, 5).join(' ')}</span></>}</p>}
+      ) : <p className="px-3 text-center text-[11px] leading-snug text-gray-500 dark:text-gray-400">{design.how === 'pen' ? t('Draw a letter with the brush to see this.') : <>{t('Draw one of these to see it:')} <span className="text-base text-gray-800 dark:text-gray-200" lang={script || undefined}>{(design.letters ? [...design.letters] : controlLetters(script || mainScriptOf(project))).slice(0, 5).join(' ')}</span></>}</p>}
       {draws && shown.length > 0 && made?.none && <span className="absolute bottom-1 right-2 text-[11px] text-gray-500 dark:text-gray-400">{t('These letters have nothing for it to change')}</span>}
     </div>
   );

@@ -32,6 +32,8 @@ const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
 const choice = (key, label, options, value, extra = {}) => ({ key, label, kind: 'choice', options, value, ...extra });
 const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
+/** The lines the ends of a letter stand on: the baseline, and at the head those of the alphabets. */
+const standOf = (c) => ({ foot: 0, heads: ALPHA.includes(c?.script) ? [c.m?.xHeight, c.m?.capHeight, c.m?.ascender] : [] });
 const lower = (g) => (g.unicodes || []).some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
 const edgesOf = (cs) => { let lo = Infinity; let hi = -Infinity; cs.forEach(c => c.forEach((pt) => { if (pt.x < lo) lo = pt.x; if (pt.x > hi) hi = pt.x; })); return Number.isFinite(lo) ? [lo, hi] : null; };
 /**
@@ -59,11 +61,14 @@ const LOCAL_FORMS = {
 const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
 const isSin = (g) => (g.unicodes || []).some(cp => SIN.has(cp)) || SIN.has(parseInt(/^uni([0-9A-F]{4})\.(init|medi|fina)$/.exec(g.name || '')?.[1] || '0', 16)) || /^(seen|sheen)(-ar)?\.(init|medi|fina)$/.test(g.name || '');
 
+/** The letters that carry a crown in a Torah scroll (שעטנז גץ), with their forms at the end of a word. */
+const CROWNED = new Set([...'שעטנזגץןצ'].map(c => c.codePointAt(0)));
+
 export const DESIGNS = [
   // --- for every script ---
   { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
-    run: (cs, s) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : s) }, // an accent gets no ball
+    run: (cs, s, c) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : { ...s, stand: standOf(c) }) }, // an accent gets no ball
   { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
     controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
     run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
@@ -154,12 +159,15 @@ export const DESIGNS = [
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['auto', 'As each letter wants'], ['both', 'On both sides'], ['left', 'To the left only']], 'auto', { when: s => s.where !== 'feet' })],
     // a small letter's stem begins with a serif to the left only (n, i, l); a capital has them on both sides. The serifs grow out of
     // the letter, so its width grows with them and its sides stay what they were (see roomFor)
-    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
+    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true, stand: standOf(c) }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
     controls: [range('up', 'Ascenders', 70, 140, 115, { unit: '%' }), range('down', 'Descenders', 70, 140, 115, { unit: '%' })],
     run: (cs, s, c) => { const x = c.m.xHeight; const a = Math.max(c.m.ascender, x + 1); return ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.down) / 100], [0, 0], [x, x], [a, x + ((a - x) * s.up) / 100]], { rigid: 0 }); } },
+  { id: 'crowns', group: 'alphabetic', how: 'outline', for: { scripts: ['Hebr'] }, only: g => g.unicodes.some(cp => CROWNED.has(cp)), letters: 'שנזגט', name: 'Crowns (tagin)', about: 'Three small strokes on the head of ש ע ט נ ז ג צ, as scribes write them in a Torah scroll. The strokes take their thickness from the font.',
+    controls: [range('height', 'Height', 8, 40, 20, { unit: '% of the letter' }), range('thick', 'Thickness', 15, 70, 30, { unit: '% of a stroke' })],
+    run: (cs, s, c) => { const { stems } = c.weigh(); return roomFor(cs, ops.crown(cs, { height: (c.m.xHeight * s.height) / 100, thick: Math.min(c.m.xHeight * s.height * 0.0024, Math.max(6 * c.k, (Math.min(stems.x, stems.y) * s.thick) / 100)), stem: stems.y })); } },
   { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
     controls: [choice('which', 'Forms', [['bulgarian', 'Bulgarian (stylistic set 1)'], ['serbian', 'Serbian (stylistic set 2)']], 'bulgarian')] },
   { id: 'deva-forms', group: 'headline', how: 'make', for: { scripts: ['Deva'] }, name: 'Marathi and Nepali forms', about: 'Makes a second glyph of each letter that Marathi (ल श) or Nepali (अ झ ५ ८ ९) usually draws its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
@@ -181,7 +189,7 @@ export const DESIGNS = [
   // --- syllable signs ---
   { id: 'feet', group: 'syllabic', how: 'outline', for: { scripts: ['Ethi'] }, name: 'Shape of the feet', about: 'Every leg ends the same way where it stands on the baseline: flat, round, cut on a slant, or with a small serif.',
     controls: [choice('shape', 'Shape', [['flat', 'Flat'], ['round', 'Round'], ['angled', 'Slanted'], ['slab', 'With a serif'], ['wedge', 'Wedge']], 'flat'), range('angle', 'Slant', -45, 45, 25, { unit: '°', when: s => s.shape === 'angled' })],
-    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true }) },
+    run: (cs, s, c) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true, stand: standOf(c) }) },
 
   // --- signs in a square ---
   { id: 'brush-ends', group: 'boxed', how: 'outline', for: { scripts: ['Hani', 'Kana', 'Hira', 'Hang', 'Bopo'] }, name: 'Stroke ends: Minchō, Gothic or round', about: 'Minchō puts the small triangle a brush leaves on the right end of level strokes. Gothic cuts every end flat. Round makes every end round.',
@@ -211,7 +219,7 @@ const turnMark = (cs, angle) => {
 };
 
 /** The order designs are put on in, whatever order they were chosen in: the pen first, heights and widths, then the stroke's form, then effects. */
-const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'sin-teeth', 'ends', 'knots', 'corners', 'finish', 'traps', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
+const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'sin-teeth', 'ends', 'crowns', 'knots', 'corners', 'finish', 'traps', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
 export const DESIGN_BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
 export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a headline', rounded: 'Round letters', joined: 'Joined writing', alphabetic: 'Letters on a baseline', loop: 'Letters with loops', stacked: 'Stacked letters', syllabic: 'Syllable signs', boxed: 'Signs in a square' };
 
@@ -321,7 +329,7 @@ export const designed = (contours, advance, steps, c, { p = null, g = null } = {
   return cur;
 };
 /** What `designed` needs, as plain data for the worker (shapeJobs.js, job `design`); not for a pen, which needs the strokes of the font. */
-const WEIGHS = new Set(['weight', 'finish']); // (the designs that ask how heavy the font is)
+const WEIGHS = new Set(['weight', 'finish', 'crowns']); // (the designs that ask how heavy the font is)
 export const designAsk = (contours, advance, steps, c) => ({ contours, advance, steps: steps.map(x => ({ id: x.design.id, s: x.s })), c: { upm: c.upm, k: c.k, m: c.m, band: c.band, main: c.main, script: c.script, advance: c.advance, lower: c.lower, seed: c.seed, weight: steps.some(x => WEIGHS.has(x.design.id)) ? c.weigh() : null } });
 export const designAnswer = ({ contours, advance, steps, c: { weight, ...c } }) => {
   const out = designed(contours, advance, steps.map(x => ({ design: DESIGN_BY_ID[x.id], s: x.s })), { ...c, weigh: () => weight, head: (cs) => (c.band ? headlineIn(cs, c.band) : null) });

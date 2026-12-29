@@ -29,6 +29,7 @@ import { isRaw, setRaw } from '../fontlab/engine/aids';
 import { penScript } from './brushList';
 import { TAPERS, taperedBrush, taperOf } from '../fontlab/engine/strokeEnds';
 import { keyText, showKeys } from './commands';
+import { useKeySet } from './keySet';
 import { IconBtn } from './ui';
 import BarSlider, { WidthSlider } from './BarSlider';
 import { steadyWord, widthRange } from './sliderScale';
@@ -88,12 +89,12 @@ const PenModes = ({ mode, onMode }) => {
 };
 /** The tools that share a button with the one in hand, side by side: one click to change over. */
 const Siblings = ({ tool, onTool, but = null, brief = false }) => {
-  const t = useT();
+  const t = useT(); useKeySet();
   const group = TOOLS.find(x => x.id === tool)?.group; const list = TOOLS.filter(x => x.group === group && x.id !== but);
   if (list.length < 2 || !onTool) return null;
   return (
     <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md shrink-0 mr-1', group === 'paint' && 'lg:hidden')} role="radiogroup" aria-label={t('Tools like this')} onKeyDown={toolKeys}>
-      {list.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === tool} tabIndex={x.id === tool ? 0 : -1} onClick={() => onTool(x.id)} title={`${t(x.label)} (${showKeys(x.keys)})`} aria-label={t(x.name)} className={cn('flex items-center gap-1 h-6 px-1.5 rounded text-[11px]', x.id === tool ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}><x.icon size={13} /><span className={cn(x.id !== tool && (brief ? 'hidden' : 'max-sm:hidden'))}>{t(x.name)}</span></button>)}
+      {list.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === tool} tabIndex={x.id === tool ? 0 : -1} onClick={() => onTool(x.id)} title={x.keys ? `${t(x.label)} (${showKeys(x.keys)})` : t(x.label)} aria-label={t(x.name)} className={cn('flex items-center gap-1 h-6 px-1.5 rounded text-[11px]', x.id === tool ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}><x.icon size={13} /><span className={cn(x.id !== tool && (brief ? 'hidden' : 'max-sm:hidden'))}>{t(x.name)}</span></button>)}
     </div>
   );
 };

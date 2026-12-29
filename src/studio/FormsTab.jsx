@@ -40,6 +40,7 @@ import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFo
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
+import KashidaLink from './KashidaLink';
 import { fieldCls, labelCls } from './styles';
 
 const ch = (cp) => String.fromCodePoint(cp);
@@ -403,14 +404,14 @@ const Vertical = ({ project, apply, onOpen }) => {
 };
 
 const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, nastaliq: NastaliqForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };
-const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors }) => {
+const FormsTab = ({ project, apply, compiled, tab, gridNames = [], onOpenGlyph, onConjuncts, onAnchors, onKashida }) => {
   const t = useT(); const [ready, setReady] = useState(false); useEffect(() => { let on = true; loadPathOps().then(() => on && setReady(true)).catch(() => toast.error('The shape tools could not load.')); return () => { on = false; }; }, []);
   const scripts = useMemo(() => scriptsInFont(project), [project]); const script = scripts.includes(tab.script) ? tab.script : scripts[0]; const pages = useMemo(() => pagesFor(project, script), [project, script]); const page = pages.some(p => p.id === tab.page) ? tab.page : pages[0]?.id; const View = VIEWS[page];
   if (!script) return <div className="p-6"><Card title={t('Add letters first')} text={t('The tools here depend on the script. Add a letter of it to the font.')} /></div>;
   return (
     <div className="touch-40 h-full flex min-h-0">
       <KeptScroll key={page} id={`forms ${script} ${page}`} className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
-        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}</div></KeptScroll>
+        <div className="max-w-4xl 2xl:max-w-6xl space-y-4">{View && <View key={script + page} {...{ project, apply, script, ready, gridNames, onConjuncts, onAnchors }} family={compiled.family} buffer={compiled.buffer} onOpen={onOpenGlyph} />}<KashidaLink script={script} page={page} onOpen={onKashida} /></div></KeptScroll>
     </div>
   );
 };

@@ -11,6 +11,7 @@ import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
 import { Popover, IconBtn } from './ui';
 import { showKeys } from './commands';
+import { liveTool, useKeySet } from './keySet';
 import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
@@ -19,7 +20,7 @@ import { changedAids } from './viewAids';
 import ViewList from './ViewList';
 import { WORDS_SLOT } from './PhoneWords';
 
-const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
+const TEXT = liveTool({ id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' }, 'focus-text');
 const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
 const SHOW = { id: 'show', name: 'View', label: 'View: what the canvas shows', icon: Eye };
 const SHAPE = { id: 'shape', name: 'Shapes', label: 'Shapes', about: 'Rectangle, ellipse, polygon and star, line and arc, bricks.', icon: Shapes };
@@ -146,7 +147,7 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
 const lastRoom = { w: 0 }; // the width the row had last: the first guess when it is made again
 /** The tools in the open, fitted to the room they have. On its own, so that a change of zoom or of the flag draws none of it again. */
 const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onText, onConjuncts, display, onDisplay }) => {
-  const t = useT();
+  const t = useT(); useKeySet();
   // the room the tools have, measured; a level found too wide once measured is left for the next (until the width changes)
   const centre = useRef(null); const [room, setRoom] = useState(() => (typeof ResizeObserver === 'function' ? lastRoom.w : 0)); const [tight, setTight] = useState({ room: 0, at: 0 });
   useLayoutEffect(() => {
@@ -237,7 +238,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className={cn('max-sm:hidden', aside)} />
       {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} name={full ? 'Less' : 'Full'} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
       {full === null && <span aria-hidden="true" className="hidden sm:block shrink-0 w-8" />}
-      <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
+      <IconBtn icon={PanelBottom} label="Preview" of="preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
       <IconBtn icon={PanelRight} name="Panels" label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />
     </div>
   );
