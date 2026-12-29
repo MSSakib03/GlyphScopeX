@@ -5,6 +5,7 @@ import { buildGlyphSources } from '../utils/ligatures';
 import { colorNote, featureLabel } from '../utils/typeTester';
 import { cn, capAndXHeight, fontVersion, formatBytes, getFontName, getVariationAxes, getNamedInstances, isVariableFont, formatRange, plural, withMinus } from '../utils/utils';
 import { NOTDEF_FAMILY, loadNotdefFace } from '../utils/notdefFont';
+import { afterPaint } from '../studio/useWorked';
 import StyleChip from './StyleChip';
 
 /** Character sets used for the "language support" check. */
@@ -61,7 +62,7 @@ const FontOverview = ({ fontEntry, unicodeBlocks, onViewBlock, coords = null, st
     let cancelled = false;
     const family = `gsx-ov-${fontEntry.id}`;
     const face = new FontFace(family, fontEntry.buffer.slice(0));
-    Promise.all([face.load(), loadNotdefFace()]).then(() => {
+    afterPaint().then(() => Promise.all([face.load(), loadNotdefFace()])).then(() => {
       if (cancelled) return;
       document.fonts.add(face);
       setFaceFamily(family);

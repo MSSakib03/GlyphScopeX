@@ -7,7 +7,7 @@ import { sourceOf, setSource, metaOf, setMeta } from './source';
 import { resolveContours, drawnOut, familyName, styleName } from './project';
 import { transformContours } from './outline';
 import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } from './variable';
-import { matchContours } from './matchmaker';
+import { foldsBetween, matchContours, sameStarts } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
 import { forFont } from './layerOps';
 import { withRules } from './rules';
@@ -61,14 +61,14 @@ export const setMasterGlyph = (p, gid, name, { contours, advance, parts, other =
   return setMeta(p, [gid], { masters: all });
 };
 
-/** How each other master's version of a glyph fits the main one: 'same' (can vary), 'differs' or 'none'. */
+/** How each other master's version of a glyph fits the main one: 'same' (can vary), 'differs' (also where the same points stand for other places, so that the letter would fold up on the way) or 'none'. */
 export const glyphMasterStatus = (p, gid) => {
   const g = p.glyphs[gid];
   const want = sig(g.contours);
   return Object.fromEntries(mastersOf(p).masters.map(m => {
     const own = metaOf(g).masters?.[m.name];
     if (!own) return [m.name, 'none'];
-    return [m.name, !own.other && sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) ? 'same' : 'differs'];
+    return [m.name, !own.other && sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) && !foldsBetween(g.contours, own.contours) ? 'same' : 'differs'];
   }));
 };
 
@@ -151,8 +151,8 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (si === undefined) { missing.push(g.name); return; }
       contours = resolveContours(source, si); advance = source.glyphs[si].advance;
       if (upmScale !== 1) { contours = contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x * upmScale), y: r(pt.y * upmScale) }))); advance = r(advance * upmScale); }
-      if (sig(contours) !== sig(g.contours)) { const m = matchContours(g.contours, contours); if (m) contours = m.contours; }
-      if (sig(contours) === sig(g.contours)) matched++; else differs.push(g.name);
+      if (sig(contours) !== sig(g.contours)) { const m = matchContours(g.contours, contours); if (m) contours = m.contours; } else contours = sameStarts(g.contours, contours) || contours;
+      if (sig(contours) === sig(g.contours) && !foldsBetween(g.contours, contours)) matched++; else differs.push(g.name);
     } else matched++;
     q = setMasterGlyph(q, gid, clean, { contours, advance });
   });
@@ -178,10 +178,10 @@ export const removeMaster = (p, name) => {
 export const matchMasterGlyph = (p, gid, name) => { let ok = false; const project = onDrawings(p, (d) => { const res = matchedThere(d, gid, name); ({ ok } = res); return res.project; }); return { project, ok }; };
 const matchedThere = (p, gid, name) => {
   const g = p.glyphs[gid]; const own = metaOf(g).masters?.[name];
-  if (!own || sig(own.contours) === sig(g.contours)) return { project: p, ok: !!own };
-  const m = matchContours(g.contours, own.contours);
-  if (!m || sig(m.contours) !== sig(g.contours)) return { project: p, ok: false };
-  return { project: setMasterGlyph(p, gid, name, { contours: m.contours, advance: own.advance }), ok: true };
+  if (!own) return { project: p, ok: false }; const same = sig(own.contours) === sig(g.contours); if (same && !foldsBetween(g.contours, own.contours)) return { project: p, ok: true };
+  const contours = same ? sameStarts(g.contours, own.contours) : matchContours(g.contours, own.contours)?.contours;
+  if (!contours || sig(contours) !== sig(g.contours) || foldsBetween(g.contours, contours)) return { project: p, ok: false };
+  return { project: setMasterGlyph(p, gid, name, { contours, advance: own.advance }), ok: true };
 };
 
 /**

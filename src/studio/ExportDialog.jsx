@@ -17,7 +17,8 @@ import { countDrawn, drawnLine } from '../fontlab/engine/counts';
 import { parseCff } from './useProjectDoc';
 import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
-import { glyphsWithOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
+import { findOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
+import { useWorked } from './useWorked';
 import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
@@ -41,8 +42,8 @@ const lastChoices = (key) => {
 
 const ALL = '*'; // every master, as one variable font
 
-/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there). */
-const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null }) => {
+/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn. */
+const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null, first = null }) => {
   const main = doc.project;
   const { masters, mainName } = useMemo(() => mastersOf(main), [main]);
   const [which, setWhich] = useState(''); // the main master, another one by its name, or ALL
@@ -59,7 +60,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const hinting = hintingChoices(project).includes(wanted) ? wanted : defaultHinting(project); // another master may not have the choice
   const [overlaps, setOverlaps] = useState(last.overlaps !== false);
   const [busy, setBusy] = useState(false);
-  const errors = issues.filter(i => i.severity === 'error');
+  const errors = (issues || []).filter(i => i.severity === 'error'); // (null: they are still being looked for)
   const live = project.glyphs.filter(g => !g.removed);
   const empty = useMemo(() => undrawnChars(project).length, [project]); // as Progress counts them
   const [leaveOut, setLeaveOut] = useState(!main.opened); // from a font that was opened nothing goes unasked
@@ -70,6 +71,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const gaps = useMemo(() => featureGaps(project), [project]); const waitingRules = useMemo(() => rulesWaitingForLetters(project), [project]);
   const copies = useMemo(() => formsToDraw(project), [project]); const drafts = useMemo(() => draftConjuncts(project), [project]); const begun = useMemo(() => beginningsLeft(project), [project]);
   const stay = useMemo(() => (joined ? stayingGlyphs(main).length : 0), [main, joined]);
+  const blank = !main.opened && !tally.hand && !tally.made; // nothing at all is drawn: a font file would hold no letter
   const [oldName, setOldName] = useState(false);
   useEffect(() => {
     let live = true;
@@ -78,7 +80,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   }, [doc]);
   const forms = useMemo(() => undrawnForms(project), [project]);
   const canTell = pathOpsReady();
-  const overlapping = useMemo(() => (canTell ? glyphsWithOverlaps(project).length : null), [project, canTell]);
+  const [found] = useWorked(() => (canTell ? findOverlaps(project) : null), [project, canTell]); const overlapping = found ? found.length : null;
   const otfVariable = preset === 'otf' && variable;
 
   useEscape(() => { if (!busy) onClose(); });
@@ -125,26 +127,28 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"><X size={16} /></button>
         </div>
         <div className={cn(dialogBody, 'grid content-start md:grid-cols-[15rem,1fr]')}>
-          <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 space-y-1" role="radiogroup" aria-label="What for" onKeyDown={pickKeys}>
+          <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 max-md:grid max-md:grid-cols-2 max-md:gap-1 md:space-y-1" role="radiogroup" aria-label="What for" onKeyDown={pickKeys}>
             {PRESETS.map(p => (
               <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} tabIndex={preset === p.id ? 0 : -1} onClick={() => setPreset(p.id)}
                 className={cn('w-full flex gap-2.5 p-2.5 rounded-lg text-left', preset === p.id ? 'bg-brand-50 dark:bg-brand-950/60 ring-1 ring-brand-300 dark:ring-brand-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800')}>
                 <p.icon size={17} className={cn('shrink-0 mt-0.5', preset === p.id ? 'text-brand-600 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400')} />
-                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="block text-[11px] text-gray-600 dark:text-gray-400">{p.text}</span></span>
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">{p.label}</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">{p.text}</span></span>
               </button>
             ))}
             {!variable && onStyles && (
               <button type="button" onClick={onStyles} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
                 <Bold size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
-                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
+                <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
               </button>
             )}
             <button type="button" onClick={saveProject} disabled={busy} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
               <Save size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
-              <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
+              <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
             </button>
+            <p className="md:hidden col-span-2 px-2.5 pb-1 text-xs text-gray-600 dark:text-gray-400">{PRESETS.find(p => p.id === preset).text}</p>
           </div>
           <div className="p-4 space-y-4">
+            {blank && <div data-blank className="flex gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>Nothing is drawn yet, so the font would have no letters. Draw one or more first{onDraw && first > 0 ? <>: <button type="button" className="underline font-medium" onClick={() => onDraw(first)}>Draw a letter</button></> : '.'}</span></div>}
             {masters.length > 0 && (
               <div>
                 <label className="block"><span className={labelCls}>Master</span>
@@ -162,12 +166,12 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                 <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
                 {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset} />}
                 {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
-                {empty > 0 && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
+                {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
             )}
-            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
+            {!blank && <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">
               <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">Before you download</div>
-              {errors.length ? (
+              {!issues ? <div className="flex gap-2 text-gray-600 dark:text-gray-400"><CheckCircle2 size={14} className="shrink-0 opacity-40" /> Checking the letters…</div> : errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
               ) : !gaps.length && <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {gaps.map(g => (
@@ -190,12 +194,12 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
               {doc.original && project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
-            </div>
+            </div>}
           </div>
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={go} disabled={busy || otfVariable || (joined && preset === 'ufo')}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable || (joined && preset === 'ufo')}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>
       </DialogPanel>
     </div>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Copy, Check, RotateCcw, Maximize2, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn, computeGlyphLayout, getGlyphPaint, getGlyphTransform, generateGlyphSVG, isDamagedGlyph, isLightColor, clippedSides, screenToMove } from '../utils/utils';
+import { useNear } from './nearView';
 
 const DRAG_THRESHOLD = 3;
 const SNAP_THRESHOLD = 2;
@@ -21,21 +22,23 @@ const CUT_MARK = {
 
 const GlyphCard = React.memo(function GlyphCard({
   g, comparisonG, settings, ownPosition, isSelected, isError, isFocused, isTabStop = false, showGuidelines,
-  onSelect, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, exportOptions,
+  onSelect, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, exportOptions, early = false,
 }) {
+  const cardRef = useRef(null);
+  // (far from what is on screen a card is only its place: a page of a thousand opens at once)
+  const near = useNear(cardRef, early) || isFocused;
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const [smartGuides, setSmartGuides] = useState({ x: false, y: false });
   const dragStartRef = useRef({ x: 0, y: 0, initialTx: 0, initialTy: 0, scale: 1 });
   const hasMovedRef = useRef(false);
   const lastClickRef = useRef(-Infinity);
-  const cardRef = useRef(null);
 
-  const layout = useMemo(() => computeGlyphLayout(g, settings), [g, settings]);
-  const damaged = !layout && isDamagedGlyph(g);
+  const layout = useMemo(() => (near ? computeGlyphLayout(g, settings) : null), [near, g, settings]);
+  const damaged = near && !layout && isDamagedGlyph(g);
   // The canvas edges a clipping glyph is cut off at, marked in red on the card
   const cutSides = useMemo(() => (isError ? clippedSides(g, settings) : []), [isError, g, settings]);
-  const comparisonD = useMemo(() => (comparisonG ? computeGlyphLayout(comparisonG, settings)?.d : null), [comparisonG, settings]);
+  const comparisonD = useMemo(() => (near && comparisonG ? computeGlyphLayout(comparisonG, settings)?.d : null), [near, comparisonG, settings]);
   const paint = getGlyphPaint(settings);
   const transform = getGlyphTransform(settings);
   const cx = settings.canvasWidth / 2;
@@ -183,12 +186,14 @@ const GlyphCard = React.memo(function GlyphCard({
       role="listitem"
       tabIndex={tabIndex}
       onFocus={(e) => { if (e.target === e.currentTarget && !isFocused && e.currentTarget.matches(':focus-visible')) onFocusGlyph?.(g.index); }}
-      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, cut off${cutSides.length ? ` at the ${cutSides.length > 1 ? `${cutSides.slice(0, -1).join(', ')} and ${cutSides[cutSides.length - 1]}` : cutSides[0]}` : ''}` : ''}${layout ? '' : damaged ? ', damaged in the font file' : ', blank'}`.trim()}
-      className={cn("group outline-none bg-white dark:bg-gray-900 rounded-xl border transition-[box-shadow,border-color] overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
+      aria-label={`${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex} ${g.unicodeName}${isSelected ? ', selected' : ''}${isError ? `, cut off${cutSides.length ? ` at the ${cutSides.length > 1 ? `${cutSides.slice(0, -1).join(', ')} and ${cutSides[cutSides.length - 1]}` : cutSides[0]}` : ''}` : ''}${layout || !near ? '' : damaged ? ', damaged in the font file' : ', blank'}`.trim()}
+      className={cn("group outline-none bg-white dark:bg-gray-900 rounded-xl border overflow-hidden flex flex-col hover:shadow-lg hover:shadow-gray-900/5 relative isolate",
         isSelected ? "border-brand-500 ring-2 ring-brand-500/30" : (isError ? "border-red-400 bg-red-50 dark:bg-red-950/30 dark:border-red-800" : "border-gray-200/80 dark:border-gray-800 hover:border-brand-300 dark:hover:border-brand-800"),
-        isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10"
+        isFocused && "ring-2 ring-offset-2 ring-brand-500 z-10",
+        near ? 'transition-[box-shadow,border-color]' : 'card-place'
       )}
     >
+      {near && <>
       <div className="glyph-card-actions hover-reveal absolute top-1 right-1 sm:top-2 sm:right-2 z-20 flex flex-col gap-1">
         <button type="button" tabIndex={tabIndex} onClick={handleCopy} disabled={!layout} className="p-1.5 rounded-full bg-white/90 dark:bg-gray-900/90 shadow-sm border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-brand-600 disabled:opacity-40" title="Copy SVG code" aria-label={`Copy the SVG code of ${spoken}`}>
           {copied ? <Check size={12} className="text-gray-700 dark:text-gray-200" /> : <Copy size={12} />}
@@ -259,6 +264,7 @@ const GlyphCard = React.memo(function GlyphCard({
         <div className="pointer-events-auto text-[10px] font-semibold tabular-nums text-gray-600 dark:text-gray-300 leading-tight h-[1.25em] overflow-hidden flex flex-wrap justify-center gap-x-1" title={g.seq ? `${g.seq} (${g.seqKind})` : g.hex}><span className={cn('max-w-full truncate', g.seq && 'font-sans text-brand-600 dark:text-brand-300')}>{g.seq || g.hex}</span>{g.unicode !== undefined && g.unicode !== null && g.unicode > 32 && <span className="font-sans font-normal text-gray-500 dark:text-gray-400">{String.fromCodePoint(g.unicode)}</span>}</div>
         <div className="glyph-card-name pointer-events-auto hidden sm:block text-[9px] text-gray-500 dark:text-gray-400 truncate leading-tight mt-0.5" title={g.unicodeName}>{g.unicodeName}</div>
       </div>
+      </>}
     </div>
   );
 });

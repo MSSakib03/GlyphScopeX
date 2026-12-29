@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, startTransition, lazy, Suspense } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown, MonitorDown,
 } from 'lucide-react';
@@ -18,10 +18,12 @@ import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
+import { toCsv } from './utils/csv';
 import GlyphInspector from './components/GlyphInspector';
 import { colorNote } from './utils/typeTester';
 import { watchPacking } from './utils/woff2';
 import FontOverview from './components/FontOverview';
+import { useStages } from './studio/useWorked';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 import ViewErrorBoundary from './components/ViewErrorBoundary';
@@ -40,6 +42,7 @@ import { startClipSession, advanceClipSession, addToClipHistory, earlierFixes, w
 import { loadFontEdits, saveFontEdits, mergeFontEdits, clearFontEdits, fontEditsKey, takeStoredEdits } from './utils/fontEdits';
 import { pageOfLocation, addressForPage, PAGES } from './utils/route';
 import site from '../site/pages.json';
+import { inPieces } from './fontlab/engine/pieces';
 
 import {
   cn, svgToPng, DEFAULT_SETTINGS, formatRange, hasUnicode, codesOf, toHex,
@@ -60,7 +63,8 @@ const HISTORY_LIMIT = 50;
 const CARD_SIZES = { '2xs': 56, xs: 68, sm: 80, md: 96, lg: 112, xl: 136, '2xl': 176, '3xl': 232 };
 const CARD_COMPACT_MAX = 80; // at this width and below the card hides the character name
 const CARD_SIZE_ORDER = Object.keys(CARD_SIZES);
-const SCAN_BATCH = 2000;
+const SCAN_BATCH = 2000; // from this many glyphs on it says how far it is
+const SCAN_SLICE_MS = 10;
 const SCAN_DEBOUNCE_MS = 400;
 
 
@@ -286,8 +290,9 @@ export default function GlyphScopeX() {
   useEffect(() => {
     let cancelled = false;
     const load = () => Promise.all([import('./blocks'), import('./unicodeNames')])
-      .then(([blocksModule, namesModule]) => {
-        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names: namesModule.createNameLookup() });
+      .then(async ([blocksModule, namesModule]) => {
+        const names = await inPieces(namesModule.readNames());
+        if (!cancelled) setUnicodeData({ blocks: blocksModule.UNICODE_BLOCKS, names });
       })
       .catch((error) => {
         console.error('Failed to load unicode data:', error);
@@ -354,6 +359,8 @@ export default function GlyphScopeX() {
   // Rendering many glyphs at a new instance is expensive: let slider updates stay responsive
   // The deferred value names its font: right after a font switch it can still be the old
   // font's instance, which must never be applied to the new font
+  // The first font brings the page around it, then its first glyphs; the rest of a page of glyphs comes after those, also on coming back from another page
+  const stage = useStages(activeFont ? 2 : 0); const listed = viewMode === 'all' ? activeFont?.id ?? null : null; const wholePage = useDeferredValue(listed, null) === listed && stage > 1;
   const deferredInstance = useDeferredValue(`${activeFont?.id ?? ''}\n${activeCoordsKey}`);
   const [deferredFontId, deferredKey] = deferredInstance.split('\n');
   const renderCoordsKey = deferredFontId === String(activeFont?.id ?? '') ? deferredKey : activeCoordsKey;
@@ -856,15 +863,16 @@ export default function GlyphScopeX() {
         damageTold.current.add(font);
         toast(`${plural(bad.length, 'glyph')} of this font ${bad.length === 1 ? 'is' : 'are'} damaged in the file and shown empty: ${bad.slice(0, 8).map(g => (hasUnicode(g) && g.unicode > 32 ? String.fromCodePoint(g.unicode) : g.name || `glyph ${g.index}`)).join(' ')}${bad.length > 8 ? ' …' : ''}`, { icon: '⚠️', duration: 9000, id: 'damaged' });
       };
+      let told = performance.now();
       const step = () => {
         if (scanIdRef.current !== scanId) return;
-        const end = Math.min(i + SCAN_BATCH, glyphs.length);
-        for (; i < end; i++) {
+        const from = performance.now(); // a few milliseconds at a time: an outline that is not read yet is read here
+        for (; i < glyphs.length && performance.now() - from < SCAN_SLICE_MS; i++) {
           const g = glyphs[i];
           if (isGlyphClipping(g, overrides[g.index] ? { ...globalSettings, ...overrides[g.index] } : globalSettings)) found.add(g.index);
         }
         if (i < glyphs.length) {
-          setScanProgress(Math.round((i / glyphs.length) * 100));
+          if (performance.now() - told > 250) { told = performance.now(); setScanProgress(Math.round((i / glyphs.length) * 100)); }
           timer = setTimeout(step, 0);
         } else {
           setErrorIndices(found);
@@ -1792,13 +1800,9 @@ export default function GlyphScopeX() {
           instance: isVariable ? { name: activeInstanceName, coordinates: activeCoords } : null,
           exportedAt: new Date().toISOString(), count: manifest.length, glyphs: manifest,
         }, null, 2));
-        // A leading = + - @ would make a spreadsheet run the cell as a formula (a lone sign is harmless)
-        const csvCell = (v) => {
-          const text = String(v ?? '');
-          return `"${(/^[=+\-@\t\r]./su.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
-        };
+
         const csv = ['file,index,codepoint,character,unicode_name,glyph_name,block']
-          .concat(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block].map(csvCell).join(',')))
+          .concat(toCsv(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block]), { always: true, end: '\r\n' }))
           .join('\r\n');
         root.file('manifest.csv', '\uFEFF' + csv); // BOM so Excel reads UTF-8 (Bengali etc.)
       }
@@ -2155,7 +2159,7 @@ ${samples}
   }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
     if (!isToolView && TOOL_VIEWS.includes(mode)) focusBeforeToolRef.current = document.activeElement;
-    setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); closeSidebarOnPhone();
+    closeSidebarOnPhone(); startTransition(() => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); });
   };
 
   // Keyboard focus follows the view: into a tool view, the inspector or the phone sidebar when it
@@ -2251,7 +2255,7 @@ ${samples}
   };
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
-  const showAll = () => { setActiveBlockName(null); goToView('all'); };
+  const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
   // Searching from a tool view (overview, kerning…) goes back to the glyphs, where the results are
   // In the Clipping view, which ignores the search, typing goes back to all glyphs so the results show
   const handleSearchChange = (e) => { setSearchInput(e.target.value); setCurrentPage(1); setFocusedGlyphIndex(null); if (isToolView || (viewMode === 'errors' && e.target.value.trim())) showAll(); };
@@ -2273,7 +2277,7 @@ ${samples}
       const isTyping = (tag === 'INPUT' && !NON_TEXT_INPUTS.includes((e.target.type || '').toLowerCase()))
         || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
       // On sliders, checkboxes and the like, arrows, Space, Enter and Delete belong to the control itself
-      const onControl = (tag === 'INPUT' && !isTyping) || !!e.target.closest?.('[role="tablist"], [role="separator"], [role="menu"]');
+      const onControl = (tag === 'INPUT' && !isTyping) || !!e.target.closest?.('[role="tablist"], [role="tab"], [role="separator"], [role="menu"]');
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || '').toLowerCase();
 
@@ -2660,7 +2664,7 @@ ${samples}
     );
   };
 
-  const renderGlyphCard = (g) => (
+  const renderGlyphCard = (g, i) => (
     <GlyphCard
       key={g.index}
       g={g}
@@ -2678,6 +2682,7 @@ ${samples}
       isFocused={focusedGlyphIndex === g.index}
       isTabStop={tabStopIndex === g.index}
       exportOptions={exportOptions}
+      early={i < 60}
     />
   );
 
@@ -2985,11 +2990,13 @@ ${samples}
                       <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => handleModeSwitch('all')}>Show all glyphs</button>
                     </p>
                   )}
-                  {(paginatedBlocks[page - 1] || []).map((block) => {
+                  {(paginatedBlocks[page - 1] || []).slice(0, wholePage ? undefined : 1).map((block, nth) => {
                     const collapseKey = block.foldKey;
                     return (
                       <BlockSection
                         key={collapseKey}
+                        first={nth === 0}
+                        most={wholePage ? Infinity : stage ? 36 : 0}
                         block={block}
                         fullBlock={blocksByName.get(block.blockName)}
                         isCollapsed={collapsedBlocks.has(collapseKey)}

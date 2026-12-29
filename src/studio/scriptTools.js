@@ -3,6 +3,7 @@
 
 import { ask } from './ask';
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
+import { perFont } from '../fontlab/engine/perFont';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { CLUSTER_FORM, conjunctGlyph, formsWaiting, testConjuncts } from '../fontlab/engine/conjuncts';
 import { compileProject } from '../fontlab/engine/project';
@@ -31,10 +32,11 @@ export const FORM_PAGES = [
 export const pagesFor = (p, id) => (id ? FORM_PAGES.filter(x => x.when(p, id)) : []);
 
 /** The scripts a font has letters of: the one it is made for, then those with most letters. */
-export const scriptsInFont = (p) => {
+export const scriptsInFont = (p) => inFont(p, mainScriptOf(p));
+const inFont = perFont((p, main) => {
   const n = new Map(); p.glyphs.forEach(g => !g.removed && g.unicodes.forEach((cp) => { const id = scriptOf(cp); if (SCRIPT_BY_ID[id] && id !== 'Zsym') n.set(id, (n.get(id) || 0) + 1); }));
-  const main = mainScriptOf(p); return [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
-};
+  return [...n].sort((a, b) => (b[0] === main) - (a[0] === main) || b[1] - a[1]).map(([id]) => id);
+});
 /** The script a group of the font table stands for ("script:Arabic", a Unicode block), or null. */
 export const scriptOfGroup = (group, blockByName) => {
   if (group?.startsWith('script:')) return SCRIPTS.find(s => s.name === group.slice(7))?.id || null;

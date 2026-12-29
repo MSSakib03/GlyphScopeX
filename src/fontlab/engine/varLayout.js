@@ -4,7 +4,8 @@
 //   - kerning: one more pair lookup in 'kern' whose values are 0 at the default and vary (a
 //     device table pointing into GDEF's variation store), added to the default master's own;
 //   - marks: the default master's mark lookups themselves, with anchors that vary. They keep their number and
-//     their place among the others: some only act where a contextual lookup calls them, or before one that does.
+//     their place among the others: some only act where a contextual lookup calls them, or before one that does;
+//   - adjustments of single glyphs, pairs that a contextual rule calls and joins: see varAdjust.js.
 // GSUB can't vary, so the default master's substitutions are kept for every style.
 
 import { Writer } from './binary';
@@ -12,6 +13,7 @@ import { readLayout, writeLayout, readKernPairs, kernAsGpos, mergeLayout, rightT
 import { readCoverage, readClassDef } from './layout';
 import { ligPlaces, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
+import { varyingAdjustments } from './varAdjust';
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
 const xAdvanceAt = (v, p, vf) => {
@@ -36,10 +38,13 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
   if (L && kernLookups.length) {
     const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
     const u16 = (q) => v.getUint16(q);
+    const firstOf = new Map(); p.glyphs.forEach((g, i) => { if (!firstOf.has(g?.name)) firstOf.set(g?.name, i); }); const alone = firstOf.size === p.glyphs.length; // (every glyph with a name of its own)
+    const one = alone ? (g) => g : (g) => firstOf.get(name(g)) ?? g;
     kernLookups.forEach(li => {
       const look = L.lookups[li];
       if (!look || look.type !== 2) return;
-      const done = new Set(); // pairs this lookup already decided (first subtable wins)
+      // pairs this lookup already decided (first subtable wins): glyph → the glyphs after it. Two glyphs of one name count as one
+      const done = new Map(); const seen = (a, b) => { const l = one(a); const r = one(b); let set = done.get(l); if (!set) done.set(l, set = new Set()); if (set.has(r)) return true; set.add(r); return false; };
       const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
       look.subtables.forEach(st => {
         const fmt = u16(st); const cov = readCoverage(gpos, st + u16(st + 2));
@@ -50,9 +55,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
             const ps = st + u16(st + 10 + i * 2); const n = u16(ps);
             for (let j = 0; j < n; j++) {
               const rec = ps + 2 + j * (2 + s1 + s2);
-              const key = `${name(first)} ${name(u16(rec))}`;
-              if (done.has(key)) continue;
-              done.add(key);
+              const second = u16(rec); if (seen(first, second)) continue;
+              const key = `${name(first)} ${name(second)}`;
               const val = xAdvanceAt(v, rec + 2, vf1);
               if (val) out.set(key, (out.get(key) || 0) + val);
             }
@@ -65,14 +69,14 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
             if (closed.has(first)) return;
             closed.add(first);
             const c1 = cd1.get(first) || 0;
-            if (c1 >= c1n) return;
+            if (c1 >= c1n) return; const had = done.get(first); const left = name(first);
             for (let c2 = 1; c2 < c2n; c2++) {
               const val = xAdvanceAt(v, st + 16 + (c1 * c2n + c2) * (s1 + s2), vf1);
+              if (!val && alone) continue; // (nothing after this subtable asks for `first` again)
               (byClass2.get(c2) || []).forEach(second => {
-                const key = `${name(first)} ${name(second)}`;
-                if (done.has(key)) return;
-                done.add(key);
+                if (alone ? had?.has(second) : seen(first, second)) return;
                 if (!val) return;
+                const key = `${left} ${name(second)}`;
                 if (out.size < limit || out.has(key)) out.set(key, (out.get(key) || 0) + val); else out.truncated = true;
               });
             }
@@ -218,11 +222,11 @@ export const plainTable = (bytes, tag) => {
  * @param {object} model  VariationModel over the masters
  * @param {string[]} axisTags
  * @param {Set<string>} [still]  glyphs whose drawing does not vary: marks stay where they are on them
- * @returns {{ GPOS: Uint8Array|null, GDEF: Uint8Array|null, report: { kerning: number, anchors: number, skipped: string[] } }}
+ * @returns {{ GPOS: Uint8Array|null, GDEF: Uint8Array|null, report: { kerning: number, anchors: number, adjustments: number, skipped: string[] } }}
  */
 export const buildVariableLayout = (projects, defaultIndex, model, axisTags, still = new Set()) => {
   const base = projects[defaultIndex];
-  const report = { kerning: 0, anchors: 0, skipped: [] };
+  const report = { kerning: 0, anchors: 0, adjustments: 0, skipped: [] };
   const store = new StoreBuilder(axisTags.length);
   const regions = model.supports.map(s => axisTags.map(t => s[t] || [0, 0, 0]));
   /** master values → a store row, or null when they are all the same */
@@ -256,7 +260,7 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   const found = projects.map(p => [...readFontAnchors(p.raw.GPOS), ...readLigAnchors(p.raw.GPOS)]);
   const idIn = projects.map(p => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!m.has(g.name)) m.set(g.name, i); }); return m; });
   const L0 = base.raw.GPOS ? readLayout(base.raw.GPOS, 'GPOS') : null; const listed = new Set(L0?.features.flatMap(f => f.lookups));
-  const varied = new Map(); // where a subtable stands in the default's table → the ones it becomes
+  const varied = new Map(); // "lookup subtable" of the default's table → the ones it becomes (two lookups can share one subtable in the file)
   found[defaultIndex].forEach(s => {
     // the same subtable in every master: of the same kind, for the same marks (at least half of them); of several the one with the same number
     const names = [...s.marks].map(([g, { cls }]) => [base.glyphs[g]?.name, cls]);
@@ -295,12 +299,16 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
     if (!varies) return;
     const subtables = variableMarkSubtables(marks, bases, s.classCount, s.kind === 'lig');
     if (!subtables) { report.skipped.push(`mark lookup ${s.lookup + 1}, which is too large`); return; }
-    varied.set(L0.lookups[s.lookup].subtables[s.sub], subtables); report.anchors++;
+    varied.set(`${s.lookup} ${s.sub}`, subtables); report.anchors++;
   });
-  if (!byLeft.size && !varied.size) return { GPOS: null, GDEF: null, report };
+  // --- adjustments of single glyphs, pairs in context, joins ----------------------------------
+  const moves = varyingAdjustments(projects, defaultIndex, rowFor, still); report.adjustments = moves.varying; report.skipped.push(...moves.skipped);
+  moves.replaced.forEach((subtables, li) => L0.lookups[li].subtables.forEach((_, k) => varied.set(`${li} ${k}`, k ? [] : subtables)));
+  if (!byLeft.size && !varied.size && !moves.added.length) return { GPOS: null, GDEF: null, report };
 
   let GPOS = base.raw.GPOS || null;
-  if (varied.size) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, expand: (_, at) => varied.get(at) });
+  if (moves.calls.size) { GPOS = GPOS.slice(); const v = new DataView(GPOS.buffer); moves.calls.forEach((to, at) => v.setUint16(at, to)); }
+  if (varied.size || moves.added.length) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, expand: (_, __, li, k) => varied.get(`${li} ${k}`), more: moves.added });
   // --- the kerning that varies, after the default's own ------------------------------------
   if (byLeft.size) {
     const rtl = rightToLeftPairs(base.glyphs); const parts = [new Map(), new Map()];

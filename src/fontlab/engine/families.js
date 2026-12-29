@@ -8,6 +8,7 @@ import { resolveContours, inkBounds, hasInk, uniName } from './project';
 import { metaOf, sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
 import { asLines, boundsOfContours, exactBounds, pointInPolygon, signedArea } from './outline';
+import { formOf } from './ownForms';
 import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './joining';
 import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
@@ -276,13 +277,13 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
   shapes.forEach(add);
   const keys = new Set(); how.forEach((h) => { if (h.mark) keys.add(h.mark); if (h.narrow) keys.add(h.narrow.mark); if (h.also) keys.add(h.also.mark); }); keys.forEach((k) => { q = ensureMark(q, k).project; });
   if (forms) { const join = [...how.keys(), ...shapes].filter(cp => joiningType(cp) !== 'U'); if (join.length) q = makeJoiningForms(q, join).project; }
-  const at = index(q); let then = null; const sidesOf = (i) => { const { shift, wider } = roomOf(p, i, then ||= index(p)); return { shift, wider }; }; let built = 0; const grown = q !== p; q = { ...q, glyphs: q.glyphs.slice() }; const kept = []; const waits = new Set();
+  const at = index(q); const formed = q; let then = null; const sidesOf = (i) => { const { shift, wider } = roomOf(p, i, then ||= index(p)); return { shift, wider }; }; let built = 0; const grown = q !== p; q = { ...q, glyphs: q.glyphs.slice() }; const kept = []; const waits = new Set();
   how.forEach((h, cp) => {
     const letter = q.glyphs[at.cp.get(cp)].name;
     ['', ...(forms ? formsOf(cp) : [])].forEach((form) => {
-      const gid = at.name.get(form ? `${letter}.${form}` : letter); if (gid === undefined) return;
+      const gid = form ? formOf(formed, at.cp.get(cp), form) : at.name.get(letter); if (gid === undefined) return;
       const slim = form === 'init' || form === 'medi'; const shape = slim && NARROW[h.shape] ? SHAPES[NARROW[h.shape]] : h.base; const use = slim && h.narrow ? { ...h, ...h.narrow } : h;
-      const base = q.glyphs[at.cp.get(shape)].name; const baseName = form ? `${base}.${form}` : base;
+      const base = q.glyphs[at.cp.get(shape)].name; const baseName = form ? q.glyphs[formOf(formed, at.cp.get(shape), form)]?.name ?? `${base}.${form}` : base;
       if (baseName === q.glyphs[gid].name) return; // the shape itself
       if (own(q, q.glyphs[gid]) && !(redo === true || (redo && redo.has(q.glyphs[gid].name)))) { kept.push(q.glyphs[gid].name); return; }
       const mark = use.n ? findMark(at, use) : undefined; const was = q.glyphs[gid].meta?.built;

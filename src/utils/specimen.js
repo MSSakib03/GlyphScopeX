@@ -1,7 +1,7 @@
 // Printable type specimen: one self-contained HTML document with the font embedded,
 // so it can be previewed, printed / saved as PDF, or downloaded and opened anywhere.
 
-import { escapeXml } from './utils';
+import { cssQuoted, escapeXml } from './utils';
 import { glyphIdOf } from './codepoints';
 import { NOTDEF_FAMILY, notdefFont } from './notdefFont';
 import { SCRIPTS } from '../fontlab/engine/scripts';
@@ -50,9 +50,9 @@ const base64Cache = new WeakMap();
 const toBase64 = (buffer) => {
   if (base64Cache.has(buffer)) return base64Cache.get(buffer);
   const bytes = new Uint8Array(buffer);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const out = btoa(s);
+  let out;
+  if (bytes.toBase64) out = bytes.toBase64(); // (newer browsers: many times quicker)
+  else { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); out = btoa(s); }
   base64Cache.set(buffer, out);
   return out;
 };
@@ -139,7 +139,7 @@ export const buildSpecimenHtml = ({ fontEntry, instances = [], meta = [], featur
 
   const esc = escapeXml;
   const section = (title, body) => `<section><h2>${esc(title)}</h2>${body}</section>`;
-  const vs = (coords) => Object.entries(coords || {}).map(([k, v]) => `'${k}' ${v}`).join(', ');
+  const vs = (coords) => Object.entries(coords || {}).map(([k, v]) => `'${cssQuoted(k)}' ${v}`).join(', ');
 
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(title)}: type specimen</title>

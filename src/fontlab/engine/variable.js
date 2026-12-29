@@ -6,9 +6,10 @@ import { Reader, Writer } from './binary';
 import { getName, setName, psName, familyNames, uniqueName } from './tables/name';
 import { encodeGlyphVariations } from './gvar';
 import { cubicsToQuadratic } from './cu2qu';
-import { familyName, styleName } from './project';
+import { familyName, resolveContours, styleName } from './project';
 import { buildMvar, buildAvar } from './varStore';
 import { buildVariableLayout } from './varLayout';
+import { foldsBetween } from './matchmaker';
 import { readLayout, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 
 // --- names for axis values ----------------------------------------------------------------
@@ -289,6 +290,9 @@ export const checkMasters = (projects, defaultIndex = 0) => {
     const want = g.contours.map(pointKinds).join('/');
     const off = gs.map((x, m) => ((x.components?.length || x.contours.map(pointKinds).join('/') !== want) ? m : -1)).filter(m => m >= 0);
     if (off.length) { problems.push({ gid: gi, name: g.name, kind: 'points', masters: off }); return null; }
+    // points that do not stand for the same places: the letter would shrink to a line between the styles
+    const folds = gs.map((x, m) => (m !== defaultIndex && foldsBetween(g.contours, x.contours) ? m : -1)).filter(m => m >= 0);
+    if (folds.length) { problems.push({ gid: gi, name: g.name, kind: 'folds', masters: folds }); return null; }
     return { gid: gi, ids, composite: false };
   });
   // a glyph of parts stays when one of its parts does: the places and the width of a bold ơ don't go with a regular o
@@ -341,6 +345,9 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
   const HINTS = ['cvt ', 'fpgm', 'prep'];
   report.hinting = HINTS.some(t => base.raw[t]) || base.glyphs.some(g => g.instructions?.length);
   const glyphs = base.glyphs.map(g => ({ ...g, vars: null, instructions: null, edited: true, lsbDelta: 0 }));
+  // a letter of parts that stays has its outline of its own where one of the parts changes: a bold accent would grow on a regular a
+  const changes = (gid, depth = 0) => !!report.matches[gid] || (depth < 8 && !!base.glyphs[gid]?.components?.some(c => changes(c.glyph, depth + 1)));
+  base.glyphs.forEach((g, i) => { if (!g.removed && !report.matches[i] && g.components?.length && changes(i)) glyphs[i] = { ...glyphs[i], components: [], contours: resolveContours(base, i).map(c => c.map(p => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }))) }; });
   report.matches.forEach(mt => {
     if (!mt) return;
     const gs = mt.ids.map((id, m) => projects[m].glyphs[id]);

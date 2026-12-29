@@ -19,6 +19,7 @@ import { resolveContours } from './project';
 import { exactBounds } from './outline';
 import { hasDrawing, needsDrawing } from './drawn';
 import { readSaved } from './savedData';
+import { inOneGo } from './pieces';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
@@ -265,7 +266,9 @@ const activeRules = (p, rules) => {
  * Lookups for a project's rules.
  * @returns {{ GSUB: Uint8Array|null, GPOS: Uint8Array|null, problems: { index: number, message: string }[] }}
  */
-export const buildRuleTables = (p, rules = p.rules || []) => {
+export const buildRuleTables = (p, rules) => inOneGo(buildingRuleTables(p, rules));
+/** The same as a generator, for pieces.js. */
+export const buildingRuleTables = function* (p, rules = p.rules || []) {
   const problems = [];
   const sub = new Map(); // feature|language → { runs: [], list: lookups in order, seen: what is replaced already }
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
@@ -282,7 +285,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
   // kerning from the source data (groups expanded), then pairs written as rules
   const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
   const own = ownKern(p);
-  // the letters stay until what takes their place is drawn
+  yield; // the letters stay until what takes their place is drawn
   activeRules(p, inOrthographies(p, rules)).forEach(({ r, index, quiet }) => {
     if (['cycle', 'edge', 'fit', 'near'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'near' ? nearSubtables(r, byName) : r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
@@ -330,6 +333,7 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     put(r, kind, input.map(g => [g]), [out], kind === 'ligs' ? { input, out } : [input[0], out]);
   });
 
+  yield;
   let GSUB = null;
   if (sub.size) {
     const lookups = []; const features = []; const nested = [];
@@ -357,10 +361,12 @@ export const buildRuleTables = (p, rules = p.rules || []) => {
     const scripts = [...new Set([...ruleScriptsOf(p), ...features.flatMap(f => [...f.scripts])])];
     if (features.length) GSUB = withLanguages(writeLayout('GSUB', scripts, features, lookups), scripts, features);
   }
-  // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
+  yield; // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
   const posLookups = kernLookups(p, pairs, own);
   const posFeatures = posLookups.length ? [{ tag: 'kern', lookups: posLookups.map((_, i) => i) }] : [];
+  yield;
   const anchors = buildAnchorLookups(p, p.anchors || [], posLookups.length);
+  yield;
   posLookups.push(...anchors.lookups);
   anchors.features.forEach(f => posFeatures.push(f));
   const curs = cursLookup(p); // letters that join at places of their own
@@ -396,17 +402,21 @@ const kernLookups = (p, pairs, own) => {
 };
 
 /** The font's own GSUB and GPOS with the rules joined in (glyph ids already match). */
-export const withRules = (p, tables) => {
+export const withRules = (p, tables) => inOneGo(joiningRules(p, tables));
+/** The same as a generator, for pieces.js. */
+export const joiningRules = function* (p, tables) {
   if (!hasUserLayout(p)) return tables;
   if (!(p.rules?.length || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
-  const { GSUB, GPOS, kerns, marks, bases } = buildRuleTables(p);
-  const out = { ...tables };
+  const { GSUB, GPOS, kerns, marks, bases } = yield* buildingRuleTables(p);
+  yield; const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
+  yield;
   if (GPOS) {
     // kerning in GPOS makes apps leave the old 'kern' table alone, so its pairs come along
     const own = kerns && ownKern(p) && kernsByTable(p) ? kernAsGpos({ ...tables, kern: p.raw.kern }, rightToLeftPairs(p.glyphs), ruleScriptsOf(p)).GPOS : tables.GPOS;
     out.GPOS = mergeLayout('GPOS', own || null, GPOS, { glyphOffset: 0 });
   }
+  yield;
   const gdef = gdefWithMarks(p, tables.GDEF || null, marks, bases);
   if (gdef) out.GDEF = gdef;
   const own = gdefWithDesign(p, out.GDEF || null);

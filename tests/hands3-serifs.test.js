@@ -5,6 +5,7 @@ import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { boundsOfContours } from '../src/fontlab/engine/outline.js';
 import { inkSpans } from '../src/fontlab/engine/stems.js';
 import { DESIGN_BY_ID, defaultsOf, dropDesign, roomFor, useDesign } from '../src/fontlab/engine/designs.js';
+import { shapeEnds } from '../src/fontlab/engine/designOps.js';
 import { FONTS } from './designs-hand.js';
 
 beforeAll(async () => { await loadPathOps(); });
@@ -19,13 +20,24 @@ describe('serifs', () => {
     const p = FONTS.Latn(); const H = at(p, 'H'); const i = at(p, 'i');
     // how far the ink at the head of the first stem reaches out past the stem itself, to the left and to the right
     const reach = (g, yHead, yStem) => { const head = headSpan(g, yHead); const stem = headSpan(g, yStem); return [Math.round(stem[0] - head[0]), Math.round(head[1] - stem[1])]; };
-    expect(reach(p.glyphs[H], 730, 600).every(v => v <= 0)).toBe(true); // as drawn: a round end, narrower than the stem
+    expect(reach(p.glyphs[H], 690, 600).every(v => v <= 0)).toBe(true); // as drawn: a round end, narrower than the stem
     const on = useDesign(p, 'serifs', {}).project;
-    const h = reach(on.glyphs[H], 730, 600); expect(h[0]).toBeGreaterThan(15); expect(h[1]).toBeGreaterThan(15); expect(Math.abs(h[0] - h[1])).toBeLessThanOrEqual(6);
-    const small = reach(on.glyphs[i], 530, 300); expect(small[0]).toBeGreaterThan(15); expect(small[1]).toBeLessThanOrEqual(2);
+    const h = reach(on.glyphs[H], 690, 600); expect(h[0]).toBeGreaterThan(15); expect(h[1]).toBeGreaterThan(15); expect(Math.abs(h[0] - h[1])).toBeLessThanOrEqual(6);
+    const small = reach(on.glyphs[i], 490, 300); expect(small[0]).toBeGreaterThan(15); expect(small[1]).toBeLessThanOrEqual(2);
     // asked for, a capital can still have them to the left only, and a small letter on both sides
-    const left = reach(useDesign(p, 'serifs', { side: 'left' }).project.glyphs[H], 730, 600); expect(left[0]).toBeGreaterThan(15); expect(left[1]).toBeLessThanOrEqual(2);
-    const both = reach(useDesign(p, 'serifs', { side: 'both' }).project.glyphs[i], 530, 300); expect(both[0]).toBeGreaterThan(15); expect(both[1]).toBeGreaterThan(15);
+    const left = reach(useDesign(p, 'serifs', { side: 'left' }).project.glyphs[H], 690, 600); expect(left[0]).toBeGreaterThan(15); expect(left[1]).toBeLessThanOrEqual(2);
+    const both = reach(useDesign(p, 'serifs', { side: 'both' }).project.glyphs[i], 490, 300); expect(both[0]).toBeGreaterThan(15); expect(both[1]).toBeGreaterThan(15);
+  });
+  it('stand on the baseline and end at the height of the capitals, though a round pen runs past both by its roundness', () => {
+    const p = FONTS.Latn(); const on = useDesign(p, 'serifs', {}).project; const box = (q, ch) => boundsOfContours(q.glyphs[at(q, ch)].contours);
+    expect([box(p, 'H').yMin, box(p, 'H').yMax]).toEqual([-40, 740]); expect([box(on, 'H').yMin, box(on, 'H').yMax]).toEqual([0, 700]);
+    ['n', 'i'].forEach((ch) => { expect(box(p, ch).yMin).toBe(-40); expect(box(on, ch).yMin, ch).toBe(0); });
+    expect(box(on, 'p').yMin).toBe(-240); expect(box(on, 'o').yMin).toBe(-40); // far under the line, or round: as drawn
+    const flat = useDesign(p, 'ends', { shape: 'flat' }).project; expect(box(flat, 'n').yMin).toBe(0); expect(box(useDesign(p, 'ends', { shape: 'round' }).project, 'n').yMin).toBe(-40);
+  });
+  it('a foot cut flat stays where it was put', () => {
+    const stem = (y) => [[[100, y], [180, y], [180, 500], [100, 500]].map(([x, yy]) => ({ x, y: yy, on: true }))]; const foot = (y) => boundsOfContours(shapeEnds(stem(y), { shape: 'slab', where: ['down'], stand: { foot: 0 } })).yMin;
+    expect(foot(-10)).toBe(-10); expect(foot(12)).toBe(12);
   });
   it('do not eat the side bearings: the ink grows, the width grows with it, the sides stay', () => {
     const p = FONTS.Latn(); const on = useDesign(p, 'serifs', {}).project;

@@ -11,7 +11,7 @@ import GlyphCard from './GlyphCard';
 const BlockSection = ({
   block, fullBlock, isCollapsed, onToggleCollapse, errorIndices, selectedIndices,
   onSelectBlock, onDeleteBlock, onDownloadBlock, matching = false, getSettingsForGlyph, hasOwnPosition, getComparisonGlyph,
-  onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, showGuidelines, focusedGlyphIndex, tabStopIndex, exportOptions,
+  onSelectGlyph, onUpdatePosition, onDragEnd, onInspect, onFocusGlyph, showGuidelines, focusedGlyphIndex, tabStopIndex, exportOptions, first = false, most = Infinity,
 }) => {
   const wholeBlock = fullBlock || block;
   const hasError = useMemo(() => block.glyphs.some(g => errorIndices.has(g.index)), [block.glyphs, errorIndices]);
@@ -39,7 +39,7 @@ const BlockSection = ({
 
       {!isCollapsed && (
         <div className="p-2 sm:p-4 pt-1 glyph-grid" role="list" aria-label={`${block.name} glyphs`}>
-          {block.glyphs.map(g => (
+          {(block.glyphs.length > most ? block.glyphs.slice(0, most) : block.glyphs).map((g, i) => (
             <GlyphCard
               key={g.index}
               g={g}
@@ -57,6 +57,7 @@ const BlockSection = ({
               isFocused={focusedGlyphIndex === g.index}
               isTabStop={tabStopIndex === g.index}
               exportOptions={exportOptions}
+              early={first && i < 36}
             />
           ))}
         </div>

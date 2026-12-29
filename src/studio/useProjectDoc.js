@@ -4,13 +4,17 @@
 
 import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
+import { sameProject } from '../fontlab/engine/equal';
+import { makeRest, soon } from './afterChange';
+import { keepLocked, lockedWords } from '../fontlab/engine/lockedLayers';
 import { followSelections } from './savedPoints';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
 import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
-import { afterGesture } from '../fontlab/gesture';
-import { openProject, compileProject, familyName, styleName, newProjectId } from '../fontlab/engine/project';
+import { afterGesture, calmBreath } from '../fontlab/gesture';
+import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
+import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
@@ -26,7 +30,7 @@ let seats = 0; // each project that is opened gets a seat of its own: the editor
 let stopAway = null; // ends the watch over a project the Studio was left with
 /** Write the project when the page is hidden, and have the browser ask before it closes one that is not written. */
 const guard = ({ S, isDirty, save, settle = null }) => {
-  const flush = () => { if (S.docRef.current) save(S.docRef.current); };
+  const flush = () => { S.rush?.finish?.(); if (S.docRef.current) save(S.docRef.current, true); }; // (the page may be gone in a moment: the file is written at once)
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const ask = (e) => {
     if (!isDirty(S.docRef.current)) return;
@@ -41,10 +45,18 @@ const guard = ({ S, isDirty, save, settle = null }) => {
 export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
+/** Letters that stayed as they were, since a layer of theirs is locked: said last, after what the command itself has to say. */
+const tellLocked = (kept, project, one) => { const words = lockedWords(kept, project, one); setTimeout(() => toast(words, { id: 'layer-closed', duration: 6000 }), 60); };
+const didNotWork = (err) => { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); };
 /** Wait until the page has drawn what was just set, so that a long piece of work does not hide it. */
 const shown = () => (typeof requestAnimationFrame !== 'function' ? undefined : new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 200); })); // (a hidden page draws nothing)
-/** For openProject: called often, lets the page breathe when it has worked for a while. */
-const breather = () => { let from = performance.now(); return () => (performance.now() - from < 60 ? undefined : new Promise((resolve) => { setTimeout(() => { from = performance.now(); resolve(); }); })); };
+/** What the editor asks for first of a font (its letters in order, its groups), worked out before it is shown, one thing at a time: it is kept, so the editor opens at once. */
+const readied = async (project, original) => {
+  try {
+    const [{ readyGroups }, { readyOrder }, { presetsFor }] = await Promise.all([import('./drawingOrder'), import('./glyphSets'), import('../editor/textLine')]); const p = asOpened(project, original);
+    await breath(); await readyGroups(p); await readyOrder(p); await breath(); presetsFor(p); await breath();
+  } catch { /* the editor works it out itself */ }
+};
 const projectName = (project) => `${familyName(project)} ${styleName(project)}`.replace(/ Regular$/, '');
 
 // ---------------------------------------------------------------------------
@@ -109,7 +121,16 @@ export default function useProjectDoc() {
   // Every change goes through `put`, so two changes made before the page draws again both count
   useEffect(() => { S.show = setDoc; setDoc(docRef.current); return () => { S.show = null; }; }, [S, docRef]);
   const put = useCallback((d) => { docRef.current = d; S.show?.(d); }, [S, docRef]);
-  const change = useCallback((fn) => { const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef]);
+  // (conjuncts made anew after a change of their letter: afterChange.js)
+  const rest = S.rest ||= makeRest({ docRef, put: (d) => { docRef.current = d; S.show?.(d); }, failed: didNotWork, told: (kept) => tellLocked(kept, docRef.current.project, false) });
+  // a press or a key goes to a page where all of it is done, so nothing begins from a conjunct that is behind; a stroke on the letter itself need not wait
+  useEffect(() => {
+    const press = (e) => { if (!rest.waits()) return; const ui = uiRef.current; const tab = ui?.tabs?.find(t => t.id === ui.active); if (e.type === 'pointerdown' && tab && (tab.mode || 'draw') === 'draw' && e.target?.closest?.('[data-stage]') && !rest.waits(selectionRef.current?.current)) return; rest.finish(); };
+    const kinds = ['pointerdown', 'keydown', 'paste', 'drop']; kinds.forEach(k => window.addEventListener(k, press, true)); return () => kinds.forEach(k => window.removeEventListener(k, press, true));
+  }, [rest]);
+  // a project that opens: the editor is made ready behind what is on screen, which goes on answering
+  const putNew = useCallback((d) => { rest.drop(); docRef.current = d; startTransition(() => S.show?.(d)); }, [S, docRef, rest]);
+  const change = useCallback((fn) => { rest.finish(); const d = docRef.current; const next = d && fn(d); if (!next || next === d) return false; put(next); return true; }, [put, docRef, rest]);
   // the selection to record with the next step (set by the editor)
   const selectionRef = useRef(null);
 
@@ -125,15 +146,17 @@ export default function useProjectDoc() {
   /** Everything is on the device: nothing left to say or to try again. */
   const calm = useCallback(() => { S.dirtyAt = 0; S.failed = null; setSaved(true); setSaveError(null); }, [S]);
   /** Write the project if it changed. True when what `d` holds is safely on the device. */
-  const save = useCallback(async (given) => {
+  const save = useCallback(async (given, atOnce = false) => {
     // one at a time, and each looks at the project as it is by then: it may have a name of its own now
     while (S.saving) await S.saving;
+    rest.finish();
     const cur0 = docRef.current; const d = cur0 && given && (cur0.key || cur0.id) === (given.key || given.id) ? cur0 : given;
     if (!isDirty(d)) { if (d === cur0) calm(); return true; }
     let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
       const began = performance.now(); const file = fileOf(d.project);
-      const bytes = file || compileProject(d.project, { forStorage: true });
+      const making = compiling(d.project, { forStorage: true }); S.rush = {};
+      const bytes = file || (atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush }));
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
       let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps: packSteps(d), glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
@@ -159,8 +182,8 @@ export default function useProjectDoc() {
       if (!S.failed) toast.error(`The project could not be saved on this device: ${message}`, { id: 'studio-save', duration: 8000 });
       S.failed = message; setSaveError({ message, at: Date.now() });
       return false;
-    } finally { S.saving = null; done(); }
-  }, [S, docRef, isDirty, calm, change, showList]);
+    } finally { S.saving = null; S.rush = null; done(); }
+  }, [S, docRef, isDirty, calm, change, showList, rest]);
   const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
@@ -207,7 +230,7 @@ export default function useProjectDoc() {
       stopAway = () => { off(); clearInterval(again); };
     };
   }, [S, docRef, save, isDirty, settle]);
-  useEffect(() => () => keepLabSession(docRef.current ? { S, ui: uiRef.current } : null), [S, docRef]);
+  useEffect(() => () => { rest.finish(); keepLabSession(docRef.current ? { S, ui: uiRef.current } : null); }, [S, docRef, rest]);
 
   // ---------------------------------------------------------------------------
   // Opening
@@ -216,7 +239,7 @@ export default function useProjectDoc() {
     const d = { ...given, project: asOpened(given.project, given.original) };
     resumedUi.current = null; S.letGo = null; S.dirtyAt = 0; S.failed = null;
     S.kept = onDevice ? { id: d.id, project: d.project, name: d.name } : null;
-    setSaveError(null); setSaved(onDevice); put({ ...d, seat: ++seats });
+    setSaveError(null); setSaved(onDevice); putNew({ ...d, seat: ++seats });
   };
   const tellUnreadable = (project) => {
     const names = project.unreadable || [];
@@ -254,7 +277,7 @@ export default function useProjectDoc() {
     try {
       if (!(await settle())) return null;
       await shown();
-      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName, pause: breather() }));
+      const [project, words] = sound(await openProject(entry.buffer, { parseCff, fileName: entry.fileName, pause: breather() })); await readied(project, true);
       if (!(await settle())) return null; // what was changed while the font was read
       const d = fresh(project, { sourceName: entry.fileName, sourceKey: key, original: entry.buffer.slice(0) });
       begin(d); if (!words) keepFile(docRef.current.project, d.original);
@@ -276,7 +299,7 @@ export default function useProjectDoc() {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
       await shown();
-      const [read, words] = sound(await openProject(rec.bytes, { parseCff, pause: breather() }));
+      const [read, words] = sound(await openProject(rec.bytes, { parseCff, pause: breather() })); await readied(read, rec.original);
       if (!(await settle())) return null;
       if (words) { // a damaged record is never written over: what is whole goes on as a copy
         // the copy made last time holds what was done since; Back and Forward know both by the damaged one's id (`key`)
@@ -304,7 +327,7 @@ export default function useProjectDoc() {
   /** Bytes the Studio made (a new font, a join, a variable font) open as a new project. */
   const openBytes = useCallback(async (bytes, { name, sourceName = '' } = {}) => {
     const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const [project, words] = sound(await openProject(buffer, { parseCff }));
+    const [project, words] = sound(await openProject(buffer, { parseCff, pause: breather() })); await readied(project, true);
     if (!(await settle())) return null;
     const d = fresh(project, { name: name || projectName(project), sourceName, original: buffer.slice(0) });
     begin(d); save(d); tellLosses(project, words);
@@ -313,6 +336,7 @@ export default function useProjectDoc() {
 
   /** A project object made in memory (new font, .gsx file). */
   const openProjectObject = useCallback(async (given, { name, sourceName = '', id = newProjectId(), original = null } = {}) => {
+    await readied(given, original);
     if (!(await settle())) return null;
     const [project, words] = sound(given);
     const d = fresh(project, { id, name: name || projectName(project), sourceName, original });
@@ -324,14 +348,14 @@ export default function useProjectDoc() {
   const close = useCallback(async () => {
     if (!docRef.current) return true;
     if (!(await settle())) return false;
-    resumedUi.current = null; put(null);
+    resumedUi.current = null; rest.drop(); put(null);
     return true;
-  }, [settle, put, docRef]);
+  }, [settle, put, docRef, rest]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
-    if (docRef.current?.id === id) put(null);
+    if (docRef.current?.id === id) { rest.drop(); put(null); }
     refreshList();
-  }, [refreshList, put, docRef]);
+  }, [refreshList, put, docRef, rest]);
   const rename = useCallback(async (id, name) => {
     if (docRef.current?.id === id) { change(d => ({ ...d, name })); return; }
     try { await renameProject(id, name); } catch (err) { toast.error(`The project could not be renamed: ${err?.message || err}`); }
@@ -352,18 +376,24 @@ export default function useProjectDoc() {
   /** Change the project; `fn(project)` returns the new project (or the same one: no step). */
   // { record: false } keeps a change out of the undo history (remembered texts and the like): it is
   // made in the kept steps too, so Undo does not take it away. Returns whether anything changed.
-  const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
-    const d = docRef.current;
+  const apply = useCallback((fn, label = 'Change', { record = true, merge = false, over = false } = {}) => { // (`over`: a locked layer goes too, for another font in its place)
+    rest.finish(); const d = docRef.current;
     if (!d) return false;
-    let next; let lost = [];
+    let next; let lost = []; let later = null; let kept = [];
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
-    if (!next || next === d.project) return false;
-    put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
+    try {
+      next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next);
+      if (record && next && next !== d.project) ({ project: next, rest: later, kept } = soon(d.project, next, { over }));
+      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next)); next = followSelections(d.project, next); }
+    } catch (err) { didNotWork(err); return false; }
+    const same = !next || sameProject(d.project, next); // (what was there already, put in again: no step, and Redo stays)
+    if (kept.length) { tellLocked(kept, d.project, same && kept[0].gid === selectionRef.current?.current); lost = lost.filter(i => !kept.some(k => k.gid === i)); }
+    if (same) return false;
+    put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current })); if (later) rest.begin(later, d);
     // an outline that was replaced as a whole (traced again, pasted over, an action) has nothing left of the layers it had
     if (lost.length) toast(lost.length === 1 ? `The layers of ${next.glyphs[lost[0]]?.name} became one: the outline was replaced.` : `The layers of ${lost.length} glyphs became one: their outlines were replaced.`, { id: 'layers-lost', duration: 6000 });
     return true;
-  }, [put, docRef]);
+  }, [put, docRef, rest]);
   const undo = useCallback(() => change(undoStep), [change]);
   const redo = useCallback(() => change(redoStep), [change]);
   /** Go back to the state before step i; the later steps can be redone in order. */
@@ -373,9 +403,9 @@ export default function useProjectDoc() {
     const d = docRef.current;
     if (!d?.original) return;
     try {
-      const [original] = sound(await openProject(d.original, { parseCff }));
+      const [original] = sound(await openProject(d.original, { parseCff, pause: breather() }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
-      apply(() => asOpened(original, d.original), 'Back to the original font');
+      apply(() => asOpened(original, d.original), 'Back to the original font', { over: true });
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 

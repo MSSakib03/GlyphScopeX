@@ -10,12 +10,13 @@ import { fitFreehand } from './drawTools';
 import { erasePatch } from './eraser';
 import { paintAddPatch } from './paintAdd';
 import { withEffects } from './effectShapes';
+import { ornamentShape } from './ornamentShapes';
 
 // glyphs a pattern brush is made of come as data: { name: contours }
 const named = (shapes) => (shapes ? (name) => shapes[name] || [] : null);
 
 /**
- * job → { run(args) → result, tools: whether the shape tools (PathKit) must have loaded,
+ * job → { run(args) → result or a promise of it, tools: whether the shape tools (PathKit) must have loaded,
  *         packs: the arguments that are contours, gives: what the result is ('contours' | 'patch') }
  */
 export const JOBS = {
@@ -32,6 +33,12 @@ export const JOBS = {
   removeOverlaps: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours }) => removeOverlaps(contours) },
   /** The lasting effects of a layer. args: { contours, fx, same? } → contours */
   effects: { tools: true, packs: ['contours'], gives: 'contours', run: ({ contours, fx, same = false }) => withEffects(contours, fx, { same }) },
+  /** An ornament (ornaments.js). args: { id, e, t, cap } → { contours, advance } | null */
+  ornament: { tools: true, run: ornamentShape },
+  /** Designs on one drawing (designs.js `designAsk` makes the args; read in when first asked for). → { contours | null when it stays, advance } */
+  design: { tools: true, run: (args) => import('./designs').then(m => m.designAnswer(args)) },
+  /** The outlines of a PostScript font (otf.js `cffAsk` makes the args) → the bytes of its CFF table */
+  cff: { packs: ['contours'], run: (args) => Promise.all([import('./otf'), import('opentype.js')]).then(([m, ot]) => m.cffTable(args, ot.default || ot)) },
   /** args: { a, b, op: 'union' | 'difference' | 'intersect' | 'xor' } → contours */
   combine: { tools: true, packs: ['a', 'b'], gives: 'contours', run: ({ a, b, op }) => combine(a, b, op) },
   /** A line drawn by hand as few curves. args: { points, tolerance? } → [[p0, h1, h2, p3] | [p0, p3]] */
@@ -103,13 +110,14 @@ export const wireArgs = (job, args, from = PACK_FROM) => {
 /** A job's result as it is sent. */
 export const wireResult = (job, result, from = PACK_FROM) => {
   const gives = JOBS[job]?.gives; const transfer = [];
+  if (ArrayBuffer.isView(result)) return { data: result, transfer: [result.buffer] }; // bytes change hands as they are
   if (gives === 'contours') return { data: pack(result, from, transfer), transfer };
   if (gives === 'patch' && result?.made) return { data: { ...result, made: pack(result.made, from, transfer), ...(isContours(result.stroke) ? { stroke: pack(result.stroke, from, transfer) } : {}) }, transfer };
   return { data: result, transfer };
 };
 /** What was sent, as it was before. */
 export const unwire = (v) => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || ArrayBuffer.isView(v)) return v;
   if (v.packed === 1) return unpack(v);
   let out = v; for (const k in v) { const u = unpack(v[k]); if (u !== v[k]) { if (out === v) out = { ...v }; out[k] = u; } }
   return out;
@@ -132,11 +140,11 @@ const turns = () => {
  */
 export const serveShapes = (port, { load = loadPathOps, packFrom = PACK_FROM } = {}) => {
   const queue = []; let ready = false; let busy = false; const later = turns();
-  const turn = () => {
+  const turn = async () => {
     const m = queue.shift(); if (!m) { busy = false; return; }
     try {
       const spec = JOBS[m.job]; if (!spec) throw new Error(`Unknown job ${m.job}`);
-      const { data, transfer } = wireResult(m.job, spec.run(unwire(m.args)), packFrom);
+      const given = spec.run(unwire(m.args)); const { data, transfer } = wireResult(m.job, given?.then ? await given : given, packFrom);
       port.postMessage({ id: m.id, result: data }, transfer);
     } catch (err) { port.postMessage({ id: m.id, error: String(err?.message || err) }); }
     later(turn);

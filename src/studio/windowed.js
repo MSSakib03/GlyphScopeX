@@ -2,6 +2,7 @@
 // (`useWindow`), a list of rows of any height fills in a few rows at a time (`useSlices`), and work
 // on many things runs in slices with the page free between them (`inSlices`).
 
+import { breath } from '../fontlab/engine/pieces';
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 
 /** Which rows of a list are drawn: those in view and `over` more on each side, with the room the others take. */
@@ -24,7 +25,7 @@ export const scrollFor = (index, rowHeight, top, height, head = 0) => {
 export const useWindow = (count, rowHeight, { over = 6, head = 0 } = {}) => {
   const [el, box] = useState(null); const [view, setView] = useState({ top: 0, height: 640 });
   const read = useCallback(() => { if (!el) return; const top = el.scrollTop; const height = el.clientHeight || 640; setView(v => (Math.floor(v.top / rowHeight) === Math.floor(top / rowHeight) && v.height === height ? v : { top, height })); }, [el, rowHeight]);
-  useEffect(() => { if (!el) return undefined; const now = () => read(); const first = requestAnimationFrame(now); const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(now); ro?.observe(el); return () => { cancelAnimationFrame(first); ro?.disconnect(); }; }, [el, read]);
+  useEffect(() => { /* told once the page is laid out: asking sooner would lay it out twice */ if (!el) return undefined; const now = () => read(); if (typeof ResizeObserver === 'undefined') { const first = requestAnimationFrame(now); return () => cancelAnimationFrame(first); } const ro = new ResizeObserver(now); ro.observe(el); return () => ro.disconnect(); }, [el, read]);
   const show = useCallback((index) => { if (!el) return; const to = scrollFor(index, rowHeight, el.scrollTop, el.clientHeight, head); if (to !== el.scrollTop) { el.scrollTo(0, to); read(); } }, [el, rowHeight, head, read]);
   return { box, onScroll: read, show, ...windowOf(count, rowHeight, Math.max(0, view.top - head), view.height, over) };
 };
@@ -53,7 +54,7 @@ export const useSlices = (total, first = 24) => {
  * @param {{ budget?: number, onProgress?: (share: number) => void, alive?: () => boolean, now?: () => number, breathe?: () => Promise<void> }} opts
  * @returns {Promise<boolean>} false when `alive()` said to stop
  */
-export const inSlices = async (items, one, { budget = 24, onProgress = null, alive = () => true, now = () => performance.now(), breathe = () => new Promise((ok) => { setTimeout(ok, 0); }) } = {}) => {
+export const inSlices = async (items, one, { budget = 12, onProgress = null, alive = () => true, now = () => performance.now(), breathe = breath } = {}) => {
   let from = now();
   for (let i = 0; i < items.length; i++) {
     one(items[i], i);

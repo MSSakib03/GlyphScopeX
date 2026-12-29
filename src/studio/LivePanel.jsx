@@ -76,7 +76,13 @@ const Corners = ({ project, apply, current, pointSel, gridSel, onFontTab, widest
   );
 };
 
-export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, onFontTab = false }) => {
+const endsOn = (g) => livePieces(g).filter(x => x.item.kind === 'ends' && x.item.ends.some(e => !e.corner));
+/** Folded, it measures nothing: what is in it is made when it is opened. */
+export const EndsPanel = (props) => {
+  const t = useT(); const g = props.project.glyphs[props.current]; if (!g) return null;
+  return <Panel id="ends" title="Ends and corners" summary={endsOn(g).length ? t('live') : ''} defaultOpen={false}><Ends {...props} /></Panel>;
+};
+const Ends = ({ project, apply, current, pointSel, gridSel = null, onFontTab = false }) => {
   const t = useT(); const g = project.glyphs[current];
   const [end, setEnd] = useState('slab'); const [size, setSize] = useState(100); const [flip, setFlip] = useState(false); const [own, setOwn] = useState(''); const [level, setLevel] = useState(true);
   const widest = useMemo(() => (commonStems(project, { glyphs: 40 }).x[0]?.w || project.upm * 0.12) * 1.6, [project]);
@@ -92,12 +98,12 @@ export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, o
     let n = 0; apply(p => gids.reduce((q, i) => { const list = q.glyphs[i].components?.length ? [] : seenEnds(q.glyphs[i], widest); if (!list.length) return q; n++; return setEnds(q, i, list, { end: use, size, flip, level }); }, p), 'Set the ends of every stroke');
     setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }) : toast(t('No ends of strokes were found.'), { id: 'ends' })), 0);
   };
-  const has = livePieces(g).filter(x => x.item.kind === 'ends' && x.item.ends.some(e => !e.corner));
+  const has = endsOn(g);
   const resize = (patch) => { if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' ? { ...it, ends: it.ends.map(e => (e.corner ? e : { ...e, ...patch })) } : it)), 'Changed the ends', { merge: true }); };
   // a picture pressed goes at once on the chosen end, or takes the place of the ends that are there; with neither it waits for a button
   const choose = (id) => { setEnd(id); setOwn(''); if (onFontTab) return; if (picked.length) put(picked, id); else if (has.length) resize({ end: id }); };
   return (
-    <Panel id="ends" title="Ends and corners" summary={has.length ? t('live') : ''} defaultOpen={false}>
+    <>
       <div className="grid grid-cols-6 gap-1">
         {tiles.map(e => <button key={e.id} type="button" title={e.name} aria-label={e.name} aria-pressed={!own && end === e.id} onClick={() => choose(e.id)} className={cn('h-12 rounded-md border', !own && end === e.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/40' : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800')}><svg viewBox="-15 -85 130 130" className="w-full h-full" aria-hidden="true"><path d={e.d} transform="scale(1,-1)" className="fill-gray-800 dark:fill-gray-200" /></svg></button>)}
       </div>
@@ -114,7 +120,7 @@ export const EndsPanel = ({ project, apply, current, pointSel, gridSel = null, o
       </div>
       <Corners project={project} apply={apply} current={current} pointSel={pointSel} gridSel={gridSel} onFontTab={onFontTab} widest={widest} names={names} />
       <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">{t('Select a point at an end, then press a picture; or put it on every end. Ends stay live until the stroke is changed by hand; an end made from a glyph follows that glyph.')}{onStrokes && ` ${t('A brush stroke becomes an outline when it gets one.')}`}</p>
-    </Panel>
+    </>
   );
 };
 

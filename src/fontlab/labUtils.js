@@ -1,11 +1,12 @@
 // Small helpers shared by the Font Lab views.
 
 import { useEffect, useRef, useState } from 'react';
-import { resolveContours, compileProject } from './engine/project';
+import { resolveContours, compiling } from './engine/project';
+import { inPieces } from './engine/pieces';
 import { forFont, readyForFont } from './engine/layerOps';
 import { shownBesides, withNastaliq } from './engine/nastaliq';
 import { contoursToPath } from './engine/outline';
-import { afterGesture } from './gesture';
+import { afterGesture, calmBreath } from './gesture';
 
 export const hex = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 
@@ -52,9 +53,9 @@ export const writeMs = (project) => project.glyphs.length / 8;
  * The font for the preview and the text tabs, set as the download will be: an opened font's own rules
  * no longer make glyphs that were deleted here. Glyph numbers are those of the project.
  */
-export const shownFont = async (project) => {
+export const shownFont = async (project, { stop } = {}) => {
   await readyForFont(project); project = withNastaliq(forFont(project)); // (the glyphs it gets besides its own stand after them)
-  const buffer = compileProject(project);
+  const buffer = await inPieces(compiling(project), { between: calmBreath, stop }); if (!buffer) return null;
   if (!project.raw?.GSUB || !project.glyphs.some((g, i) => g.removed && i)) return buffer;
   try {
     const { subsetFont } = await import('../utils/hb');
@@ -82,7 +83,7 @@ export const useCompiledFont = (project, delay = 250) => {
     const timer = setTimeout(() => { calm = afterGesture(async () => {
       try {
         const began = performance.now();
-        let buffer = fileOf(project) || await shownFont(project);
+        let buffer = fileOf(project) || await shownFont(project, { stop: () => cancelled }); if (!buffer) return; // (changed again meanwhile)
         compileMs = fileOf(project) ? writeMs(project) : performance.now() - began;
         const family = `GSXLab${++faceCounter}`;
         let face = new FontFace(family, buffer);

@@ -325,6 +325,22 @@ const alongEdge = (path, a, b, off) => {
  * went out (a jolt goes out and comes back: it never gets that far; a hand that means to leave does within a few
  * samples). With `hold` 0 it lets go at the first sample beyond `free`. A line that has let go is free from where it first went beyond `free`, so the turn away is kept as drawn.
  */
+/**
+ * Whether a stretch is only a curve that passes an edge: the hand's way beside it is one even bow (a round of a letter that
+ * touches or crosses the ruler), not a line that keeps to it with the shake of a hand. `way`: [place along the edge, distance to its left];
+ * `across`: it came to the edge and left it again in the middle of the line.
+ */
+const passes = (way, reach, across = false) => {
+  const n = way.length; if (n < 5) return false; const all = way.map(w => w[0]); const lo = Math.min(...all); const hi = Math.max(...all); const L = hi - lo; if (L < reach * (across ? 1 : 2)) return false;
+  // the bow that fits best: o = a + b·u + c·u², with u from -1 to 1 along the stretch
+  let u1 = 0; let u2 = 0; let u3 = 0; let u4 = 0; let o0 = 0; let o1 = 0; let o2 = 0; const at = way.map(([s, o]) => [(s - lo) / (L / 2) - 1, o]);
+  at.forEach(([u, o]) => { const q = u * u; u1 += u; u2 += q; u3 += q * u; u4 += q * q; o0 += o; o1 += o * u; o2 += o * q; });
+  const det = n * (u2 * u4 - u3 * u3) - u1 * (u1 * u4 - u3 * u2) + u2 * (u1 * u3 - u2 * u2); if (Math.abs(det) < 1e-9) return false;
+  const a = (o0 * (u2 * u4 - u3 * u3) - u1 * (o1 * u4 - u3 * o2) + u2 * (o1 * u3 - u2 * o2)) / det; const b = (n * (o1 * u4 - o2 * u3) - o0 * (u1 * u4 - u2 * u3) + u2 * (u1 * o2 - u2 * o1)) / det; const c = (n * (u2 * o2 - u3 * o1) - u1 * (u1 * o2 - o1 * u2) + o0 * (u1 * u3 - u2 * u2)) / det;
+  if ((across || L > reach * 3) && Math.abs(b) > L * (L > reach * 5 ? 0.11 : 0.175)) return true; // it goes across at a slant
+  const bow = Math.abs(c); if (bow < reach * 0.5 || bow < L * 0.06 || Math.abs(b) > bow * 1.6) return false;
+  return Math.sqrt(at.reduce((sum, [u, o]) => sum + (o - a - b * u - c * u * u) ** 2, 0) / n) < bow * 0.33;
+};
 const runsOn = (usable, pts, { reach, free, far, hold }) => {
   const runs = []; let run = null; let travel = 0; let barred = null; let d = Infinity; // the edge just left takes the line again only once it is out of reach
   const gone = [0]; for (let i = 1; i < pts.length; i++) gone.push(gone[i - 1] + dist(pts[i], pts[i - 1]));
@@ -335,9 +351,10 @@ const runsOn = (usable, pts, { reach, free, far, hold }) => {
       // the edge may come near itself: the hand cannot have gone further along it than it moved
       const jump = Math.abs(s - run.last) > (gone[i] - travel) * 3 + reach * 2;
       const past = !e.closed && (at.s <= 1e-6 || at.s >= L - 1e-6);
+      if (!past && !jump) run.way.push([s, at.off]);
       if (at.d > free && !past) {
-        if (run.out == null) run.out = i;
-        if (at.d > far || dist(p, pts[run.out]) >= hold) { run.end = run.out; runs.push(run); barred = e; run = null; }
+        if (run.out == null) { run.out = i; run.kept = run.way.length - 1; }
+        if (at.d > far || dist(p, pts[run.out]) >= hold) { run.end = run.out; if (!passes(run.way.slice(0, run.kept), reach, run.begin > 0)) runs.push(run); barred = e; run = null; }
         return;
       }
       run.out = null;
@@ -347,8 +364,9 @@ const runsOn = (usable, pts, { reach, free, far, hold }) => {
     const at = nearestEdge(usable, p, reach); if (!at) { barred = null; return; }
     const e = edgesOf(at.ruler)[at.path]; if (e === barred) return;
     if (i) { let j = i - 1; while (j > 0 && gone[i] - gone[j] < reach) j--; const l = dist(p, pts[j]); if (l < 1e-6 || Math.abs((p.x - pts[j].x) * at.tx + (p.y - pts[j].y) * at.ty) / l < 0.85) return; }
-    travel = gone[i]; d = at.d; run = { e, ruler: at.ruler, path: at.path, begin: i, first: at.s, last: at.s, seen: [{ s: at.s, i }], sides: at.off, out: null };
+    travel = gone[i]; d = at.d; run = { e, ruler: at.ruler, path: at.path, begin: i, first: at.s, last: at.s, seen: [{ s: at.s, i }], way: [[at.s, at.off]], sides: at.off, out: null };
   });
+  if (run && hold !== Infinity && passes(run.way, reach)) run = null; // (a locked ruler holds whatever the hand does)
   // how near it is to letting go: by how far out it is, and by how long it has been out
   const leaving = run && run.out != null ? clamp(Math.max(far > free && Number.isFinite(far) ? (d - free) / (far - free) : 0, hold > 0 ? dist(pts[pts.length - 1], pts[run.out]) / hold : 0), 0.01, 1) : 0;
   const open = run ? { run, d, leaving } : null;
@@ -397,14 +415,35 @@ export const onRuler = (rulers, pts, { reach = RULER_REACH, free = reach * RULER
   return { on: true, leaving: open.leaving, ruler: open.run.ruler, path: open.run.path, x: at.x, y: at.y, distance: at.d };
 };
 
+/**
+ * Two stretches that follow one another round a corner of a ruler (a set square) meet in it: the hand leaves the one side a
+ * little before the corner and takes to the other a little after it, and what it did between is not the ruler's shape.
+ */
+const roundCorners = (runs, pts, { reach, free, hold }) => {
+  runs.forEach((x, k) => {
+    const y = runs[k + 1]; if (!y || x.ruler !== y.ruler || x.e === y.e || x.e.closed || y.e.closed) return;
+    const from = x.last >= x.first ? x.e.length : 0; const to = y.last >= y.first ? 0 : y.e.length;
+    const p = placeAt(x.e, from); const q = placeAt(y.e, to); if (dist(p, q) > 0.5) return;
+    // the sharper the corner, the longer the other side is still within reach of the first
+    const near = 1.4 * (free / Math.max(0.3, Math.abs(p.tx * q.ty - p.ty * q.tx)) + hold + reach); if (Math.abs(from - x.last) > near || Math.abs(to - y.first) > near) return;
+    const turned = x.seen.reduce((best, o) => (Math.abs(o.s - from) < Math.abs(best.s - from) ? o : best)); let least = Infinity; for (let i = turned.i; i <= y.begin; i++) least = Math.min(least, dist(pts[i], p)); if (least > free) return;
+    x.last = from; y.first = to; y.joined = x; x.meets = true;
+  });
+};
+/** Where the last way of one line and the first of the next cross, when the lines lie beside their edges; null when they hardly turn. */
+const meeting = (l, m) => {
+  if (l.length < 2 || m.length < 2) return null; const a = l[l.length - 2]; const b = l[l.length - 1]; const c = m[0]; const d = m[1]; const ux = b.x - a.x; const uy = b.y - a.y; const vx = d.x - c.x; const vy = d.y - c.y; const den = ux * vy - uy * vx;
+  if (Math.abs(den) < 0.15 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) return null; const t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / den; return { x: a.x + ux * t, y: a.y + uy * t };
+};
+
 export const pullOnto = (rulers, pts, { reach = RULER_REACH, free = reach * RULER_FREE, far = Infinity, hold = 0, side = 'middle', width = 0, step = 0, stick = reach * 0.6 } = {}) => {
   const usable = rulers.filter(r => r && !r.hide); if (!usable.length || !pts.length) return { pts, touched: false, on: null };
-  const { runs } = runsOn(usable, pts, { reach, free, far, hold });
-  const out = []; let from = 0; let on = null; let touched = false;
+  const { runs } = runsOn(usable, pts, { reach, free, far, hold }); roundCorners(runs, pts, { reach, free, hold });
+  const out = []; let before = null; let from = 0; let on = null; let touched = false;
   runs.forEach((x) => {
     const e = x.e; const L = e.length;
     // left again after hardly any way along it: the hand only began there
-    if (x.end < pts.length && Math.abs(x.last - x.first) < reach) return;
+    if (x.end < pts.length && Math.abs(x.last - x.first) < reach && !x.meets) return;
     touched = true;
     const settle = (s) => { if (!e.closed) { if (Math.abs(s) <= stick) return 0; if (Math.abs(s - L) <= stick) return L; } const v = step > 0 ? Math.round(s / step) * step : Math.round(s); return e.closed ? v : clamp(v, 0, L); };
     let a = x.begin ? x.first : settle(x.first); let b = x.end < pts.length ? x.last : settle(x.last); let whole = false;
@@ -422,7 +461,9 @@ export const pullOnto = (rulers, pts, { reach = RULER_REACH, free = reach * RULE
       const u = hand[h]; const v = hand[Math.min(h + 1, hand.length - 1)]; return withHand({ x: px, y: py }, pts[u.i], pts[v.i], u.s === v.s ? 0 : clamp((s - u.s) / (v.s - u.s), 0, 1));
     });
     if (whole && run1.length > 2) { const l = run1.length - 1; run1[l] = { ...run1[l], x: run1[0].x, y: run1[0].y }; }
-    out.push(...pts.slice(from, x.begin), ...run1); from = x.end;
+    // round a corner the hand's own way is left out; beside the edge the two lines are carried on to where they meet
+    if (x.joined && before?.x === x.joined) { const at = off ? meeting(before.line, run1) : null; if (at) { Object.assign(before.line[before.line.length - 1], at); run1.shift(); } else if (!off) run1.shift(); } else out.push(...pts.slice(from, x.begin));
+    before = { x, line: run1 }; out.push(...run1); from = x.end;
     if (x.end === pts.length) {
       const q = e.pieces.length === 1 && e.pieces[0].kind === 'line' ? placeAt(e, 0) : null;
       on = { ruler: x.ruler, path: x.path, from: a, to: b, length: Math.abs(b - a), angle: q ? tidyTurn(Math.atan2(q.ty * way, q.tx * way) / RAD) : null, whole };

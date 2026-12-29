@@ -14,6 +14,8 @@ import { hasInk, styleName } from '../fontlab/engine/project';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, restyleHeadline, setHeadline, signScripts } from '../fontlab/engine/headline';
 import { drawnOf, headlineMaker } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
+import { breath, growing } from '../fontlab/engine/pieces';
+import { useWorked } from './useWorked';
 import PracticePage from './PracticePage';
 import DrawTwice from './DrawTwice';
 import CellsPage from './CellsPage';
@@ -28,12 +30,13 @@ import { isNastaliq } from '../fontlab/engine/nastaliq';
 import { cascade, checkJoins, cursFromDrawings, fixJoins, hasCurs, joinGroups, justifyLine, makeKashida, setCurs } from '../fontlab/engine/joins';
 import { GROUPS as HEIGHT_GROUPS, heightKernOf, measureHeightKern, setHeightKern } from '../fontlab/engine/heightKern';
 import { OPTICAL_KINDS, fixOvershoot, opticalCheck } from '../fontlab/engine/optical';
-import { ORNAMENTS, addOrnaments, drawOrnament, ornamentGid } from '../fontlab/engine/ornaments';
+import { ORNAMENTS, addOrnaments, drawOrnamentBy, ornamentGid } from '../fontlab/engine/ornaments';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { COLOURS, LAYOUTS, SIZES, drawPoster, posterLetters } from './poster';
 import { fieldCls, labelCls } from './styles';
+import { shapes } from '../fontlab/engine/shapeWorker';
 import { Card, Range, Row, Sample } from './pageBits';
 import { mayReplace, runTool } from './scriptTools';
 import KeptScroll from './KeptScroll';
@@ -43,10 +46,18 @@ import { designPages } from './areas';
 const SAMPLE = { Beng: 'আমার বাংলা কলমি ফুল', Deva: 'नमस्ते सुंदर कमल', Guru: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', Arab: 'السلام عليكم ورحمة', Latn: 'handwritten banana letters', Cyrl: 'красивые письма', Grek: 'καλλιγραφία' };
 const drawnBy = (p, text) => { const by = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && g.contours?.length) g.unicodes.forEach(cp => by.has(cp) || by.set(cp, i)); }); return [...text].map(c => by.get(c.codePointAt(0))).filter(i => i !== undefined).map(i => p.glyphs[i]); };
 
+const styledOf = new WeakMap();
+/** A letter with a headline style, made once; null when it stays as drawn. */
+const styled = (g, band, id, a) => {
+  if (id === 'plain') return null; const by = styledOf.get(g.contours) || new Map(); styledOf.set(g.contours, by); const key = JSON.stringify([id, a, g.advance, band]);
+  if (!by.has(key)) { if (by.size > 40) by.clear(); let cs = null; try { cs = restyleHeadline(g.contours, g.advance, band, id, a); } catch { /* shown as drawn */ } by.set(key, cs); } return by.get(key);
+};
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
   const drawn = useMemo(() => drawnOf(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
-  const tiles = useMemo(() => (!ready || !band ? [] : HEADLINE_STYLES.map((s) => { const a = amounts[s.id] ?? s.amount?.[1]; return { ...s, items: some.map((g) => { let cs = null; if (s.id !== 'plain') try { cs = restyleHeadline(g.contours, g.advance, { ...band, upm: project.upm }, s.id, a); } catch { /* shown as drawn */ } return { advance: g.advance, contours: cs || g.contours }; }) }; })), [ready, band, some, amounts, project.upm]);
+  // the letters as they are drawn at once, then each style on them, a letter at a time
+  const [made] = useWorked(() => (ready && band ? growing(HEADLINE_STYLES.flatMap(s => some.map(g => [s, g])), ([s, g]) => styled(g, { ...band, upm: project.upm }, s.id, amounts[s.id] ?? s.amount?.[1])) : null), [ready, band, some, amounts, project.upm], { part: true });
+  const tiles = band ? HEADLINE_STYLES.map((s, k) => ({ ...s, items: some.map((g, i) => ({ advance: g.advance, contours: made?.[k * some.length + i] || g.contours })) })) : [];
   const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const go = async () => { // a few letters at a time, so that the page never stops
     setBusy(0); await new Promise(ok => setTimeout(ok, 30));
@@ -54,8 +65,8 @@ const Headline = ({ project, apply, ready, sample, family }) => {
       const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); const put = headlineMaker(project, { style, amount }); const glyphs = project.glyphs.slice(); const done = new Set();
       for (let i = 0, step = 4; i < ids.length;) {
         const from = Date.now(); const part = ids.slice(i, i + step); const got = put(part); got.forEach(([k, g]) => { glyphs[k] = g; done.add(k); }); i += part.length; placesAhead({ ...project, glyphs }, got.map(x => x[0]));
-        const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 20 ? 2 : took > 60 ? 0.5 : 1))));
-        setBusy(i / ids.length); await new Promise(ok => setTimeout(ok)); if (!live.current) return;
+        const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 6 ? 2 : took > 16 ? 0.5 : 1))));
+        setBusy(i / ids.length); await breath(); if (!live.current) return;
       }
       setBusy(1); await new Promise(ok => setTimeout(ok, 30)); if (!live.current) return;
       // letters changed meanwhile are done from what they are now
@@ -153,7 +164,7 @@ const Joins = ({ project, apply, onOpen, family }) => {
 
 const Kashida = ({ project, apply, family, buffer }) => {
   const t = useT(); const [sag, setSag] = useState(12); const [text, setText] = useState('الخط العربي فن جميل'); const [target, setTarget] = useState(130); const [out, setOut] = useState('');
-  const go = async () => (await mayReplace(t, project, makeKashida(project, { sag }).project)) && runTool(apply, p => makeKashida(p, { sag }), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' })));
+  const go = async () => { const made = makeKashida(project, { sag }); if (!(await mayReplace(t, project, made.project))) return; await breath(); runTool(apply, p => (p === project ? made : makeKashida(p, { sag })), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' }))); };
   const stretch = async () => { try { const { getHarfBuzz, layoutLine } = await import('../utils/hb'); const hb = await getHarfBuzz(); const m = (s) => layoutLine(hb, buffer, s, { fontSize: 100 }).width; setOut(justifyLine(text, (m(text) * target) / 100, m).text); } catch { toast.error(t('The line could not be measured. Check the connection and try again.'), { id: 'design' }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(out); toast.success(t('Copied')); } catch { toast.error(t('The browser did not allow copying. Select the text and copy it yourself.')); } };
   return (
@@ -172,7 +183,7 @@ const LookOver = ({ project, apply, onOpen, gridNames, onShow }) => {
     setBusy(0);
     try {
       const rows = opticalCheck(project, { only: new Set(gids), parts: ['shape'] }).rows; let last = Date.now();
-      for (let i = 0; i < gids.length; i++) { rows.push(...opticalCheck(project, { only: new Set([gids[i]]), parts: ['strokes'] }).rows); if (Date.now() - last > 60) { setBusy(i / gids.length); await new Promise(r => setTimeout(r)); last = Date.now(); if (!live.current) return; } }
+      for (let i = 0; i < gids.length; i++) { rows.push(...opticalCheck(project, { only: new Set([gids[i]]), parts: ['strokes'] }).rows); if (Date.now() - last > 12) { setBusy(i / gids.length); await breath(); last = Date.now(); if (!live.current) return; } }
       setRes({ rows, at: project, n: gids.length });
     } catch (err) { toast.error(err.message, { id: 'design' }); } finally { if (live.current) setBusy(null); }
   };
@@ -202,12 +213,19 @@ const Axes = ({ project, apply, sample, onOpenMasters }) => {
 };
 
 const Ornaments = ({ project, apply, ready, onOpen }) => {
-  const t = useT(); const [pick, setPick] = useState(new Set()); const tiles = useMemo(() => (ready ? ORNAMENTS.map((o) => { let d = null; try { d = drawOrnament(project, o.id); } catch { /* not shown */ } return d && { ...o, ...d }; }).filter(Boolean) : []), [ready, project]);
+  const t = useT(); const [pick, setPick] = useState(new Set()); // (the worker draws them, each comes to its place: they take most of a second together)
+  const [made, setMade] = useState([]);
+  useEffect(() => {
+    if (!ready) return undefined; const stop = new AbortController();
+    ORNAMENTS.forEach((o, i) => { drawOrnamentBy(shapes.run, project, o.id, { signal: stop.signal, key: 'ornaments' }).catch(() => null).then((d) => { if (!stop.signal.aborted) setMade((m) => { const n = m.slice(); n[i] = d || false; return n; }); }); });
+    return () => stop.abort();
+  }, [ready, project]);
+  const tiles = ORNAMENTS.flatMap((o, i) => (made[i] === false ? [] : [{ ...o, ...made[i] }]));
   const drawn = useMemo(() => new Map(ORNAMENTS.map(o => [o.id, project.glyphs[ornamentGid(project, o)]]).filter(([, g]) => g?.contours?.length)), [project]);
   const add = (ids) => runTool(apply, p => addOrnaments(p, ids), 'Added ornaments', (r) => { toast.success(`${plural(r.made, 'ornament')} added`, { id: 'design' }); setPick(new Set()); });
   return (
     <Card title={t('Ornaments')} text={t('As heavy as your own strokes. Each lands on its Unicode character, or in the private area when it has none, and is an ordinary glyph you can redraw.')}>
-      <div className="grid grid-cols-3 md:grid-cols-4 gap-2">{tiles.map((o) => { const b = exactBounds(o.contours); const on = pick.has(o.id); const there = drawn.get(o.id); return <button key={o.id} type="button" aria-pressed={on} onClick={() => (there ? onOpen(there.name) : setPick((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; }))} className={cn('rounded-lg border p-2 text-left', on ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}><svg viewBox={`${b.xMin - 20} ${-b.yMax - 20} ${b.xMax - b.xMin + 40} ${b.yMax - b.yMin + 40}`} className="w-full h-14 text-gray-900 dark:text-gray-100" aria-hidden="true"><path d={contoursToPath(o.contours, 0)} transform="scale(1,-1)" className="fill-current" /></svg><span className="block mt-1 text-[11px] text-gray-700 dark:text-gray-200">{t(o.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{there ? t('in the font') : `U+${o.cp.toString(16).toUpperCase()}`}</span></button>; })}</div>
+      <div className="grid grid-cols-3 md:grid-cols-4 gap-2">{tiles.map((o) => { const b = o.contours && exactBounds(o.contours); const on = pick.has(o.id); const there = drawn.get(o.id); return <button key={o.id} type="button" aria-pressed={on} onClick={() => (there ? onOpen(there.name) : setPick((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; }))} className={cn('rounded-lg border p-2 text-left', on ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}>{b ? <svg viewBox={`${b.xMin - 20} ${-b.yMax - 20} ${b.xMax - b.xMin + 40} ${b.yMax - b.yMin + 40}`} className="w-full h-14 text-gray-900 dark:text-gray-100" aria-hidden="true"><path d={contoursToPath(o.contours, 0)} transform="scale(1,-1)" className="fill-current" /></svg> : <span className="block h-14" />}<span className="block mt-1 text-[11px] text-gray-700 dark:text-gray-200">{t(o.name)}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{there ? t('in the font') : `U+${o.cp.toString(16).toUpperCase()}`}</span></button>; })}</div>
       <div className="flex gap-2"><Button size="sm" disabled={!pick.size} onClick={() => add([...pick])}>{t('Add the chosen ones')} {pick.size ? `(${pick.size})` : ''}</Button><Button size="sm" variant="ghost" disabled={!ready} onClick={() => add(ORNAMENTS.map(o => o.id))}>{t('Add all')}</Button></div>
     </Card>
   );

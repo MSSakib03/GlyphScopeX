@@ -25,7 +25,6 @@ const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
 const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
 
 // (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
-const SAMPLE = 'the sample that comes with the Studio, version 2';
 
 const SCREENS = { new: 'New font', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
 
@@ -181,18 +180,6 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
   };
 
-  /** Kolmi, the finished Bangla font that comes with the app: a copy to look round in. */
-  const openSample = async () => {
-    setBusy('sample');
-    try {
-      const had = (await api.refreshList()).find(p => p.sourceName === SAMPLE);
-      if (had) { await openSaved(had.id); return; }
-      const [{ default: text }, { readGsx }] = await Promise.all([import('../../fonts/kolmi/dist/Kolmi.gsx?raw'), import('./gsxFile')]);
-      await api.openProjectObject(await readGsx({ text: async () => text }, { parseCff }), { name: 'Kolmi', sourceName: SAMPLE });
-    } catch (err) { console.error(err); toast.error(`Could not open the sample: ${err?.message || err}`); }
-    finally { setBusy(false); }
-  };
-
   /** Open a new font on its first letter, with the brush in hand. */
   const openDrawing = async (made, name, id, letter = null) => { const { drawGroups, nextToDraw } = await import('./drawingOrder'); const first = letter ? made.glyphs.findIndex(g => g.unicodes.includes(letter.codePointAt(0))) : nextToDraw(drawGroups(made))?.gid; if (first > 0) setOpenAt({ doc: id, gid: first, at: Date.now() }); await api.openProjectObject(made, { name, id }); setScreen(null); if (first > 0) brushInHand(); };
   /** A new font with the first letter to draw open and the brush in hand: one press from the first page (H1). `more`: settings of the font. */
@@ -236,7 +223,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     <>
       <StudioHome
         fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share}
-        onNew={() => setScreen('new')} onJustDraw={justDraw} onBasics={openBasics} onSample={openSample} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
+        onNew={() => setScreen('new')} onJustDraw={justDraw} onBasics={openBasics} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
         onRename={(pr) => setRenaming(pr)}
         onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
         onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}

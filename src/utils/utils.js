@@ -1561,7 +1561,7 @@ export const webfontFileBase = (font) => {
 };
 
 /** Text for a single-quoted CSS string (quotes and backslashes escaped, no line breaks) */
-export const cssQuoted = (str) => String(str).replace(/[\\'\n\r]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : `\\${ch}`));
+export const cssQuoted = (str) => String(str).replace(/[\\'\n\r<]/g, ch => (ch === '\n' || ch === '\r' ? ' ' : ch === '<' ? '\\3c ' : `\\${ch}`)); // (a < as its number: </style> in a name would end the page's style sheet)
 
 export const generateCSS = (font, fileName, coords = null) => {
   if (!font || !font.names) return '';
@@ -1596,7 +1596,7 @@ export const generateCSS = (font, fileName, coords = null) => {
   const axes = getVariationAxes(font);
   const wght = axes.find(a => a.tag === 'wght');
   const wdth = axes.find(a => a.tag === 'wdth');
-  const weightDecl = wght ? `${wght.minValue} ${wght.maxValue}` : fontWeight;
+  const weightDecl = wght ? `${Math.max(1, wght.minValue)} ${Math.min(1000, wght.maxValue)}` : fontWeight;
   const stretchDecl = wdth ? `\n  font-stretch: ${wdth.minValue}% ${wdth.maxValue}%;` : '';
   // The class asks for this face's own weight and style, so Bold and Italic classes of one family pick the right file
   const classWeight = wght ? (coords ? Math.round((coords.wght ?? wght.defaultValue) * 100) / 100 : null) : fontWeight;

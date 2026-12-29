@@ -67,9 +67,23 @@ export const kindOf = (text) => {
   return { feature: 'pres', label: 'Presentation form' };
 };
 
+const tables = new WeakMap(); const ruleTables = new WeakMap();
+/** Where each character, name and conjunct is among the glyphs of a font, looked up once: a list of conjuncts asks it hundreds of times. */
+export const placesIn = (p) => {
+  if (!tables.has(p.glyphs)) {
+    const byCp = new Map(); const byName = new Map(); const byText = new Map(); const first = (m, k, i) => { if (!m.has(k)) m.set(k, i); };
+    p.glyphs.forEach((g, i) => { if (g.removed) return; g.unicodes.forEach(cp => first(byCp, cp, i)); first(byName, g.name, i); if (g.meta?.conjunct?.text !== undefined) first(byText, g.meta.conjunct.text, i); });
+    tables.set(p.glyphs, { byCp, byName, byText });
+  }
+  return tables.get(p.glyphs);
+};
+const rulesFor = (rules, feature, input) => {
+  if (!ruleTables.has(rules)) { const m = new Map(); rules.forEach((r) => { if (r.kind !== 'sub') return; const k = `${r.feature}|${r.input.join(' ')}`; if (m.has(k)) m.get(k).push(r); else m.set(k, [r]); }); ruleTables.set(rules, m); }
+  return ruleTables.get(rules).get(`${feature}|${input}`) || [];
+};
 /** The glyph ids that make up a typed sequence (null where a character is missing). */
 const glyphsFor = (p, text) => {
-  const byCp = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed) g.unicodes.forEach(cp => { if (!byCp.has(cp)) byCp.set(cp, i); }); });
+  const { byCp } = placesIn(p);
   return [...text].map(ch => (byCp.has(ch.codePointAt(0)) ? byCp.get(ch.codePointAt(0)) : null));
 };
 
@@ -90,7 +104,7 @@ export const nameFor = (p, text) => {
 
 /** Bangla ড় and its like are typed as one character or as a letter and a dot, and a shaper keeps them apart: the same text in the other ways the font can write it. */
 export const nuktaSpellings = (p, text) => {
-  const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes))); const id = [...text].map(c => scriptOf(c.codePointAt(0))).find(x => SCRIPT_BY_ID[x]?.virama); if (!id) return [];
+  const has = placesIn(p).byCp; const id = [...text].map(c => scriptOf(c.codePointAt(0))).find(x => SCRIPT_BY_ID[x]?.virama); if (!id) return [];
   const pairs = consonantsOf(id).map(cp => [String.fromCodePoint(cp), String.fromCodePoint(cp).normalize('NFD')]).filter(([, two]) => [...two].length === 2);
   const one = pairs.reduce((s, [a, two]) => s.replaceAll(two, a), text); const two = pairs.reduce((s, [a, b]) => s.replaceAll(a, b), text);
   return [one, two].filter(s => s !== text && [...s].every(c => has.has(c.codePointAt(0))));
@@ -208,13 +222,13 @@ export const parseSvgName = (fileName) => {
 
 /** The rule already made for a typed sequence (in either spelling of ড় and its like) whose glyph is in the font, if any. */
 export const ruleFor = (p, text) => {
-  const live = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name])));
+  const live = placesIn(p).byName;
   const one = (s) => {
     const ids = glyphsFor(p, s);
     if (ids.includes(null)) return null;
     const { feature } = kindOf(s);
     const input = ids.map(i => p.glyphs[i].name).join(' ');
-    return (p.rules || []).find(r => r.kind === 'sub' && r.feature === feature && r.input.join(' ') === input && live.has(r.output)) || null;
+    return p.rules ? rulesFor(p.rules, feature, input).find(r => live.has(r.output)) || null : null;
   };
   return one(text) || nuktaSpellings(p, text).map(one).find(Boolean) || null;
 };

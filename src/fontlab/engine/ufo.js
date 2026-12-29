@@ -9,6 +9,7 @@
 // data/, so a UFO made here comes back without loss.
 // Read: all of that, from UFOs made anywhere.
 
+import { breath } from './pieces';
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { Reader } from './binary';
@@ -629,7 +630,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   for (const [i, [name, file]] of all.entries()) {
     const t = text(`${layerDir}/${file}`);
     if (t) { try { glifs.set(name, readGlif(t)); } catch { notes.push(`${name} could not be read.`); } }
-    if (Date.now() - since > 40) { onProgress?.((i + 1) / all.length); await new Promise((ok) => { setTimeout(ok, 0); }); since = Date.now(); }
+    if (Date.now() - since > 12) { onProgress?.((i + 1) / all.length); await breath(); since = Date.now(); }
   }
   if (!glifs.size) throw new Error('This UFO has no glyphs.');
   let order = Array.isArray(lib['public.glyphOrder']) ? lib['public.glyphOrder'].filter(n => glifs.has(n)) : [];

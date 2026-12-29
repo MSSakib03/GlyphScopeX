@@ -51,8 +51,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
       setRunning(false);
       setOut({ output: r.output || [], error: r.error });
       if (r.changed && r.project) {
-        apply((p) => mergeScriptResult(p, r.project), 'Script');
-        toast.success(t('The script changed the font. Undo puts it back.'));
+        if (apply((p) => mergeScriptResult(p, r.project), 'Script') !== false) toast.success(t('The script changed the font. Undo puts it back.'));
       }
     };
     // where a worker can't start (a page opened from a file), run here instead

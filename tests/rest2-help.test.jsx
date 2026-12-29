@@ -17,4 +17,5 @@ describe('help for a script', () => {
 });
 describe('a phone', () => {
   it('puts nothing of the letter in words on the page itself', async () => { const p = await make('nop'); const html = text(<PhoneWords project={p} gid={p.glyphs.findIndex(g => g.unicodes[0] === 0x6E)} family="x" />); expect(html).toBe(''); /* (its button stands in the top row and its line over the tabs, once the window is there: nothing on the drawing) */ });
+  it('stands with no letter open', async () => { const p = await make('nop'); expect(() => renderToString(<PhoneWords project={p} gid={null} family="x" />)).not.toThrow(); expect(() => renderToString(<PhoneWords project={p} gid={undefined} family="x" />)).not.toThrow(); });
 });

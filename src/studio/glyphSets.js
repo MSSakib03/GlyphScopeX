@@ -5,12 +5,14 @@ import { uniName } from '../fontlab/engine/project';
 import { hasDrawing, isBlank, needsDrawing } from '../fontlab/engine/drawn';
 import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
+import { inOneGo } from '../fontlab/engine/pieces';
 import { keptWhile } from '../fontlab/engine/keep';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
 import { nextStep, stepSet } from './stepSets';
 import { blockByName, assignedIn, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
+import { plural } from '../utils/utils';
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const has = (re) => (cp) => re.test(String.fromCodePoint(cp));
@@ -43,7 +45,9 @@ const COMMON = [
 export const OTHER_SECTION = { id: 'unencoded', label: 'Other glyphs (conjuncts, ligatures, alternates)' };
 
 /** The section a character goes in: 'Deva:consonants', 'Latn:upper', or a shared one ('punct'). */
-export const sectionOfCp = (cp) => {
+export const sectionOfCp = (cp) => { let id = sections.get(cp); if (id === undefined) { id = findSection(cp); sections.set(cp, id); } return id; };
+const sections = new Map();
+const findSection = (cp) => {
   const sc = scriptOfCp(cp);
   if (SCRIPT_BY_ID[sc] && sc !== 'Zsym') {
     const ch = String.fromCodePoint(cp);
@@ -82,18 +86,19 @@ export const sectionInfo = (id, main = null) => {
  * The glyphs in reading order, for the grids: the main script's letters, signs and digits, then the
  * other scripts, figures and punctuation; glyphs without a character (conjuncts first) at the end.
  */
+export const readyOrder = (p) => orderOf.ahead(p, p.design?.settings?.scripts); // worked out in pieces before it is asked for
 export const letterOrder = (p) => orderOf(p, p.design?.settings?.scripts); // (the scripts chosen for the font decide which is the main one)
-const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.conjunct], (p) => {
-  const main = mainScriptOf(p);
+const orderOf = keptWhile([g => g.unicodes, g => !!g.removed, g => !!g.meta?.conjunct], function* (p) {
+  const main = mainScriptOf(p); const orders = new Map(); // each section's place, asked once
   const key = (g, gid) => {
-    const id = sectionOf(g); const { order } = sectionInfo(id, main);
+    const id = sectionOf(g); let order = orders.get(id); if (order === undefined) { ({ order } = sectionInfo(id, main)); orders.set(id, order); }
     if (gid === 0 && !g.unicodes?.length) return 200000; // .notdef
     if (id === OTHER_SECTION.id) return g.meta?.conjunct ? order : order + 1;
     return order;
   };
-  return p.glyphs.map((g, gid) => ({ g, gid })).filter(x => !x.g.removed)
-    .map(x => ({ gid: x.gid, k: key(x.g, x.gid), cp: x.g.unicodes?.[0] ?? 0 }))
-    .sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
+  const list = [];
+  for (let gid = 0; gid < p.glyphs.length; gid++) { const g = p.glyphs[gid]; if (!g.removed) list.push({ gid, k: key(g, gid), cp: g.unicodes?.[0] ?? 0 }); if (gid % 256 === 255) yield; }
+  return list.sort((a, b) => a.k - b.k || a.cp - b.cp || a.gid - b.gid).map(x => x.gid);
 });
 
 export { needsDrawing, isBlank };
@@ -137,7 +142,8 @@ const cpsOf = (str) => [...(str || '')].map(ch => ch.codePointAt(0)).filter(cp =
 
 /** Every language with its main script, sorted by name: { code, name, script, count }. */
 export const LANGUAGES = Object.entries(LANGUAGES_DATA).map(([code, row]) => ({
-  code, name: languageName(code), script: scriptsOfText(row[0])[0] || 'Zyyy', count: [...row[0]].length,
+  // (its script is found out when it is asked for: all at once they would hold the page up as it opens)
+  code, name: languageName(code), get script() { const script = scriptsOfText(row[0])[0] || 'Zyyy'; Object.defineProperty(this, 'script', { value: script, enumerable: true }); return script; }, count: [...row[0]].length,
 })).sort((a, b) => a.name.localeCompare(b.name));
 
 /** The capital a font needs with a small letter, or null. Georgian's (Mtavruli) are for all-capital headlines only. */
@@ -180,12 +186,16 @@ const seqLetters = (row) => cpsOf((row[3] || '').split(' ').map(s => (NUKTA.has(
 /** The two parts of a vowel sign that stands on both sides of its letter (ৌ = ে + ৗ): a shaper takes it apart when the font has both. */
 const signParts = (cp) => { const ch = String.fromCodePoint(cp); return /\p{M}/u.test(ch) ? cpsOf(ch.normalize('NFD')) : []; };
 
+/** Digits of their own that languages of a script write seldom beside 0–9: they come with the larger set. (The Ethiopic ones go on to 100 and 10,000.) */
+const OWN_DIGITS = { Ethi: range(0x1369, 0x137C), Mlym: range(0xD66, 0xD6F), Sinh: range(0xDE6, 0xDEF), Taml: range(0xBE6, 0xBEF), Telu: range(0xC66, 0xC6F), Knda: range(0xCE6, 0xCEF), Gujr: range(0xAE6, 0xAEF), Guru: range(0xA66, 0xA6F), Orya: range(0xB66, 0xB6F), Thai: range(0xE50, 0xE59), Laoo: range(0xED0, 0xED9), Khmr: range(0x17E0, 0x17E9) };
+
 const langSet = (code, withAux) => {
   const row = LANGUAGES_DATA[code];
   if (!row) return null;
   const sc = scriptsOfText(row[0])[0];
   const out = new Set([0x20, ...cpsOf(row[0]), ...cpsOf(row[2]), ...seqLetters(row), ...ASCII_SIGNS, ...cpsOf(CURRENCY[code]), ...(sc === 'Latn' ? A_TO_Z : [])]);
   if (withAux) cpsOf(row[1]).forEach((cp) => { if (!/\p{Cf}/u.test(String.fromCodePoint(cp))) out.add(cp); });
+  if (withAux) (OWN_DIGITS[sc] || []).forEach(cp => out.add(cp));
   (row[3] || '').split(' ').forEach((s) => { const cp = NUKTA.get(s.normalize('NFD')); if (cp) out.add(cp); });
   if (!QUOTES.test(row[2])) cpsOf('“”‘’').forEach(cp => out.add(cp));
   [...out].forEach(cp => signParts(cp).forEach(x => out.add(x)));
@@ -248,11 +258,13 @@ export const targetSet = (id) => {
   return set;
 };
 
-/** The larger set of a language, with its less common letters (Hebrew points, Persian harakat): { id, more: how many are added }, or null when it has none. */
+/** The larger set of a language, with its less common letters (Hebrew points, Persian harakat) and the digits of its script: { id, more: how many are added, words: what they are }, or null when it has none. */
 export const largerSet = (id) => {
   const step = nextStep(id); if (step) return { id: step, more: targetSet(step).cps.length - targetSet(id).cps.length, step: true };
   const m = /^lang:(.+)$/.exec(id || ''); const all = m && targetSet(`lang+:${m[1]}`); if (!all) return null;
-  const more = all.cps.length - targetSet(id).cps.length; return more > 0 ? { id: all.id, more } : null;
+  const more = all.cps.length - targetSet(id).cps.length; if (more <= 0) return null;
+  const has = new Set(targetSet(id).cps); const digits = all.cps.filter(cp => !has.has(cp) && /\p{N}/u.test(String.fromCodePoint(cp))).length;
+  return { id: all.id, more, words: !digits ? plural(more, 'less common letter') : digits === more ? `${digits} digits of its own` : `${plural(more - digits, 'less common letter')} and ${digits} digits of its own` };
 };
 
 /** The target set id of a Unicode block ('block:Bengali'). */
@@ -380,7 +392,9 @@ const needed = (row) => {
  * languages whose letters are all in the font, some of them still empty.
  * @returns {{ supported: { code, name, script }[], toDraw: { code, name, script }[], near: { code, name, script, missing: number[] }[] }}
  */
-export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
+export const languageCoverage = (p, opts) => inOneGo(readLanguages(p, opts));
+/** The same, language by language (pieces.js). */
+export const readLanguages = function* (p, { nearLimit = 5 } = {}) {
   const has = new Set(); const drawn = new Set();
   p.glyphs.forEach((g) => { if (g.removed || !g.unicodes.length) return; const ink = isBlank(g, p) || hasDrawing(p, g); g.unicodes.forEach((cp) => { has.add(cp); if (ink) drawn.add(cp); }); });
   // the same characters, drawn and waiting, as the last time: the same answer, and the very same object, so nothing
@@ -388,13 +402,14 @@ export const languageCoverage = (p, { nearLimit = 5 } = {}) => {
   if (lastCoverage && lastCoverage.nearLimit === nearLimit && sameSet(has, lastCoverage.has) && sameSet(drawn, lastCoverage.drawn)) return lastCoverage.result;
   const ok = (l, set) => set.has(l.cp) || (l.parts.length > 0 && l.parts.every(c => set.has(c)));
   const supported = []; const near = []; const toDraw = [];
-  languageLetters().forEach((letters, i) => {
-    const missing = []; let undrawn = 0;
+  for (let i = 0; i < LANGUAGES.length; i++) {
+    const letters = lettersOfLanguage(i); const missing = []; let undrawn = 0;
     for (const l of letters) { if (!ok(l, has)) missing.push(l.cp); if (!ok(l, drawn)) undrawn++; }
     const waits = undrawn > missing.length; const lang = LANGUAGES[i];
     if (!missing.length) (waits ? toDraw : supported).push(lang);
     else if (!waits && missing.length <= nearLimit && missing.length < letters.length / 3) near.push({ ...lang, missing });
-  });
+    yield i;
+  }
   const result = { supported, near, toDraw }; lastCoverage = { has, drawn, nearLimit, result };
   return result;
 };
@@ -402,16 +417,16 @@ let lastCoverage = null;
 const sameSet = (a, b) => { if (a.size !== b.size) return false; for (const v of a) if (!b.has(v)) return false; return true; };
 // What each language asks for does not depend on the font: its letters, their capitals, and for each the letter and
 // marks it can be made of. Working that out (normal forms, the letters' classes) was nearly all of the time this took.
-let LETTERS = null;
-const languageLetters = () => {
-  if (LETTERS) return LETTERS;
-  LETTERS = LANGUAGES.map((l) => {
+const LETTERS = [];
+const lettersOfLanguage = (i) => {
+  if (!LETTERS[i]) {
+    const l = LANGUAGES[i];
     const row = LANGUAGES_DATA[l.code];
     const letters = new Set([...row[0], ...needed(row)].filter(ch => /[\p{L}\p{M}]/u.test(ch)));
     [...letters].forEach((ch) => { const up = capitalOf(ch); if (up) letters.add(up); });
-    return [...letters].map(ch => ({ cp: ch.codePointAt(0), parts: [...ch.normalize('NFD')].map(c => c.codePointAt(0)) }));
-  });
-  return LETTERS;
+    LETTERS[i] = [...letters].map(ch => ({ cp: ch.codePointAt(0), parts: [...ch.normalize('NFD')].map(c => c.codePointAt(0)) }));
+  }
+  return LETTERS[i];
 };
 /** `languageCoverage` as it was first written, every language read anew at each call: kept to prove the quick one says the same (tests/extras-coverage.test.js). */
 export const languageCoverageSlow = (p, { nearLimit = 5 } = {}) => {

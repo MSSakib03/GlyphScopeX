@@ -8,7 +8,8 @@ import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { getHarfBuzz, layoutLine, shapeToPath } from '../utils/hb';
-import { compileProject, familyName, isVariable, styleName, openProject } from '../fontlab/engine/project';
+import { breath, inPieces } from '../fontlab/engine/pieces';
+import { compiling, familyName, isVariable, styleName, openProject } from '../fontlab/engine/project';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { penShare } from '../fontlab/engine/penWeight';
 import { WEIGHTS, makeStyle, styleNameOf, styleOf } from '../fontlab/engine/family';
@@ -51,19 +52,21 @@ const usePreviews = (project, text, styles) => {
     const timer = setTimeout(async () => {
       try {
         const [hb] = await Promise.all([getHarfBuzz(), loadPathOps()]);
-        const gids = new Set(layoutLine(hb, compileProject(project), text, { fontSize: SIZE }).glyphs.flatMap(g => [g.id, ...(shownProject(project).glyphs[g.id]?.components || []).map(c => c.glyph)]));
+        const font = await inPieces(compiling(project)); await breath();
+        const gids = new Set(layoutLine(hb, font, text, { fontSize: SIZE }).glyphs.flatMap(g => [g.id, ...(shownProject(project).glyphs[g.id]?.components || []).map(c => c.glyph)]));
         for (const s of JSON.parse(wanted)) {
+          await breath();
           if (off) return;
           let next;
           try {
             const made = s.asIs ? { project } : s.master ? { project: masterFont(project, s.master, s.name, s.weight) } : await styleFrom(startOf(project, s), p => styleWithDesigns(p, d => makeStyle(d, s, { gids, stop: () => off })));
             if (!made) return;
-            const { d, width } = await shapeToPath(compileProject(made.project), text, { fontSize: SIZE });
+            const { d, width } = await shapeToPath(await inPieces(compiling(made.project)).then(async (b) => { await breath(); return b; }), text, { fontSize: SIZE });
             next = { d, width };
           } catch (err) { console.error(err); next = { failed: true }; }
           if (off) return;
           setPaths(all => ({ ...all, [s.key]: next }));
-          await new Promise((ok) => { setTimeout(ok, 0); });
+          await breath();
         }
       } catch (err) { console.error(err); }
     }, 200);

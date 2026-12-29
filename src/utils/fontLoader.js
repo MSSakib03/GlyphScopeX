@@ -9,7 +9,7 @@ import {
   getFontFamilyName, getFontName, checkSfntStructure, capAndXHeight,
 } from './utils';
 
-const GLYPH_PARSE_BATCH = 500;
+const PIECE_MS = 12; // how long the glyphs are read before the page gets its turn
 
 export const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 export const fileExtension = (name) => name.split('.').pop().toLowerCase();
@@ -58,7 +58,7 @@ export const decodeFontFile = async (raw, ext = '') => {
 
 /** Parse one font file into the app's font entry structure. */
 export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }, id, unicodeNames) => {
-  const parsedFont = parseFontBuffer(buffer);
+  const parsedFont = parseFontBuffer(buffer); await yieldToBrowser();
   const fontMetrics = {
     ascender: parsedFont.ascender,
     descender: parsedFont.descender,
@@ -71,14 +71,14 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
   // Which characters produce the unencoded glyphs (ligatures, conjuncts, alternates)
   let sources = new Map();
   try { sources = buildGlyphSources(parsedFont); } catch (e) { console.warn('GSUB analysis failed', e); }
+  await yieldToBrowser();
   let color = null;
   try { color = readColorFont(parsedFont); } catch (e) { console.warn('COLR/CPAL read failed', e); }
 
   const glyphs = [];
   const total = parsedFont.glyphs.length;
-  for (let start = 0; start < total; start += GLYPH_PARSE_BATCH) {
-    const end = Math.min(start + GLYPH_PARSE_BATCH, total);
-    for (let i = start; i < end; i++) {
+  for (let i = 0; i < total;) {
+    for (const until = performance.now() + PIECE_MS; i < total && performance.now() < until; i++) {
       const glyph = parsedFont.glyphs.get(i);
       // A glyph can be mapped from several code points: show it under one outside the Private Use Area
       // (fi is both U+F001 and U+FB01), and never show .notdef as a character
@@ -102,7 +102,7 @@ export const parseFontFile = async ({ buffer, fileName, fileSize, sourceFormat }
         ...(color?.layers.has(i) ? { colorLayers: color.layers.get(i), palettes: color.palettes } : {}),
       });
     }
-    if (end < total) await yieldToBrowser();
+    if (i < total) await yieldToBrowser();
   }
 
   const family = getFontFamilyName(parsedFont, '');

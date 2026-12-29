@@ -122,7 +122,7 @@ export const buildKolmi = async () => {
   p = setOS2(p, { usWinAscent: Math.ceil(winTop) + 10, usWinDescent: Math.ceil(-winFoot) + 42, usWeightClass: 400, achVendID: 'GSX ', sTypoAscender: Math.ceil(hi), sTypoDescender: Math.floor(lo), sTypoLineGap: 0 });
   p = setVerticalMetrics(p, { ascender: Math.ceil(hi), descender: Math.floor(lo), lineGap: 0 });
   p = setSource(p, { settings: { ...sourceOf(p).settings, headline: 622 } });
-  p = setNames(p, Object.fromEntries([[0, 'Copyright © 2026 MSSakib03'], [8, 'GlyphScopeX'], [9, 'MSSakib03'], [10, 'Kolmi (কলমি) is an original Bangla typeface drawn with one slanted pen, its curls ending in buds. Made in GlyphScopeX Studio.'], [11, 'https://glyphscopex.vercel.app'], [5, 'Version 1.000'], [19, 'কলমিলতা জলে ভাসে, শাপলা ফোটে শরতে']]));
+  p = setNames(p, Object.fromEntries([[0, 'Copyright 2026 MSSakib03 (https://github.com/MSSakib03/GlyphScopeX)'], [13, 'This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org'], [14, 'https://openfontlicense.org'], [8, 'GlyphScopeX'], [9, 'MSSakib03'], [10, 'Kolmi (কলমি) is an original Bangla typeface drawn with one slanted pen, its curls ending in buds. Made in GlyphScopeX Studio.'], [11, 'https://glyphscopex.vercel.app'], [5, 'Version 1.000'], [19, 'কলমিলতা জলে ভাসে, শাপলা ফোটে শরতে']]));
 
   // kerning for the Latin letters, from the white between them
   const ids = [...Object.keys(CAPS), ...Object.keys(SMALL)].map(at); const marks = ['.', ',', '’', '-'].map(at);

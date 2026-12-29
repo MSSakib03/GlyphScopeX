@@ -3,6 +3,7 @@
 // from the drawings (`drawnOf`) and takes its style afterwards (`dress`), so a style never gets into a drawing. A change made to
 // the shown outline goes to the drawing first (`followHeadline`).
 
+import { breath, inOneGo } from './pieces';
 import { metaOf, sourceOf } from './source';
 import { combine, pathOpsReady } from './pathops';
 import { makeMatrix, transformContours } from './outline';
@@ -124,7 +125,10 @@ const styler = (p) => {
     const b = band(null); const from = up(g.contours); let d = null; let one = null; if (ref && b) try { d = decide(from, g.advance, b, how.style); one = d && shapesFor(d, g.advance, b, how); } catch { d = null; }
     const twin = twinsIn(from);
     own.forEach((n) => {
-      const m = g.meta.masters[n]; const bn = band(n) || b; if (!one || !sameShape(g.contours, m.contours)) { out[n] = alone(m.contours, m.advance, how, n); return; }
+      const m = g.meta.masters[n]; const bn = band(n) || b;
+      // the main one has no headline the style fits on (it was made smaller, or moved): it is as drawn, so this one is too, or they would no longer fit
+      if (!one && ref && sameShape(g.contours, m.contours) && sameShape(ref, g.contours)) { out[n] = m.contours; return; }
+      if (!one || !sameShape(g.contours, m.contours)) { out[n] = alone(m.contours, m.advance, how, n); return; }
       const to = up(m.contours); const line = headlineIn(to, bn); const two = shapesFor(line ? { ...d, lo: line.lo - bn.lo, hi: line.hi - bn.hi } : d, m.advance, bn, how, acrossTo(from, to, b), one); const sky = box(-FAR, -FAR, FAR, FAR); const hole = (c) => [sky, c.slice().reverse()];
       // (what is cut away bounds the ink from outside: it runs the other way round, as a hole does)
       const got = carry(up(ref), [{ from, to }, ...one.cuts.map((c, i) => ({ from: hole(c), to: hole(two.cuts[i]) })), ...one.adds.map((c, i) => ({ from: [c], to: [two.adds[i]] }))]); const seen = up(ref);
@@ -158,11 +162,13 @@ const donorOf = (p, g) => {
  * `made`, a project of drawings that came of `drawn` (= drawnOf(shown)), with the styles that `shown` has. A glyph that did not change
  * shows what it showed; one made from letters takes the style of its first letter.
  */
-export const dress = (made, shown, drawn = drawnOf(shown)) => {
+export const dress = (made, shown, drawn) => inOneGo(dressing(made, shown, drawn));
+/** The same, giving way before each glyph that gets its style anew (pieces.js). */
+export const dressing = function* (made, shown, drawn = drawnOf(shown)) {
   if (made === drawn || made.glyphs === drawn.glyphs) return made === drawn ? shown : { ...made, glyphs: shown.glyphs };
   if (!anyHeaded(shown)) return made;
   let tool = null; let layers = null; const get = () => (tool ||= styler(made)); let any = false;
-  const glyphs = made.glyphs.map((g, i) => {
+  const one = function* (g, i) {
     const was = drawn.glyphs[i]; const seen = shown.glyphs[i]; if (g === was) return seen; any = true;
     const headed = seen?.meta?.headed; let how = headed; let from = seen;
     if (!headed) { if (!g.contours?.length || g.components?.length || (was && (was.contours === g.contours || !g.meta?.conjunct))) return g; layers ||= layerNames(made); from = layers.has(g.name) ? null : donorOf(shown, g); how = from?.meta?.headed; if (!how || !headedBase(from)) return g; }
@@ -173,11 +179,12 @@ export const dress = (made, shown, drawn = drawnOf(shown)) => {
     const same = headed && was.contours === g.contours && was.advance === g.advance;
     if (same && names.every(n => g.meta.masters[n] === was.meta?.masters?.[n])) { const masters = g.meta?.masters && Object.fromEntries(Object.entries(g.meta.masters).map(([n, m]) => [n, m === was.meta?.masters?.[n] ? seen.meta.masters[n] : m])); return { ...g, contours: seen.contours, meta: { ...g.meta, ...(masters && { masters }), headed: trimmed(headed, names) } }; }
     // the shown one that was changed by hand only moves along
-    const by = headed?.own && !same && movedBy(was.contours, g.contours); const main = same ? seen.contours : by ? shift(seen.contours, by.dx, by.dy) : null;
+    yield; const by = headed?.own && !same && movedBy(was.contours, g.contours); const main = same ? seen.contours : by ? shift(seen.contours, by.dx, by.dy) : null;
     const out = styledGlyph(get(), g, how, names, { main, own: !!main && !!headed.own });
     names.forEach((n) => { if (same && headed && g.meta.masters[n] === was.meta?.masters?.[n] && headedBase(seen, n)) { out.meta.masters[n] = seen.meta.masters[n]; out.meta.headed.masters[n] = headed.masters[n]; } });
     return out;
-  });
+  };
+  const glyphs = []; for (let i = 0; i < made.glyphs.length; i++) glyphs.push(yield* one(made.glyphs[i], i));
   return any ? { ...made, glyphs } : { ...made, glyphs: shown.glyphs };
 };
 const trimmed = (headed, names) => { if (!headed.masters || Object.keys(headed.masters).every(n => names.includes(n))) return headed; const { masters, ...rest } = headed; const left = Object.entries(masters).filter(([n]) => names.includes(n)); return { ...rest, ...(left.length && { masters: Object.fromEntries(left) }) }; };
@@ -185,6 +192,8 @@ const trimmed = (headed, names) => { if (!headed.masters || Object.keys(headed.m
 export const onDrawings = (p, fn) => { const d = drawnOf(p); if (d === p) return fn(p); const q = fn(d); return q === d ? p : dress(q, p, d); };
 /** The same for tools that give { project, … }. */
 export const toolOnDrawings = (p, fn) => { const d = drawnOf(p); if (d === p) return fn(p); const res = fn(d); return { ...res, project: res.project === d ? p : dress(res.project, p, d) }; };
+/** The same for a tool that is a generator: it gives way between its steps. */
+export const toolStepsOnDrawings = function* (p, fn) { const d = drawnOf(p); if (d === p) return yield* fn(p); const res = yield* fn(d); return { ...res, project: res.project === d ? p : dress(res.project, p, d) }; };
 
 /**
  * Another style of the font (a Bold, an Italic) that `make` draws: from the drawings, and with the headline styles put on by the new
@@ -198,7 +207,7 @@ export const styleFrom = async (p, make) => {
   const glyphs = project.glyphs.slice(); let since = performance.now();
   for (let i = 0; i < glyphs.length; i++) {
     const g = glyphs[i]; const seen = p.glyphs[i]; if (!(seen?.meta?.headed && headedBase(seen) && g.contours?.length && !g.components?.length)) continue; glyphs[i] = styledGlyph(tool, g, seen.meta.headed, ownMasters(g));
-    if (performance.now() - since > 60) { await new Promise(ok => setTimeout(ok)); since = performance.now(); } // the page goes on meanwhile
+    if (performance.now() - since > 12) { await breath(); since = performance.now(); } // the page goes on meanwhile
   }
   return { ...res, project: followColours(project, { ...project, glyphs }) };
 };

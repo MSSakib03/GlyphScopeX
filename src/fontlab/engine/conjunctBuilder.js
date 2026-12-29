@@ -36,7 +36,8 @@ import { markMove } from './anchors';
 import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops';
 import { refit } from './curveFit';
 import { bandIn, headlineBand, headlineIn, keepBands } from './headline';
-import { drawnOf, headedBase, onDrawings, toolOnDrawings } from './headStyle';
+import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
+import { inOneGo } from './pieces';
 import { widthGrid } from './newFont';
 
 export const PRESETS = [
@@ -567,6 +568,19 @@ const partInMasters = (it, { weight, head }, like = null) => {
  */
 export const composeConjunct = (whole, conj, opts = {}) => compose(drawnOf(whole), conj, opts);
 const rounded = (contours) => contours.map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+/**
+ * Everything `composeConjunct` and `partOutline` will ask for, worked out letter by letter (pieces.js) and kept with the letters:
+ * after it both are quick. `list`: the conjuncts, one or more ways to put it together; `items`: the parts of the first, as resolveConjunct gives them.
+ */
+export const composing = function* (whole, list, items = []) {
+  for (const it of items) { cutPart(it); yield; partOutline(it); yield; }
+  const p = drawnOf(whole);
+  for (const conj of list) {
+    const drawn = resolved(p, conj); yield; if (drawn.missing.length) return;
+    const head = conj.weight ? { band: bandIn(p), upm: p.upm, auto: conj.auto !== false } : null;
+    for (const it of drawn.items) { cutPart(it); yield; partOutline(it, { weight: !!conj.weight, head }); yield; }
+  }
+};
 const compose = (p, conj, opts = {}) => {
   const { items, missing, slant, pivot } = resolved(p, conj, opts);
   if (missing.length || !items.length) return null;
@@ -730,23 +744,26 @@ const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
  * @param {Map<string, object>} [shaped]  results of testConjuncts, for fonts with rules of their own
  * @returns {{ project, gids: number[], waiting: number, kept: number, missing: string[] }}
  */
-export const makeConjuncts = (p, texts, o) => toolOnDrawings(p, d => makeIn(d, texts, o));
-const makeIn = (p, texts, { force = false, preset, shaped = null } = {}) => {
+export const makeConjuncts = (p, texts, o) => inOneGo(makingConjuncts(p, texts, o));
+/** The same, one conjunct at a time (`inPieces`). */
+export const makingConjuncts = (p, texts, o) => toolStepsOnDrawings(p, d => makeIn(d, texts, o));
+const makeIn = function* (p, texts, { force = false, preset, shaped = null } = {}) {
   let q = p; const gids = []; const missing = new Set(); let waiting = 0; let kept = 0;
-  [...new Set(texts)].forEach((text) => {
+  for (const text of new Set(texts)) {
+    yield;
     const conj = newConjunct(q, text, preset);
-    if (!conj) { const have = codeMap(q); [...text].filter(ch => !have.has(ch.codePointAt(0))).forEach(ch => missing.add(ch)); return; }
+    if (!conj) { const have = codeMap(q); [...text].filter(ch => !have.has(ch.codePointAt(0))).forEach(ch => missing.add(ch)); continue; }
     const seen = shaped?.get(text);
     const have = Math.max(conjunctGlyph(q, text), shapedGlyph(q, seen));
-    if (have >= 0 && isDrawn(q.glyphs[have]) && !force) { kept++; return; }
+    if (have >= 0 && isDrawn(q.glyphs[have]) && !force) { kept++; continue; }
     const res = ensureConjunct(q, text, seen);
     res.missing.forEach(ch => missing.add(ch));
-    if (res.gid < 0) return;
+    if (res.gid < 0) continue;
     q = res.project; const { gid } = res;
     q = buildIn(q, gid, conj);
     if (resolved(q, conj).missing.length) waiting++;
     gids.push(gid);
-  });
+  }
   return { project: q, gids, waiting, kept, missing: [...missing] };
 };
 
@@ -856,7 +873,13 @@ const changedIn = (prev, next, names) => {
  * hand stops following its letters (new side bearings are kept as its own), there too. Works on the drawings: a headline
  * style is no change here.
  */
-export const followConjuncts = (prev, next) => {
+export const followConjuncts = (prev, next) => inOneGo(followingConjuncts(prev, next));
+const MANY = 6; // so many outlines to build take longer than a glance
+/**
+ * The same, giving way after each outline (pieces.js). `hold`: an object; when many conjuncts are to be built they are left as
+ * they are, and it gets `held`: the glyphs.
+ */
+export const followingConjuncts = function* (prev, next, hold = null) {
   if (!prev || (prev.glyphs === next.glyphs && prev.anchors === next.anchors) || !next.glyphs.some(g => g.meta?.conjunct && !g.removed)) return next;
   let q = next; const names = mastersOf(next).masters.map(m => m.name); const old = new Set(mastersOf(prev).masters.map(m => m.name));
   const pins = placedAgain(prev, next); const changed = changedIn(prev, next, names);
@@ -892,6 +915,10 @@ export const followConjuncts = (prev, next) => {
   }
   // a conjunct can be a part of another: follow along until nothing more changes
   let wave = changed;
+  if (hold) {
+    const held = q.glyphs.flatMap((g, gid) => { const conj = g.meta?.conjunct; return !g.removed && conj && conj.live !== false && conj.parts.some(x => pins.has(x.glyph) || [...changed.values()].some(set => set.has(x.glyph))) ? [gid] : []; });
+    if (held.length * (1 + names.length) >= MANY) { hold.held = held; return q; }
+  }
   for (let pass = 0; pass < 4 && ([...wave.values()].some(set => set.size) || (!pass && pins.size)); pass++) {
     const more = new Map(['', ...names].map(n => [n, new Set()]));
     for (let gid = 0; gid < q.glyphs.length; gid++) {
@@ -902,14 +929,14 @@ export const followConjuncts = (prev, next) => {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
+      yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
       if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null }]])), gid);
       if (!done) continue;
       // (built as it was: the same drawing stays)
       if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
       // the other masters keep theirs when the main one has the same points and none of them went far
-      done = buildThere(done, gid, main && !within(was.contours, done.glyphs[gid].contours, 3) ? names : there, { quiet: names.filter(n => !there.includes(n)) });
+      if (names.length) yield; done = buildThere(done, gid, main && !within(was.contours, done.glyphs[gid].contours, 3) ? names : there, { quiet: names.filter(n => !there.includes(n)) });
       if (done === q) continue;
       if (main) more.get('').add(g.name);
       names.forEach((n) => { if (done.glyphs[gid].meta.masters?.[n] !== was.meta.masters?.[n]) more.get(n).add(g.name); }); q = done;

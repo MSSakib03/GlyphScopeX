@@ -12,10 +12,10 @@ export const SIDE_TABS = [
 ];
 const KEY = 'gsx-studio-side'; const SHOW = 'gsx:side';
 
-/** The tabs there are: no tool and no layers where no letter is being drawn. */
-export const sideTabs = (drawing) => SIDE_TABS.filter(x => drawing || !['tool', 'layers'].includes(x.id));
+/** The tabs there are: no tool and no layers where no letter is being drawn, and no tool on a phone (`held` false), where its settings open from More beside it. */
+export const sideTabs = (drawing, held = true) => SIDE_TABS.filter(x => (drawing || !['tool', 'layers'].includes(x.id)) && (held || x.id !== 'tool'));
 /** The tab to show: the one chosen last, or the first there is. */
-export const sideTab = (chosen, drawing) => { const all = sideTabs(drawing); return (all.find(x => x.id === chosen) || all[0]).id; };
+export const sideTab = (chosen, drawing, held = true) => { const all = sideTabs(drawing, held); return (all.find(x => x.id === chosen) || all[0]).id; };
 export const chosenSide = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 export const keepSide = (id) => { try { localStorage.setItem(KEY, id); } catch { /* private mode */ } };
 /** Bring a tab to the front from elsewhere (a command, a hint). */

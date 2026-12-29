@@ -11,6 +11,7 @@ import { useT } from '../fontlab/i18n';
 import { FLAGS } from '../editor/editorUtils';
 import { Popover, IconBtn } from './ui';
 import { showKeys } from './commands';
+import { liveTool, useKeySet } from './keySet';
 import { GlyphThumb } from './FontTab';
 import { TOOLS, LINE_TOOLS, keysForCanvas } from './tools';
 import { useNarrow } from './useDismiss';
@@ -19,7 +20,7 @@ import { changedAids } from './viewAids';
 import ViewList from './ViewList';
 import { WORDS_SLOT } from './PhoneWords';
 
-const TEXT = { id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' };
+const TEXT = liveTool({ id: 'text', name: 'Text', label: 'Text: type a line to draw in', icon: Type, keys: 'T' }, 'focus-text');
 const CONJUNCTS = { id: 'conjuncts', name: 'Conjuncts', label: 'Conjuncts: build one from its letters', icon: Combine };
 const SHOW = { id: 'show', name: 'View', label: 'View: what the canvas shows', icon: Eye };
 const SHAPE = { id: 'shape', name: 'Shapes', label: 'Shapes', about: 'Rectangle, ellipse, polygon and star, line and arc, bricks.', icon: Shapes };
@@ -143,16 +144,19 @@ export const ToolSheet = ({ part = 'tools', tool, mode, inText, onTool, onMode, 
   );
 };
 
+const lastRoom = { w: 0 }; // the width the row had last: the first guess when it is made again
 /** The tools in the open, fitted to the room they have. On its own, so that a change of zoom or of the flag draws none of it again. */
 const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onText, onConjuncts, display, onDisplay }) => {
-  const t = useT();
+  const t = useT(); useKeySet();
   // the room the tools have, measured; a level found too wide once measured is left for the next (until the width changes)
-  const centre = useRef(null); const [room, setRoom] = useState(0); const [tight, setTight] = useState({ room: 0, at: 0 });
+  const centre = useRef(null); const [room, setRoom] = useState(() => (typeof ResizeObserver === 'function' ? lastRoom.w : 0)); const [tight, setTight] = useState({ room: 0, at: 0 });
   useLayoutEffect(() => {
-    const el = centre.current; if (!el) return undefined; setRoom(el.clientWidth);
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver(() => setRoom(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
+    const el = centre.current; if (!el) return undefined;
+    if (typeof ResizeObserver !== 'function') { setRoom(el.clientWidth); return undefined; }
+    // (told by the browser once it has laid the page out: asking for the width here would lay the whole page out twice)
+    const ro = new ResizeObserver(() => { lastRoom.w = el.clientWidth; setRoom(el.clientWidth); }); ro.observe(el); return () => ro.disconnect();
   }, []);
+  const known = room > 0 || typeof ResizeObserver !== 'function'; // (until the width is known the row is empty, not drawn wrong and then again)
   const groups = groupsOf(!!onConjuncts);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse) and (min-height: 481px)').matches; // (there a button is 40 px wide: .touch-40)
   const fit = fitToolbar(room, groups, { names: names && !low, from: tight.room === room ? tight.at : 0, ...(coarse ? { icon: 42 } : {}) });
@@ -173,7 +177,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   );
   return (
       <div ref={centre} data-tools-room data-level={fit.at} className="flex-1 min-w-0 flex lg:justify-center items-center gap-0.5 overflow-hidden">
-        {open.map((g, i) => (
+        {known && open.map((g, i) => (
           <React.Fragment key={g.id}>
             {i > 0 && divider}
             <div role="group" data-group={g.id} className="shrink-0 flex items-center gap-0.5">
@@ -181,7 +185,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
             </div>
           </React.Fragment>
         ))}
-        {folded.length > 0 && <>
+        {known && folded.length > 0 && <>
           {divider}
           <Popover free align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
             <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>
@@ -202,7 +206,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
   const flagColor = FLAGS.find(f => f.value === flag)?.value;
   const sheetItem = ITEMS[active] && inText ? ITEMS[active] : null; const SheetIcon = sheetItem?.icon || Ellipsis;
   return (
-    <div className="touch-40 relative z-40 flex items-center gap-1 px-1.5 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
+    <div className="touch-40 relative z-40 flex items-center gap-1 px-1 py-1 min-h-[44px] border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900" role="toolbar" aria-label={t('Tools')}>
       <IconBtn icon={PanelLeft} label="Font map" keys="Alt+[" active={panels.map && !why.map} why={why.map} onClick={() => onPanel('map')} className="hidden md:inline-flex" />
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
       {phone ? (
@@ -225,14 +229,16 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
         )}
       </Popover></div>
       {inText && zoom && (
-        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 px-2 rounded-full text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
+        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 w-11 rounded-full text-center text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
           {({ close }) => [['fit', t('Fit')], [0.25, '25%'], [0.5, '50%'], [1, '100%'], [2, '200%'], [4, '400%']].map(([z, label]) => <button key={label} type="button" role="menuitem" onClick={() => { onZoom(z); close(); }} className="w-full px-3 py-1 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{label}</button>)}
         </Popover></div>
       )}
+      {!(inText && zoom) && <span aria-hidden="true" className={cn('hidden sm:block shrink-0 w-11', aside)} /> /* (its place is kept where there is no letter, so that the tools stand the same on every tab) */}
       <IconBtn icon={Search} name="Find" label="Commands and glyphs" keys="Ctrl+K" onClick={onSearch} />
       <IconBtn icon={CircleHelp} label="Help for this tool" keys="F1" active={panels.help} onClick={() => onPanel('help')} className={cn('max-sm:hidden', aside)} />
       {full !== null && <IconBtn icon={full ? Minimize2 : Maximize2} name={full ? 'Less' : 'Full'} label={full ? 'Show the panels again' : 'Full canvas: only the tools and the letter'} keys="F" active={full} onClick={onFull} />}
-      <IconBtn icon={PanelBottom} label="Preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
+      {full === null && <span aria-hidden="true" className="hidden sm:block shrink-0 w-8" />}
+      <IconBtn icon={PanelBottom} label="Preview" of="preview" keys="Alt+V" active={panels.preview && !why.preview} why={why.preview} onClick={() => onPanel('preview')} className="hidden md:inline-flex" />
       <IconBtn icon={PanelRight} name="Panels" label={panels.inspector ? 'Hide the panels' : 'Show the panels'} keys="Alt+]" active={panels.inspector && !why.inspector} why={why.inspector} onClick={() => onPanel('inspector')} />
     </div>
   );

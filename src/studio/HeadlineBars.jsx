@@ -5,19 +5,22 @@ import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
-import { barLine, barelessLetters, barredLetters, layBars, liftBars, openBar } from '../fontlab/engine/matraBar';
+import { barLine, barredLetters, findBareless, layBars, liftBars, openBar } from '../fontlab/engine/matraBar';
 import { sourceOf } from '../fontlab/engine/source';
 import { toolOnDrawings } from '../fontlab/engine/headStyle';
 import { Card, Row } from './pageBits';
 import { editMaster } from './commands';
 import { wordOf } from './glyphWords';
+import { useWorked } from './useWorked';
+
+const NONE = [];
 
 /** The same change in the main master and in every other. */
 const everywhere = (p, fn) => (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, fn).project, fn(p));
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 
 const HeadlineBars = ({ project, apply }) => {
-  const line = useMemo(() => barLine(project), [project]); const bare = useMemo(() => barelessLetters(project), [project]); const barred = useMemo(() => barredLetters(project), [project]);
+  const line = useMemo(() => barLine(project), [project]); const [bare = NONE] = useWorked(() => findBareless(project), [project]); const barred = useMemo(() => barredLetters(project), [project]);
   const [thick, setThick] = useState(null); const [open, setOpen] = useState(true); const size = thick ?? Math.round(line.hi - line.lo); const most = Math.round(project.upm * 0.16);
   const seen = useMemo(() => { const gids = [...bare, ...barred].slice(0, 7); const q = layBars(project, gids, { thick: size, open }).project; return gids.map(i => ({ contours: q.glyphs[i].contours, advance: q.glyphs[i].advance })); }, [project, bare, barred, size, open]);
   if (!bare.length && !barred.length) return null;

@@ -1,7 +1,7 @@
 // The Eraser. A hand rubs along a line with a round tip `width` units wide, and ink goes in one of three ways:
 //   'area'         what the tip passes over goes
 //   'stroke'       every shape the tip touches goes whole, with its holes
-//   'to-crossing'  of a shape the tip touches, the part up to where other shapes cross it goes (an overshoot is trimmed)
+//   'to-crossing'  of a shape the tip touches, the part up to where other shapes, or it itself, cross it goes (an overshoot is trimmed)
 //
 // Boxes come first: a contour the line does not come near is not looked at, and is given back as the
 // same object. What is cut is cut exactly: the line is fitted with a few curves and drawn as one clean
@@ -18,6 +18,7 @@ import { fitLine } from './curveFit';
 import { combine, cutLoose, markSmooth, pathOpsReady } from './pathops';
 import { putEnds } from './stemEnds';
 import { insideOf } from './rubTips';
+import { ownParts } from './ownCrossings';
 
 const r = Math.round;
 const SNAP = 0.75; // a crossing this near a point is that point: in whole units the two would lie on one another
@@ -703,7 +704,10 @@ const patchOne = (contours, points, width, { mode = 'area', open = [], tolerance
       const mine = [root, ...holes]; if (!mine.some(i => hit.has(i) && tipMeets(contours[i], T, reach))) return;
       const box = boxOf(contours[root]); const others = every.filter(o => o.root !== root && meet(boxOf(contours[o.root]), box)).map(o => [o.root, ...o.holes].map(i => contours[i]));
       let got;
-      try { got = trimShape(mine.map(i => contours[i]), others, T, reach, order, memo); eraserCounts.exact++; } catch { got = null; eraserCounts.plain++; }
+      // (where it crosses itself first: of a loop only the loop, of the bar of a t only the arm; and of that part as much as the others leave)
+      const own = ownParts(mine.map(i => contours[i]), (runs, v, holes) => (inPoly(T.v[0], T.v[1], v) && !holes.some(h => inPoly(T.v[0], T.v[1], h))) || runs.some(q => reaches(q, false, T, reach)));
+      if (own && !own.gone.length) return;
+      try { got = trimShape(own ? own.gone : mine.map(i => contours[i]), others, T, reach, order, own ? new Map() : memo); if (own && got) got = { ...got, now: got.now.length ? combine(own.left, got.now, 'union') : own.left }; eraserCounts.exact++; } catch { got = null; eraserCounts.plain++; }
       if (!got) return; const { now } = got; if (got.hidden.length) unseen.push({ root, hidden: got.hidden });
       const old = new Set(mine.map(i => contours[i])); const stays = new Set(now.filter(c => old.has(c)));
       mine.forEach((i) => { if (!stays.has(contours[i])) put.set(i, []); });

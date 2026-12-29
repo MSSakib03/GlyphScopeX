@@ -6,7 +6,8 @@ import { Eraser } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
-import { brushOf, handOf } from '../fontlab/engine/brushes';
+import { brushOf, handOf, knowsBarrel } from '../fontlab/engine/brushes';
+import { forBarrel, nibAngle } from './brushList';
 import { addPiece, strokePiece } from '../fontlab/engine/live';
 import { setOutline } from '../fontlab/engine/edits';
 import { setMeta } from '../fontlab/engine/source';
@@ -21,12 +22,12 @@ import { ruleLines } from './practice';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const PER = 12;
-const Cell = ({ project, gid, ch, frame, lines, size, ready, inHand, onStroke, onClean, onOpen }) => {
+const Cell = ({ angle, project, gid, ch, frame, lines, size, ready, inHand, onStroke, onClean, onOpen }) => {
   const g = project.glyphs[gid]; const upm = project.upm; const svg = useRef(null); const pts = useRef(null); const [now, setNow] = useState(null); const drawn = hasInk(project, g);
   // the cell takes its measure from the pale letter once its font is here, and keeps it while the letter gets its width
   useModels(); const pale = paleText(project, ch);
   const wide = pale?.box?.advance || upm * 0.6; const w0 = Math.max(upm * 1.05, wide + upm * 0.15); const x0 = (wide - w0) / 2; const h = frame.top - frame.bottom; // (the cell keeps its place while the letter gets its width)
-  const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e) }; };
+  const place = (e) => { const m = svg.current.getScreenCTM().inverse(); return { x: e.clientX * m.a + m.e, y: -(e.clientY * m.d + m.f), t: e.timeStamp, ...handOf(e, angle) }; };
   const down = (e) => { if (e.button || !ready || g.components?.length) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const q = place(e); pts.current = { id: e.pointerId, list: [q] }; setNow([q]); };
   const move = (e) => { if (pts.current?.id !== e.pointerId) return; const all = e.nativeEvent.getCoalescedEvents?.() || []; pts.current.list.push(...(all.length ? all : [e]).map(place)); setNow([...pts.current.list]); };
   const up = (e) => { if (pts.current?.id !== e.pointerId) return; const { list } = pts.current; pts.current = null; setNow(null); if (list.length > 2) onStroke(gid, list.map(q => ({ ...q, t: q.t - list[0].t }))); };
@@ -57,7 +58,7 @@ const CellsPage = ({ project, apply, ready, onOpen }) => {
   const later = useRef(sides); useEffect(() => { later.current = sides; }); useEffect(() => () => later.current(), []);
   const stroke = (gid, line) => {
     if (at.current !== null && at.current !== gid) sides();
-    const item = strokePiece({ line, size, brush });
+    const item = strokePiece({ line, size, brush: forBarrel(brush, knowsBarrel()) });
     apply(p => addPiece(p, gid, item), `Drew ${list.find(x => x.gid === gid)?.ch || 'a stroke'}`); at.current = gid; setHand(gid);
   };
   const clean = (gid) => { if (at.current === gid) at.current = null; apply(p => setMeta(setOutline(p, gid, { contours: [] }), [gid], { live: undefined, sidesBy: undefined }), `Cleaned the cell of ${list.find(x => x.gid === gid)?.ch}`); };
@@ -65,7 +66,7 @@ const CellsPage = ({ project, apply, ready, onOpen }) => {
   if (!list.length) return <Card title="A page of cells" text="Every letter of this font is drawn. Add characters on the Font page, and they come here." />;
   return (
     <Card title="A page of cells" text={`Like a printed template, on the screen: draw each letter over its pale shape${brush.name ? ` with the brush in hand (${brush.name})` : ''}. It is in the font as soon as you lift the pen, and gets its sides when you go on to the next.`}>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-2.5" data-cells>{list.map(x => <Cell key={x.gid} project={project} gid={x.gid} ch={x.ch} frame={frame} lines={lines} size={size} ready={ready} inHand={hand === x.gid} onStroke={stroke} onClean={clean} onOpen={(gid) => { sides(); onOpen(gid); }} />)}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-2.5" data-cells>{list.map(x => <Cell angle={nibAngle(brush)} key={x.gid} project={project} gid={x.gid} ch={x.ch} frame={frame} lines={lines} size={size} ready={ready} inHand={hand === x.gid} onStroke={stroke} onClean={clean} onOpen={(gid) => { sides(); onOpen(gid); }} />)}</div>
       <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={next} disabled={!done} className={finger}>Next page</Button><span role="status" className="text-xs text-gray-700 dark:text-gray-200">{done} of {list.length} on this page. {left ? `${plural(left, 'letter')} still to draw.` : 'Every letter is drawn.'}</span></div>
     </Card>
   );

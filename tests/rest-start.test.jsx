@@ -28,7 +28,7 @@ describe('the basics', () => {
     p = draw(p, 'n', [box(60, 0, 130, 500), box(130, 430, 400, 500), box(330, 0, 400, 430)]); expect(basicsNow(p).next.id).toBe('space'); p = sidesByHand(p, [at(p, 'n')]); p = draw(p, 'h', [box(60, 0, 130, 700)]); expect(basicsNow(p).next.id).toBe('design'); p = setSource(p, { settings: { ...p.design.settings, designs: { slant: { angle: 5 } } } }); expect(basicsNow(p).next.id).toBe('name'); expect(basicsNow(setNames(p, { 1: 'Mine', 16: 'Mine' })).done.size).toBe(TASKS.length);
   });
   it('the first page draws at once, in four languages, and has the lesson', () => {
-    const html = renderToString(<StudioHome fontList={[]} projects={[]} onNew={() => {}} onJustDraw={() => {}} onBasics={() => {}} onSample={() => {}} onEditFont={() => {}} onOpenFiles={() => {}} />); ['Just draw: Bangla', 'Just draw: English', 'Just draw: Arabic', 'Learn by doing'].forEach(x => expect(html).toContain(x));
+    const html = renderToString(<StudioHome fontList={[]} projects={[]} onNew={() => {}} onJustDraw={() => {}} onBasics={() => {}} onEditFont={() => {}} onOpenFiles={() => {}} />); ['Just draw: Bangla', 'Just draw: English', 'Just draw: Arabic', 'Learn by doing'].forEach(x => expect(html).toContain(x));
   });
 });
 

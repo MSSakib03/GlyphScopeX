@@ -19,8 +19,9 @@ import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineCheck
 import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
+import { inOneGo } from './pieces';
 import { keepLinks } from './conjunctBuilder';
-import { closeHeadlines, headlineEnds, openHeadlines } from './sidesAfterStroke';
+import { closeHeadlines, findOpenHeadlines, headlineEnds } from './sidesAfterStroke';
 
 
 // kept for each outline, so that after an edit only what changed is measured again
@@ -30,7 +31,7 @@ const kept = (store, contours, fn) => { if (!store.has(contours)) store.set(cont
  * Measure the glyphs of a font in short stretches before its first check, so that a font of many
  * thousand glyphs does not stop the page. Gives the glyph to go on from, or -1 when all are done.
  */
-export const measureAhead = (p, from = 0, ms = 30) => {
+export const measureAhead = (p, from = 0, ms = 12) => {
   const end = performance.now() + ms;
   for (let i = from; i < p.glyphs.length; i++) {
     const g = p.glyphs[i]; if (g.components?.length || !g.contours?.length) continue;
@@ -86,21 +87,25 @@ export const CHECK_GROUPS = [
  * Run every check. `waits`: (glyph, project) → whether an empty glyph still needs a drawing.
  * @returns {{ id, severity: 'error'|'warning'|'info', title, detail, glyphs?: number[], fixes?: { label, apply: (p) => p }[] }[]}
  */
-export const checkProject = (p, { off = null, madeHere = false } = {}) => {
+export const checkProject = (p, opts) => inOneGo(checking(p, opts));
+/** The same as a generator, for pieces.js. */
+export const checking = function* (p, { off = null, madeHere = false } = {}) {
   const issues = [];
   const bounds = allBounds(p);
   const { cps, perScript, at, zeros, words } = charsOf(p); const glyphFor = (cp) => at.get(cp) ?? -1;
   const { os2, hhea, upm } = p;
+  yield;
   const inked = bounds.map((b, i) => (b ? i : -1)).filter(i => i >= 0);
   // where marks end up on their letters counts as well as each glyph by itself
   const placed = new Map(markReach(p, i => bounds[i]).map(m => [m.gid, m]));
+  yield;
   const topOf = (i) => Math.max(bounds[i].yMax, placed.get(i)?.yMax ?? -Infinity); const footOf = (i) => Math.min(bounds[i].yMin, placed.get(i)?.yMin ?? Infinity);
   const yMax = Math.max(0, ...inked.map(topOf));
   const yMin = Math.min(0, ...inked.map(footOf));
   const onLetters = (list) => (list.some(i => placed.has(i)) ? ' Marks are measured where they stand on their letters.' : '');
   const variable = !!p.raw.fvar;
 
-  // 1. Cut off on Windows: outside usWinAscent / usWinDescent
+  yield; // 1. Cut off on Windows: outside usWinAscent / usWinDescent
   const winTop = os2.usWinAscent ?? hhea.ascender; const winBottom = -(os2.usWinDescent ?? -hhea.descender);
   const winCut = inked.filter(i => topOf(i) > winTop + 1 || footOf(i) < winBottom - 1);
   if (winCut.length) {
@@ -113,7 +118,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 2. Taller than the line ("line-height: normal" in browsers uses hhea, or typo with USE_TYPO_METRICS)
+  yield; // 2. Taller than the line ("line-height: normal" in browsers uses hhea, or typo with USE_TYPO_METRICS)
   const useTypo = !!(os2.fsSelection & FS.USE_TYPO_METRICS);
   const lineTop = useTypo ? os2.sTypoAscender : hhea.ascender;
   const lineBottom = useTypo ? os2.sTypoDescender : hhea.descender;
@@ -137,8 +142,8 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 2b. A headline that is broken between two letters
-  const slits = openHeadlines(p);
+  yield; // 2b. A headline that is broken between two letters
+  const slits = yield* findOpenHeadlines(p);
   if (slits.length) {
     const can = slits.filter(x => x.open.some(k => headlineEnds(p, x.gid)[k].joins)).map(x => x.gid);
     issues.push({
@@ -148,20 +153,20 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 3. line-height: 1
+  yield; // 3. line-height: 1
   const one = lineHeightOneBox(p);
   const cutAlready = new Set(lineCut);
   const oneCut = inked.filter(i => (bounds[i].yMax > one.top + 1 || bounds[i].yMin < one.bottom - 1) && !cutAlready.has(i));
   if (oneCut.length) {
     issues.push({
       id: 'lh1-clip', severity: 'info',
-      title: `${n(oneCut.length)} glyph${oneCut.length === 1 ? '' : 's'} get cut with line-height: 1`,
+      title: `${n(oneCut.length)} ${oneCut.length === 1 ? 'glyph gets' : 'glyphs get'} cut with line-height: 1`,
       detail: `Many sites set line-height: 1 on buttons, badges and headings. The line is then one em tall, from ${Math.round(one.top)} to ${Math.round(one.bottom)} here, and a box that hides overflow cuts anything beyond it.`,
       glyphs: listOf(oneCut),
     });
   }
 
-  // 4. Platforms disagree on line spacing
+  yield; // 4. Platforms disagree on line spacing
   const hh = [hhea.ascender, hhea.descender, hhea.lineGap].join(',');
   const ty = [os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap].join(',');
   if (!useTypo && hh !== ty) {
@@ -176,7 +181,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 5. Characters a script needs (counted per script: 20 letters make a script "in" the font)
+  yield; // 5. Characters a script needs (counted per script: 20 letters make a script "in" the font)
   const inFont = new Set([...perScript].filter(([, n]) => n >= 20).map(([id]) => id));
   const models = new Set([...inFont].map(id => SCRIPT_BY_ID[id].model));
   const bengali = perScript.get('Beng') || 0;
@@ -213,7 +218,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 6. .notdef
+  yield; // 6. .notdef
   if (!bounds[0]) {
     issues.push({
       id: 'notdef', severity: 'warning', title: 'The missing-character glyph (.notdef) is empty',
@@ -223,21 +228,21 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 7. Mapped but empty
+  yield; // 7. Mapped but empty
   const empty = p.glyphs.map((g, i) => (g.unicodes.length && !bounds[i] && needsDrawing(g, p) ? i : -1)).filter(i => i >= 0);
   if (empty.length) {
     if (madeHere) issues.push({ id: 'empty', severity: 'info', title: `${n(empty.length)} character${empty.length === 1 ? ' is' : 's are'} not drawn yet`, detail: 'Here they stay blank in text until you draw them. A download can leave them out, and then apps show them in another font (Export asks). The Progress page shows what to draw next.', glyphs: empty });
     else issues.push({ id: 'empty', severity: 'warning', title: `${n(empty.length)} character${empty.length === 1 ? ' has' : 's have'} no shape`, detail: 'These have a code point but draw nothing, so the character disappears from text.', glyphs: empty });
   }
 
-  // 7b. Rules that wait for a drawing (they are left out until then, see rules.js)
+  yield; // 7b. Rules that wait for a drawing (they are left out until then, see rules.js)
   const awaited = undrawnOutputs(p);
   if (awaited.size) issues.push({ id: 'rules-undrawn', severity: 'info', title: `${n(awaited.size)} glyph${awaited.size === 1 ? '' : 's'} your rules use ${awaited.size === 1 ? 'is' : 'are'} not drawn yet`, detail: 'Their rules do nothing until they are drawn, so the letters stay in the text.', glyphs: p.glyphs.flatMap((g, i) => (!g.removed && awaited.has(g.name) ? [i] : [])) });
 
-  // 7c. What will not work in text though the letters are drawn (gaps.js): the sign conjuncts are typed with, forms of joined letters
+  yield; // 7c. What will not work in text though the letters are drawn (gaps.js): the sign conjuncts are typed with, forms of joined letters
   featureGaps(p).forEach((g) => { issues.push({ id: `gap-${g.id}`, severity: 'warning', title: `${g.what}: ${g.why}`, detail: g.id.startsWith('sign') ? `In text the letters stay apart, here and in the downloaded font, until ${g.add ? 'the sign is added and drawn' : 'it is drawn'}. A character without a drawing is left out of the file, so no rule can read it.` : g.text, glyphs: g.draw }); });
 
-  // 8. Marks with width
+  yield; // 8. Marks with width
   const classes = readGlyphClasses(p.raw.GDEF);
   const wideMarks = [...classes.entries()].filter(([gid, c]) => c === GLYPH_CLASS.MARK && p.glyphs[gid] && p.glyphs[gid].advance !== 0).map(([gid]) => gid);
   if (wideMarks.length) {
@@ -249,7 +254,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 8b. A font for code: every glyph as wide as the others
+  yield; // 8b. A font for code: every glyph as wide as the others
   // (glyphs without a character that came with the font can belong to its proportional sister, as in MS Gothic)
   const grid = widthGrid(p); const cell = grid?.cell;
   const offGrid = grid ? listOf(p.glyphs.flatMap((g, i) => (i > 0 && !g.removed && (g.unicodes.length || g.edited) && g.advance && g.advance !== grid.fit(g.advance) && bounds[i] ? [i] : []))) : [];
@@ -262,7 +267,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 9. Digits of different widths
+  yield; // 9. Digits of different widths
   // every set of decimal digits in the font: Latin, Arabic-Indic, Persian, Devanagari, Bangla, Thai…
   zeros.map(z => [z, z === 0x30 ? 'Latin' : z === 0xFF10 ? 'Full-width' : z >= 0x1D7CE && z < 0x1D800 ? ['Bold', 'Double-struck', 'Sans-serif', 'Sans-serif bold', 'Monospace'][(z - 0x1D7CE) / 10] : SCRIPT_BY_ID[scriptOf(z)]?.name || 'Other']).forEach(([zero, label]) => {
     const ids = Array.from({ length: 10 }, (_, k) => glyphFor(zero + k)).filter(i => i >= 0);
@@ -279,9 +284,10 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     }
   });
 
-  // 10. Contour direction
+  yield; // 10. Contour direction
   if (!variable) {
-    const wrong = p.glyphs.map((g, i) => (!g.components?.length && g.contours.length && kept(directions, g.contours, wrongDirection).length ? i : -1)).filter(i => i >= 0);
+    const wrong = [];
+    for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (!g.components?.length && g.contours.length) { if (kept(directions, g.contours, wrongDirection).length) wrong.push(i); yield; } }
     if (wrong.length) {
       issues.push({
         id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
@@ -292,7 +298,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     }
   }
 
-  // 11. OS/2 Unicode ranges (Windows uses them to pick fonts for a script)
+  yield; // 11. OS/2 Unicode ranges (Windows uses them to pick fonts for a script)
   const missingBits = words.some((w, k) => (w & ~(os2.ulUnicodeRange?.[k] || 0)) !== 0);
   if (missingBits) {
     issues.push({
@@ -302,7 +308,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 12. Names
+  yield; // 12. Names
   const fam = getName(p.names, 1); const sub = getName(p.names, 2); const full = getName(p.names, 4); const ps = getName(p.names, 6);
   const missingNames = [!fam && 'family', !sub && 'style', !full && 'full name', !ps && 'PostScript name'].filter(Boolean);
   const badPs = ps && /^-|[^\x21-\x7E]|[[\](){}<>/%\s]/.test(ps);
@@ -321,19 +327,20 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 13. Old tables that go stale
+  yield; // 13. Old tables that go stale
   if (p.raw.kern && p.raw.GPOS && !kernsByTable(p)) {
     issues.push({ id: 'kern-gpos', severity: 'info', title: 'Kerning is stored twice', detail: 'The font has an old kern table as well as GPOS kerning. Most apps use only GPOS and ignore the old table; a few old ones use only the old table, so spacing can differ.' });
   }
   // Colour pictures are kept as they were in the opened font, whatever is drawn here
   const pictures = ['CBDT', 'sbix', 'SVG '].some(t => p.raw[t]) ? listOf(p.glyphs.flatMap((g, i) => (g.edited && !g.removed ? [i] : []))) : [];
   if (pictures.length) issues.push({ id: 'old-pictures', severity: 'warning', title: `${n(pictures.length)} changed glyph${pictures.length === 1 ? '' : 's'} may still show the old colour picture`, detail: 'This font also holds colour pictures of its glyphs, which can’t be changed here. Apps that show colour use a glyph’s picture, if it has one, instead of the outline you changed.', glyphs: pictures });
-  // 14. Outline problems, point by point (FontLab FontAudit, FontForge Find Problems)
+  yield; // 14. Outline problems, point by point (FontLab FontAudit, FontForge Find Problems)
   if (!variable) {
     const byKind = new Map();
-    p.glyphs.forEach((g, i) => {
+    for (let i = 0; i < p.glyphs.length; i++) {
+      yield; const g = p.glyphs[i];
       glyphOutlineProblems(g, off).forEach((x) => { if (!byKind.has(x.kind)) byKind.set(x.kind, new Map()); const m = byKind.get(x.kind); m.set(i, (m.get(i) || 0) + 1); });
-    });
+    }
     OUTLINE_CHECKS.forEach((c) => {
       const m = byKind.get(c.id);
       if (!m) return;
@@ -349,7 +356,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     });
   }
 
-  // 15. Glyph names and code points
+  yield; // 15. Glyph names and code points
   if (!isOff(off, 'names')) {
     const seenName = new Map(); const dupNames = new Set();
     p.glyphs.forEach((g, i) => { if (g.removed) return; if (seenName.has(g.name)) { dupNames.add(i); dupNames.add(seenName.get(g.name)); } else seenName.set(g.name, i); });
@@ -366,7 +373,7 @@ export const checkProject = (p, { off = null, madeHere = false } = {}) => {
     if (dup.size) issues.push({ id: 'dup-codes', severity: 'warning', title: `${n(dup.size)} glyphs share a code point`, detail: 'Only one of them is used when that character is typed; the other is reachable only through rules.', glyphs: listOf([...dup]) });
   }
 
-  // 16. Kerning and groups that name glyphs the font doesn't have
+  yield; // 16. Kerning and groups that name glyphs the font doesn't have
   if (!isOff(off, 'kerning')) {
     const living = (q) => new Set(q.glyphs.filter(g => !g.removed).map(g => g.name));
     const src = sourceOf(p); const names = living(p);

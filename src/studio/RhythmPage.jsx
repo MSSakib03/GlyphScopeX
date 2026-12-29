@@ -11,7 +11,8 @@ import { useCompiledFont } from '../fontlab/labUtils';
 import { fixedWidth } from '../fontlab/engine/newFont';
 import { SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { greyOf } from '../fontlab/engine/optical';
-import { rhythmInMasters, whitesOf, withRhythm, wordSpace } from '../fontlab/engine/rhythm';
+import { findWhites, rhythmInMasters, withRhythm, wordSpace } from '../fontlab/engine/rhythm';
+import { useWorked } from './useWorked';
 import { staleSides, withProposedSides } from '../fontlab/engine/sidesAfterStroke';
 import { sourceOf } from '../fontlab/engine/source';
 import { editMaster } from './commands';
@@ -86,7 +87,7 @@ const RhythmPage = ({ project, apply, compiled = null, onOpenGlyph = null }) => 
     const said = [tight !== 100 && `${tight}% white`, letters && `${letters > 0 ? '+' : '−'}${Math.abs(letters)} between letters`, word !== null && word !== space && `space ${word}`].filter(Boolean).join(', ');
     if (apply(p => rhythmInMasters(p, want, (q, name, fn) => editMaster(q, name, fn).project), `Spacing of the whole font: ${said}`) !== false) { reset(); toast.success(`The whole font is spaced again: ${said}. Undo brings it back.`, { id: 'rhythm' }); }
   };
-  const whites = useMemo(() => (cell ? null : whitesOf(project)), [project, cell]); const byHand = whites ? [...whites.values()].filter(w => w.hand).length : 0; const joined = whites ? [...whites.values()].filter(w => w.stayL || w.stayR).length : 0;
+  const [whites = null] = useWorked(() => (cell ? null : findWhites(project)), [project, cell]); const byHand = whites ? [...whites.values()].filter(w => w.hand).length : 0; const joined = whites ? [...whites.values()].filter(w => w.stayL || w.stayR).length : 0;
   const stale = useMemo(() => staleSides(project), [project]); const lacks = lacking(line);
   const again = () => apply(p => withProposedSides(p, stale.map(x => x.gid)).project, `Spaced ${plural(stale.length, 'letter')} again`);
   const px = 'text-4xl sm:text-5xl';

@@ -3,13 +3,13 @@
 
 import { formsOf, joiningType, startForms } from '../fontlab/engine/joining';
 import { hasInk } from '../fontlab/engine/project';
+import { formOf } from '../fontlab/engine/ownForms';
 import { joinFor } from '../fontlab/engine/joins';
 
 const NAMES = { init: 'first', medi: 'middle', fina: 'last' };
 /** Letters among `gids` that are drawn, join, and have a form without a drawing: [{ gid, cp, ch, forms: ['first', …] }]. */
 export const lettersWithoutForms = (p, gids) => {
-  const by = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
-  return gids.flatMap((gid) => { const g = p.glyphs[gid]; const cp = g?.unicodes?.find(c => joiningType(c) !== 'U'); if (cp === undefined || g.removed || !hasInk(p, g)) return []; const forms = formsOf(cp).filter((f) => { const i = by.get(`${g.name}.${f}`); const x = i === undefined ? null : p.glyphs[i]; return !x || (!x.contours?.length && (!x.components?.length || x.components.some(c => c.glyph === gid))); }); return forms.length ? [{ gid, cp, ch: String.fromCodePoint(cp), forms: forms.map(f => NAMES[f]) }] : []; });
+  return gids.flatMap((gid) => { const g = p.glyphs[gid]; const cp = g?.unicodes?.find(c => joiningType(c) !== 'U'); if (cp === undefined || g.removed || !hasInk(p, g)) return []; const forms = formsOf(cp).filter((f) => { const i = formOf(p, gid, f); const x = i === undefined ? null : p.glyphs[i]; return !x || (!x.contours?.length && (!x.components?.length || x.components.some(c => c.glyph === gid))); }); return forms.length ? [{ gid, cp, ch: String.fromCodePoint(cp), forms: forms.map(f => NAMES[f]) }] : []; });
 };
 /** Where the join runs and how thick it is, from the letters drawn. */
 export const joinOf = (p, gid) => joinFor(p, [gid, ...p.glyphs.map((_, i) => i).filter(i => i !== gid)]);

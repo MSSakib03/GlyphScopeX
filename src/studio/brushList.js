@@ -125,6 +125,8 @@ export const withPenWay = (b, way) => {
   const moves = (b.moves || []).filter(m => !tilts(m));
   return cleanBrush({ ...b, follow: way === 'line' ? 0 : 1, moves: way === 'pen' ? [...moves, { from: 'tilt', to: 'angle', set: true }] : moves });
 };
+/** The brush as a pen that knows its barrel uses it: a flat nib that keeps its angle is turned by the hand; every other brush as it is. */
+export const forBarrel = (b, known) => (known && hasFlatNib(b) && penWay(b) === 'stay' ? withPenWay(b, 'pen') : b);
 /** The angles offered beside the dial: [degrees, what hand it is]. */
 export const NIB_ANGLES = [[30, '30°', 'Roman and most Latin book hands'], [45, '45°', 'Italic, blackletter and thuluth'], [55, '55°', 'Naskh: everyday Arabic'], [135, '135°', 'Bangla and Devanagari: the reverse of a Latin pen']];
 /** An angle from where the pointer is on the dial (dx to the right, dy down, from its middle); `step`: degrees it goes in. */

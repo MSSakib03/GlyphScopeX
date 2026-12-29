@@ -19,6 +19,7 @@ import { shapes } from '../fontlab/engine/shapeWorker';
 import { brushOf } from '../fontlab/engine/brushes';
 import { placeImage } from '../fontlab/engine/canvasOps';
 import { pixelsOf, placeForLetter } from './imageLayer';
+import { nextFrame } from './liveStore';
 import { addTraced } from './tracedGlyph';
 import { layerInHand, whyNot } from './layerEdit';
 import { useEscape } from './toolHelpers';
@@ -167,6 +168,7 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
       const put = (p) => addTraced(behind ? onGlyph(p, gid, x => addLayer(x, behind)) : p, gid, contours, { pieces, into, hand, master, cp, name: t('Traced') });
       if (put(project) === project) { toast(t('The layer in hand takes no drawing. Choose a new layer.'), { id: 'layer-closed' }); return; }
       apply(put, master ? `Traced the picture (${master})` : 'Traced the picture');
+      await nextFrame(); // (the letter in one frame, the window that closes and the tool in the next)
       const n = pointsIn(contours);
       toast.success(fell ? t('The brush could not paint these strokes: the outline was traced instead ({n}).', { n: plural(n, 'point') }) : pieces.length ? t('Traced as {s} that stay live under the brush.', { s: plural(pieces.length, 'pen stroke') }) : t('Traced: {n}.', { n: plural(n, 'point') }), { id: 'img' });
       onDone(gid, { traced: true, count: 1 });

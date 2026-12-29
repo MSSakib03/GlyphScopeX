@@ -11,6 +11,7 @@
 // rest. prep turns on drop-out control; gasp asks for smoothing at every size.
 
 import { toQuadratic } from './outline';
+import { inOneGo } from './pieces';
 
 // TrueType opcodes used here
 const SVTCA_Y = 0x00; const IUP_Y = 0x30; const MIAP_R = 0x3F; const MIRP_MIN_R = 0xEC;
@@ -126,7 +127,9 @@ export const hintGlyph = (contours, zones, cvtOf, stemCvt, upm) => {
  * hinting would need a cvar table for every style).
  * @returns {{ project, report: { glyphs: number, zones: { name, flat, round }[] } }}
  */
-export const autohint = (p) => {
+export const autohint = (p) => inOneGo(autohinting(p));
+/** The same, giving way after each glyph (`inPieces`). */
+export const autohinting = function* (p) {
   if (p.gvarInfo) throw new Error('Hinting can’t be added to a variable font here.');
   const zones = findZones(p);
   // cvt: each zone's flat and round height, then the standard horizontal stroke
@@ -137,14 +140,15 @@ export const autohint = (p) => {
   const stemCvt = cvt.length;
   cvt.push(measureStem(p));
   let maxStack = 8; let maxSize = 0; let count = 0;
-  const glyphs = p.glyphs.map(g => {
+  const hinted = (g) => {
     if (g.removed || g.components?.length) return { ...g, instructions: null };
     const contours = toQuadratic(g.contours).filter(c => c.length).map(c => c.map(pt => ({ ...pt, x: Math.round(pt.x), y: Math.round(pt.y), cubic: undefined })));
     const prog = hintGlyph(contours, zones, cvtOf, stemCvt, p.upm);
     if (!prog) return { ...g, contours, instructions: null };
     maxStack = Math.max(maxStack, prog.stack + 4); maxSize = Math.max(maxSize, prog.bytes.length); count++;
     return { ...g, contours, instructions: prog.bytes };
-  });
+  };
+  const glyphs = []; for (const g of p.glyphs) { glyphs.push(hinted(g)); yield; }
   const cvtBytes = new Uint8Array(cvt.length * 2);
   const dv = new DataView(cvtBytes.buffer); cvt.forEach((v, i) => dv.setInt16(i * 2, v));
   // drop-out control at every size (smart drop-out, mode 4)

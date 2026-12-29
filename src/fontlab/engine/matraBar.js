@@ -8,6 +8,7 @@
 
 import { setOutline } from './edits';
 import { metaOf, setMeta, sourceOf } from './source';
+import { inOneGo } from './pieces';
 import { inkBounds } from './project';
 import { inkSpans, commonStems } from './stems';
 import { LINED, headlineBand, headlineIn } from './headline';
@@ -26,7 +27,9 @@ export const barLine = (p) => {
 };
 
 /** The drawn letters that have no headline and could have one. */
-export const barelessLetters = (p) => { const band = barLine(p); return p.glyphs.flatMap((g, i) => { if (g.removed || g.components?.length || !g.contours?.length || metaOf(g).matra) return []; const ch = letterOf(g); return ch && !NEVER.has(ch) && !headlineIn(g.contours, band) && !(OPEN.has(ch) && pieceOf(g, band)) ? [i] : []; }); };
+export const barelessLetters = (p) => inOneGo(findBareless(p));
+/** The same letter by letter, for `inPieces`. */
+export const findBareless = function* (p) { const band = barLine(p); const one = (g, i) => { if (g.removed || g.components?.length || !g.contours?.length || metaOf(g).matra) return []; const ch = letterOf(g); return ch && !NEVER.has(ch) && !headlineIn(g.contours, band) && !(OPEN.has(ch) && pieceOf(g, band)) ? [i] : []; }; const out = []; for (let i = 0; i < p.glyphs.length; i++) { out.push(...one(p.glyphs[i], i)); yield; } return out; };
 /** Whether a letter with an open top has its short piece of headline: ink along the line that comes to the right edge of the width. */
 const pieceOf = (g, { lo, hi, thick }) => { const s = inkSpans(g.contours, 'x', (lo + hi) / 2).pop(); return !!s && s[1] > g.advance - thick && s[1] - s[0] > thick; };
 

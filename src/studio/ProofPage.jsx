@@ -8,6 +8,8 @@ import { cn } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
+import TypingHelp from './TypingHelp';
+import { typedInto } from './typedInto';
 import { PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } from './proofTexts';
 
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
@@ -28,7 +30,10 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const [size, setSize] = useState(22); const [leading, setLeading] = useState(150);
   const [letter, setLetter] = useState(0); const [word, setWord] = useState(0);
   const [other, setOther] = useState({ name: '', family: '' }); const [pick, setPick] = useState('');
-  const file = useRef(null); const face = useRef(null);
+  const file = useRef(null); const face = useRef(null); const field = useRef(null); const caret = useRef(null);
+  // a key of the typing help writes where the caret is (at the end when the field was not used yet); the field itself is not entered, or a phone would open its own keyboard
+  const type = (ch) => { const el = field.current; if (!el) return; const used = caret.current?.el === el && caret.current.value === el.value; const n = el.value.length; const [from, to] = used ? caret.current.at : [n, n]; const now = typedInto(el.value, from, to, ch); caret.current = { el, value: now.value, at: [now.at, now.at] }; (view === 'waterfall' ? setLine : setPara)(now.value); };
+  const keep = { ref: field, onSelect: (e) => { const el = e.currentTarget; caret.current = { el, value: el.value, at: [el.selectionStart, el.selectionEnd] }; } };
   useEffect(() => () => { if (face.current) document.fonts.delete(face.current); }, []);
   const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
@@ -43,6 +48,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
     try { const name = `Proof beside ${Date.now()}`; const made = await new FontFace(name, await f.arrayBuffer()).load(); if (face.current) document.fonts.delete(face.current); document.fonts.add(made); face.current = made; setOther({ name: f.name, family: name }); } catch { setOther({ name: '', family: '', failed: f.name }); }
   };
   const wordButton = (w) => { const no = lacking(w).length > 0; return <button key={w} type="button" onClick={() => { setLine(w); setView('waterfall'); }} title={no ? 'Some of its letters are not in the font yet' : 'Set this word in every size'} className={cn('px-2.5 py-1 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 rounded-md border text-2xl leading-snug', no ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-400 dark:text-gray-500' : 'border-gray-200 dark:border-gray-800 text-gray-950 dark:text-gray-50 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }} dir={dir}>{w}</button>; };
+  const help = <TypingHelp key={sample.script} script={sample.script} lacks={lacking} onType={type} />;
   return (
     <Card title="Proof" text="The font as it is now, as a reader meets it. Nothing here changes the font: the spacing sliders only show what looser or tighter setting would look like.">
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Proof views">{[...PROOF_VIEWS, ...(down ? [DOWNWARDS] : [])].map(v => <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} className={chip(view === v.id)}>{v.label}</button>)}</div>
@@ -55,15 +61,16 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
         </div>
       )}
       {view === 'waterfall' && <>
-        <label className="block"><span className={labelCls}>The line</span><input value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
+        <label className="block"><span className={labelCls}>The line</span><input {...keep} value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
+        {help}
         <div className={cn(paper, 'divide-y divide-gray-200 dark:divide-gray-800 overflow-hidden')} aria-label="Waterfall">
           {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}
         </div>
       </>}
-      {view === 'paragraph' && <textarea value={body} onChange={e => setPara(e.target.value)} dir={dir} spellCheck={false} rows={8} aria-label="The paragraph to set" className={cn(paper, 'block w-full min-h-[16rem] px-4 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/30')} style={{ ...mine, fontSize: size, lineHeight: leading / 100 }} />}
+      {view === 'paragraph' && <textarea {...keep} value={body} onChange={e => setPara(e.target.value)} dir={dir} spellCheck={false} rows={8} aria-label="The paragraph to set" className={cn(paper, 'block w-full min-h-[16rem] px-4 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/30')} style={{ ...mine, fontSize: size, lineHeight: leading / 100 }} />}
       {view === 'down' && down && <>
         <p className="text-xs text-gray-600 dark:text-gray-400">{down === 'vertical-lr' ? 'Lines run downwards, the columns from left to right.' : 'Lines run downwards, the columns from right to left. Forms, Make the vertical forms gives brackets, dashes and small kana their shapes for this.'}</p>
-        <textarea value={body} onChange={e => setPara(e.target.value)} spellCheck={false} aria-label="The text to set downwards" className={cn(paper, 'block w-full h-[26rem] px-4 py-3 resize-none overflow-auto focus:outline-none focus:ring-2 focus:ring-brand-500')} style={{ ...mine, writingMode: down, fontSize: size, lineHeight: leading / 100 }} />
+        <textarea {...keep} value={body} onChange={e => setPara(e.target.value)} spellCheck={false} aria-label="The text to set downwards" className={cn(paper, 'block w-full h-[26rem] px-4 py-3 resize-none overflow-auto focus:outline-none focus:ring-2 focus:ring-brand-500')} style={{ ...mine, writingMode: down, fontSize: size, lineHeight: leading / 100 }} />
       </>}
       {view === 'beside' && <>
         <div className="flex flex-wrap items-end gap-2">
@@ -87,6 +94,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
           {pick && <dl className="grid gap-2 sm:grid-cols-3">{[['At the start', places.start], ['Inside', places.middle], ['At the end', places.end]].map(([name, list]) => <div key={name} className={cn(paper, 'px-3 py-2 min-w-0')}><dt className={cn(labelCls, 'font-sans')}>{name}</dt><dd dir={dir} className="mt-1 text-2xl leading-relaxed break-words" style={{ fontFamily: mine.fontFamily }}>{list.length ? list.slice(0, 8).join(' ') : <span className="block font-sans text-xs leading-normal text-gray-500 dark:text-gray-400">No word here has it there.</span>}</dd></div>)}</dl>}
         </div>}
       </>}
+      {['paragraph', 'down'].includes(view) && help}
       {lacks.length > 0 && view !== 'words' && <p className="text-[11px] text-amber-700 dark:text-amber-300">Not in the font, shown in another one: {lacks.slice(0, 16).join(' ')}</p>}
     </Card>
   );

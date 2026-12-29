@@ -9,6 +9,7 @@
 import { resolveContours } from './project';
 import { sideProfile } from './kernGroups';
 import { joiningType } from './joining';
+import { formsFrom } from './ownForms';
 import { setSource, sourceOf } from './source';
 import { chainSubtable } from './layoutMerge';
 import { Writer } from './binary';
@@ -19,9 +20,9 @@ export const GROUPS = ['two letters', 'three letters', 'four or more'];
 export const stepOf = (p) => r(median(p.glyphs.flatMap(g => (!g.removed && g.meta?.curs?.entry && g.meta.curs.exit ? [g.meta.curs.entry[1] - g.meta.curs.exit[1]] : []))));
 
 const partsOf = (p) => {
-  const ids = (re) => p.glyphs.flatMap((g, i) => (!g.removed && re.test(g.name) && (g.contours?.length || g.components?.length) ? [i] : [])); const by = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
-  const lefts = p.glyphs.flatMap((g, i) => { if (g.removed || !(g.contours?.length || g.components?.length)) return []; const root = g.name.endsWith('.fina') ? p.glyphs[by.get(g.name.slice(0, -5))] : g; return root?.unicodes?.some(c => joiningType(c) === 'R') && (root === g || root) ? [i] : []; });
-  return { lefts, init: ids(/\.init$/), medi: ids(/\.medi$/), fina: ids(/\.fina$/) };
+  const ids = (re, form) => p.glyphs.flatMap((g, i) => (!g.removed && (re.test(g.name) || formsFrom(p, i).some(x => x.form === form)) && (g.contours?.length || g.components?.length) ? [i] : [])); const by = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])));
+  const lefts = p.glyphs.flatMap((g, i) => { if (g.removed || !(g.contours?.length || g.components?.length)) return []; const last = formsFrom(p, i).find(x => x.form === 'fina'); const root = last ? p.glyphs[last.letter] : g.name.endsWith('.fina') ? p.glyphs[by.get(g.name.slice(0, -5))] : g; return root?.unicodes?.some(c => joiningType(c) === 'R') && (root === g || root) ? [i] : []; });
+  return { lefts, init: ids(/\.init$/, 'init'), medi: ids(/\.medi$/, 'medi'), fina: ids(/\.fina$/, 'fina') };
 };
 /** The nearest two inks come when the second stands `up` units higher; Infinity when they share no height. */
 const nearest = (a, b) => { let best = Infinity; for (let i = 0; i < a.left.length; i++) { const x = a.left[i]; if (x === null) continue; for (let j = Math.max(0, i - 2); j <= Math.min(b.right.length - 1, i + 2); j++) if (b.right[j] !== null) best = Math.min(best, x + b.right[j] + Math.abs(i - j) * 4); } return best; };

@@ -1,6 +1,7 @@
 // Unicode character names: decoder for the compact table in unicodeNamesData.js.
 // Usage: const nameOf = createNameLookup(); nameOf('0041') → 'Latin Capital Letter A'
 
+import { inOneGo } from './fontlab/engine/pieces';
 import { PREFIXES, RANGES, NAMES } from './unicodeNamesData';
 
 const HANGUL_L = ['G', 'GG', 'N', 'D', 'DD', 'R', 'M', 'B', 'BB', 'S', 'SS', '', 'J', 'JJ', 'C', 'K', 'T', 'P', 'H'];
@@ -14,7 +15,9 @@ const hangulName = (cp) => {
 };
 
 /** Builds the lookup once (≈60k names); returns hex ("0041", "1F600") → name or undefined. */
-export const createNameLookup = () => {
+export const createNameLookup = () => inOneGo(readNames());
+/** The same as a generator, for pieces.js: reading them all takes a slow phone a tenth of a second. */
+export const readNames = function* () {
   const map = new Map();
   let cp = 0;
   let start = 0;
@@ -25,6 +28,7 @@ export const createNameLookup = () => {
     cp += tab === start ? 1 : parseInt(NAMES.slice(start, tab), 16);
     map.set(cp, NAMES.slice(tab + 1, end));
     start = end + 1;
+    if (map.size % 500 === 0) yield map.size;
   }
   const ranges = RANGES.split(';').map(r => {
     const [a, b, p] = r.split(',');

@@ -25,12 +25,15 @@ import { addGlyph } from './edits';
 import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
+import { breath, inOneGo } from './pieces';
 import { finish, notches, stepTeeth } from './finishOps';
 
 const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
 const choice = (key, label, options, value, extra = {}) => ({ key, label, kind: 'choice', options, value, ...extra });
 const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
+/** The lines the ends of a letter stand on: the baseline, and at the head those of the alphabets. */
+const standOf = (c) => ({ foot: 0, heads: ALPHA.includes(c?.script) ? [c.m?.xHeight, c.m?.capHeight, c.m?.ascender] : [] });
 const lower = (g) => (g.unicodes || []).some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
 const edgesOf = (cs) => { let lo = Infinity; let hi = -Infinity; cs.forEach(c => c.forEach((pt) => { if (pt.x < lo) lo = pt.x; if (pt.x > hi) hi = pt.x; })); return Number.isFinite(lo) ? [lo, hi] : null; };
 /**
@@ -58,11 +61,14 @@ const LOCAL_FORMS = {
 const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
 const isSin = (g) => (g.unicodes || []).some(cp => SIN.has(cp)) || SIN.has(parseInt(/^uni([0-9A-F]{4})\.(init|medi|fina)$/.exec(g.name || '')?.[1] || '0', 16)) || /^(seen|sheen)(-ar)?\.(init|medi|fina)$/.test(g.name || '');
 
+/** The letters that carry a crown in a Torah scroll (שעטנז גץ), with their forms at the end of a word. */
+const CROWNED = new Set([...'שעטנזגץןצ'].map(c => c.codePointAt(0)));
+
 export const DESIGNS = [
   // --- for every script ---
   { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
-    run: (cs, s) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : s) }, // an accent gets no ball
+    run: (cs, s, c) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : { ...s, stand: standOf(c) }) }, // an accent gets no ball
   { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
     controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
     run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
@@ -153,12 +159,15 @@ export const DESIGNS = [
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['auto', 'As each letter wants'], ['both', 'On both sides'], ['left', 'To the left only']], 'auto', { when: s => s.where !== 'feet' })],
     // a small letter's stem begins with a serif to the left only (n, i, l); a capital has them on both sides. The serifs grow out of
     // the letter, so its width grows with them and its sides stay what they were (see roomFor)
-    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
+    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true, stand: standOf(c) }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
     controls: [range('up', 'Ascenders', 70, 140, 115, { unit: '%' }), range('down', 'Descenders', 70, 140, 115, { unit: '%' })],
     run: (cs, s, c) => { const x = c.m.xHeight; const a = Math.max(c.m.ascender, x + 1); return ops.moveHeights(cs, [[c.m.descender, (c.m.descender * s.down) / 100], [0, 0], [x, x], [a, x + ((a - x) * s.up) / 100]], { rigid: 0 }); } },
+  { id: 'crowns', group: 'alphabetic', how: 'outline', for: { scripts: ['Hebr'] }, only: g => g.unicodes.some(cp => CROWNED.has(cp)), letters: 'שנזגט', name: 'Crowns (tagin)', about: 'Three small strokes on the head of ש ע ט נ ז ג צ, as scribes write them in a Torah scroll. The strokes take their thickness from the font.',
+    controls: [range('height', 'Height', 8, 40, 20, { unit: '% of the letter' }), range('thick', 'Thickness', 15, 70, 30, { unit: '% of a stroke' })],
+    run: (cs, s, c) => { const { stems } = c.weigh(); return roomFor(cs, ops.crown(cs, { height: (c.m.xHeight * s.height) / 100, thick: Math.min(c.m.xHeight * s.height * 0.0024, Math.max(6 * c.k, (Math.min(stems.x, stems.y) * s.thick) / 100)), stem: stems.y })); } },
   { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
     controls: [choice('which', 'Forms', [['bulgarian', 'Bulgarian (stylistic set 1)'], ['serbian', 'Serbian (stylistic set 2)']], 'bulgarian')] },
   { id: 'deva-forms', group: 'headline', how: 'make', for: { scripts: ['Deva'] }, name: 'Marathi and Nepali forms', about: 'Makes a second glyph of each letter that Marathi (ल श) or Nepali (अ झ ५ ८ ९) usually draws its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
@@ -180,7 +189,7 @@ export const DESIGNS = [
   // --- syllable signs ---
   { id: 'feet', group: 'syllabic', how: 'outline', for: { scripts: ['Ethi'] }, name: 'Shape of the feet', about: 'Every leg ends the same way where it stands on the baseline: flat, round, cut on a slant, or with a small serif.',
     controls: [choice('shape', 'Shape', [['flat', 'Flat'], ['round', 'Round'], ['angled', 'Slanted'], ['slab', 'With a serif'], ['wedge', 'Wedge']], 'flat'), range('angle', 'Slant', -45, 45, 25, { unit: '°', when: s => s.shape === 'angled' })],
-    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true }) },
+    run: (cs, s, c) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true, stand: standOf(c) }) },
 
   // --- signs in a square ---
   { id: 'brush-ends', group: 'boxed', how: 'outline', for: { scripts: ['Hani', 'Kana', 'Hira', 'Hang', 'Bopo'] }, name: 'Stroke ends: Minchō, Gothic or round', about: 'Minchō puts the small triangle a brush leaves on the right end of level strokes. Gothic cuts every end flat. Round makes every end round.',
@@ -210,7 +219,7 @@ const turnMark = (cs, angle) => {
 };
 
 /** The order designs are put on in, whatever order they were chosen in: the pen first, heights and widths, then the stroke's form, then effects. */
-const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'sin-teeth', 'ends', 'knots', 'corners', 'finish', 'traps', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
+const ORDER = ['pen', 'x-height', 'extenders', 'top-height', 'bowl-depth', 'gravity', 'face', 'round', 'width', 'weight', 'contrast', 'head-reach', 'head-cut', 'head-brush', 'serifs', 'feet', 'brush-ends', 'sin-teeth', 'ends', 'crowns', 'knots', 'corners', 'finish', 'traps', 'dots', 'tonos', 'slant', 'wear', 'inline', 'shadow', 'stencil', 'hollow'];
 export const DESIGN_BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
 export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a headline', rounded: 'Round letters', joined: 'Joined writing', alphabetic: 'Letters on a baseline', loop: 'Letters with loops', stacked: 'Stacked letters', syllabic: 'Syllable signs', boxed: 'Signs in a square' };
 
@@ -319,11 +328,36 @@ export const designed = (contours, advance, steps, c, { p = null, g = null } = {
   });
   return cur;
 };
+/** What `designed` needs, as plain data for the worker (shapeJobs.js, job `design`); not for a pen, which needs the strokes of the font. */
+const WEIGHS = new Set(['weight', 'finish', 'crowns']); // (the designs that ask how heavy the font is)
+export const designAsk = (contours, advance, steps, c) => ({ contours, advance, steps: steps.map(x => ({ id: x.design.id, s: x.s })), c: { upm: c.upm, k: c.k, m: c.m, band: c.band, main: c.main, script: c.script, advance: c.advance, lower: c.lower, seed: c.seed, weight: steps.some(x => WEIGHS.has(x.design.id)) ? c.weigh() : null } });
+export const designAnswer = ({ contours, advance, steps, c: { weight, ...c } }) => {
+  const out = designed(contours, advance, steps.map(x => ({ design: DESIGN_BY_ID[x.id], s: x.s })), { ...c, weigh: () => weight, head: (cs) => (c.band ? headlineIn(cs, c.band) : null) });
+  return { contours: out.contours === contours ? null : out.contours, advance: out.advance };
+};
+/** The answer of the worker (`run`: shapes.run) as `designed` gives it. */
+const designedBy = (run, contours, advance, steps, c, opts) => run('design', designAsk(contours, advance, steps, c), opts).then(q => ({ contours: q.contours || contours, advance: q.advance }));
+const previewer = (p, id, settings) => {
+  const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return null;
+  const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen); const steps = [{ design: d, s }];
+  const about = (it) => glyphContext(font, it.g || { advance: it.advance, unicodes: [], contours: it.contours }, it.script || font.main, it.gid || 0);
+  return {
+    here: (it) => ({ ...it, ...designed(it.contours, it.advance, steps, about(it), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }) }),
+    by: d.how === 'pen' ? null : async (run, it, opts) => ({ ...it, ...await designedBy(run, it.contours, it.advance, steps, about(it), opts) }),
+  };
+};
+/** The same drawings made by the worker, one after another; null once `signal` stops it. */
+export const previewDesignBy = async (run, p, items, id, settings, { signal = null, ...opts } = {}) => {
+  const by = previewer(p, id, settings); if (!by) return items; const out = [];
+  for (const it of items) { if (signal?.aborted) return null; if (by.by) out.push(await by.by(run, it, { ...opts, signal })); else { out.push(by.here(it)); await breath(); } }
+  return out;
+};
 /** A design on a few sample drawings, for a picture of what it does: items of { contours, advance }. */
-export const previewDesign = (p, items, id, settings) => {
-  const d = DESIGN_BY_ID[id]; if (!d || (d.how !== 'outline' && d.how !== 'pen')) return items;
-  const bare = drawnBefore(p); const font = fontContext(p, bare); const s = cleanSettings(d, settings, profileOf(font.main, kindOf(p, font.main)).pen);
-  return items.map((it) => { const g = it.g || { advance: it.advance, unicodes: [], contours: it.contours }; const out = designed(it.contours, it.advance, [{ design: d, s }], glyphContext(font, g, it.script || font.main, it.gid || 0), { p: bare, g: it.g ? { ...it.g, contours: it.contours } : null }); return { ...it, ...out }; });
+export const previewDesign = (p, items, id, settings) => inOneGo(previewingDesign(p, items, id, settings));
+/** The same drawing by drawing (pieces.js). */
+export const previewingDesign = function* (p, items, id, settings) {
+  const by = previewer(p, id, settings); if (!by) return items;
+  const out = []; for (const it of items) { out.push(by.here(it)); yield out.length; } return out;
 };
 
 const bareOf = new WeakMap();
@@ -337,7 +371,8 @@ export const drawnBefore = (p) => {
 /**
  * For putting the designs that are on (`steps`) on glyphs a few at a time: `put(gids)` gives [number, glyph] of those
  * that change. All are worked out from the drawings of the font as it is at the start. `p` must be a font as drawn
- * (no headline styles): see `withDesigns`.
+ * (no headline styles): see `withDesigns`. `given`: what the worker made of some of them already (number → { contours,
+ * advance }); `put.by(run, gid)` asks it, see `putBy`.
  */
 export const designMaker = (p, steps) => {
   const bare = drawnBefore(p); const font = fontContext(p, bare);
@@ -359,19 +394,37 @@ export const designMaker = (p, steps) => {
     });
     return { masters, notes: Object.keys(notes).length ? notes : null };
   };
-  return (gids) => gids.flatMap((gid) => {
+  const mineOf = (g, script) => steps.filter(x => applies(x.design, g, script)); const baseOf = g => designedBase(g) || { contours: g.contours, advance: g.advance };
+  const put = (gids, given = null) => gids.flatMap((gid) => {
     const g = p.glyphs[gid]; if (!g || g.removed) return [];
-    const stale = !!g.meta?.designed && !designedBase(g); const base = designedBase(g) || { contours: g.contours, advance: g.advance };
+    const stale = !!g.meta?.designed && !designedBase(g); const base = baseOf(g);
     const back = () => (g.meta?.designed ? [[gid, undesigned(g, { edited: true })]] : []);
     if (!drawable(g, gid)) return back();
-    const script = scriptOfGlyph(p, g, font.main); const mine = steps.filter(x => applies(x.design, g, script)); if (!mine.length) return back();
-    const out = designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
+    const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script); if (!mine.length) return back();
+    const out = given?.get(gid) || designed(base.contours, base.advance, mine, glyphContext(font, g, script, gid), { p: bare, g: { ...bare.glyphs[gid], contours: base.contours } });
     if (same(out.contours, base.contours) && out.advance === base.advance) return back();
     const { masters, notes } = inMasters(g, gid, mine, script, out.contours);
     const { masters: _had, ...ownNote } = g.meta?.designed || {}; const kept = g.meta?.designed && !stale && same(out.contours, g.contours) && out.advance === g.advance; const was = g.meta?.designed?.masters || null;
     if (kept && (!g.meta.masters || Object.keys(g.meta.masters).every(n => masters[n] === g.meta.masters[n])) && Object.keys({ ...was, ...notes }).every(n => was?.[n] === notes?.[n])) return [];
     return [[gid, { ...g, contours: kept ? g.contours : out.contours, advance: out.advance, edited: true, instructions: null, vars: null, meta: { ...g.meta, ...(masters && { masters }), designed: { ...(kept ? ownNote : noteOf(base, out)), ...(notes && { masters: notes }) } } }]];
   });
+  /** A promise of the drawing with the designs on, made by the worker; null where there is nothing for it to do. */
+  put.by = (run, gid, opts) => {
+    const g = p.glyphs[gid]; if (!g || g.removed || !drawable(g, gid)) return null; const script = scriptOfGlyph(p, g, font.main); const mine = mineOf(g, script);
+    if (!mine.length || mine.some(x => x.design.how === 'pen')) return null; const base = baseOf(g); return designedBy(run, base.contours, base.advance, mine, glyphContext(font, g, script, gid), opts);
+  };
+  return put;
+};
+/** `put` (designMaker) for many glyphs with the worker drawing: a Map of number → glyph, or null for one that stays; null once `signal` stops it. */
+export const putBy = async (run, put, gids, { signal = null, onStep = null, ...opts } = {}) => {
+  const made = new Map(); const ahead = []; let next = 0; let since = Date.now();
+  const more = () => { while (ahead.length < 4 && next < gids.length) { const gid = gids[next++]; ahead.push([gid, put.by(run, gid, { ...opts, signal })?.catch(() => null)]); } }; // (what the worker could not do is done here)
+  for (more(); ahead.length; more()) {
+    const [gid, asked] = ahead.shift(); const got = asked && await asked; if (signal?.aborted) return null;
+    const [mine] = put([gid], got ? new Map([[gid, got]]) : null); made.set(gid, mine ? mine[1] : null);
+    if (Date.now() - since > 12) { onStep?.(made.size / gids.length); await breath(); since = Date.now(); if (signal?.aborted) return null; }
+  }
+  return made;
 };
 
 /**
@@ -386,9 +439,9 @@ export const styleWithDesigns = async (p, make) => {
   const glyphs = made.glyphs.map((g, i) => (g === bare.glyphs[i] ? p.glyphs[i] : g));
   if (steps.length && ids.length) {
     const put = designMaker(made, steps); let since = Date.now();
-    for (let i = 0; i < ids.length; i += 8) {
-      put(ids.slice(i, i + 8)).forEach(([k, g]) => { glyphs[k] = g; });
-      if (Date.now() - since > 40) { await new Promise((ok) => { setTimeout(ok, 0); }); since = Date.now(); } // the page goes on meanwhile
+    for (let i = 0; i < ids.length; i += 2) {
+      put(ids.slice(i, i + 2)).forEach(([k, g]) => { glyphs[k] = g; });
+      if (Date.now() - since > 12) { await breath(); since = Date.now(); } // the page goes on meanwhile
     }
   }
   return { ...res, project: { ...made, glyphs } };

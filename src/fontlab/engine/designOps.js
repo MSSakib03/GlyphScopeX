@@ -140,9 +140,23 @@ export const END_SHAPES = {
   scale: ({ size = 80 } = {}) => { const k = size / 100; return { back: 1.9 * k + 0.2, up: true, pts: [[-1, 0, 1], [0.5, 0, 0], [1 + 0.95 * k, -0.3 * k, 1], [1, -1.8 * k, 1]] }; },
 };
 
+/**
+ * Where the far edge of a foot or head stands. A round end runs past its line by its own roundness, as an o does; what has a flat
+ * edge stands on the line. `stand`: { foot: height, heads: [heights] }; the end gets the place of its line when it reaches past it
+ * by no more than it is round, or (a foot) stops as good as on it.
+ */
+const standing = (line, end, stand) => {
+  const { out: u, tip, t } = end; if (!stand || Math.abs(u.y) < 0.9) return tip;
+  const round = -Math.max(...[end.i, end.j].map(k => (line[k].x - tip.x) * u.x + (line[k].y - tip.y) * u.y)); if (round < t * 0.08) return tip; // (a cut end stands where it was put)
+  const most = round > t * 0.3 ? Math.max(round, t * 0.55) : round * 1.1 + 2; // (a half circle: its radius)
+  const past = (y) => (u.y < 0 ? y - tip.y : tip.y - y); const fits = (y) => Number.isFinite(y) && past(y) <= most && past(y) >= (u.y < 0 ? -t * 0.12 : 0);
+  const y = (u.y < 0 ? [stand.foot] : stand.heads || []).filter(fits).sort((a, b) => Math.abs(past(a)) - Math.abs(past(b)))[0]; if (y === undefined) return tip;
+  return { x: tip.x + (u.x / u.y) * (y - tip.y), y };
+};
+
 /** One end drawn again in a shape: the new points for the line, or null when the stroke is too short for it. */
 const capFor = (line, step, end, shape, o) => {
-  const n = line.length; const { out: u, across, tip, t } = end; const made = END_SHAPES[shape](o);
+  const n = line.length; const { out: u, across, t } = end; const made = END_SHAPES[shape](o); const tip = shape === 'round' || shape === 'scale' ? end.tip : standing(line, end, o?.stand);
   const depth = (q) => ((q.x - tip.x) * u.x + (q.y - tip.y) * u.y) / t; const over = (q) => ((q.x - tip.x) * across.x + (q.y - tip.y) * across.y) / t;
   const flat = Math.abs(depth(line[end.i]) - depth(line[end.j])) < 0.3; const v0 = flat || shape !== 'flat' ? 0 : (depth(line[end.i]) + depth(line[end.j])) / 2;
   const back = Math.max(made.back - v0, -Math.min(depth(line[end.i]), depth(line[end.j]))) + 0.15;
@@ -159,7 +173,7 @@ const capFor = (line, step, end, shape, o) => {
 
 /**
  * Every stroke end of an outline in one shape.
- * @param {object} o  bodies: leave the ends of small separate shapes; shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
+ * @param {object} o  stand: { foot, heads } the lines a flat edge stands on (see `standing`); bodies: leave the ends of small separate shapes; shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
  * @returns the new contours (the same ones when no end was found)
  */
 export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, widest = null, narrowest = 8, tolerance = 1.2, bodies = false, ...o } = {}) => {
@@ -373,6 +387,26 @@ export const findDots = (base, { largest = null } = {}) => {
     if (boxes.some((o, k) => k !== i && (inside(o, b) || inside(b, o)))) return []; // a ring, or something inside a counter
     return [{ contour: i, cx: (b.xMin + b.xMax) / 2, cy: (b.yMin + b.yMax) / 2, area, size: Math.sqrt(area) }];
   });
+};
+/**
+ * Three small strokes on the head of a letter, each with a small foot-wide top, the middle one the tallest: the crown (tagin) of
+ * Hebrew letters. They stand on the head furthest to the left, where scribes put them on letters with more than one.
+ * height: of the middle one, in units; thick: of a stroke; stem: how thick the font's level strokes are.
+ */
+export const crown = (cs, { height = 90, thick = 18, stem = 80 } = {}) => {
+  const base = joined(cs); const lines = dense(base, 6); if (!lines.length || !(height > 0)) return cs;
+  const all = lines.flat(); const lo = Math.min(...all.map(p => p.x)); const hi = Math.max(...all.map(p => p.x)); const top = Math.max(...all.map(p => p.y)); if (!(hi - lo > 4)) return cs;
+  const topAt = (x) => lines.reduce((best, l) => l.reduce((m, p, i) => { const q = l[(i + 1) % l.length]; if ((p.x <= x) === (q.x <= x)) return m; const y = p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x); return y > m ? y : m; }, best), -Infinity);
+  const step = Math.max(1, (hi - lo) / 160); let from = null; let to = null;
+  for (let x = lo + step / 2; x < hi; x += step) { const up = topAt(x) > top - stem * 0.9; if (up) { if (from === null) from = x; to = x; } else if (from !== null && to - from >= Math.max(thick, stem * 0.3)) break; else if (from !== null) { from = null; } }
+  if (from === null) return cs;
+  const mid = (from + to) / 2; const half = Math.max(0, (to - from) / 2 - thick * 0.6); const gap = Math.min(Math.max(thick * 2.1, stem * 0.6), Math.max(thick * 1.9, (to - from - thick) / 2)); const w = thick / 2;
+  const tags = [[-1, 0.76], [0, 1], [1, 0.76]].map(([k, tall]) => {
+    const x = mid + k * Math.min(gap, half); const at = topAt(x); // (on a narrow head they fan out from it)
+     const foot = (Number.isFinite(at) ? at : top) - Math.min(stem * 0.4, thick * 1.5); const cx = mid + k * gap; const head = top + height * tall; const lean = k * thick * 0.35; const cap = thick * 0.95;
+    return polygon([[x - w, foot], [cx + lean - w, head - cap], [cx + lean - cap, head - cap * 0.55], [cx + lean, head], [cx + lean + cap, head - cap * 0.55], [cx + lean + w, head - cap], [x + w, foot]]);
+  });
+  return joined([...base, ...tags]);
 };
 const DOT = {
   round: (x, y, a) => circle(x, y, Math.sqrt(a / Math.PI)),

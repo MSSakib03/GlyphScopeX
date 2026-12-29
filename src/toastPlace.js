@@ -6,7 +6,9 @@ const shown = (el) => { const q = el.getBoundingClientRect(); return q.width > 0
 /** Whether a dialog or a wizard is open. */
 export const dialogOpen = (root = document) => [...root.querySelectorAll(OPEN)].some(shown);
 /** Say something once nothing is open that needs the screen. */
-export const whenQuiet = (say, wait = 1500) => { const go = () => { if (typeof document !== 'undefined' && dialogOpen()) setTimeout(go, wait); else say(); }; go(); };
+export const whenQuiet = (say, wait = 1500, busy = () => false) => { const go = () => { if (typeof document !== 'undefined' && (dialogOpen() || busy())) setTimeout(go, wait); else say(); }; go(); };
+/** A message that can wait does not lie over the tools and buttons of the Studio: is a font open there? */
+export const inStudio = (doc = document) => !!doc.querySelector('#studio-view');
 
 /**
  * How far from the foot of the window a message must stand so that it covers no button of what is open.
