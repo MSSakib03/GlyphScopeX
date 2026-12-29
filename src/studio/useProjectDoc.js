@@ -15,10 +15,12 @@ import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
-import { packSteps, unpackSteps } from './keptSteps';
+import { packing, unpacking } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
+/** Into the store; where there is too little room for the kept steps as well, the project goes in without them. */
+const write = async (rec, opts) => { try { return await saveProject(rec, opts); } catch (err) { if (!rec.steps || err?.name !== 'QuotaExceededError') throw err; return saveProject({ ...rec, steps: undefined }, opts); } };
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 /** Whether a font just read is the one a project began from (`original`, kept with it; null: not known). A font made again often has the name and the size of the one before. */
@@ -161,16 +163,16 @@ export default function useProjectDoc() {
     let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
       const began = performance.now(); const file = fileOf(d.project);
-      const making = compiling(d.project, { forStorage: true }); S.rush = {};
-      const bytes = file || (atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush }));
+      const making = (function* () { return { bytes: file || (yield* compiling(d.project, { forStorage: true })), steps: yield* packing(d) }; }()); S.rush = {};
+      const { bytes, steps } = atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush });
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
-      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps: packSteps(d), glyphCount: d.project.glyphs.filter(g => !g.removed).length };
+      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
-      try { meta = await saveProject(rec, { base: d.base || 0 }); } catch (err) {
+      try { meta = await write(rec, { base: d.base || 0 }); } catch (err) {
         if (err?.code !== 'clash') throw err;
         // open in two tabs: both versions are kept, this one goes on under a name of its own
         rec = { ...rec, id: newProjectId(), name: `${d.name} (second tab)`, createdAt: Date.now(), rescuedFrom: undefined };
-        meta = await saveProject(rec);
+        meta = await write(rec);
         change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, rescuedFrom: undefined, key: cur.key || cur.id } : cur));
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
@@ -319,7 +321,8 @@ export default function useProjectDoc() {
         return d;
       }
       const project = { ...read, id: rec.id };
-      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: unpackSteps(project, rec.steps), future: [] };
+      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: await inPieces(unpacking(project, rec.steps)), future: [] };
+      if (!(await settle())) return null;
       begin(d, true); if (rec.bytes === rec.original) keepFile(docRef.current.project, rec.original); // kept as the file it came from (one object in the record)
       tellLosses(project);
       return d;

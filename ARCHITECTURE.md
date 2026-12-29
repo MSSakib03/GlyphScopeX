@@ -454,7 +454,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the layout tables stay valid. Each change is a pure function in `engine/edits.js` that returns a
   new project; `useProjectDoc` keeps the past and future projects for undo and redo, saves the
   project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
-  project in memory when you leave the Studio so it is there when you come back.
+  project in memory when you leave the Studio so it is there when you come back. The last
+  twenty steps are kept beside the saved project (`studio/keptSteps.js`: only what each one changed), so
+  Undo works after a reload too, also for glyphs that were deleted: their drawings are in the step.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
   the device, and `.gsx` files, keep in a private `GSXr` table (`encodeSaved` in `engine/source.js`) what a font file has no
