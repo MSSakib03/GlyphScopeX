@@ -10,7 +10,10 @@ import { reverseContour, wrongDirection } from './outline';
 import { distanceTo } from './carry';
 import { setOutline } from './edits';
 import { keepLinks } from './conjunctBuilder';
+import { onDrawings } from './headStyle';
 import { plainContours } from './layerRuns';
+import { formOf, livePieces } from './live';
+import { setMeta } from './source';
 
 const FAR = 0.002; // of the em: so far an outline may move when points go
 const lined = (cs) => cs.map(c => toSegments(c).flatMap(s => (s.kind === 'line' ? [s.P[0]] : Array.from({ length: 24 }, (_, k) => ({ ...ptAt(s, k / 24), on: true })))));
@@ -35,31 +38,37 @@ const fixAcross = (contours, others, kind, upm) => {
   return null;
 };
 
+/** The strokes and shapes of a letter known by the outlines they have now: each can go on being changed, and is then drawn anew. Undefined when the shapes are not the same ones. */
+const stillLive = (g, contours) => {
+  if (!g.meta?.live?.length || contours.length !== g.contours.length) return undefined;
+  const now = new Map(livePieces(g).map(({ item, idx, dx, dy }) => [item, idx.map((i) => { const [form, x, y] = formOf(contours[i]); return [form, x - dx, y - dy]; })]));
+  return g.meta.live.map(item => (now.has(item) ? { ...item, at: now.get(item) } : item));
+};
 /** `across(contours, the same letter in the masters that fit it, gid)` → { contours, others } or null, for each of these glyphs. */
 const inEachMaster = (p, gids, across) => {
   const names = mastersOf(p).masters.map(m => m.name);
   return gids.reduce((q, gid) => {
     const g = p.glyphs[gid]; if (!g || g.removed || g.components?.length || !g.contours.length) return q;
     const fits = names.length ? glyphMasterStatus(p, gid) : {}; const own = names.filter(n => fits[n] === 'same');
-    const res = across(g.contours, own.map(n => g.meta.masters[n].contours), gid); if (!res) return q;
-    return own.reduce((out, n, k) => { const was = g.meta.masters[n]; return res.others[k] === was.contours ? out : setMasterGlyph(out, gid, n, { contours: res.others[k], advance: was.advance }); }, setOutline(q, gid, { contours: res.contours }));
+    const res = across(g.contours, own.map(n => g.meta.masters[n].contours), gid); if (!res) return q; const live = stillLive(g, res.contours);
+    return own.reduce((out, n, k) => { const was = g.meta.masters[n]; return res.others[k] === was.contours ? out : setMasterGlyph(out, gid, n, { contours: res.others[k], advance: was.advance }); }, setMeta(setOutline(q, gid, { contours: res.contours }), [gid], live ? { live } : {}));
   }, p);
 };
 
 /** (conjuncts go on following their letters: each shape stays as it was) */
 const linked = (p, q, gids) => keepLinks(p, q, gids.filter(i => q.glyphs[i] !== p.glyphs[i]), { tidy: true });
 
-/** Fix one kind of outline problem in these glyphs; a letter that would stop varying stays as it is. */
-export const fixInMasters = (p, gids, kind) => linked(p, inEachMaster(p, gids, (cs, others) => fixAcross(cs, others, kind, p.upm)), gids);
+/** Fix one kind of outline problem in these glyphs (under a headline style: in the drawing it is made from); a letter that would stop varying stays as it is. */
+export const fixInMasters = (p, gids, kind) => onDrawings(p, d => linked(d, inEachMaster(d, gids, (cs, others) => fixAcross(cs, others, kind, p.upm)), gids));
 
 const turned = (cs, wrong) => cs.map((c, i) => (wrong.has(i) ? reverseContour(c) : c));
 /** The contours of a glyph that run the wrong way round (a shape that is cut out of it stands in it like a hole, and is none). */
 export const wrongWay = (g, contours = g.contours) => { const n = plainContours(g); return wrongDirection(n < g.contours.length ? contours.slice(0, n) : contours); };
 /** Turn the contours that run the wrong way round. `shown`: the master that is looked at, when it is not the main one. */
-export const turnInMasters = (p, gids, shown = null) => {
+export const turnInMasters = (all, gids, shown = null) => onDrawings(all, (p) => {
   const alone = shown ? gids.filter(i => glyphMasterStatus(p, i)[shown] === 'differs') : []; // (drawn with other points there: the others have nothing to do with it)
   const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongWay(p.glyphs[i], m.contours)); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
   return linked(p, inEachMaster(there, gids.filter(i => !alone.includes(i)), (cs, others, gid) => {
     const wrong = new Set(wrongWay(p.glyphs[gid], (shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs)); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
   }), gids);
-};
+});

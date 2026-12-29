@@ -39,8 +39,9 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply(p => fixAllProblems(p, { madeHere }), `Fixed ${plural(recommended.length, 'problem')}`);
   const use = (issue, fix) => {
-    let left = 0; apply((p) => { const q = fix.apply(p); if (issue.outline && hasMasters(p)) left = issue.glyphs.filter(i => q.glyphs[i] === p.glyphs[i]).length; return q; }, fix.label);
-    if (left) toast(`${plural(left, 'glyph')} left as drawn: without these points ${left === 1 ? 'it' : 'they'} would look different in another master, or no longer fit it.`, { id: 'fix-left', duration: 6000 });
+    let left = []; let was = null; apply((p) => { const q = fix.apply(p); was = p; if (issue.outline) left = issue.glyphs.filter(i => p.glyphs[i] && q.glyphs[i].contours === p.glyphs[i].contours); return q; }, fix.label);
+    if (!left.length) return; const styled = left.filter(i => was.glyphs[i].meta?.headed).length; const others = left.length - styled;
+    toast([others && `${plural(others, 'glyph')} left as drawn: without these points ${others === 1 ? 'it' : 'they'} would look different in another master, or no longer fit it.`, styled && `${plural(styled, 'glyph')} left: the points come with the headline style that is on.`].filter(Boolean).join(' '), { id: 'fix-left', duration: 6000 });
   };
   const counts = { error: 0, warning: 0, info: 0 };
   issues.forEach(i => { counts[i.severity]++; });

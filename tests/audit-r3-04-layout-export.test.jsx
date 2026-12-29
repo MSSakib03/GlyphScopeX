@@ -16,6 +16,9 @@ import { inOneGo } from '../src/fontlab/engine/pieces.js';
 import { addToSet, setsOf, swapShapes } from '../src/fontlab/engine/stylisticSets.js';
 import { setMeta } from '../src/fontlab/engine/source.js';
 import { followConjuncts, makeConjuncts } from '../src/fontlab/engine/conjunctBuilder.js';
+import { addPiece, formOf, strokePiece, strokesOf } from '../src/fontlab/engine/live.js';
+import { brushById } from '../src/fontlab/engine/brushes.js';
+import { drawnOf, setHeadline } from '../src/fontlab/engine/headStyle.js';
 import { masterFont } from '../src/studio/masterTools.js';
 
 const open = () => openProject(makeTestFontBuffer(), { parseCff: (b) => opentype.parse(b) });
@@ -30,6 +33,12 @@ const withA = async (contours, there = wider(contours)) => { let p = bold(await 
 
 describe('fixes of Problems in a font with masters', () => {
   const ring = [box(50, 0, 500, 700), box(150, 100, 300, 500)];
+  it('a conjunct goes on following its letters once its contours are turned', async () => {
+    let p = await open(); const add = (name, cp, contours) => { p = addGlyph(p, { name, unicodes: [cp], advance: 600, contours }); };
+    add('ka', 0x995, ring); add('ssa', 0x9B7, [box(50, 0, 400, 600)]); add('hasanta', 0x9CD, [box(0, -150, 200, 60)]);
+    p = makeConjuncts(p, ['ক্ষ']).project; const c = p.glyphs.findIndex(g => g.meta?.conjunct); expect(c).toBeGreaterThan(0);
+    const i = issue(p, 'direction'); expect(i.glyphs).toContain(c); const q = followConjuncts(p, i.fixes[0].apply(p)); expect(q.glyphs[c].meta.conjunct.live).not.toBe(false);
+  });
   it('turns a contour in every master, so the letter still varies', async () => {
     const { p, a } = await withA(ring); const i = issue(p, 'direction'); expect(i.glyphs).toContain(a);
     const q = i.fixes[0].apply(p); expect(issue(q, 'direction')).toBeUndefined();
@@ -52,16 +61,27 @@ describe('fixes of Problems in a font with masters', () => {
     const q = i.fixes[0].apply(p); expect(q.glyphs[a].contours).not.toBe(p.glyphs[a].contours); expect(issue(q, id)?.glyphs || []).not.toContain(a);
     expect(glyphMasterStatus(q, a).Bold).toBe('same');
   });
+  it('a stroke stays a stroke when it gets points at its extremes', async () => {
+    await loadPathOps(); const p = await open(); const a = at(p, 'A');
+    const line = Array.from({ length: 40 }, (_, i) => { const t = i / 39; return { x: 40.3 + 535.9 * t, y: 119.6 + 298.2 * t + Math.sin(t * Math.PI) * 37, t: i * 12 }; });
+    const q = addPiece(setOutline(p, a, { contours: [] }), a, strokePiece({ line, size: 70, brush: brushById('round') })); const cs = q.glyphs[a].contours;
+    // (a side of it that runs on in one long curve, as a stroke drawn with another pen can have)
+    const long = cs.map((c, k) => (k ? c : pts([[0, 0], [0, 400], [150, 700, false], [300, 400], [300, 0]]))); const live = q.glyphs[a].meta.live.map(x => ({ ...x, at: long.map(formOf) })); const s = setMeta(setOutline(q, a, { contours: long }), [a], { live });
+    expect(strokesOf(s.glyphs[a])).toHaveLength(1); const i = issue(s, 'outline-extrema'); expect(i.glyphs).toContain(a);
+    const r = i.fixes[0].apply(s); expect(r.glyphs[a].contours).not.toBe(s.glyphs[a].contours); expect(strokesOf(r.glyphs[a])).toHaveLength(1);
+  });
+  it('under a headline style the drawings are fixed, and still fit their masters', async () => {
+    await loadPathOps(); let p = await open(); const arch = (k) => [box(0, 600, 500, 80), pts([[100, 0], [100, 640], [170, 640], [170, 300 + k], [250, 470, false], [340, 300], [343, 0]])];
+    [0x995, 0x996, 0x997, 0x998, 0x99A, 0x99C, 0x9A8, 0x9AE].forEach((cp, k) => { p = addGlyph(p, { name: `b${k}`, unicodes: [cp], advance: 500, contours: arch(k) }); }); p = bold(p);
+    p.glyphs.forEach((g, i) => { if (/^b\d$/.test(g.name)) p = setMasterGlyph(p, i, 'Bold', { contours: g.contours.map(c => c.map(q => ({ ...q, x: Math.round(q.x * 1.1) }))), advance: 550 }); });
+    const res = setHeadline(p, { style: 'none', amount: 20 }); const h = res.project || res; expect(h.glyphs.filter(g => g.meta?.headed).length).toBeGreaterThan(4);
+    const found = checkProject(h).filter(i => i.outline && i.fixes && i.glyphs.some(g => h.glyphs[g].meta?.headed)); expect(found.map(i => i.outline)).toContain('straight');
+    found.forEach((i) => { const q = i.fixes[0].apply(h); i.glyphs.forEach((g) => { expect(glyphMasterStatus(q, g).Bold).toBe('same'); expect(glyphMasterStatus(drawnOf(q), g).Bold).toBe('same'); expect(!!q.glyphs[g].meta?.headed).toBe(!!h.glyphs[g].meta?.headed); }); });
+  });
   it('leaves a letter that would look different in another master', async () => {
     const flat = [pts([[0, 0], [0, 700], [150, 700, false], [300, 700], [300, 0]])]; const round = [pts([[0, 0], [0, 700], [150, 800, false], [300, 700], [300, 0]])];
     const { p, a } = await withA(flat, round); const i = issue(p, 'outline-flat'); const q = i.fixes[0].apply(p);
     expect(q.glyphs[a]).toBe(p.glyphs[a]); expect(glyphMasterStatus(q, a).Bold).toBe('same');
-  });
-  it('a conjunct goes on following its letters once its contours are turned', async () => {
-    let p = await open(); const add = (name, cp, contours) => { p = addGlyph(p, { name, unicodes: [cp], advance: 600, contours }); };
-    add('ka', 0x995, ring); add('ssa', 0x9B7, [box(50, 0, 400, 600)]); add('hasanta', 0x9CD, [box(0, -150, 200, 60)]);
-    p = makeConjuncts(p, ['ক্ষ']).project; const c = p.glyphs.findIndex(g => g.meta?.conjunct); expect(c).toBeGreaterThan(0);
-    const i = issue(p, 'direction'); expect(i.glyphs).toContain(c); const q = followConjuncts(p, i.fixes[0].apply(p)); expect(q.glyphs[c].meta.conjunct.live).not.toBe(false);
   });
 });
 
