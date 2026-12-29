@@ -25,6 +25,7 @@ import { decodeFontFile } from '../src/utils/fontLoader.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
 import { editMaster } from '../src/studio/commands.js';
 import { setSideLink, sidesOf } from '../src/studio/sideLinks.js';
+import { barredLetters, layBars, liftBars } from '../src/fontlab/engine/matraBar.js';
 import { shownRow } from '../src/studio/kernPairs.js';
 import { posterLetters } from '../src/studio/poster.js';
 import { unitsInPixel, whitesOfLine, widenWhite } from '../src/studio/whites.js';
@@ -109,6 +110,11 @@ describe('the same change in every master', () => {
     const up = inEveryMaster(p, x => nudgeLetters(x, gids, { up: 10 }), edit); expect([up, bold(up)].flatMap(x => [foot(x, 'n'), foot(x, 'o')])).toEqual([10, 10, 10, 10]);
     const big = inEveryMaster(p, x => resizeAll(x, 1.1), edit); expect(sourceOf(big).settings.headline).toBe(660); expect(bold(big).glyphs[at(p, 'o')].advance).toBe(big.glyphs[at(p, 'o')].advance);
     const fit = inEveryMaster(up, x => fitLetters(x, gids).project, edit); expect(fit.glyphs[at(p, 'o')].meta?.masters).toBeUndefined();
+  });
+  it('a headline laid on letters gets another thickness, and is taken off, in each of them', async () => {
+    let p = await make('কখ'); ['ক', 'খ'].forEach((c) => { p = draw(p, c, [box(100, 0, 160, 600)]); }); p = setSource(p, { settings: { headline: 640 } }); p = addMaster(p, { name: 'Bold', location: { wght: 700 }, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project; p = setMeta(p, [at(p, 'খ')], { masters: undefined });
+    const gids = ['ক', 'খ'].map(c => at(p, c)); const count = (q) => [q, bold(q)].map(x => gids.map(i => x.glyphs[i].contours.length)); const lay = (q, thick) => inEveryMaster(q, x => layBars(x, gids, { thick }).project, edit);
+    const thin = lay(p, 40); expect(count(thin)).toEqual([[2, 2], [2, 2]]); const thick = lay(thin, 90); expect(count(thick)).toEqual([[2, 2], [2, 2]]); const off = inEveryMaster(thick, x => liftBars(x, gids), edit); expect(count(off)).toEqual([[1, 1], [1, 1]]); expect(barredLetters(off)).toEqual([]);
   });
   it('a letter built from one that is drawn there goes along with it', async () => {
     const p = built(await twoMasters()); const q = rhythmInMasters(p, { letters: 20 }, edit); expect(sides(q, 'é')).toEqual(sides(q, 'n')); expect(sides(bold(q), 'é')).toEqual(sides(bold(q), 'n'));

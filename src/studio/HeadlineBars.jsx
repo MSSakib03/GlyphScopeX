@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { barLine, barredLetters, findBareless, layBars, liftBars, openBar } from '../fontlab/engine/matraBar';
-import { sourceOf } from '../fontlab/engine/source';
+import { inEveryMaster } from '../fontlab/engine/masters';
 import { toolOnDrawings } from '../fontlab/engine/headStyle';
 import { Card, Row } from './pageBits';
 import { editMaster } from './commands';
@@ -16,7 +16,7 @@ import { useWorked } from './useWorked';
 const NONE = [];
 
 /** The same change in the main master and in every other. */
-const everywhere = (p, fn) => (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, fn).project, fn(p));
+const everywhere = (p, fn) => inEveryMaster(p, fn, (q, name, f) => editMaster(q, name, f).project);
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 
 const HeadlineBars = ({ project, apply }) => {
