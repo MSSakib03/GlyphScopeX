@@ -8,7 +8,7 @@ import { exactBounds } from '../src/fontlab/engine/outline.js';
 import { resolveContours } from '../src/fontlab/engine/project.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { decompose, setSpacing } from '../src/fontlab/engine/edits.js';
-import { designedBase, designedCount, dropDesign, hasStrokes, showsDesign, underDesigns, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
+import { designMaker, designedBase, designedCount, designsOn, dropDesign, hasStrokes, noteDesign, showsDesign, underDesigns, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
 import { setHeadline } from '../src/fontlab/engine/headline.js';
 import { addMaster, glyphMasterStatus } from '../src/fontlab/engine/masters.js';
 import { layBars, liftBars } from '../src/fontlab/engine/matraBar.js';
@@ -16,7 +16,9 @@ import { joinStrokes } from '../src/fontlab/engine/live.js';
 import { layersOf } from '../src/fontlab/engine/layers.js';
 import { setEffects } from '../src/fontlab/engine/layerEffects.js';
 import { makePart } from '../src/fontlab/engine/sharedParts.js';
+import { makeConjuncts } from '../src/fontlab/engine/conjunctBuilder.js';
 import { deleteGlyphs } from '../src/studio/commands.js';
+import { withTheirParts, wordsMade } from '../src/studio/designWords.js';
 import { renameMaster } from '../src/studio/masterTools.js';
 import HeadlineBars from '../src/studio/HeadlineBars.jsx';
 import PartsPanel from '../src/studio/PartsPanel.jsx';
@@ -125,4 +127,16 @@ describe('the Parts library', () => {
 it('a master renamed while a design is on: the lasting effects of a layer are still known there when the design is taken back', () => {
   let p = withBold(FONTS.Latn()); const ink = g => layersOf(g).find(l => l.kind === 'ink'); const { id } = ink(p.glyphs[1]); p = followAll(p, { ...p, glyphs: p.glyphs.map((g, i) => (i === 1 ? setEffects(g, id, { slant: 8 }) : g)) });
   const q = drop(renameMaster(put(p, 'slant', { angle: 10 }), 'Bold', 'Black'), 'slant'); expect(Object.keys(ink(q.glyphs[1]).fx.from).sort()).toEqual(['', 'Black']);
+});
+
+describe('words shown with a design before it is used', () => {
+  /** What the words show, and what the font has once the design is used. */
+  const both = (p, gid, id, s) => { const next = noteDesign(p, id, s); const list = withTheirParts(p, [gid]); const made = new Map(designMaker(next, designsOn(next))(list)); return [resolveContours(wordsMade(next, made, list), gid), resolveContours(put(p, id, s), gid)]; };
+  it('an accent on an accented letter: the letter under both has the design too', () => {
+    const p0 = cyrillic(); const p = { ...p0, glyphs: [...p0.glyphs, plain('twice', 0x4E3, 600, [], [part(3), part(2, 150, 120)])] }; const [seen, used] = both(p, 5, 'slant', { angle: 15 }); expect(seen).toEqual(used); expect(seen).not.toEqual(resolveContours(p, 5));
+  });
+  it('a conjunct is made of the letters as they will be', () => {
+    const p0 = whole(FONTS.Beng()); const res = makeConjuncts({ ...p0, glyphs: [...p0.glyphs, plain('uni09CD', 0x9CD, 0, [box(-100, -100, -20, -40)])] }, ['ন্ত'], {}); const p = followAll(p0, res.project); const gid = res.gids[0]; expect(p.glyphs[gid].contours.length).toBeGreaterThan(0);
+    const [seen, used] = both(p, gid, 'width', { width: 80 }); expect(used).not.toEqual(p.glyphs[gid].contours); const [a, b] = [seen, used].map(cs => exactBounds(cs)); for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) expect(Math.abs(a[k] - b[k])).toBeLessThanOrEqual(3);
+  });
 });
