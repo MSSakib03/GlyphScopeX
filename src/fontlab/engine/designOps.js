@@ -140,9 +140,23 @@ export const END_SHAPES = {
   scale: ({ size = 80 } = {}) => { const k = size / 100; return { back: 1.9 * k + 0.2, up: true, pts: [[-1, 0, 1], [0.5, 0, 0], [1 + 0.95 * k, -0.3 * k, 1], [1, -1.8 * k, 1]] }; },
 };
 
+/**
+ * Where the far edge of a foot or head stands. A round end runs past its line by its own roundness, as an o does; what has a flat
+ * edge stands on the line. `stand`: { foot: height, heads: [heights] }; the end gets the place of its line when it reaches past it
+ * by no more than it is round, or (a foot) stops as good as on it.
+ */
+const standing = (line, end, stand) => {
+  const { out: u, tip, t } = end; if (!stand || Math.abs(u.y) < 0.9) return tip;
+  const round = -Math.max(...[end.i, end.j].map(k => (line[k].x - tip.x) * u.x + (line[k].y - tip.y) * u.y)); if (round < t * 0.08) return tip; // (a cut end stands where it was put)
+  const most = round > t * 0.3 ? Math.max(round, t * 0.55) : round * 1.1 + 2; // (a half circle: its radius)
+  const past = (y) => (u.y < 0 ? y - tip.y : tip.y - y); const fits = (y) => Number.isFinite(y) && past(y) <= most && past(y) >= (u.y < 0 ? -t * 0.12 : 0);
+  const y = (u.y < 0 ? [stand.foot] : stand.heads || []).filter(fits).sort((a, b) => Math.abs(past(a)) - Math.abs(past(b)))[0]; if (y === undefined) return tip;
+  return { x: tip.x + (u.x / u.y) * (y - tip.y), y };
+};
+
 /** One end drawn again in a shape: the new points for the line, or null when the stroke is too short for it. */
 const capFor = (line, step, end, shape, o) => {
-  const n = line.length; const { out: u, across, tip, t } = end; const made = END_SHAPES[shape](o);
+  const n = line.length; const { out: u, across, t } = end; const made = END_SHAPES[shape](o); const tip = shape === 'round' || shape === 'scale' ? end.tip : standing(line, end, o?.stand);
   const depth = (q) => ((q.x - tip.x) * u.x + (q.y - tip.y) * u.y) / t; const over = (q) => ((q.x - tip.x) * across.x + (q.y - tip.y) * across.y) / t;
   const flat = Math.abs(depth(line[end.i]) - depth(line[end.j])) < 0.3; const v0 = flat || shape !== 'flat' ? 0 : (depth(line[end.i]) + depth(line[end.j])) / 2;
   const back = Math.max(made.back - v0, -Math.min(depth(line[end.i]), depth(line[end.j]))) + 0.15;
@@ -159,7 +173,7 @@ const capFor = (line, step, end, shape, o) => {
 
 /**
  * Every stroke end of an outline in one shape.
- * @param {object} o  bodies: leave the ends of small separate shapes; shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
+ * @param {object} o  stand: { foot, heads } the lines a flat edge stands on (see `standing`); bodies: leave the ends of small separate shapes; shape: a key of END_SHAPES or 'ball'; where: 'all' or the ways the ends point; widest: ends wider than this are left; the shape's own settings
  * @returns the new contours (the same ones when no end was found)
  */
 export const shapeEnds = (cs, { shape = 'round', where = 'all', within = 32, widest = null, narrowest = 8, tolerance = 1.2, bodies = false, ...o } = {}) => {

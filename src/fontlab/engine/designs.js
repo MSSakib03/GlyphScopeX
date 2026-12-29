@@ -32,6 +32,8 @@ const r = Math.round;
 const range = (key, label, min, max, value, extra = {}) => ({ key, label, kind: 'range', min, max, value, ...extra });
 const choice = (key, label, options, value, extra = {}) => ({ key, label, kind: 'choice', options, value, ...extra });
 const ALPHA = ['Latn', 'Cyrl', 'Grek', 'Armn', 'Cher'];
+/** The lines the ends of a letter stand on: the baseline, and at the head those of the alphabets. */
+const standOf = (c) => ({ foot: 0, heads: ALPHA.includes(c?.script) ? [c.m?.xHeight, c.m?.capHeight, c.m?.ascender] : [] });
 const lower = (g) => (g.unicodes || []).some(cp => /\p{Ll}/u.test(String.fromCodePoint(cp)));
 const edgesOf = (cs) => { let lo = Infinity; let hi = -Infinity; cs.forEach(c => c.forEach((pt) => { if (pt.x < lo) lo = pt.x; if (pt.x > hi) hi = pt.x; })); return Number.isFinite(lo) ? [lo, hi] : null; };
 /**
@@ -63,7 +65,7 @@ export const DESIGNS = [
   // --- for every script ---
   { id: 'ends', group: 'all', how: 'outline', name: 'Stroke ends', about: 'Every stroke ends the same way: round, flat, cut on a slant, flared or with a ball. Strokes that run out to a point are left, and so is a bent stroke where the shape needs a straight one.',
     controls: [choice('shape', 'Shape', [['round', 'Round'], ['flat', 'Flat'], ['angled', 'Slanted'], ['flared', 'Flared'], ['ball', 'Ball']], 'round'), range('angle', 'Slant', -50, 50, 30, { unit: '°', when: s => s.shape === 'angled' }), range('amount', 'How far it flares', 5, 60, 25, { unit: '%', when: s => s.shape === 'flared' }), range('size', 'Size of the ball', 120, 170, 145, { unit: '%', when: s => s.shape === 'ball' })],
-    run: (cs, s) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : s) }, // an accent gets no ball
+    run: (cs, s, c) => ops.shapeEnds(cs, s.shape === 'ball' ? { ...s, bodies: true } : { ...s, stand: standOf(c) }) }, // an accent gets no ball
   { id: 'corners', group: 'all', how: 'outline', name: 'Soft corners', about: 'Sharp corners become soft: the more, the softer. Zero leaves them as drawn.',
     controls: [range('radius', 'Softness', 0, 60, 16), choice('which', 'Which corners', [['all', 'All'], ['outer', 'Those that stick out'], ['inner', 'Those in the crotches']], 'all')],
     run: (cs, s, c) => ops.softenCorners(cs, { radius: s.radius * c.k, which: s.which }) },
@@ -154,7 +156,7 @@ export const DESIGNS = [
     controls: [choice('kind', 'Kind', [['slab', 'Slab'], ['bracketed', 'Bracketed'], ['wedge', 'Wedge'], ['hairline', 'Hairline']], 'bracketed'), choice('where', 'Where', [['both', 'Feet and heads'], ['feet', 'Feet'], ['heads', 'Heads']], 'both'), range('reach', 'How far they reach', 20, 110, 55, { unit: '%' }), range('thick', 'How thick', 8, 60, 22, { unit: '%', when: s => s.kind !== 'hairline' }), choice('side', 'Head serifs', [['auto', 'As each letter wants'], ['both', 'On both sides'], ['left', 'To the left only']], 'auto', { when: s => s.where !== 'feet' })],
     // a small letter's stem begins with a serif to the left only (n, i, l); a capital has them on both sides. The serifs grow out of
     // the letter, so its width grows with them and its sides stay what they were (see roomFor)
-    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
+    run: (cs, s, c) => { let out = cs; const o = { shape: s.kind, reach: s.reach, thick: s.thick, within: 16, bodies: true, stand: standOf(c) }; const left = s.side === 'left' || (s.side !== 'both' && c.lower); if (s.where !== 'heads') out = ops.shapeEnds(out, { ...o, where: ['down'] }); if (s.where !== 'feet') out = ops.shapeEnds(out, { ...o, where: ['up'], ...(left ? { only: 'left' } : {}) }); return roomFor(cs, out); } },
   { id: 'x-height', group: 'alphabetic', how: 'outline', for: { scripts: ALPHA }, only: lower, name: 'Height of the small letters', about: 'The small letters taller or shorter (the x-height). Ascenders keep their length above it, and strokes their weight.',
     controls: [range('height', 'Height', 80, 125, 108, { unit: '%' })], run: (cs, s, c) => { const x = c.m.xHeight; return ops.moveHeights(cs, [[x / 2, x / 2], [x, (x * s.height) / 100]], { rigid: 0 }); } },
   { id: 'extenders', group: 'alphabetic', how: 'outline', for: { scripts: [...ALPHA, 'Geor'] }, only: lower, name: 'Ascenders and descenders', about: 'What rises above the small letters and what hangs below the baseline, longer or shorter.',
@@ -181,7 +183,7 @@ export const DESIGNS = [
   // --- syllable signs ---
   { id: 'feet', group: 'syllabic', how: 'outline', for: { scripts: ['Ethi'] }, name: 'Shape of the feet', about: 'Every leg ends the same way where it stands on the baseline: flat, round, cut on a slant, or with a small serif.',
     controls: [choice('shape', 'Shape', [['flat', 'Flat'], ['round', 'Round'], ['angled', 'Slanted'], ['slab', 'With a serif'], ['wedge', 'Wedge']], 'flat'), range('angle', 'Slant', -45, 45, 25, { unit: '°', when: s => s.shape === 'angled' })],
-    run: (cs, s) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true }) },
+    run: (cs, s, c) => ops.shapeEnds(cs, { shape: s.shape, angle: s.angle, where: ['down'], within: 25, reach: 40, thick: 28, bodies: true, stand: standOf(c) }) },
 
   // --- signs in a square ---
   { id: 'brush-ends', group: 'boxed', how: 'outline', for: { scripts: ['Hani', 'Kana', 'Hira', 'Hang', 'Bopo'] }, name: 'Stroke ends: Minchō, Gothic or round', about: 'Minchō puts the small triangle a brush leaves on the right end of level strokes. Gothic cuts every end flat. Round makes every end round.',
