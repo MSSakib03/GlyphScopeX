@@ -21,7 +21,12 @@ const whole = (cs) => cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) })));
 const shift = (cs, dx, dy) => (dx || dy ? cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : cs);
 // An outline as a short text. (Until now it was a number, which stayed the same when a point moved by 1 across and 7 down: fonts saved with one are still known by it.)
 const keyOf = (cs, dx = 0, dy = 0) => { let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; }; (cs || []).forEach((c) => { mix(c.length); c.forEach((q) => { mix(r(q.x - dx)); mix(r(q.y - dy)); }); }); return h.toString(36); };
+/** The same wherever the outline stands. */
+const keyHere = (cs) => { const { x, y } = firstOf(cs); return keyOf(cs, x, y); };
 const oldKeyOf = (cs, dx = 0, dy = 0) => { let h = 5381; (cs || []).forEach(c => c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - dx) * 7 + r(q.y - dy))) >>> 0; })); return h; };
+
+/** The first point of an outline (a damaged file can have an empty contour before it). */
+const firstOf = (cs) => cs?.find(c => c.length)?.[0] || { x: 0, y: 0 };
 
 // --- what is kept -------------------------------------------------------------------------------------
 
@@ -32,10 +37,10 @@ const baseOf = new WeakMap(); // shown outline → what was kept with it, and th
 export const headedBase = (g, name = null) => {
   const m = keptIn(g, name); const cs = shownIn(g, name); if (!m?.base || !cs?.length) return null;
   const had = baseOf.get(cs); if (had && had.m === m) return had.base;
-  const { x, y } = cs[0][0]; const dx = m.at ? x - m.at[0] : 0; const dy = m.at ? y - m.at[1] : 0; // (moved by its side bearings)
+  const { x, y } = firstOf(cs); const dx = m.at ? x - m.at[0] : 0; const dy = m.at ? y - m.at[1] : 0; // (moved by its side bearings)
   const base = m.key === (typeof m.key === 'number' ? oldKeyOf : keyOf)(cs, dx, dy) ? stillKnown(m.base, shift(m.base, dx, dy)) : null; baseOf.set(cs, { m, base }); return base;
 };
-const kept = (base, made, own = false) => ({ base, key: keyOf(made), at: [made[0][0].x, made[0][0].y], ...(own && { own: true }) });
+const kept = (base, made, own = false) => ({ base, key: keyOf(made), at: [firstOf(made).x, firstOf(made).y], ...(own && { own: true }) });
 /** What is kept of a style with a glyph: `made`, drawn from `base`. */
 export const headedMeta = ({ style, amount }, base, made) => ({ style, amount, ...kept(base, made) });
 const anyHeaded = (p) => p.glyphs.some(g => g.meta?.headed);
@@ -45,7 +50,7 @@ const drawnGlyph = (g) => {
   if (!g.meta?.headed) return g; const had = bareGlyph.get(g); if (had) return had;
   const { headed: note, ...meta } = g.meta;
   if (note.layers && headedBase(g)) { // (the drawing has its layers again, where it stands now)
-    const by = (at, cs) => (at && cs?.[0]?.[0] ? [cs[0][0].x - at[0], cs[0][0].y - at[1]] : [0, 0]);
+    const by = (at, cs) => (at && cs ? [firstOf(cs).x - at[0], firstOf(cs).y - at[1]] : [0, 0]);
     meta.layers = layersBack(meta.layers, note.layers, { '': by(note.at, g.contours), ...Object.fromEntries(Object.entries(note.masters || {}).map(([n, o]) => [n, by(o.at, g.meta.masters?.[n]?.contours)])) });
   }
   if (meta.masters) {
@@ -250,7 +255,7 @@ export const headlineNow = (p) => { const n = new Map(); p.glyphs.forEach(g => {
 // --- a change of the shown outline, carried to the drawing --------------------------------------------
 
 /** How far an outline was moved as a whole, or null when its shape changed. */
-const movedBy = (a, b) => { if (!a.length || !b.length || !sameShape(a, b)) return null; const dx = b[0][0].x - a[0][0].x; const dy = b[0][0].y - a[0][0].y; return a.every((c, i) => c.every((q, k) => b[i][k].x - q.x === dx && b[i][k].y - q.y === dy)) ? { dx, dy } : null; };
+const movedBy = (a, b) => { if (!a.length || !b.length || !sameShape(a, b)) return null; const [u, v] = [firstOf(a), firstOf(b)]; const dx = v.x - u.x; const dy = v.y - u.y; return a.every((c, i) => c.every((q, k) => b[i][k].x - q.x === dx && b[i][k].y - q.y === dy)) ? { dx, dy } : null; };
 const flags = (q) => (q.on ? 1 : 0) + (q.cubic ? 2 : 0);
 const close = (a, b, by = 1) => flags(a) === flags(b) && Math.abs(a.x - b.x) <= by && Math.abs(a.y - b.y) <= by;
 /** For the points of one outline the same point of another, by where it stands and what stands beside it: (contour, k) → [contour, point] or null. With `least` 4 one of its neighbours has to be the same too. */
@@ -378,7 +383,7 @@ const healed = (p, want) => {
   const glyphs = p.glyphs.slice(); const b = { ...band, upm: p.upm };
   old.forEach((i) => {
     const g = p.glyphs[i]; const { base, style, amount, at } = g.meta.headed; let S = null; try { S = restyleHeadline(base, g.advance, b, style, amount); } catch { /* as below */ }
-    if (S && at) S = shift(S, at[0] - S[0][0].x, at[1] - S[0][0].y); if (!S) return;
+    if (S && at) S = shift(S, at[0] - firstOf(S).x, at[1] - firstOf(S).y); if (!S) return;
     const res = carried(S, g.contours, base, { band: b, was: g.advance, now: g.advance }); glyphs[i] = { ...g, meta: { ...g.meta, headed: { ...g.meta.headed, ...kept(res.base, g.contours) } } };
   });
   return { ...p, glyphs };
@@ -393,8 +398,8 @@ export const followHeadline = (prev, next) => {
   let tool = null; let band = null; let keys = null; let layers = null; const glyphs = next.glyphs.slice(); let any = false; const bands = (n) => { band ||= new Map(); if (!band.has(n)) { const b = bandIn(drawnOf(prev), n) || bandIn(drawnOf(prev)); band.set(n, b && { ...b, upm: next.upm }); } return band.get(n); };
   const get = () => (tool ||= styler(drawnOf(next)));
   /** The glyph that shows this very outline (a copy of it was put here). */
-  const sameAs = (cs) => { if (!keys) { keys = new Map(); prev.glyphs.forEach((g) => { if (headedBase(g)) keys.set(keyOf(g.contours, g.contours[0][0].x, g.contours[0][0].y), g); }); } const g = keys.get(keyOf(cs, cs[0][0].x, cs[0][0].y)); return g && sameShape(g.contours, cs) ? g : null; };
-  const copied = (g, cs, name = null) => { const [a, b] = [shownIn(g, name)[0][0], cs[0][0]]; return shift(headedBase(g, name), b.x - a.x, b.y - a.y); };
+  const sameAs = (cs) => { if (!keys) { keys = new Map(); prev.glyphs.forEach((g) => { if (headedBase(g)) keys.set(keyHere(g.contours), g); }); } const g = keys.get(keyHere(cs)); return g && sameShape(g.contours, cs) ? g : null; };
+  const copied = (g, cs, name = null) => { const [a, b] = [firstOf(shownIn(g, name)), firstOf(cs)]; return shift(headedBase(g, name), b.x - a.x, b.y - a.y); };
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (g === was || g.removed || !g.contours?.length || g.components?.length) return; let { headed } = g.meta || {}; const before = headed; let src = null; let base = headed && headedBase(g); let own = headed?.own; let fresh = false; let S = null; let more = null; const first = was && headedBase(was);
     if (!headed || !base) {

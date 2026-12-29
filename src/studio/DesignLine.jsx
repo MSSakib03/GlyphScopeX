@@ -20,7 +20,7 @@ const DesignLine = ({ project, buffer = null, ready, trial, text, className }) =
   useEffect(() => {
     if (!ready || !gids.length) return undefined;
     // a letter or two at a time: the slider that is being pulled stays free
-    const halt = new AbortController(); const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const parts = gids.flatMap((g) => { const c = project.glyphs[g].components; return c?.length ? [g, ...c.map(x => x.glyph)] : [g]; }); const list = [...new Set(parts)];
+    const halt = new AbortController(); const next = trial.reduce((q, x) => noteDesign(q, x.id, x.settings), drawnOf(project)); const put = designMaker(next, designsOn(next)); const all = new Set(); const add = (i) => { if (all.has(i) || !project.glyphs[i]) return; all.add(i); project.glyphs[i].components?.forEach(c => add(c.glyph)); }; gids.forEach(add); const list = [...all]; // (with the letters they are built from, and those of these)
     const go = async () => { const got = await putBy(shapes.run, put, list, { signal: halt.signal, key: 'designs' }); if (!got || halt.signal.aborted) return; const glyphs = next.glyphs.slice(); got.forEach((g, id) => { if (g) glyphs[id] = g; }); const q = partsPlaced({ ...next, glyphs }, designsOn(next), list); setMade({ of: project, key, by: new Map(gids.map(id => [id, { d: contoursToPath(resolveContours(q, id), 1), advance: q.glyphs[id].advance }])) }); };
     const wait = setTimeout(go, 90); return () => { halt.abort(); clearTimeout(wait); };
   }, [ready, gids, key, project]); // eslint-disable-line react-hooks/exhaustive-deps
