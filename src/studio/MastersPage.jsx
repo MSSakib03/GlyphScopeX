@@ -47,7 +47,8 @@ const NameField = ({ name, onName }) => {
 const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const info = mastersOf(project);
   const [name, setName] = useState('Bold');
-  const [tag, setTag] = useState(info.axes[0]?.tag || 'wght');
+  const [picked, setTag] = useState(info.axes[0]?.tag || 'wght'); const axes = [...AXES, ...info.axes.filter(a => !AXIS_NAMES[a.tag]).map(a => [a.tag, a.name || a.tag])]; // (also the axes of its own that a font has: from the Design page, or a source file)
+  const tag = axes.some(([t]) => t === picked) ? picked : 'wght';
   const [value, setValue] = useState(PLACES[tag]?.at ?? '');
   const { min, max } = PLACES[tag] || {};
   const typed = String(value).trim() === '' ? NaN : Number(value);
@@ -189,7 +190,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
         <div className="grid sm:grid-cols-3 gap-3">
           <label className="block"><span className={labelCls}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
           <label className="block"><span className={labelCls}>Axis</span>
-            <select value={tag} onChange={(e) => { setTag(e.target.value); setValue(PLACES[e.target.value]?.at ?? ''); }} className={cn(fieldCls, 'mt-0.5')}>{AXES.map(([t, n]) => <option key={t} value={t}>{n} ({t})</option>)}</select>
+            <select value={tag} onChange={(e) => { setTag(e.target.value); setValue(PLACES[e.target.value]?.at ?? ''); }} className={cn(fieldCls, 'mt-0.5')}>{axes.map(([t, n]) => <option key={t} value={t}>{n} ({t})</option>)}</select>
           </label>
           <label className="block"><span className={labelCls}>Where on the axis</span><input type="number" min={min} max={max} step="any" value={value} onChange={(e) => setValue(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
         </div>

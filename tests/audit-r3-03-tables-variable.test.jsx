@@ -1,12 +1,14 @@
 // Tables, projects and variable fonts: faults found by the third round of the deep audit.
 import { describe, it, expect, beforeAll } from 'vitest';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
 import { nastaliqFont } from './nastaliq-hand.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
 import { Writer } from '../src/fontlab/engine/binary.js';
 import { readSfnt, writeSfnt } from '../src/fontlab/engine/sfnt.js';
-import { addMaster, buildFromMasters, setMasterGlyph } from '../src/fontlab/engine/masters.js';
+import { addMaster, buildFromMasters, removeMaster, setMasterGlyph } from '../src/fontlab/engine/masters.js';
 import { buildVariable } from '../src/fontlab/engine/variable.js';
 import { setKern } from '../src/fontlab/engine/kerning.js';
 import { pairPosSubtables, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
@@ -26,6 +28,7 @@ import { masterWithDesigns, useDesign as putDesign } from '../src/fontlab/engine
 import { makeStyle, penFor } from '../src/fontlab/engine/family.js';
 import { fitMade } from '../src/fontlab/engine/penWeight.js';
 import { glyphMasterStatus } from '../src/fontlab/engine/masters.js';
+import MastersPage from '../src/studio/MastersPage.jsx';
 import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 
 const open = (b) => openProject(b, { parseCff: (x) => opentype.parse(x) });
@@ -118,4 +121,15 @@ describe('another weight of a font with a headline style or a design on', () => 
     const more = (q) => followAll(q, addPiece(q, gid(q, 'ক'), pen([[200, 300], [240, 200], [260, 60]]))); const status1 = (q) => glyphMasterStatus(q, gid(q, 'ক')).Bold;
     for (const q of [m, styled(plain, 'double'), followAll(plain, putDesign(plain, 'slant', {}).project)]) { expect(status1(q)).toBe('same'); const n = more(q); expect(n.glyphs[gid(n, 'ক')].contours.length).toBeGreaterThan(q.glyphs[gid(q, 'ক')].contours.length); expect(status1(n)).toBe('same'); }
   }, 60000);
+});
+
+describe('the page Masters', () => {
+  it('names the axis a new master goes on, also one the font has of its own', async () => {
+    const p = addMaster(await font(), { name: 'Swash', location: { SWSH: 100 }, axis: { tag: 'SWSH', name: 'Swash', default: 0 } }).project;
+    const html = renderToString(<MastersPage project={p} apply={() => {}} onOpenProject={() => {}} onShowGlyphs={() => {}} />); expect(html).toContain('<option value="SWSH" selected="">'); expect(html).toContain('<option value="wght">');
+  });
+  it('adds and removes a master of a font with very many glyphs without a stop', async () => {
+    const p = await font(); const many = { ...p, glyphs: [...p.glyphs, ...Array.from({ length: 30000 }, (_, i) => ({ ...p.glyphs[A], name: `g${i}`, unicodes: [] }))] }; const t = performance.now();
+    const m = bold(many, { source: many }); expect(m.glyphs[30007].meta.masters.Bold.contours).toHaveLength(1); const q = removeMaster(m, 'Bold'); expect(q.glyphs[30007].meta).toBe(undefined); expect(q.glyphs[1].meta).toBe(undefined); expect(performance.now() - t).toBeLessThan(2500); // (3 s and more for each when every glyph was written into a list of its own)
+  });
 });

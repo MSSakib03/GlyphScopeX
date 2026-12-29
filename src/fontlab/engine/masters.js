@@ -58,12 +58,12 @@ export const masterGlyph = (p, gid, name) => {
 export const withoutOwnDrawings = (g) => { if (!g.contours?.length || !g.meta?.masters) return g; const { masters: _, ...meta } = g.meta; return { ...g, meta }; };
 
 /** `other`: in that master the glyph is made of other parts, which can't vary. */
-export const setMasterGlyph = (p, gid, name, { contours, advance, parts, other = false }) => {
-  const g = p.glyphs[gid];
+export const setMasterGlyph = (p, gid, name, there) => setMeta(p, [gid], g => ownDrawing(g, name, there));
+const ownDrawing = (g, name, { contours, advance, parts, other = false }) => {
   const all = { ...(metaOf(g).masters || {}) };
   const at = contours.length ? null : parts || all[name]?.parts;
   all[name] = { contours: copyContours(contours), advance: r(advance ?? g.advance), ...(at && { parts: at.map(c => ({ dx: r(c.dx), dy: r(c.dy) })) }), ...(other && !at && !contours.length && { other: true }) };
-  return setMeta(p, [gid], { masters: all });
+  return { masters: all };
 };
 
 /** Whether a master's own version of a glyph can vary with the main one: the same points for the same places, or the same parts. */
@@ -136,9 +136,9 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
   axes = axesFor(axes, [loc, ...info.masters.map(m => m.location)]);
   // (one that only adjusts has no drawings of its own to begin with: each glyph there is what the others make of it)
   if (adjust) return { project: setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, adjust: true }] }), matched: p.glyphs.filter(drawn).length, differs: [], missing: [] };
-  let q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: { ...layoutFrom(layout, p.upm), since: madeSoFar(p) } }) }] });
+  const q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: { ...layoutFrom(layout, p.upm), since: madeSoFar(p) } }) }] });
   const byName = source ? new Map(source.glyphs.map((g, i) => [g.name, i]).filter(([, i]) => !source.glyphs[i].removed)) : null;
-  let matched = 0; const differs = []; const missing = [];
+  let matched = 0; const differs = []; const missing = []; const there = new Map(); // (written in one go: a font can have 60,000 glyphs)
   const upmScale = source ? p.upm / (source.upm || p.upm) : 1;
   const partNames = (x, y) => (y.components || []).map(c => x.glyphs[c.glyph]?.name).join('|');
   const sameParts = (g, own) => partNames(p, g) === partNames(source, own) && own.components.every((c, k) => ['a', 'b', 'c', 'd'].every(f => Math.abs(c[f] - g.components[k][f]) <= 1e-4)); // (a part's place can vary, its size and turn can't)
@@ -151,12 +151,12 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (!g.components?.length) {
         // a letter still to be drawn: one that is drawn there keeps that drawing, one that waits there too will follow the main master
         const contours = transformContours(resolveContours(source, byName.get(g.name)), [upmScale, 0, 0, upmScale, 0, 0]).map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
-        if (contours.length || !(needsDrawing(g, p) || (g.unicodes.length && showsNothing(g, p)))) q = setMasterGlyph(q, gid, clean, { contours, advance: own.advance * upmScale });
+        if (contours.length || !(needsDrawing(g, p) || (g.unicodes.length && showsNothing(g, p)))) there.set(gid, { contours, advance: own.advance * upmScale });
         return;
       }
       let parts = null; let other = false;
       if (sameParts(g, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; }
-      q = setMasterGlyph(q, gid, clean, { contours: [], advance: own.advance * upmScale, parts, other });
+      there.set(gid, { contours: [], advance: own.advance * upmScale, parts, other });
       return;
     }
     let contours = g.contours; let advance = g.advance;
@@ -168,9 +168,9 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (sig(contours) !== sig(g.contours)) { const m = matchContours(g.contours, contours); if (m) contours = m.contours; } else contours = sameStarts(g.contours, contours) || contours;
       if (sig(contours) === sig(g.contours) && !foldsBetween(g.contours, contours)) matched++; else differs.push(g.name);
     } else matched++;
-    q = setMasterGlyph(q, gid, clean, { contours, advance });
+    there.set(gid, { contours, advance });
   });
-  return { project: q, matched, differs, missing };
+  return { project: setMeta(q, [...there.keys()], (g, gid) => ownDrawing(g, clean, there.get(gid))), matched, differs, missing };
 };
 
 export const removeMaster = (p, name) => {
@@ -178,14 +178,12 @@ export const removeMaster = (p, name) => {
   const masters = info.masters.filter(m => m.name !== name);
   // each axis ends at the outermost master left; one that no master moves along goes
   const axes = axesFor(info.axes.map(a => ({ ...a, min: a.default, max: a.default })), masters.map(m => m.location)).filter(a => a.min < a.max);
-  let q = setSource(p, { masters, axes });
-  p.glyphs.forEach((g, gid) => {
+  return setMeta(setSource(p, { masters, axes }), p.glyphs.map((_, gid) => gid), (g) => {
     const own = metaOf(g).masters; const { conjunct, headed, designed } = metaOf(g);
-    if (!own?.[name] && !conjunct?.masters?.[name] && !headed?.masters?.[name] && !designed?.masters?.[name]) return;
+    if (!own?.[name] && !conjunct?.masters?.[name] && !headed?.masters?.[name] && !designed?.masters?.[name]) return null;
     const { masters: _notes, ...note } = designed || {}; const without = (o) => { const rest = { ...o }; delete rest[name]; return Object.keys(rest).length ? rest : undefined; };
-    q = setMeta(q, [gid], { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: without(headed.masters) } }), ...(designed?.masters && { designed: { ...note, ...(without(designed.masters) && { masters: without(designed.masters) }) } }) });
+    return { ...(own && { masters: without(own) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: without(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: without(headed.masters) } }), ...(designed?.masters && { designed: { ...note, ...(without(designed.masters) && { masters: without(designed.masters) }) } }) };
   });
-  return q;
 };
 
 /** Try to make one glyph's master outline compatible with the main one (reorder, reverse, restart). */
