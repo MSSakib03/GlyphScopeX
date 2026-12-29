@@ -41,7 +41,8 @@ export const createLifts = ({ most = MOST, later = (fn, ms) => setTimeout(fn, ms
       const t = { ready: false, fn: null, over: false, timer: 0 };
       const q = lines.get(key) || lines.set(key, { list: [], busy: false }).get(key); q.list.push(t); open++;
       const done = (fn) => { if (t.ready) return; t.ready = true; t.fn = fn; pump(key); tell(); };
-      t.timer = later(() => { if (!t.ready) done(null); else if (!t.over && q.list.includes(t)) { q.list.splice(q.list.indexOf(t), 1); over(t); pump(key); tell(); } }, most);
+      // (one whose outline is there and only waits for a drag to end is never lost: the drag's end lets it land)
+      const tooLate = () => { if (!t.ready) done(null); else if (t.over || !q.list.includes(t)) return; else if (t.fn && held?.()) t.timer = later(tooLate, most); else { q.list.splice(q.list.indexOf(t), 1); over(t); pump(key); tell(); } }; t.timer = later(tooLate, most);
       return { land: (fn) => done(fn), drop: () => done(null) };
     },
     /** How many lifts have not landed yet, in one letter or in all. */

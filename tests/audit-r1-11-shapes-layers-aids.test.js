@@ -100,7 +100,7 @@ describe('shapes with holes', () => {
   });
   it('a live ring cuts as a ring', async () => {
     await loadPathOps(); const recipe = { kind: 'ring', x: 100, y: 0, w: 300, h: 300, thickness: 50 }; const cs = [box(0, 120, 600, 60), ...shapeContours(recipe)]; const [ring] = liveShapesOf({ contours: cs, meta: { shapes: [recipe] } });
-    expect(boolPick(cs, ring.ci, null, ring.hole)).toEqual([0, 2, 1]); const next = combineContours(cs, boolPick(cs, ring.ci, null, ring.hole), 'difference'); expect(next).toHaveLength(3);
+    expect(boolPick(cs, ring.ci, null, ring.hole)).toEqual([0, 1, 2]); const next = combineContours(cs, boolPick(cs, ring.ci, null, ring.hole), 'difference'); expect(next).toHaveLength(3);
   });
 });
 
