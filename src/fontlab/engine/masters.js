@@ -9,7 +9,7 @@ import { transformContours } from './outline';
 import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } from './variable';
 import { foldsBetween, matchContours, sameStarts } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
-import { forFont } from './layerOps';
+import { forFont, forFontAt } from './layerOps';
 import { withRules } from './rules';
 import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
 import { ALL_PAIRS, plainTable, readKerning } from './varLayout';
@@ -18,6 +18,7 @@ import { readCoverage } from './layout';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
 import { onDrawings, drawnOf, toolOnDrawings } from './headStyle';
+import { needsDrawing } from './drawn';
 
 const r = Math.round;
 const kinds = (c) => c.map(p => (p.on ? 'o' : p.cubic ? 'c' : 'q')).join('');
@@ -61,6 +62,8 @@ export const setMasterGlyph = (p, gid, name, { contours, advance, parts, other =
   return setMeta(p, [gid], { masters: all });
 };
 
+/** Whether a master's own version of a glyph can vary with the main one: the same points for the same places, or the same parts. */
+const fitsMain = (g, own, want = sig(g.contours)) => !own.other && sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) && !foldsBetween(g.contours, own.contours);
 /** How each other master's version of a glyph fits the main one: 'same' (can vary), 'differs' (also where the same points stand for other places, so that the letter would fold up on the way) or 'none'. */
 export const glyphMasterStatus = (p, gid) => {
   const g = p.glyphs[gid];
@@ -68,7 +71,7 @@ export const glyphMasterStatus = (p, gid) => {
   return Object.fromEntries(mastersOf(p).masters.map(m => {
     const own = metaOf(g).masters?.[m.name];
     if (!own) return [m.name, 'none'];
-    return [m.name, !own.other && sig(own.contours) === want && (!own.parts || own.parts.length === (g.components?.length || 0)) && !foldsBetween(g.contours, own.contours) ? 'same' : 'differs'];
+    return [m.name, fitsMain(g, own, want) ? 'same' : 'differs'];
   }));
 };
 
@@ -141,8 +144,14 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (!byName) return;
       const own = source.glyphs[byName.get(g.name)];
       if (!own) { missing.push(g.name); return; }
+      if (!g.components?.length) {
+        // a letter still to be drawn: one that is drawn there keeps that drawing, one that waits there too will follow the main master
+        const contours = transformContours(resolveContours(source, byName.get(g.name)), [upmScale, 0, 0, upmScale, 0, 0]).map(c => c.map(pt => ({ ...pt, x: r(pt.x), y: r(pt.y) })));
+        if (contours.length || !needsDrawing(g, p)) q = setMasterGlyph(q, gid, clean, { contours, advance: own.advance * upmScale });
+        return;
+      }
       let parts = null; let other = false;
-      if (g.components?.length) { if (sameParts(g, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; } }
+      if (sameParts(g, own)) parts = own.components.map(c => ({ dx: c.dx * upmScale, dy: c.dy * upmScale })); else { differs.push(g.name); other = true; }
       q = setMasterGlyph(q, gid, clean, { contours: [], advance: own.advance * upmScale, parts, other });
       return;
     }
@@ -201,10 +210,11 @@ export const carryEdit = (before, after, other) => {
   return moved ? out : null;
 };
 
-/** The place on an axis that a value stands for: straight from master to master, or along the axis's map ([value, place] pairs from a designspace). */
+/** The place on an axis that a value stands for: straight from master to master, or along the axis's map ([value, place] pairs from a designspace), whose ends and default stay where they are, as in the font (buildAvar). */
 const placeOn = (a, v) => {
-  const map = a.map || []; const i = map.findIndex(([u]) => u >= v);
-  if (i < 0 || !map.length) return v;
+  const bends = (a.map || []).filter(([u, d]) => u > a.min && u < a.max && u !== a.default && d >= a.min && d <= a.max); if (!bends.length) return v;
+  const map = [...new Map([a.min, a.default, a.max].map(u => [u, u])), ...bends].sort((x, y) => x[0] - y[0]); const i = map.findIndex(([u]) => u >= v);
+  if (i < 0) return v;
   if (map[i][0] === v) return map[i][1];
   if (!i) return v;
   const [u0, p0] = map[i - 1]; const [u1, p1] = map[i];
@@ -229,7 +239,7 @@ const adjusting = (p, name) => (sourceOf(p).masters || []).find(m => m.name === 
 const middle = (p, gid, name) => {
   const m = adjusting(p, name); const g = p.glyphs[gid]; if (!m || !g || g.removed) return null; const rest = without(p, name);
   if (g.components?.length) { const mm = modelOf(rest); if (!mm) return null; const v = partValues(rest, g, gid, m.location, mm); return { contours: [], advance: v[v.length - 1], parts: g.components.map((_, i) => ({ dx: v[i * 2], dy: v[i * 2 + 1] })) }; }
-  return interpolateGlyph(rest, gid, m.location);
+  return glyphAt(rest, gid, m.location);
 };
 /** Where the parts of a glyph stand at a point of the design space, and its width: [dx, dy, dx, dy, …, width]. */
 const partValues = (p, g, gid, location, { info, model }) => {
@@ -247,7 +257,7 @@ const placeParts = (p, g, gid, location, mm, depth) => {
   if (depth > 8) return null; const out = partValues(p, g, gid, location, mm);
   const contours = [];
   for (const [i, c] of g.components.entries()) {
-    const part = interpolateGlyph(p, c.glyph, location, depth + 1);
+    const part = glyphAt(p, c.glyph, location, depth + 1);
     if (!part) return null;
     contours.push(...transformContours(part.contours, [c.a, c.b, c.c, c.d, out[i * 2], out[i * 2 + 1]]));
   }
@@ -255,17 +265,19 @@ const placeParts = (p, g, gid, location, mm, depth) => {
 };
 
 /**
- * A glyph at any point of the design space (the variations slider). Null when a master's
- * version doesn't fit the main one.
+ * A glyph at any point of the design space (the variations slider), as the variable font has it. Null when a
+ * master's version doesn't fit the main one.
  * @param {Object<string, number>} location   user values per axis
  * @returns {{ contours, advance } | null}
  */
-export const interpolateGlyph = (p, gid, location, depth = 0) => {
+export const interpolateGlyph = (p, gid, location) => glyphAt(forFontAt(p, gid), gid, location);
+const glyphAt = (p, gid, location, depth = 0) => {
   const g = p.glyphs[gid];
   const mm = modelOf(p);
   if (!g || g.removed) return null;
   if (!mm) return drawn(g) ? { contours: g.contours, advance: g.advance } : null;
   const { info, model } = mm;
+  if (info.masters.some((m) => { const own = metaOf(g).masters?.[m.name]; return own && !fitsMain(g, own); })) return null;
   if (g.components?.length) return placeParts(p, g, gid, location, mm, depth);
   const versions = info.all.map(m => (m.main ? g : metaOf(g).masters?.[m.name] || middle(p, gid, m.name) || g));
   const want = sig(g.contours);
@@ -507,10 +519,13 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
     layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m).own : m.main || spots[i] === p.anchors ? projects[0] : { ...projects[0], glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }));
   }
   const axes = movingAxes(info.axes).map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
-  const instances = info.all.filter(m => !m.adjust).map(m => ({ name: m.name, location: m.location }));
-  const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const named = new Set(instances.map(i => place(i.location)));
-  (sourceOf(p).styles || []).forEach((s) => {
-    if (named.has(place(s.location)) || axes.some(a => (s.location[a.tag] ?? a.default) < a.min || (s.location[a.tag] ?? a.default) > a.max)) return;
+  const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const styles = sourceOf(p).styles || [];
+  // a master is a style by its own name, unless a style elsewhere has it: the master Bold of a font whose Bold lies further in is its Black
+  const away = (m) => styles.some(s => s.name === m.name && place(s.location) !== place(m.location)) && styles.find(s => place(s.location) === place(m.location))?.name;
+  const instances = info.all.filter(m => !m.adjust).map(m => ({ name: away(m) || m.name, location: m.location })); const taken = new Set(instances.map(i => i.name));
+  const named = new Set(instances.map(i => place(i.location)));
+  styles.forEach((s) => {
+    if (named.has(place(s.location)) || taken.has(s.name) || axes.some(a => (s.location[a.tag] ?? a.default) < a.min || (s.location[a.tag] ?? a.default) > a.max)) return;
     named.add(place(s.location)); instances.push({ name: s.name, location: s.location });
   });
   const avar = Object.fromEntries(movingAxes(info.axes).filter(a => a.map?.length).map(a => [a.tag, a.map]));

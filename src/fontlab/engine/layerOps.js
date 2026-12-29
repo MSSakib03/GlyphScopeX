@@ -29,5 +29,16 @@ export const shippedContours = (g) => {
 };
 /** The project as the font is made from it (layers.js `forExport`). */
 export const forFont = (p) => forExport(p, layerOps());
+const alone = new WeakMap(); // a glyph → the same as it goes into the font, and whether the shape tools were there when it was made
+/** The project with one glyph, and what it is built from, as the font has them: enough to show that glyph. */
+export const forFontAt = (p, gid) => {
+  const seen = new Set(); let glyphs = null;
+  const add = (i, depth = 0) => {
+    const g = p.glyphs[i]; if (!g || seen.has(i) || depth > 16) return; seen.add(i); g.components?.forEach(c => add(c.glyph, depth + 1)); if (!g.meta?.layers) return;
+    const ready = pathOpsReady(); let had = alone.get(g); if (had?.ready !== ready) { had = { ready, g: forExport({ glyphs: [g] }, layerOps()).glyphs[0] }; alone.set(g, had); }
+    if (had.g !== g) { glyphs ||= p.glyphs.slice(); glyphs[i] = had.g; }
+  };
+  add(gid); return glyphs ? { ...p, glyphs } : p;
+};
 /** Wait for the shape tools when the layers of this project need them for the font. */
 export const readyForFont = (p) => (p && !pathOpsReady() && layersNeedShapes(p) ? loadPathOps() : Promise.resolve());

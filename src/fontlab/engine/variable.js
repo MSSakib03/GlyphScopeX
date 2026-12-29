@@ -383,7 +383,7 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
     return {
       tag: a.tag, nameID: fvarAxes.find(f => f.tag === a.tag).nameID,
       values: stops.map(v => {
-        const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : String(v);
+        const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : a.tag === 'ital' && v === 1 ? 'Italic' : a.tag === 'ital' && v === 0 ? 'Roman' : String(v);
         // apps leave an elidable name out, so of weights and widths only the normal one is
         const elidable = v === a.default && (!['wght', 'wdth'].includes(a.tag) || text === 'Regular' || text === 'Normal');
         return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? nameFor('Regular') : nameFor(text), elidable };

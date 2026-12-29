@@ -6,6 +6,7 @@ import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, fittingPr
 import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
+import { forFont } from '../fontlab/engine/layerOps';
 import { matchContours } from '../fontlab/engine/matchmaker';
 import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
@@ -64,7 +65,8 @@ export const moveMaster = (p, name, tag, value) => {
 };
 
 /** Glyphs that stay as the main master has them everywhere in the variable font: their points or parts differ, or no other master has them. */
-export const stayingGlyphs = (p) => {
+export const stayingGlyphs = (made) => {
+  const p = forFont(made); // (what a layer cuts out can have other points in another master)
   const info = mastersOf(p); if (!info.masters.length) return [];
   const stay = new Set(checkMasters(fittingProjects(p)).problems.map(x => x.gid));
   p.glyphs.forEach((g, gid) => {
