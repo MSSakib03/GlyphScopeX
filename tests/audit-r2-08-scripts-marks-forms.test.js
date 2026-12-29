@@ -15,6 +15,7 @@ import { buildLetters, setMarkStyle, shapeFromLetter } from '../src/fontlab/engi
 import { proposeStemMarks } from '../src/fontlab/engine/scriptHelp.js';
 import { beginLetter } from '../src/fontlab/engine/beginFrom.js';
 import { dropDesign, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
+import { makeFigures } from '../src/fontlab/engine/generators.js';
 import { stayingGlyphs } from '../src/studio/masterTools.js';
 import { runTool } from '../src/studio/scriptTools.js';
 
@@ -30,6 +31,7 @@ const nameOf = (p, c) => p.glyphs[gidOf(p, c)].name;
 /** The font with a Bold, and the Bold's own drawings: character → { advance, contours }. */
 const withBold = (p, bold) => Object.entries(bold).reduce((q, [c, d]) => setMasterGlyph(q, gidOf(q, c), 'Bold', d), addMaster(p, { name: 'Bold', location: { wght: 700 }, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project);
 const inBold = (p) => masterProjects(p)[1];
+const resolveDot = (p) => { const b = inkBounds(p, p.glyphs.findIndex(g => g.name === 'dot.nuqta')); return (b.xMin + b.xMax) / 2; };
 beforeAll(async () => { await loadPathOps(); });
 
 const A = { advance: 600, contours: [box(60, 0, 540, 520)] }; const A_BOLD = { advance: 800, contours: [box(60, 0, 740, 520)] };
@@ -80,6 +82,22 @@ describe('a letter built from others in a font with a Bold', () => {
     const p = withBold(await font({ ญ: yo(600), '\u0E38': sign }, ['Thai']), { ญ: yo(800), '\u0E38': sign }); const { project: q } = proposeStemMarks(p, 'Thai'); const gid = q.glyphs.findIndex(g => g.name === `${nameOf(q, 'ญ')}.less`);
     expect(inBold(q).glyphs[gid]).toMatchObject({ advance: 800, contours: [box(60, 0, 740, 500)] });
   });
+});
+
+it('a letter begun in an italic leans all over: the taller stem of h goes on from the stem of n, and u is n turned', async () => {
+  const tan = Math.tan((12 * Math.PI) / 180); const lean = (cs) => cs.map(c => c.map(q => ({ ...q, x: Math.round(q.x + q.y * tan) }))); const n = [[on(60, 0), on(60, 500), on(540, 500), on(540, 0), on(460, 0), on(460, 420), on(140, 420), on(140, 0)]];
+  const at = (cs, y) => cs.flat().filter(q => q.y === y).map(q => q.x).sort((a, b) => a - b); const p = setPost(await font({ n: { advance: 600, contours: lean(n) }, h: EMPTY, u: EMPTY }), { italicAngle: -12 });
+  const straight = await font({ n: { advance: 600, contours: n }, h: EMPTY, u: EMPTY });
+  ['h', 'u'].forEach((ch) => { const got = beginLetter(p, ch).project.glyphs[gidOf(p, ch)].contours; const want = lean(beginLetter(straight, ch).project.glyphs[gidOf(p, ch)].contours); const y = Math.max(...want.flat().map(q => q.y)); expect(at(got, y).length).toBeGreaterThan(1); at(got, y).forEach((x, i) => expect(Math.abs(x - at(want, y)[i]), ch).toBeLessThanOrEqual(2)); expect(at(got, 0).length).toBe(at(want, 0).length); });
+});
+
+it('dots of Arabic letters and raised figures go up along the slant of an italic', async () => {
+  const tan = Math.tan((12 * Math.PI) / 180); const lean = (cs) => cs.map(c => c.map(q => ({ ...q, x: q.x + q.y * tan }))); const bowl = [[on(50, 0), on(50, 300), on(120, 300), on(120, 80), on(580, 80), on(580, 300), on(650, 300), on(650, 0)]]; const one = [box(200, 0, 300, 700)];
+  const make = async (f) => { const p = setPost(await font({ ٮ: { advance: 700, contours: f(bowl) }, ت: EMPTY, ب: EMPTY, 1: { advance: 500, contours: f(one) } }, ['Arab']), { italicAngle: f === lean ? -12 : 0 }); return makeFigures(buildLetters(p, [0x062A, 0x0628]).project).project; };
+  const [a, b] = [await make(x => x), await make(lean)];
+  ['ت', 'ب'].forEach((c) => { const [l, m] = [a, b].map(p => p.glyphs[gidOf(p, c)].components.slice(1)); expect(l.length).toBeGreaterThan(0); l.forEach((o, i) => { expect(Math.abs(m[i].dy - o.dy), c).toBeLessThanOrEqual(2); expect(Math.abs(m[i].dx - (o.dx + tan * (m[i].dy)) - (resolveDot(a) - resolveDot(b))), c).toBeLessThanOrEqual(2); }); });
+  const low = (p, n) => { const cs = p.glyphs.find(g => g.name === `${nameOf(p, '1')}${n}`).contours; const y = Math.min(...cs.flat().map(q => q.y)); const xs = cs.flat().filter(q => q.y === y).map(q => q.x); return [Math.min(...xs), y]; };
+  ['.sups', '.subs'].forEach((n) => { const [x, y] = low(a, n); const [lx, ly] = low(b, n); expect(Math.abs(ly - y), n).toBeLessThanOrEqual(1); expect(Math.abs(lx - (x + y * tan)), n).toBeLessThanOrEqual(3); });
 });
 
 describe('places for marks', () => {
