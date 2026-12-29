@@ -31,7 +31,7 @@ const inflate = async (bytes) => {
   const out = await open('deflate'); return out.length ? out : open('deflate-raw');
 };
 const predicted = (b, p) => {
-  const get = (k, d) => (typeof p?.get(k) === 'number' ? p.get(k) : d); const kind = get('Predictor', 1); if (kind < 10) return b; const bpp = Math.max(1, (get('Colors', 1) * get('BitsPerComponent', 8)) >> 3); const w = Math.ceil((get('Columns', 1) * get('Colors', 1) * get('BitsPerComponent', 8)) / 8); const rows = Math.floor(b.length / (w + 1)); const out = new Uint8Array(rows * w);
+  const get = (k, d) => (typeof p?.get(k) === 'number' ? p.get(k) : d); const kind = get('Predictor', 1); if (kind === 2 && get('BitsPerComponent', 8) === 8) { const n = get('Colors', 1); const row = get('Columns', 1) * n; const out = b.slice(); for (let i = 0; i < out.length; i++) if (i % row >= n) out[i] = (out[i] + out[i - n]) & 255; return out; } if (kind < 10) return b; const bpp = Math.max(1, (get('Colors', 1) * get('BitsPerComponent', 8)) >> 3); const w = Math.ceil((get('Columns', 1) * get('Colors', 1) * get('BitsPerComponent', 8)) / 8); const rows = Math.floor(b.length / (w + 1)); const out = new Uint8Array(rows * w);
   for (let y = 0; y < rows; y++) { const t = b[y * (w + 1)]; for (let x = 0; x < w; x++) { const v = b[y * (w + 1) + 1 + x]; const a = x >= bpp ? out[y * w + x - bpp] : 0; const u = y ? out[(y - 1) * w + x] : 0; const c = y && x >= bpp ? out[(y - 1) * w + x - bpp] : 0; const pa = Math.abs(u - c); const pb = Math.abs(a - c); const pc = Math.abs(a + u - 2 * c); out[y * w + x] = (v + (t === 1 ? a : t === 2 ? u : t === 3 ? (a + u) >> 1 : t === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? u : c) : 0)) & 255; } } return out;
 };
 const ascii85 = (s) => { const out = []; let v = 0; let n = 0; for (const ch of s.replace(/^\s*<~/, '')) { if (ch === '~') break; if (/\s/.test(ch)) continue; if (ch === 'z' && !n) { out.push(0, 0, 0, 0); continue; } v = v * 85 + ch.charCodeAt(0) - 33; if (++n === 5) { out.push((v / 16777216) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255); v = 0; n = 0; } } if (n > 1) { for (let i = n; i < 5; i++) v = v * 85 + 84; [(v / 16777216) & 255, (v >> 16) & 255, (v >> 8) & 255].slice(0, n - 1).forEach(x => out.push(x)); } return Uint8Array.from(out); };
@@ -39,13 +39,14 @@ const ascii85 = (s) => { const out = []; let v = 0; let n = 0; for (const ch of 
 /** The objects of a file, found by looking for them (so a file with a damaged list of them opens as well). */
 const openFile = async (bytes) => {
   if (bytes.length > MOST) throw new Error('This PDF is too large to read here.'); const s = latin(bytes); if (!/%PDF-/.test(s.slice(0, 1024))) throw new Error('That is not a PDF.'); const objs = new Map(); const re = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj\b/g; let m;
-  while ((m = re.exec(s))) { const r = new Reader(s, re.lastIndex); const v = r.value(); r.skip(); let body = null; if (v instanceof Map && s.startsWith('stream', r.at)) { let a = r.at + 6; if (s[a] === '\r') a++; if (s[a] === '\n') a++; const len = v.get('Length'); let e = typeof len === 'number' && /^\s*endstream/.test(s.slice(a + len, a + len + 20)) ? a + len : s.indexOf('endstream', a); if (e < 0) e = s.length; body = [a, e]; re.lastIndex = e; } else re.lastIndex = Math.max(re.lastIndex, r.at); objs.set(Number(m[1]), { v, body }); }
+  while ((m = re.exec(s))) { const r = new Reader(s, re.lastIndex); const v = r.value(); r.skip(); let body = null; if (v instanceof Map && s.startsWith('stream', r.at)) { let a = r.at + 6; if (s[a] === '\r') a++; if (s[a] === '\n') a++; const len = v.get('Length'); let e = typeof len === 'number' && /^\s*endstream/.test(s.slice(a + len, a + len + 20)) ? a + len : s.indexOf('endstream', a); if (e < 0) e = s.length; body = [a, e]; re.lastIndex = e; } else re.lastIndex = Math.max(re.lastIndex, r.at); objs.set(Number(m[1]), { v, body, pos: m.index }); }
   const get = (v, d = 0) => (v instanceof Ref && d < 20 ? get(objs.get(v.num)?.v, d + 1) : v); const streamOf = (v) => (v instanceof Ref ? objs.get(v.num) : null);
   const filters = (v) => { const f = get(v.get('Filter')); const p = get(v.get('DecodeParms')); return (Array.isArray(f) ? f : f ? [f] : []).map((x, i) => [nameOf(get(x)), get(Array.isArray(p) ? p[i] : p)]); };
   /** The bytes of a stream, unpacked as far as this reader can: { bytes, left: the filter it could not undo, or null }. */
   const data = async (o) => { let b = o.raw || bytes.subarray(o.body[0], o.body[1]); for (const [f, p] of filters(o.v)) { if (f === 'FlateDecode' || f === 'Fl') { b = await inflate(b); if (p instanceof Map) b = predicted(b, new Map([...p].map(([k, x]) => [k, get(x)]))); } else if (f === 'ASCII85Decode' || f === 'A85') b = ascii85(latin(b)); else if (f === 'ASCIIHexDecode' || f === 'AHx') b = Uint8Array.from((latin(b).split('>')[0].replace(/\s/g, '').match(/..?/g) || []).map(h => parseInt(h.padEnd(2, '0'), 16))); else return { bytes: b, left: f }; } return { bytes: b, left: null }; };
   if ([...s.matchAll(/trailer\s*<</g)].some(t => new Reader(s, t.index + 7).value()?.has?.('Encrypt')) || [...objs.values()].some(o => o.v instanceof Map && nameOf(o.v.get('Type')) === 'XRef' && o.v.has('Encrypt'))) throw new Error('This PDF is locked with a password. Save it without one first.');
-  for (const o of [...objs.values()]) { if (!(o.v instanceof Map) || nameOf(o.v.get('Type')) !== 'ObjStm' || !o.body) continue; const { bytes: b, left } = await data(o); if (left) continue; const t = latin(b); const r = new Reader(t); const n = get(o.v.get('N')) || 0; const first = get(o.v.get('First')) || 0; const at = Array.from({ length: Math.min(n, 1e5) }, () => [r.next(), r.next()]); at.forEach(([num, off]) => { if (Number.isInteger(num) && Number.isInteger(off) && !objs.has(num)) objs.set(num, { v: new Reader(t, first + off).value(), body: null }); }); }
+  // (a file saved again has the new objects after the old ones: the last one counts, packed or not)
+  for (const o of [...objs.values()].sort((a, b) => a.pos - b.pos)) { if (!(o.v instanceof Map) || nameOf(o.v.get('Type')) !== 'ObjStm' || !o.body) continue; const { bytes: b, left } = await data(o); if (left) continue; const t = latin(b); const r = new Reader(t); const n = get(o.v.get('N')) || 0; const first = get(o.v.get('First')) || 0; const at = Array.from({ length: Math.min(n, 1e5) }, () => [r.next(), r.next()]); at.forEach(([num, off]) => { if (Number.isInteger(num) && Number.isInteger(off) && !(objs.get(num)?.pos > o.pos)) objs.set(num, { v: new Reader(t, first + off).value(), body: null, pos: o.pos }); }); }
   return { objs, get, streamOf, data, filters };
 };
 
@@ -53,11 +54,14 @@ const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2
 /** How light a colour is, 0 to 1, by how many numbers it has (grey, RGB, CMYK). */
 const lightOf = (n) => (n.length === 1 ? n[0] : n.length === 3 ? n[0] * 0.3 + n[1] * 0.59 + n[2] * 0.11 : n.length === 4 ? (1 - n[3]) * (1 - (n[0] * 0.3 + n[1] * 0.59 + n[2] * 0.11)) : 0);
 
+/** The same in a colour space given by name: inks of their own go from none (0) to full (1), Lab from 0 to 100, a palette is taken as ink. */
+const lightIn = (n, kind) => (!n.length || kind === 'Indexed' ? 0 : kind === 'Separation' || kind === 'DeviceN' ? 1 - Math.max(...n) : kind === 'Lab' ? n[0] / 100 : lightOf(n));
+
 /**
  * The pages of a PDF: outlines as contours with y down from the top of the page (as svgImport.js gives them), and its pictures.
  * @param {Uint8Array} bytes
- * @returns {Promise<{ width, height, contours, strokes: number, text: boolean, pictures: { w, h, jpeg?: Uint8Array, rgb?: Uint8Array }[], unread: number }[]>}
- *   strokes: lines left out because only their stroke is painted; text: there is text, which is not read; unread: pictures packed in a way not read here
+ * @returns {Promise<{ width, height, turn, contours, strokes: number, text: boolean, pictures: { w, h, jpeg?: Uint8Array, rgb?: Uint8Array }[], unread: number }[]>}
+ *   turn: how far the page is turned clockwise to be read (0, 90, 180, 270): done for the contours, still to do for the pictures; strokes: lines left out because only their stroke is painted; text: there is text, which is not read; unread: pictures packed in a way not read here
  */
 export const readPdf = async (bytes, { most = 40 } = {}) => {
   const f = await openFile(bytes); const { get } = f; const pages = []; const seen = new Set();
@@ -65,16 +69,16 @@ export const readPdf = async (bytes, { most = 40 } = {}) => {
   const root = [...f.objs.values()].map(o => o.v).filter(v => v instanceof Map && nameOf(v.get('Type')) === 'Catalog').at(-1); if (root) walk(root.get('Pages'), new Map()); if (!pages.length) f.objs.forEach((o) => { if (o.v instanceof Map && nameOf(o.v.get('Type')) === 'Page') walk(o.v, new Map()); }); if (!pages.length) throw new Error('No page was found in this PDF.');
   const out = [];
   for (const { v, own } of pages) {
-    const box = (get(own.get('CropBox')) || get(own.get('MediaBox')) || [0, 0, 595, 842]).map(x => Number(get(x)) || 0); const [x0, y0, x1, y1] = [Math.min(box[0], box[2]), Math.min(box[1], box[3]), Math.max(box[0], box[2]), Math.max(box[1], box[3])]; const page = { width: x1 - x0, height: y1 - y0, contours: [], strokes: 0, text: false, pictures: [], unread: 0 }; out.push(page);
+    const box = (get(own.get('CropBox')) || get(own.get('MediaBox')) || [0, 0, 595, 842]).map(x => Number(get(x)) || 0); const [x0, y0, x1, y1] = [Math.min(box[0], box[2]), Math.min(box[1], box[3]), Math.max(box[0], box[2]), Math.max(box[1], box[3])]; const page = { width: x1 - x0, height: y1 - y0, turn: (((Math.round((Number(get(own.get('Rotate'))) || 0) / 90) * 90) % 360) + 360) % 360, contours: [], strokes: 0, text: false, pictures: [], unread: 0 }; out.push(page);
     let budget = 4e5; const run = async (text, res, ctm0, depth) => {
-      const r = new Reader(text); let args = []; let g = { m: ctm0, light: 0, seen: true }; const stack = []; let path = []; let cur = null; let clip = false; const xo = get(get(res)?.get?.('XObject'));
+      const r = new Reader(text); let args = []; let g = { m: ctm0, light: 0, seen: true }; const stack = []; let path = []; let cur = null; let clip = false; const xo = get(get(res)?.get?.('XObject')); const spaces = get(get(res)?.get?.('ColorSpace')); const kindOf = (v) => { const x = get(v); return nameOf(x) || (Array.isArray(x) ? nameOf(get(x[0])) : null); };
       const P = (x, y, on = true) => { const [a, b, c, d, e, h] = g.m; const q = { x: a * x + c * y + e - x0, y: y1 - (b * x + d * y + h), on }; if (!on) q.cubic = true; return q; }; let px = 0; let py = 0; const start = (x, y) => { cur = [P(x, y)]; path.push(cur); px = x; py = y; };
       const paint = (fill) => { if (fill && g.light < 0.97) path.forEach((c) => { if (c.length > 1 && c.at(-1).on && c.length > 2 && Math.hypot(c[0].x - c.at(-1).x, c[0].y - c.at(-1).y) < 1e-3) c.pop(); if (c.length > 2) page.contours.push(c); }); else if (!fill) page.strokes += path.length ? 1 : 0; path = []; cur = null; clip = false; };
       for (;;) {
         const t = r.next(); if (t === undefined || budget-- < 0) return; if (t === null || typeof t !== 'object' || !('op' in t)) { args.push(t); if (args.length > 2000) args = []; continue; } const n = args.filter(a => typeof a === 'number'); const a0 = args[0]; const all = args; args = [];
         switch (t.op) {
           case 'q': stack.push(g); g = { ...g }; break; case 'Q': g = stack.pop() || g; break; case 'cm': if (n.length === 6) g = { ...g, m: mul(n, g.m) }; break;
-          case 'g': case 'rg': case 'k': case 'sc': case 'scn': g = { ...g, light: n.length ? lightOf(n) : 0 }; break; case 'cs': g = { ...g, light: 0 }; break;
+          case 'g': case 'rg': case 'k': g = { ...g, space: null, light: n.length ? lightOf(n) : 0 }; break; case 'sc': case 'scn': g = { ...g, light: lightIn(n, g.space) }; break; case 'cs': g = { ...g, space: kindOf(spaces?.get?.(nameOf(a0))), light: 0 }; break;
           case 'm': start(n[0], n[1]); break; case 'l': if (!cur) start(n[0], n[1]); else { cur.push(P(n[0], n[1])); px = n[0]; py = n[1]; } break;
           case 'c': if (cur) { cur.push(P(n[0], n[1], false), P(n[2], n[3], false), P(n[4], n[5])); px = n[4]; py = n[5]; } break; case 'v': if (cur) { cur.push(P(px, py, false), P(n[0], n[1], false), P(n[2], n[3])); px = n[2]; py = n[3]; } break; case 'y': if (cur) { cur.push(P(n[0], n[1], false), P(n[2], n[3], false), P(n[2], n[3])); px = n[2]; py = n[3]; } break;
           case 're': path.push([P(n[0], n[1]), P(n[0] + n[2], n[1]), P(n[0] + n[2], n[1] + n[3]), P(n[0], n[1] + n[3])]); cur = null; break; case 'h': cur = null; break;
@@ -89,6 +93,7 @@ export const readPdf = async (bytes, { most = 40 } = {}) => {
       }
     };
     const c = v.get('Contents'); const list = Array.isArray(get(c)) ? get(c) : [c]; let text = ''; for (const x of list) { const o = f.streamOf(x); if (o?.body) { const { bytes: b, left } = await f.data(o); if (!left) text += `${latin(b)}\n`; } } await run(text, own.get('Resources'), [1, 0, 0, 1, 0, 0], 0);
+    if (page.turn) { const { width: w, height: h, turn } = page; const at = turn === 90 ? q => [h - q.y, q.x] : turn === 180 ? q => [w - q.x, h - q.y] : q => [q.y, w - q.x]; page.contours = page.contours.map(k => k.map((q) => { const [x, y] = at(q); return { ...q, x, y }; })); if (turn !== 180) [page.width, page.height] = [h, w]; }
     // a sheet of colour behind everything is no letter
     if (page.contours.length > 1) page.contours = page.contours.filter((k) => { const xs = k.map(q => q.x); const ys = k.map(q => q.y); return !(k.length === 4 && Math.max(...xs) - Math.min(...xs) > page.width * 0.96 && Math.max(...ys) - Math.min(...ys) > page.height * 0.96); });
   } return out;

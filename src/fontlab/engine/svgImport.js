@@ -106,7 +106,9 @@ export const pathToContours = (d) => {
   // a path is drawn up to its first fault: a command without all its numbers, or one that is no command
   const whole = (C) => { for (let k = 0; k < NEEDS[C]; k++) if (i + k >= tokens.length || !Number.isFinite(Number(tokens[i + k]))) return false; return !!NEEDS[C]; };
   const has = () => i < tokens.length && !/^[a-z]$/i.test(tokens[i]);
-  const start = (nx, ny) => { if (cur && cur.length) contours.push(cur); cur = [{ x: nx, y: ny, on: true }]; sx = nx; sy = ny; };
+  // (a shape that comes back to where it began has that point once, with Z or without)
+  const end = () => { if (cur?.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; };
+  const start = (nx, ny) => { end(); cur = [{ x: nx, y: ny, on: true }]; sx = nx; sy = ny; };
   const line = (nx, ny) => { if (!cur) start(x, y); cur.push({ x: nx, y: ny, on: true }); };
   const cubic = (a, b, c, e, f, g) => { if (!cur) start(x, y); cur.push({ x: a, y: b, on: false, cubic: true }, { x: c, y: e, on: false, cubic: true }, { x: f, y: g, on: true }); };
   path: while (i < tokens.length) {
@@ -114,7 +116,7 @@ export const pathToContours = (d) => {
     if (!cmd) break;
     const rel = cmd === cmd.toLowerCase();
     const C = cmd.toUpperCase();
-    if (C === 'Z') { if (cur && cur.length) { const f = cur[0]; const l = cur[cur.length - 1]; if (cur.length > 1 && l.on && Math.abs(l.x - f.x) < 1e-6 && Math.abs(l.y - f.y) < 1e-6) cur.pop(); contours.push(cur); } cur = null; x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; break; }
+    if (C === 'Z') { end(); x = sx; y = sy; lastC = lastQ = null; if (!has()) continue; break; }
     do {
       if (!whole(C)) break path;
       if (C === 'M') { const nx = num() + (rel ? x : 0); const ny = num() + (rel ? y : 0); start(nx, ny); x = nx; y = ny; cmd = rel ? 'l' : 'L'; lastC = lastQ = null; break; }
@@ -140,7 +142,7 @@ export const pathToContours = (d) => {
       }
     } while (has());
   }
-  if (cur && cur.length) contours.push(cur);
+  end();
   return contours.filter(c => c.length >= 2);
 };
 

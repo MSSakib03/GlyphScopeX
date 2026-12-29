@@ -23,7 +23,7 @@ import { isSlanted } from './slantedGuides';
 import { projectToFea, parseFea, applyFea, systemsFor } from './fea';
 import { setKerning } from './kerning';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
-import { familyName, styleName, uniName } from './project';
+import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
@@ -31,7 +31,9 @@ import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHea
 // XML and property lists
 // ---------------------------------------------------------------------------
 
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// (control characters, which some fonts have in their names, are not allowed in XML in any form)
+// eslint-disable-next-line no-control-regex
+const esc = (s) => String(s).replace(/[\0-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const unesc = (s) => (!s.includes('&') ? s : s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => {
   const k = e.toLowerCase();
   if (k === 'amp') return '&'; if (k === 'lt') return '<'; if (k === 'gt') return '>'; if (k === 'quot') return '"'; if (k === 'apos') return '\'';
@@ -115,7 +117,9 @@ export const glyphFileName = (name, taken) => {
 // Glyphs
 // ---------------------------------------------------------------------------
 
-const num = (v) => { const r = Math.round(v * 1000) / 1000; return Number.isInteger(r) ? String(r) : String(r); };
+const num = (v) => String(Math.round(v * 1000) / 1000);
+/** The scale or turn of a part: as fine as a font file has it (1/16384). */
+const scaleNum = (v) => String(+v.toFixed(6));
 /** Guides as UFO guidelines: upright, level, or through a point at an angle. */
 const guidelinesOf = (guides) => (guides || []).map(gd => (isSlanted(gd) ? { ...gd, x: gd.through[0], y: gd.through[1] } : gd)).map(({ x, y, angle, name, label }) => {
   const has = [x, y].map(Number.isFinite); const title = name || label || undefined;
@@ -123,6 +127,13 @@ const guidelinesOf = (guides) => (guides || []).map(gd => (isSlanted(gd) ? { ...
   return has[0] ? { x, name: title } : has[1] ? { y, name: title } : null;
 }).filter(Boolean);
 
+/** Where a part stands that is held by a point on a point (a UFO has places only). */
+const matchedAt = (p, gid, k) => {
+  const g = p.glyphs[gid]; const { a, b, c, d, glyph, dx, dy } = g.components[k]; const q = { ...p, glyphs: p.glyphs.slice() };
+  const upTo = (n) => { q.glyphs[gid] = { ...g, components: g.components.slice(0, n) }; return resolveContours(q, gid).flat(); };
+  const before = upTo(k).length; const there = upTo(k + 1)[before]; const own = resolveContours(p, glyph).flat()[0];
+  return there && own ? { dx: there.x - (a * own.x + c * own.y), dy: there.y - (b * own.x + d * own.y) } : { dx: dx || 0, dy: dy || 0 };
+};
 /** A .glif file for one glyph. `anchors`: [{ name, x, y }]; `height`: its advance in vertical text. */
 export const writeGlif = (p, gid, anchors = [], height = undefined) => {
   const g = p.glyphs[gid];
@@ -144,11 +155,12 @@ export const writeGlif = (p, gid, anchors = [], height = undefined) => {
     });
     body.push('    </contour>');
   });
-  (g.components || []).forEach(c => {
-    const base = p.glyphs[c.glyph]?.name;
-    if (!base || p.glyphs[c.glyph].removed) return;
+  (g.components || []).forEach((part, k) => {
+    const base = p.glyphs[part.glyph]?.name;
+    if (!base || p.glyphs[part.glyph].removed) return;
+    const c = part.match ? { ...part, ...matchedAt(p, gid, k) } : part;
     const t = [['xScale', c.a ?? 1, 1], ['xyScale', c.b ?? 0, 0], ['yxScale', c.c ?? 0, 0], ['yScale', c.d ?? 1, 1], ['xOffset', c.dx || 0, 0], ['yOffset', c.dy || 0, 0]]
-      .filter(([, v, d]) => v !== d).map(([k, v]) => ` ${k}="${num(v)}"`).join('');
+      .filter(([, v, d]) => v !== d).map(([key, v]) => ` ${key}="${/Offset/.test(key) ? num(v) : scaleNum(v)}"`).join('');
     body.push(`    <component base="${esc(base)}"${t}/>`);
   });
   if (body.length) lines.push('  <outline>', ...body, '  </outline>');
@@ -483,11 +495,12 @@ export const usableNames = (p) => {
  * @returns {{ folder: string, files: { path: string, data: string|Uint8Array }[], notes: string[] }}
  */
 export const projectToUfo = (project) => {
-  const { project: p, renamed } = usableNames(project);
+  const { project: p, renamed } = usableNames(withoutDamaged(project));
   const base = plainLetters(`${familyName(p)}-${styleName(p)}`).replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '');
   const folder = `${base && base !== '-' ? base : 'font'}.ufo`;
   const files = []; const notes = [];
   const add = (path, data) => files.push({ path: `${folder}/${path}`, data });
+  if (project.damagedTables?.length) notes.push(`The font's own ${project.damagedTables.join(' and ')} could not be read and ${project.damagedTables.length === 1 ? 'is' : 'are'} not in this UFO.`);
   if (renamed) notes.push(`${renamed} glyph${renamed === 1 ? ' had a name' : 's had names'} other apps can't use, so ${renamed === 1 ? 'it was' : 'they were'} renamed.`);
   add('metainfo.plist', writePlist({ creator: 'com.glyphscopex', formatVersion: 3 }));
   // fontinfo
@@ -584,6 +597,16 @@ export const projectToUfo = (project) => {
   return { folder, files, notes };
 };
 const hexOf = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
+/** The kept versions of glyphs know their parts by number: `slots` are the names by the numbers they had. A version whose part is not here goes. */
+const partsRenumbered = (p, slots) => {
+  if (!p.glyphs.some(g => g.meta?.versions?.some(v => v.components?.length))) return p;
+  const at = new Map(p.glyphs.map((g, i) => [g.name, i])); const now = (gid) => at.get(slots?.[gid]);
+  return { ...p, glyphs: p.glyphs.map((g) => {
+    if (!g.meta?.versions?.some(v => v.components?.length)) return g;
+    const versions = g.meta.versions.filter(v => (v.components || []).every(c => now(c.glyph) !== undefined)).map(v => (v.components ? { ...v, components: v.components.map(c => ({ ...c, glyph: now(c.glyph) })) } : v));
+    return { ...g, meta: cleanMeta({ ...g.meta, versions }) || undefined };
+  }) };
+};
 /** The project's variation sequences as lib.plist has them, { FE00: { 0061: glyph name } }, or null. */
 const sequencesOf = (p) => {
   let list = []; try { list = p.cmapOptions?.uvs ? readUvs(p.cmapOptions.uvs) : []; } catch { /* damaged: left out */ }
@@ -643,7 +666,8 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   if (listed && slots && JSON.stringify(slots.filter(Boolean)) === JSON.stringify(order)) {
     order = slots.map((n, i) => { if (n) return n; let name = `deleted${i}`; while (glifs.has(name)) name += '_'; gone.add(name); glifs.set(name, { unicodes: [], advance: 0, contours: [], components: [], anchors: [] }); return name; });
   }
-  const sameGlyphs = listed && (!slots || order.length === slots.length);
+  // (put in another order, they are not the same: the font's own tables go by number)
+  const sameGlyphs = listed && (!slots || (order.length === slots.length && slots.every((n, i) => !n || n === order[i] || !glifs.has(n))));
 
   let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff });
   if (gone.size) p = { ...p, glyphs: p.glyphs.map(g => (gone.has(g.name) ? { ...g, removed: true } : g)) };
@@ -651,6 +675,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
   // guides, notes, masters and the rest of the source data of a UFO made here
   try { if (lib['com.glyphscopex.source']) p = applySourceData(p, JSON.parse(lib['com.glyphscopex.source'])); } catch { notes.push('The guides and notes of this UFO could not be read.'); }
+  if (!sameGlyphs) p = partsRenumbered(p, slots);
   if (Array.isArray(lib['public.skipExportGlyphs'])) {
     const skip = new Set(lib['public.skipExportGlyphs']);
     p = { ...p, glyphs: p.glyphs.map(g => (skip.has(g.name) === !!g.meta?.noExport ? g : { ...g, meta: { ...(g.meta || {}), noExport: skip.has(g.name) || undefined } })) };

@@ -78,7 +78,7 @@ export const readOpenStep = (text) => {
       }
     }
     if (c === '"') return str();
-    if (c === '<') { const e = text.indexOf('>', i); const s = text.slice(i + 1, e); i = e + 1; return s; }
+    if (c === '<') { const e = text.indexOf('>', i); if (e < 0) fail('unfinished data'); const s = text.slice(i + 1, e); i = e + 1; return s; }
     return bare();
   };
   const v = value();
@@ -410,9 +410,9 @@ export const glyphsToProject = async (text, deps) => {
     const kerning = {};
     Object.entries(kernAll?.[m.id] || {}).forEach(([l, rights]) => Object.entries(rights || {}).forEach(([r, v]) => {
       const L = kernName(l); const R = kernName(r);
-      if ((L.startsWith('@') ? groups[L] : known.has(L)) && (R.startsWith('@') ? groups[R] : known.has(R)) && num(v)) kerning[`${L}|${R}`] = Math.round(num(v));
+      if ((L.startsWith('@') ? groups[L] : known.has(L)) && (R.startsWith('@') ? groups[R] : known.has(R)) && Number.isFinite(parseFloat(v))) kerning[`${L}|${R}`] = Math.round(num(v));
     }));
-    return kerning;
+    return kerning; // (a pair of 0 counts: it is an exception from what its groups have)
   };
   if (v3 && doc.kerningRTL && Object.keys(doc.kerningRTL).length) notes.push('Right-to-left kerning (kerningRTL) was left out; kern those pairs again in a text tab.');
   p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...groups } }), kernOf(main));
@@ -582,7 +582,8 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
     if (s === main) continue;
     try {
       const { project: src } = await ufoToProject(filesOf(s), deps);
-      const name = s.name || `Master ${(p.design?.masters || []).length + 2}`;
+      // two sources can have one style name (the same weight at two widths)
+      const called = s.name || `Master ${(p.design?.masters || []).length + 2}`; let name = called; for (let k = 2; name === (main.name || 'Regular') || (p.design?.masters || []).some(x => x.name === name); k++) name = `${called} ${k}`;
       const r = addMaster(p, { name, location: userPlace(s.location), source: src });
       p = r.project;
       if (r.differs.length) notes.push(`${name}: ${r.differs.length} glyph${r.differs.length === 1 ? ' does' : 's do'} not match the main master's points.`);
