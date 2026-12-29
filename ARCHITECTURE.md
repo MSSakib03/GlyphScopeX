@@ -542,6 +542,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
+  `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
+  one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the

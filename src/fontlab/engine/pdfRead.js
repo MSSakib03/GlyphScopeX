@@ -2,6 +2,10 @@
 // shapes of a page as outlines, and the pictures on it. Text set with a font is not read: its letters belong to that font, and
 // a drawing program can turn text into outlines first. Files with a password are refused.
 
+import { boundsOfContours } from './outline';
+import { paintedOutline } from './painted';
+import { loadPathOps } from './pathops';
+
 const MOST = 60e6; const latin = (b, from = 0, to = b.length) => { let s = ''; for (let i = from; i < to; i += 8192) s += String.fromCharCode(...b.subarray(i, Math.min(to, i + 8192))); return s; };
 class Name { constructor(n) { this.name = n; } }
 class Ref { constructor(n) { this.num = n; } }
@@ -57,11 +61,15 @@ const lightOf = (n) => (n.length === 1 ? n[0] : n.length === 3 ? n[0] * 0.3 + n[
 /** The same in a colour space given by name: inks of their own go from none (0) to full (1), Lab from 0 to 100, a palette is taken as ink. */
 const lightIn = (n, kind) => (!n.length || kind === 'Indexed' ? 0 : kind === 'Separation' || kind === 'DeviceN' ? 1 - Math.max(...n) : kind === 'Lab' ? n[0] / 100 : lightOf(n));
 
+const WHITE = [1, 1, 1];
+/** A colour as painted.js takes it. What is all but white is the paper. */
+const colourOf = (n, light) => (light >= 0.97 ? WHITE : n.length === 3 ? n : n.length === 4 ? n.slice(0, 3).map(v => (1 - v) * (1 - n[3])) : [light, light, light]);
+
 /**
  * The pages of a PDF: outlines as contours with y down from the top of the page (as svgImport.js gives them), and its pictures.
  * @param {Uint8Array} bytes
  * @returns {Promise<{ width, height, turn, contours, strokes: number, text: boolean, pictures: { w, h, jpeg?: Uint8Array, rgb?: Uint8Array }[], unread: number }[]>}
- *   turn: how far the page is turned clockwise to be read (0, 90, 180, 270): done for the contours, still to do for the pictures; strokes: lines left out because only their stroke is painted; text: there is text, which is not read; unread: pictures packed in a way not read here
+ *   contours: what is seen of the shapes painted one over another (painted.js), as a glyph takes them; turn: how far the page is turned clockwise to be read (0, 90, 180, 270): done for the contours, still to do for the pictures; strokes: lines left out because only their stroke is painted; text: there is text, which is not read; unread: pictures packed in a way not read here
  */
 export const readPdf = async (bytes, { most = 40 } = {}) => {
   const f = await openFile(bytes); const { get } = f; const pages = []; const seen = new Set();
@@ -69,33 +77,37 @@ export const readPdf = async (bytes, { most = 40 } = {}) => {
   const root = [...f.objs.values()].map(o => o.v).filter(v => v instanceof Map && nameOf(v.get('Type')) === 'Catalog').at(-1); if (root) walk(root.get('Pages'), new Map()); if (!pages.length) f.objs.forEach((o) => { if (o.v instanceof Map && nameOf(o.v.get('Type')) === 'Page') walk(o.v, new Map()); }); if (!pages.length) throw new Error('No page was found in this PDF.');
   const out = [];
   for (const { v, own } of pages) {
-    const box = (get(own.get('CropBox')) || get(own.get('MediaBox')) || [0, 0, 595, 842]).map(x => Number(get(x)) || 0); const [x0, y0, x1, y1] = [Math.min(box[0], box[2]), Math.min(box[1], box[3]), Math.max(box[0], box[2]), Math.max(box[1], box[3])]; const page = { width: x1 - x0, height: y1 - y0, turn: (((Math.round((Number(get(own.get('Rotate'))) || 0) / 90) * 90) % 360) + 360) % 360, contours: [], strokes: 0, text: false, pictures: [], unread: 0 }; out.push(page);
-    let budget = 4e5; const run = async (text, res, ctm0, depth) => {
-      const r = new Reader(text); let args = []; let g = { m: ctm0, light: 0, seen: true }; const stack = []; let path = []; let cur = null; let clip = false; const xo = get(get(res)?.get?.('XObject')); const spaces = get(get(res)?.get?.('ColorSpace')); const kindOf = (v) => { const x = get(v); return nameOf(x) || (Array.isArray(x) ? nameOf(get(x[0])) : null); };
+    const box = (get(own.get('CropBox')) || get(own.get('MediaBox')) || [0, 0, 595, 842]).map(x => Number(get(x)) || 0); const [x0, y0, x1, y1] = [Math.min(box[0], box[2]), Math.min(box[1], box[3]), Math.max(box[0], box[2]), Math.max(box[1], box[3])]; const page = { width: x1 - x0, height: y1 - y0, turn: (((Math.round((Number(get(own.get('Rotate'))) || 0) / 90) * 90) % 360) + 360) % 360, contours: [], strokes: 0, text: false, pictures: [], unread: 0 }; const shapes = []; out.push(page);
+    let budget = 4e5; const run = async (text, res, ctm0, depth, given = {}) => {
+      const r = new Reader(text); let args = []; let g = { m: ctm0, colour: [0, 0, 0], ...given }; const stack = []; let path = []; let cur = null; let clip = false; const xo = get(get(res)?.get?.('XObject')); const spaces = get(get(res)?.get?.('ColorSpace')); const states = get(get(res)?.get?.('ExtGState')); const tint = (n, space) => { const light = lightIn(n, space); g = { ...g, space, colour: colourOf(['Separation', 'DeviceN', 'Lab', 'Indexed'].includes(space) ? [light] : n, light) }; }; const kindOf = (v) => { const x = get(v); return nameOf(x) || (Array.isArray(x) ? nameOf(get(x[0])) : null); };
       const P = (x, y, on = true) => { const [a, b, c, d, e, h] = g.m; const q = { x: a * x + c * y + e - x0, y: y1 - (b * x + d * y + h), on }; if (!on) q.cubic = true; return q; }; let px = 0; let py = 0; const start = (x, y) => { cur = [P(x, y)]; path.push(cur); px = x; py = y; };
-      const paint = (fill) => { if (fill && g.light < 0.97) path.forEach((c) => { if (c.length > 1 && c.at(-1).on && c.length > 2 && Math.hypot(c[0].x - c.at(-1).x, c[0].y - c.at(-1).y) < 1e-3) c.pop(); if (c.length > 2) page.contours.push(c); }); else if (!fill) page.strokes += path.length ? 1 : 0; path = []; cur = null; clip = false; };
+      // where it is painted at all: white that is cut off by a window of its own, or shines through, may not hide what it lies on
+      const window = () => { if (!clip) return; const c = path.length === 1 && path[0].length === 4 ? path[0] : null; const box = c && boundsOfContours([c]); const square = box && c.every(q => (q.x === box.xMin || q.x === box.xMax) && (q.y === box.yMin || q.y === box.yMax)); g = { ...g, inside: [...(g.inside || []), square ? box : null] }; };
+      const hides = (cs) => { const b = boundsOfContours(cs); return !g.pale && !g.veiled && (g.inside || []).every(w => w && w.xMin <= b.xMin + 0.01 && w.xMax >= b.xMax - 0.01 && w.yMin <= b.yMin + 0.01 && w.yMax >= b.yMax - 0.01); };
+      const paint = (fill, even = false) => { const contours = []; if (fill) path.forEach((c) => { if (c.length > 1 && c.at(-1).on && c.length > 2 && Math.hypot(c[0].x - c.at(-1).x, c[0].y - c.at(-1).y) < 1e-3) c.pop(); if (c.length > 2) contours.push(c); }); else page.strokes += path.length ? 1 : 0; if (contours.length && (g.colour !== WHITE || hides(contours))) shapes.push({ contours, colour: g.colour, even }); window(); path = []; cur = null; clip = false; };
       for (;;) {
         const t = r.next(); if (t === undefined || budget-- < 0) return; if (t === null || typeof t !== 'object' || !('op' in t)) { args.push(t); if (args.length > 2000) args = []; continue; } const n = args.filter(a => typeof a === 'number'); const a0 = args[0]; const all = args; args = [];
         switch (t.op) {
           case 'q': stack.push(g); g = { ...g }; break; case 'Q': g = stack.pop() || g; break; case 'cm': if (n.length === 6) g = { ...g, m: mul(n, g.m) }; break;
-          case 'g': case 'rg': case 'k': g = { ...g, space: null, light: n.length ? lightOf(n) : 0 }; break; case 'sc': case 'scn': g = { ...g, light: lightIn(n, g.space) }; break; case 'cs': g = { ...g, space: kindOf(spaces?.get?.(nameOf(a0))), light: 0 }; break;
+          case 'g': case 'rg': case 'k': tint(n, null); break; case 'sc': case 'scn': tint(n, g.space); break; case 'cs': tint([], kindOf(spaces?.get?.(nameOf(a0)))); break; case 'gs': { const s = get(states?.get?.(nameOf(a0))); if (s instanceof Map) { const ca = get(s.get('ca')); const mask = get(s.get('SMask')); g = { ...g, ...(typeof ca === 'number' && { pale: ca < 0.99 }), ...(mask && { veiled: mask instanceof Map }) }; } break; }
           case 'm': start(n[0], n[1]); break; case 'l': if (!cur) start(n[0], n[1]); else { cur.push(P(n[0], n[1])); px = n[0]; py = n[1]; } break;
           case 'c': if (cur) { cur.push(P(n[0], n[1], false), P(n[2], n[3], false), P(n[4], n[5])); px = n[4]; py = n[5]; } break; case 'v': if (cur) { cur.push(P(px, py, false), P(n[0], n[1], false), P(n[2], n[3])); px = n[2]; py = n[3]; } break; case 'y': if (cur) { cur.push(P(n[0], n[1], false), P(n[2], n[3], false), P(n[2], n[3])); px = n[2]; py = n[3]; } break;
           case 're': path.push([P(n[0], n[1]), P(n[0] + n[2], n[1]), P(n[0] + n[2], n[1] + n[3]), P(n[0], n[1] + n[3])]); cur = null; break; case 'h': cur = null; break;
-          case 'f*': case 'B*': case 'b*': page.evenOdd = true; paint(true); break; case 'f': case 'F': case 'B': case 'b': paint(true); break; case 'S': case 's': paint(false); break; case 'W': case 'W*': clip = true; break; case 'n': path = []; cur = null; clip = false; break;
+          case 'f*': case 'B*': case 'b*': paint(true, true); break; case 'f': case 'F': case 'B': case 'b': paint(true); break; case 'S': case 's': paint(false); break; case 'W': case 'W*': clip = true; break; case 'n': window(); path = []; cur = null; clip = false; break;
           case 'Tj': case 'TJ': case "'": case '"': page.text = true; break;
           case 'BI': { const e = /\sEI(?=\s)/g; e.lastIndex = r.at; const hit = e.exec(text); r.at = hit ? hit.index + 3 : text.length; page.unread++; break; }
           case 'Do': { const ref = xo?.get?.(nameOf(a0)); const o = f.streamOf(ref); if (!o || !(o.v instanceof Map)) break; const kind = nameOf(get(o.v.get('Subtype')));
-            if (kind === 'Form' && depth < 12) { const mm = get(o.v.get('Matrix')); const { bytes: b, left } = await f.data(o); if (!left) await run(latin(b), o.v.get('Resources') || res, Array.isArray(mm) ? mul(mm.map(x => Number(get(x)) || 0), g.m) : g.m, depth + 1); }
+            if (kind === 'Form' && depth < 12) { const mm = get(o.v.get('Matrix')); const { bytes: b, left } = await f.data(o); if (!left) await run(latin(b), o.v.get('Resources') || res, Array.isArray(mm) ? mul(mm.map(x => Number(get(x)) || 0), g.m) : g.m, depth + 1, { colour: g.colour, space: g.space, inside: g.inside, pale: g.pale, veiled: g.veiled }); }
             if (kind === 'Image') { const w = get(o.v.get('Width')); const h = get(o.v.get('Height')); if (page.pictures.length > 30 || !(w > 0 && h > 0)) break; const { bytes: b, left } = await f.data(o); const pic = left === 'DCTDecode' || left === 'DCT' ? { w, h, jpeg: b.slice() } : left ? null : plainPicture(o.v, b, w, h, get, f); const made = pic?.then ? await pic : pic; if (made) page.pictures.push(made); else page.unread++; } break; }
           default: if (all.length > 1000) args = [];
         } if (clip && t.op !== 'W' && t.op !== 'W*') clip = false;
       }
     };
     const c = v.get('Contents'); const list = Array.isArray(get(c)) ? get(c) : [c]; let text = ''; for (const x of list) { const o = f.streamOf(x); if (o?.body) { const { bytes: b, left } = await f.data(o); if (!left) text += `${latin(b)}\n`; } } await run(text, own.get('Resources'), [1, 0, 0, 1, 0, 0], 0);
+    // a sheet of colour behind everything is no letter: what is painted first over the whole page is the paper
+    const wide = (k) => { if (k.length !== 4) return false; const w = boundsOfContours([k]); return w.xMax - w.xMin > page.width * 0.96 && w.yMax - w.yMin > page.height * 0.96; };
+    const drawn = shapes.length > 1 ? shapes.filter(x => x.contours.length > 1 || !wide(x.contours[0])) : shapes; if (drawn.some(x => x.colour !== WHITE)) { if (drawn.length > 1 || drawn[0].contours.length > 1) await loadPathOps().catch(() => {}); page.contours = paintedOutline(drawn, { paper: drawn[0] !== shapes[0] ? shapes[0].colour : WHITE }); if (page.contours.length > 1) page.contours = page.contours.filter(k => !wide(k)); }
     if (page.turn) { const { width: w, height: h, turn } = page; const at = turn === 90 ? q => [h - q.y, q.x] : turn === 180 ? q => [w - q.x, h - q.y] : q => [q.y, w - q.x]; page.contours = page.contours.map(k => k.map((q) => { const [x, y] = at(q); return { ...q, x, y }; })); if (turn !== 180) [page.width, page.height] = [h, w]; }
-    // a sheet of colour behind everything is no letter
-    if (page.contours.length > 1) page.contours = page.contours.filter((k) => { const xs = k.map(q => q.x); const ys = k.map(q => q.y); return !(k.length === 4 && Math.max(...xs) - Math.min(...xs) > page.width * 0.96 && Math.max(...ys) - Math.min(...ys) > page.height * 0.96); });
   } return out;
 };
 /** The bytes of a string in brackets, its backslashes read. */

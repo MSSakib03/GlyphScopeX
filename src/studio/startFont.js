@@ -61,7 +61,7 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   if (designer.trim()) p = setNames(p, { 9: designer.trim() });
   const notes = [];
   if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
-  if (svgs.length) { const res = importSvgSet(p, svgs, { joins: joining }); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
+  if (svgs.length) { await loadPathOps().catch(() => {}); const res = importSvgSet(p, svgs, { joins: joining }); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
   p = linkNukta(p);
   if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
   if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }

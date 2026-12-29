@@ -204,6 +204,8 @@ export const removeOverlaps = (contours, { whole = true } = {}) => {
   // overlapping contours are still a good glyph; one with parts missing is not
   return wrong > 0.1 ? contours : got;
 };
+/** The same for contours filled by the even-odd rule, where what is covered twice is a hole. */
+export const evenOddOutline = (contours) => run((keep) => { const p = keep(toSk(contours)); p.setFillType(PK.FillType.EVENODD); return p.simplify() ? fromSk(p, contours, false) : contours; });
 /**
  * `a` cut by `b` (or, with `op` 'intersect', what of `a` lies in `b`) with the points as Skia gives them:
  * not rounded, not marked smooth.

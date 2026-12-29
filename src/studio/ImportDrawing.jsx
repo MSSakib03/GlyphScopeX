@@ -9,6 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { svgToContours } from '../fontlab/engine/svgImport';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
+import { loadPathOps } from '../fontlab/engine/pathops';
 import { readPdf } from '../fontlab/engine/pdfRead';
 import { PDF_ACCEPT, isPdf, pdfTrouble } from './pdfFile';
 import { appendContours, fitSvgToFont, fitSvgToSpan, spansFor, useEscape } from './toolHelpers';
@@ -18,14 +19,14 @@ import { wordOf } from './glyphWords';
 const tall = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const ImportDrawing = ({ project, apply, gid, onClose }) => {
   const t = useT(); useEscape(onClose); const g = project.glyphs[gid]; const file = useRef(null); const [text, setText] = useState(''); const [ask, setAsk] = useState(null); const [span, setSpan] = useState(0); const [over, setOver] = useState(false);
-  const addSvg = (svg) => {
-    let found = []; let strokes = 0; let background = false; try { ({ contours: found, strokes = 0, background = false } = svgToContours(svg)); } catch { found = []; }
+  const addSvg = async (svg) => {
+    await loadPathOps().catch(() => {}); let found = []; let strokes = 0; let background = false; try { ({ contours: found, strokes = 0, background = false } = svgToContours(svg)); } catch { found = []; }
     if (!fitSvgToFont(project, found).length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return; }
     setSpan(0); setAsk({ found, background });
   };
   const read = async (f) => {
     if (!f) return; try {
-      if (!isPdf(f)) { addSvg(await f.text()); return; }
+      if (!isPdf(f)) { await addSvg(await f.text()); return; }
       const pages = await readPdf(new Uint8Array(await f.arrayBuffer())); const drawn = pages.map((p, i) => ({ ...p, no: i + 1 })).filter(p => p.contours.length);
       if (!drawn.length) { toast.error(pages.some(p => p.pictures.length) ? t('This PDF holds a scan, not shapes. Open it with “Place a picture to trace” or “Trace a sheet of letters”.') : t(pdfTrouble(pages)), { duration: 7000 }); return; }
       setSpan(0); setAsk({ found: drawn[0].contours, background: false, pages: drawn.length > 1 ? drawn : null, page: 0 });
