@@ -10,7 +10,7 @@ import { asLines, boundsOfContours, pointInPolygon, reverseContour, signedArea, 
 import { pathOpsReady, removeOverlaps } from '../fontlab/engine/pathops';
 import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
-import { canDrawOn, layersOf, onGlyph, setContoursOfLayer } from '../fontlab/engine/layers';
+import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '../fontlab/engine/layers';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 import { swapKeys } from './keySet';
 
@@ -70,6 +70,9 @@ export const typingIn = (e) => {
 /** Whether the field the key went to uses it: any key in a text, the arrows, Space and the like on a slider or a box. */
 export const fieldTakes = (e) => typingIn(e) || (e.target?.tagName === 'INPUT' && (/^Arrow|^Page/.test(e.key) || [' ', 'Enter', 'Tab', 'Home', 'End'].includes(e.key)));
 
+/** Whether Enter belongs to what has the focus (`grid`: the table of glyphs is in front, where it opens the glyph, except on a button). Ctrl+Enter is a command on every page. */
+export const enterTaken = (e, grid) => (e.ctrlKey || e.metaKey ? typingIn(e) : !grid || !!e.target?.closest?.('button, a, summary, input'));
+
 /** Can the command run now? true, or the reason it can't. */
 export const canRun = (cmd, ctx) => {
   if (!cmd.when) return true;
@@ -78,9 +81,9 @@ export const canRun = (cmd, ctx) => {
 
 // what these keys do in a text field belongs to the text
 const TEXT_KEYS = new Set(['Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y', 'Ctrl+D', 'Delete', 'Backspace']);
-/** Find the command for a key event (null if none). */
-export const commandForKey = (cmds, e) => {
-  const typing = typingIn(e);
+/** Find the command for a key event (null if none). On a Mac Option with a key writes a character (Option+P is π): in a text it is typed. */
+export const commandForKey = (cmds, e, mac = isMac) => {
+  const typing = typingIn(e); if (typing && mac && e.altKey && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Dead')) return null;
   return cmds.find(c => c.keys && [].concat(c.keys).some(k => (!typing || (/Ctrl|Alt/.test(k) && !TEXT_KEYS.has(k)) || k === 'Escape') && pressed(e, k))) || null;
 };
 
@@ -281,11 +284,11 @@ export const pasteContours = (p, gid, { contours, upm }) => {
 export const copiedFor = (p, { contours, upm }) => scaled(contours, p.upm / (upm || p.upm));
 /** The glyphs that stay and have one of `gids` as a part. */
 export const builtFrom = (p, gids) => { const gone = new Set(gids); return p.glyphs.flatMap((g, i) => (!g.removed && !gone.has(i) && g.components?.some(c => gone.has(c.glyph)) ? [i] : [])); };
-/** Delete glyphs; those built from them keep their shape as contours. */
 /**
  * A glyph emptied, to begin its drawing again: every drawing layer that may be drawn on loses its ink, and the parts
  * the glyph was built from go. What lies behind the drawing (sketches, the picture) stays, and so does a drawing
- * layer that is locked. The width stays. One step.
+ * layer that is locked. The width stays. The other masters lose the letter too and follow the new drawing, as with a
+ * letter never drawn. One step.
  * @returns {{ project, kept: number }} kept: how many locked or hidden drawing layers kept their ink
  */
 export const emptyGlyph = (p, gid) => {
@@ -294,8 +297,11 @@ export const emptyGlyph = (p, gid) => {
   let q = p;
   if (!closed.length) q = setOutline(q, gid, { contours: [], components: [] });
   else { ink.filter(canDrawOn).forEach((l) => { q = onGlyph(q, gid, x => setContoursOfLayer(x, l.id, [])); }); const now = q.glyphs[gid]; if (now.components?.length) q = setOutline(q, gid, { contours: now.contours, components: [] }); }
-  return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined }), kept: closed.length };
+  return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined, ...(!closed.length && { masters: undefined }) }), kept: closed.length };
 };
+/** A glyph without the first sketch behind it that holds a drawing and is not locked; empty and locked ones stay. */
+export const clearBackground = (g) => { const sk = layersOf(g).find(l => l.kind === 'sketch' && l.contours.length && !l.lock); return sk ? removeLayer(g, sk.id) : g; };
+/** Delete glyphs; those built from them keep their shape as contours. */
 export const deleteGlyphs = (p, gids) => clearGlyphs(builtFrom(p, gids).reduce((acc, i) => decompose(acc, i), p), gids);
 
 /**

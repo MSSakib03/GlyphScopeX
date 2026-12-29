@@ -24,7 +24,7 @@ import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/u
 import { fieldCls } from './styles';
 import { pagesFor, scriptOfGroup } from './scriptTools';
 import { typingIn } from './commands';
-import { useLater } from './windowed';
+import { arrowStep, useLater } from './windowed';
 import { whenIdle } from './useProjectDoc';
 import { dialogOpen, onlyClicked } from './tools';
 import PageWhat from './PageWhat';
@@ -94,11 +94,10 @@ const useToTidy = (glyphs) => {
 /** How far down each view of the table was. */
 const scrolled = new Map();
 
-const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, onSay }) => {
+const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyphs, onAddChars, order, madeHere = false, onScriptTools, onListed, takeShown = null, onSay }) => {
   const tr = useT(); const searchEg = useMemo(() => examplesOf(project).pair[0], [project]);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const typed = tab.query || ''; const q = useDeferredValue(typed); // the letter typed shows first, then what it finds
-  const group = tab.group || 'all';
   const cell = tab.cell || 72;
   const caption = tab.caption || 'char';
   const view = tab.view || 'grid';
@@ -148,6 +147,8 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       blocks: blocks.map(r => ({ id: `block:${r.block.name}`, label: r.block.name, count: r.have, total: r.total, title: blockRangeLabel(r.block) })),
     };
   }, [info, project, tidy, ghosts, blocks, madeHere]);
+  // a group that is gone (the last missing character was added, the last flag taken away) leaves all glyphs, not an empty table
+  const group = tab.group && Object.values(groups).some(rows => rows.some(r => r.id === tab.group)) ? tab.group : 'all';
   const activeBlock = group.startsWith('block:') ? blockByName(group.slice(6)) : null;
   // a script or one of its blocks brings the tools made for it
   const toolScript = useMemo(() => scriptOfGroup(group, blockByName), [group]);
@@ -211,7 +212,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight })));
+    const ro = new ResizeObserver(() => setBox(b => ({ ...b, w: el.clientWidth, h: el.clientHeight, known: true })));
     ro.observe(el);
     return () => ro.disconnect();
   }, [view]);
@@ -258,7 +259,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const onKey = (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const at = items.findIndex(it => !it.ghost && it.gid === current);
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: view === 'grid' ? cols : 1, ArrowUp: view === 'grid' ? -cols : -1 }[e.key];
+    const step = arrowStep(e, view === 'grid' ? cols : 1);
     if (step) {
       e.preventDefault();
       // nothing current: the first glyph; where only missing characters follow, one stays
@@ -273,6 +274,12 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   const jump = useRef(null);
   const jumpTo = useRef(null); // a glyph to show once all are listed
   useEffect(() => { const gid = jumpTo.current; if (gid === null || q !== typed) return; jumpTo.current = null; const n = items.findIndex(it => it.gid === gid); if (n >= 0) scrollToIndex(n); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a glyph chosen from elsewhere (the search of commands, “Show” in a list) comes into sight, once the table knows how wide it is
+  useEffect(() => {
+    if (!box.known || q !== typed) return; const gid = takeShown?.() ?? null; if (gid === null) return;
+    const n = items.findIndex(it => it.gid === gid);
+    if (n >= 0) scrollToIndex(n); else if (project.glyphs[gid] && (group !== 'all' || typed)) { jumpTo.current = gid; set({ group: 'all', query: '' }); }
+  });
   useEffect(() => {
     jump.current = (e) => {
       if (e.defaultPrevented || [...e.key].length !== 1 || e.ctrlKey || e.metaKey || e.altKey || /[ ;=,.?]/.test(e.key) || typingIn(e) || dialogOpen() || e.target?.closest?.('[role="dialog"],[role="menu"]')) return; // (; = , . ? are commands)
@@ -363,7 +370,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
             )}
             {!tight && viewButtons}
             <IconBtn icon={ListChecks} label="Select several: each tap adds a glyph or takes it away" active={many} onClick={() => setMany(m => !m)} className="hidden [@media(pointer:coarse)]:inline-flex" />
-            <IconBtn icon={Plus} label="Add glyphs" keys="Alt+N" onClick={onAddGlyphs} />
+            <IconBtn icon={Plus} label="Add glyphs" of="add-glyphs" keys="Alt+N" onClick={onAddGlyphs} />
           </div>
         </div>
 

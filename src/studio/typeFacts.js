@@ -6,6 +6,9 @@ import { controlLetters, linesOf, profileOf } from '../fontlab/engine/scriptProf
 import { brushById } from '../fontlab/engine/brushSet';
 import { usualPenText } from './brushList';
 
+/** The kind of font the chosen types ({ script: type }) make, going by script `s`; Latin beside another script does not say it for both. */
+export const kindOfTypes = (all, s = 'Latn') => { const lead = s === 'Latn' ? Object.keys(all).find(x => x !== 'Latn') || s : s; return typeById(lead, all[lead])?.kind || 'text'; };
+
 export const LICENCE_LINE = 'It is an open font. Use it for proportions and draw your own shapes; if you follow its outline closely, publish your font under the same licence and a different name.';
 /** The pen of a type or a script in words, with the brush it is. */
 export const penWords = (pen, contrast = null) => (contrast !== null && contrast < 1.3 && (pen.angle === null || pen.angle === undefined) ? `One thickness everywhere (the brush “${pen.brush === 'round' ? 'Round pen' : brushById(pen.brush)?.name}”)` : usualPenText(pen));

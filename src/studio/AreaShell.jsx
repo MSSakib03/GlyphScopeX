@@ -47,6 +47,7 @@ const AreaShell = ({ area, tab, project, clusters, onPart, onPages, head = null,
           {groups.map((g, i) => (g.title ? <optgroup key={i} label={t(g.title)}>{g.items.map(x => <option key={keyOf(x)} value={keyOf(x)}>{t(x.label)}</option>)}</optgroup> : g.items.map(x => <option key={keyOf(x)} value={keyOf(x)}>{t(x.label)}</option>)))}</select>}
         <PageWhat page={tab.type} side="right" className="ml-auto shrink-0" />
       </div>
+      {head && <div className="md:hidden shrink-0 px-2 py-1 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 empty:hidden">{head}</div>}
       {many && <nav aria-label={t('Parts of {n}', { n: t(it.name) })} data-area-list className="hidden md:flex touch-40 w-52 shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-y-auto custom-scrollbar p-2">
         {head && <div className="pb-2">{head}</div>}
         {groups.map((g, i) => (

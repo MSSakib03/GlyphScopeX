@@ -21,7 +21,7 @@ import { mainScriptOf } from '../fontlab/engine/scripts';
 /** What can be typed in the search, as a letter of this font: { a, u }. */
 const askFor = (p) => { const a = controlLetters(mainScriptOf(p)).find(c => p.glyphs.some(g => g.unicodes?.includes(c.codePointAt(0)))) || 'a'; return { a, u: `U+${a.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` }; };
 import { IconBtn } from './ui';
-import { useNarrow } from './useDismiss';
+import { menuKeys, useMenuFocus, useNarrow } from './useDismiss';
 
 const ROW = 66;
 const isEmpty = (g) => !g.contours?.length && !g.components?.length;
@@ -31,8 +31,9 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
   const t = useT(); const COLS = useNarrow(1440) ? 3 : 4; // (a laptop: a column less, and the canvas has its room)
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all'); // all | empty | drawn | made | conjunct | script name
-  const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y }
-  useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
+  const [over, setOver] = useState(null); const [menu, setMenu] = useState(null); // the menu of a cell: { gid, x, y, from: the cell }
+  useEffect(() => { if (!menu) return undefined; const away = () => setMenu(null); const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); menu.from.focus({ preventScroll: true }); } }; window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc, true); return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true); }; }, [menu]);
+  const menuRef = useRef(null); useMenuFocus(menuRef, menu);
   const frame = useMemo(() => verticalFrame(project), [project]);
   const scripts = useMemo(() => [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(scriptOf))].filter(s => !['Common', 'No character', 'Shared marks'].includes(s)), [project]);
   const items = useMemo(() => order.filter((gid) => {
@@ -91,8 +92,8 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
             const at = first * COLS + k; const g = project.glyphs[gid]; const on = gid === current;
             const ch = charOf(g);
             return (
-              <button key={gid} type="button" onClick={(e) => (e.ctrlKey || e.metaKey ? onOpen?.(gid) : onPick(gid))} onDoubleClick={() => onOpen?.(gid)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onOpen?.(gid); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
-                onContextMenu={(e) => { e.preventDefault(); setMenu({ gid, x: e.clientX, y: e.clientY }); }} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
+              <button key={gid} type="button" aria-current={on || undefined} onClick={(e) => (e.ctrlKey || e.metaKey ? onOpen?.(gid) : onPick(gid))} onDoubleClick={() => onOpen?.(gid)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onOpen?.(gid); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+                onContextMenu={(e) => { e.preventDefault(); setMenu({ gid, x: e.clientX, y: e.clientY, from: e.currentTarget }); }} title={`${g.name}${g.unicodes[0] !== undefined ? ` · ${hex(g.unicodes[0])}` : ''}`}
                 onDragOver={(e) => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); e.stopPropagation(); setOver(gid); } }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
@@ -107,7 +108,7 @@ const FontMapPanel = ({ onEmpty = null, project, order, current, onPick, onOpen,
           })}
         </div>
       </div>
-      {menu && <div role="menu" aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 130) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
+      {menu && <div ref={menuRef} role="menu" onKeyDown={menuKeys} aria-label={t('This glyph')} onPointerDown={(e) => e.stopPropagation()} style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 130) }} className="fixed z-[70] w-52 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl">
         {[['Open', () => onPick(menu.gid)], ['Open in a new tab', () => onOpen?.(menu.gid)], ...(onEmpty && (project.glyphs[menu.gid]?.contours?.length || project.glyphs[menu.gid]?.components?.length) ? [['Empty this glyph', () => onEmpty(menu.gid)]] : [])].map(([name, go]) => <button key={name} type="button" role="menuitem" onClick={() => { setMenu(null); go(); }} className="block w-full px-3 py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{t(name)}</button>)}
       </div>}
     </aside>
