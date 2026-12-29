@@ -267,7 +267,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
         </div>
         <div className="flex flex-wrap gap-2 items-end">
           <div><span className={labelCls}>New empty group</span>
-            <div className="mt-0.5"><Segmented value={newKind} onChange={setNewKind} options={[{ value: 'base', label: 'On letters' }, { value: 'mark', label: 'On marks' }]} /></div>
+            <div className="mt-0.5"><Segmented ariaLabel="New empty group" value={newKind} onChange={setNewKind} options={[{ value: 'base', label: 'On letters' }, { value: 'mark', label: 'On marks' }]} /></div>
           </div>
           <Button size="sm" variant="secondary" onClick={() => newGroup(newKind === 'mark' ? `Marks on marks ${classes.length + 1}` : `Group ${classes.length + 1}`, newKind)}><Plus size={14} /> New group</Button>
         </div>

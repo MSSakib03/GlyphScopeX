@@ -75,7 +75,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-[13rem]"><Segmented value={show} onChange={setShow} options={[{ value: 'broken', label: `Broken (${broken.length + missing.length})` }, { value: 'all', label: `All (${rows.length})` }]} /></div>
+        <div className="min-w-[13rem]"><Segmented ariaLabel="Which conjuncts to list" value={show} onChange={setShow} options={[{ value: 'broken', label: `Broken (${broken.length + missing.length})` }, { value: 'all', label: `All (${rows.length})` }]} /></div>
         {broken.length > 1 && <Button size="sm" onClick={() => make(broken)}><Wand2 size={14} /> Make glyphs for all {broken.length}</Button>}
       </div>
       {!stale && !results.error && shown.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">Every conjunct in the list joins.</p>}

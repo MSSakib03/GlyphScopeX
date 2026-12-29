@@ -126,7 +126,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
 
   const makeAll = async () => { let need; try { need = await conjunctsToMake(project, listed); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.')); return; } const o = { shaped: need.shaped }; const made = await inPieces(makingConjuncts(project, need.texts, o)); runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made the conjuncts in the list', (res) => {
     if (!res.gids.length) { toast(t(res.missing.length ? 'Add these letters first: {n}' : 'Every conjunct in the list is there already.', { n: res.missing.join(' ') })); return; }
-    toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t('{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
+    toast.success(`${plural(res.gids.length, 'conjunct')} made.${res.waiting ? ` ${t(res.waiting === 1 ? '{n} fills in once its letters are drawn.' : '{n} fill in once their letters are drawn.', { n: res.waiting })}` : ''}`);
   }); };
 
   // ---- the canvas ----------------------------------------------------------

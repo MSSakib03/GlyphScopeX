@@ -231,7 +231,7 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   const common = async () => {
     let need; try { need = await conjunctsToMake(project, everyday); } catch { toast.error(t('The font could not be tried out. Check the connection and try again.'), { id: 'forms' }); return; }
     const o = { shaped: need.shaped }; const made = await inPieces(makingConjuncts(project, need.texts, o));
-    runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them fill in once their letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
+    runTool(apply, p => (p === project ? made : makeConjuncts(p, need.texts, o)), 'Made everyday conjuncts', r => (r.gids.length ? say(`${plural(r.gids.length, 'conjunct')} made${r.waiting ? `; ${r.waiting} of them ${r.waiting === 1 ? 'fills in once its' : 'fill in once their'} letters are drawn` : ''}`) : toast('They are there already, or their letters are not in the font.', { id: 'forms' })));
   };
   return (
     <>
