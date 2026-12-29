@@ -2,9 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { makeTestFontBuffer } from './fixture.js';
 import { readSfnt, writeSfnt } from '../src/fontlab/engine/sfnt';
 import { readCmap, writeCmap } from '../src/fontlab/engine/tables/cmap';
-import { charactersSet } from '../src/utils/typeTester';
+import { charactersSet, wrapLines } from '../src/utils/typeTester';
 import { getHarfBuzz, layoutLine, subsetFont } from '../src/utils/hb';
 import * as compare from '../src/utils/compare';
+
+describe('wrapping in the Type Tester', () => {
+  it('makes no empty lines of the spaces where one character is wider than the line', () => {
+    const measure = (t) => t.length * 100;
+    expect(wrapLines('To be', 60, measure)).toEqual(['T', 'o', 'b', 'e']);
+    expect(wrapLines('  To  be', 60, measure)).toEqual(['T', 'o', 'b', 'e']);
+    expect(wrapLines('To be', 200, measure)).toEqual(['To', 'be']);
+  });
+});
 
 describe('Type Tester files', () => {
   it('an SVG with live text carries the letters of a symbol font (old Bijoy fonts), whose codes begin at U+F020', async () => {

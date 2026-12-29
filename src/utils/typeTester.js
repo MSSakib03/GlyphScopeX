@@ -57,7 +57,8 @@ export const wrapLines = (text, maxWidth, measure) => {
       if (measure(trimBreaks(line)) > maxWidth) {
         let piece = '';
         graphemes(line).forEach((g) => {
-          if (piece && measure(trimBreaks(piece + g)) > maxWidth) { out.push(trimBreaks(piece)); piece = ''; }
+          // (spaces stay with what they follow, also after a character wider than the line, and make no line of their own)
+          if (piece && trimBreaks(g) && measure(trimBreaks(piece + g)) > maxWidth) { if (trimBreaks(piece)) out.push(trimBreaks(piece)); piece = ''; }
           piece += g;
         });
         line = piece;
