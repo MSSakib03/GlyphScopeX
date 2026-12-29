@@ -85,6 +85,13 @@ describe('fixes of Problems in a font with masters', () => {
   });
 });
 
+describe('a button of Problems pressed twice', () => {
+  it('adds the characters a script needs once', async () => {
+    let p = await open(); for (let cp = 0x995; cp < 0x9B0; cp++) if (/\p{L}/u.test(String.fromCodePoint(cp))) p = addGlyph(p, { name: `l${cp}`, unicodes: [cp], advance: 500, contours: [box(50, 0, 300, 600)] });
+    const { fixes: [fix] } = issue(p, 'missing-chars'); const q = fix.apply(p); expect(q.glyphs.length).toBeGreaterThan(p.glyphs.length); expect(fix.apply(q)).toBe(q);
+  });
+});
+
 describe('height limits of a font with masters', () => {
   it('count every master, in Problems and under Metrics', async () => {
     const { p, a } = await withA([box(50, 0, 500, 700)], [box(50, -900, 500, 3000)]);

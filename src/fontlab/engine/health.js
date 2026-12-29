@@ -61,10 +61,19 @@ export const allBounds = (p) => {
 };
 
 /** How far each glyph goes up and down in the other masters of a font, a mark also where it stands on letters: [{ gid, yMin, yMax }]. All of them share the lines and limits of the font. */
-const reachInMasters = (p) => mastersOf(p).masters.flatMap(({ name }) => { const q = masterAsProject(p, name); const bounds = allBounds(q); return [...bounds.flatMap((b, gid) => (b ? [{ gid, yMin: b.yMin, yMax: b.yMax }] : [])), ...markReach(q, i => bounds[i])]; });
+const reachInMasters = function* (p) {
+  const out = [];
+  for (const { name } of mastersOf(p).masters) {
+    const q = masterAsProject(p, name); yield;
+    for (let i = 0; i < q.glyphs.length; i++) { const g = q.glyphs[i]; if (g.removed || g.components?.length || g.meta?.layers) continue; kept(boundsOf, g.contours, exactBounds); if (i % 16 === 15) yield; } // (kept for allBounds)
+    const bounds = allBounds(q); bounds.forEach((b, gid) => { if (b) out.push({ gid, yMin: b.yMin, yMax: b.yMax }); }); yield;
+    out.push(...markReach(q, i => bounds[i]));
+  }
+  return out;
+};
 /** How far the ink of a font goes up and down in all its masters, with marks counted where they stand on their letters; null for a font without ink. */
 export const inkReach = (p) => {
-  const bounds = allBounds(p); const all = [...bounds.filter(Boolean), ...markReach(p, i => bounds[i]), ...reachInMasters(p)]; if (!all.length) return null;
+  const bounds = allBounds(p); const all = [...bounds.filter(Boolean), ...markReach(p, i => bounds[i]), ...inOneGo(reachInMasters(p))]; if (!all.length) return null;
   return all.reduce((r, b) => ({ yMin: Math.min(r.yMin, b.yMin), yMax: Math.max(r.yMax, b.yMax) }), { yMin: Infinity, yMax: -Infinity });
 };
 
@@ -95,7 +104,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   // where marks end up on their letters counts as well as each glyph by itself
   const placed = new Map(markReach(p, i => bounds[i]).map(m => [m.gid, m]));
   yield;
-  const there = new Map(); reachInMasters(p).forEach(({ gid, yMin: lo, yMax: hi }) => { const had = there.get(gid); there.set(gid, { yMin: Math.min(lo, had?.yMin ?? lo), yMax: Math.max(hi, had?.yMax ?? hi) }); });
+  const there = new Map(); (yield* reachInMasters(p)).forEach(({ gid, yMin: lo, yMax: hi }) => { const had = there.get(gid); there.set(gid, { yMin: Math.min(lo, had?.yMin ?? lo), yMax: Math.max(hi, had?.yMax ?? hi) }); });
   yield;
   const topOf = (i) => Math.max(bounds[i].yMax, placed.get(i)?.yMax ?? -Infinity, there.get(i)?.yMax ?? -Infinity); const footOf = (i) => Math.min(bounds[i].yMin, placed.get(i)?.yMin ?? Infinity, there.get(i)?.yMin ?? Infinity);
   const yMax = Math.max(0, ...inked.map(topOf));
@@ -213,7 +222,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
       id: 'missing-chars', severity: missing.some(([cp]) => cp === 0x0964 || cp === 0x20 || cp === 0x25CC) ? 'error' : 'warning',
       title: `${n(missing.length)} character${missing.length === 1 ? '' : 's'} that ${scriptLabel} text needs ${missing.length === 1 ? 'is' : 'are'} missing`,
       detail: `Missing: ${missing.map(([cp, label]) => `${label} U+${cp.toString(16).toUpperCase().padStart(4, '0')}`).join('; ')}. Without them, text falls back to another font or shows boxes. The fix adds simple versions you can reshape later; Add glyphs (Alt+N) makes empty ones to draw yourself.`,
-      fixes: [{ label: `Add ${missing.length === 1 ? 'it' : `all ${missing.length}`}`, apply: (q) => missing.reduce((acc, [, , add]) => add(acc), q) }],
+      fixes: [{ label: `Add ${missing.length === 1 ? 'it' : `all ${missing.length}`}`, apply: (q) => missing.reduce((acc, [cp, , add]) => (acc.glyphs.some(g => g.unicodes.includes(cp)) ? acc : add(acc)), q) }] /* (pressed twice, the second time finds them there) */,
     });
   }
 
