@@ -18,7 +18,8 @@ import { readKerning, ALL_PAIRS } from './varLayout';
 import { getName, plainLetters } from './tables/name';
 import { readUvs, writeUvs } from './tables/cmap';
 import { reverseContour, transformContours } from './outline';
-import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta } from './source';
+import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta, openContour, packContour } from './source';
+import { forFont } from './layerOps';
 import { isSlanted } from './slantedGuides';
 import { projectToFea, parseFea, applyFea, systemsOf } from './fea';
 import { setKerning } from './kerning';
@@ -134,6 +135,8 @@ const matchedAt = (p, gid, k) => {
   const before = upTo(k).length; const there = upTo(k + 1)[before]; const own = resolveContours(p, glyph).flat()[0];
   return there && own ? { dx: there.x - (a * own.x + c * own.y), dy: there.y - (b * own.x + d * own.y) } : { dx: dx || 0, dy: dy || 0 };
 };
+/** An outline as a UFO gives it back: whole units, no contour of one point. */
+const asRead = (contours) => contours.filter(c => c.length > 1).map(c => packContour(c.map(q => ({ ...q, x: Math.round(q.x), y: Math.round(q.y) }))));
 /** A .glif file for one glyph. `anchors`: [{ name, x, y }]; `height`: its advance in vertical text. */
 export const writeGlif = (p, gid, anchors = [], height = undefined) => {
   const g = p.glyphs[gid];
@@ -545,12 +548,15 @@ export const projectToUfo = (project) => {
   const taken = new Set(); const contents = {}; const order = [];
   const anchors = anchorsByGlyph(p);
   const seen = new Set(); const heights = heightsOf(p);
+  // other apps get what the font has of a letter; the drawing with the layers that are cut out or left out of it is kept beside it
+  const shown = forFont(p); const whole = {};
   p.glyphs.forEach((g, i) => {
     if (g.removed || seen.has(g.name)) return;
     seen.add(g.name);
     const file = glyphFileName(g.name, taken);
     contents[g.name] = file; order.push(g.name);
-    add(`glyphs/${file}`, writeGlif(p, i, anchors.get(i) || [], heights?.[i]));
+    if (shown.glyphs[i] !== g) whole[g.name] = { font: asRead(shown.glyphs[i].contours), all: g.contours.map(packContour) };
+    add(`glyphs/${file}`, writeGlif(shown, i, anchors.get(i) || [], heights?.[i]));
   });
   add('glyphs/contents.plist', writePlist(contents));
   add('layercontents.plist', writePlist([['public.default', 'glyphs']]));
@@ -587,6 +593,8 @@ export const projectToUfo = (project) => {
   add('lib.plist', writePlist({
     ...colorLib,
     'public.glyphOrder': order,
+    // a UFO has no place for a full name of the font's own, or a style name outside the usual four
+    'com.glyphscopex.names': { family: familyName(p), style: styleName(p), 2: n(2), 4: n(4) },
     ...(hidden.length ? { 'public.skipExportGlyphs': hidden } : {}),
     // the tables under data/ count deleted glyphs too: their places are kept as empty names
     'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
@@ -596,6 +604,7 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
     'com.glyphscopex.source': JSON.stringify(encodeSourceData(p)),
+    'com.glyphscopex.layered': Object.keys(whole).length ? JSON.stringify(whole) : undefined,
     'com.glyphscopex.rules': JSON.stringify(p.rules || []),
     'com.glyphscopex.anchors': JSON.stringify(p.anchors || []),
   }));
@@ -627,6 +636,16 @@ const sequencesFrom = (p, given) => {
     return gid === undefined || !Number.isFinite(cp) || !Number.isFinite(sel) ? [] : [[sel, cp, p.glyphs[gid].unicodes.includes(cp) ? null : gid]];
   })));
 };
+/** The drawings that a UFO made here keeps beside the letters (`layered`: { name: { font, all } }) in their places, for the letters that are as they were written; one that another app changed is one layer. */
+const withLayered = (p, source, layered) => {
+  const meta = { ...source.meta };
+  const glyphs = p.glyphs.map((g) => {
+    const had = Object.hasOwn(layered, g.name) ? layered[g.name] : null; if (!had) return g;
+    if (JSON.stringify(g.contours.map(packContour)) === JSON.stringify(had.font)) return { ...g, contours: had.all.map(openContour) };
+    if (meta[g.name]?.layers) meta[g.name] = { ...meta[g.name], layers: undefined }; return g;
+  });
+  return [{ ...p, glyphs }, { ...source, meta }];
+};
 const bitsOf = (words, count) => { const out = []; for (let b = 0; b < count; b++) if ((words?.[b >> 5] >>> (b & 31)) & 1) out.push(b); return out; };
 const wordsOf = (bits, count) => { const w = new Array(count / 32).fill(0); (bits || []).forEach(b => { if (b >= 0 && b < count) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; }); return w; };
 
@@ -649,6 +668,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const notes = [];
   const info = plist('fontinfo.plist') || {};
   const lib = plist('lib.plist') || {};
+  const called = lib['com.glyphscopex.names']; if (called && called.family === info.familyName && called.style === info.styleName) info.openTypeNameRecords = [...[2, 4].filter(id => typeof called[id] === 'string').map(nameID => ({ nameID, platformID: 3, encodingID: 1, languageID: 0x409, string: called[nameID] })), ...(info.openTypeNameRecords || [])];
   // the default layer
   const layers = plist('layercontents.plist');
   const layerDir = (Array.isArray(layers) && layers.find(l => l[0] === 'public.default')?.[1]) || 'glyphs';
@@ -679,7 +699,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const open = [...glifs.values()].reduce((s, g) => s + (g.open || 0), 0);
   if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
   // guides, notes, masters and the rest of the source data of a UFO made here
-  try { if (lib['com.glyphscopex.source']) p = applySourceData(p, JSON.parse(lib['com.glyphscopex.source'])); } catch { notes.push('The guides and notes of this UFO could not be read.'); }
+  try { if (lib['com.glyphscopex.source']) p = applySourceData(...withLayered(p, JSON.parse(lib['com.glyphscopex.source']), JSON.parse(lib['com.glyphscopex.layered'] || '{}'))); } catch { notes.push('The guides and notes of this UFO could not be read.'); }
   if (!sameGlyphs) p = partsRenumbered(p, slots);
   if (Array.isArray(lib['public.skipExportGlyphs'])) {
     const skip = new Set(lib['public.skipExportGlyphs']);

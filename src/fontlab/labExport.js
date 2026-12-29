@@ -190,7 +190,7 @@ export const zipFiles = async (files) => {
  * @returns {Promise<{ blob: Blob, fileName: string, notes: string[] }>}
  */
 export const buildUfoZip = async (project) => {
-  const [{ default: JSZip }, { projectToUfo }] = await Promise.all([import('jszip'), import('./engine/ufo')]);
+  const [{ default: JSZip }, { projectToUfo }] = await Promise.all([import('jszip'), import('./engine/ufo'), readyForFont(project)]);
   const { folder, files, notes } = projectToUfo(project);
   const zip = new JSZip();
   files.forEach(f => zip.file(f.path, f.data));

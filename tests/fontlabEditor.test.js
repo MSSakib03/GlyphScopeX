@@ -37,7 +37,7 @@ describe('Font Lab: SVG drawings', () => {
   it('puts a drawing into a glyph at the chosen size, facing the right way', async () => {
     const p = await open(makeTestFontBuffer());
     const gid = gidOf(p, 'A');
-    const { contours, viewBox } = svgToContours('<svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8"/><rect x="3" y="3" width="4" height="4"/></svg>');
+    const { contours, viewBox } = svgToContours('<svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8"/><rect x="3" y="3" width="4" height="4" fill="white"/></svg>');
     const q = importDrawing(p, gid, contours, { fit: 'cap', viewBox });
     const cap = p.os2.sCapHeight || Math.round(p.upm * 0.7);
     const b = inkBounds(q, gid);

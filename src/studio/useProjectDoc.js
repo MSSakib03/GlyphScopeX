@@ -21,6 +21,8 @@ import { listProjects, loadProject, saveProject, deleteProject, renameProject, t
 export const HISTORY_LIMIT = 200;
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
+/** Whether a font just read is the one a project began from (`original`, kept with it; null: not known). A font made again often has the name and the size of the one before. */
+export const sameFile = (original, buffer) => { if (!original || !buffer || original === buffer) return true; const [a, b] = [new Uint8Array(original), new Uint8Array(buffer)]; return a.length === b.length && a.every((v, i) => v === b[i]); };
 /** Waiting for a pause before saving: longer for a font that takes long to write, but never past half a minute of unsaved work. */
 export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.max(1200, tookMs * 8), 30000 - dirtyMs));
 export const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
@@ -269,9 +271,9 @@ export default function useProjectDoc() {
       if (rec) return openSaved(rec.id);
     }
     const key = sourceKeyOf(entry);
-    if (docRef.current?.sourceKey === key) return docRef.current;
-    await (listed.current || refreshList());
-    const had = list.current.filter(p => p.sourceKey === key).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (docRef.current?.sourceKey === key && sameFile(docRef.current.original, entry.buffer)) return docRef.current;
+    await (listed.current || refreshList()); let had = null;
+    for (const p of list.current.filter(x => x.sourceKey === key).sort((a, b) => b.updatedAt - a.updatedAt)) { const rec = await loadProject(p.id).catch(() => null); if (rec && sameFile(rec.original, entry.buffer)) { had = p; break; } }
     if (had) {
       const d = await openSaved(had.id);
       if (d) toast(`Your saved project of this font is open: “${d.name}”. To begin again: File › Start over from the original.`, { id: 'studio-had', duration: 7000 });

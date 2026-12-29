@@ -543,6 +543,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+- **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
+  `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
+  one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
@@ -553,7 +556,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   lookups per script and language, lib.plist with the glyph order). Contours are reversed both
   ways, since a UFO runs the PostScript direction; names feature code can't use are renamed
   first. The font's GSUB, GPOS, GDEF and kern go under data/ with a hash of features.fea and the
-  rules and anchors in lib.plist, so an untouched UFO comes back without loss. `ufoToProject`
+  rules and anchors in lib.plist, so an untouched UFO comes back without loss. A letter with
+  layers cut out or left out goes out as the font has it, with its layers in lib.plist; one that
+  another app changed comes back as one layer. `ufoToProject`
   builds a project from `createFont` and the glyphs; for a UFO from elsewhere, kerning (with
   groups), `top`/`_top` anchors and plain `sub … by …;` rules become the project's own.
 - **Hinting** (`engine/autohint.js`): vertical-only hinting written as TrueType bytecode. Zones

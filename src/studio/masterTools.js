@@ -37,10 +37,16 @@ export const renameMaster = (p, from, to) => {
   if (info.all.some(m => m.name === name)) throw new Error(`There is already a master called ${name}.`);
   if (info.mainName === from) return setSource(p, { mainMaster: name });
   const q = setSource(p, { masters: info.masters.map(m => (m.name === from ? { ...m, name } : m)) });
+  const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
+  const renamed = (meta) => {
+    const { masters: own, conjunct, headed, designed, layers } = meta; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from] && !layers?.some?.(l => l?.fx?.from?.[from])) return meta;
+    return { ...meta, ...(own && { masters: named(own) }), ...(layers?.some?.(l => l?.fx?.from?.[from]) && { layers: layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) }), ...(meta.penMade && { penMade: named(meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) };
+  };
   return { ...q, glyphs: q.glyphs.map((g) => {
-    const own = g.meta?.masters; const { conjunct, headed, designed } = g.meta || {}; if (!own?.[from] && !conjunct?.masters?.[from] && !headed?.masters?.[from] && !designed?.masters?.[from] && !g.meta?.layers?.some?.(l => l?.fx?.from?.[from])) return g;
-    const named = (o) => Object.fromEntries(Object.entries(o).map(([n, m]) => [n === from ? name : n, m]));
-    return { ...g, meta: { ...g.meta, ...(own && { masters: named(own) }), ...(g.meta.layers?.some?.(l => l?.fx?.from?.[from]) && { layers: g.meta.layers.map(l => (l?.fx?.from?.[from] ? { ...l, fx: { ...l.fx, from: named(l.fx.from) } } : l)) }), ...(g.meta.penMade && { penMade: named(g.meta.penMade) }), ...(conjunct?.masters && { conjunct: { ...conjunct, masters: named(conjunct.masters) } }), ...(headed?.masters && { headed: { ...headed, masters: named(headed.masters) } }), ...(designed?.masters && { designed: { ...designed, masters: named(designed.masters) } }) } };
+    if (!g.meta) return g; let meta = renamed(g.meta);
+    // the kept versions of a letter have its drawings in every master
+    const versions = meta.versions?.map((v) => { const now = v.meta && renamed(v.meta); return now === v.meta ? v : { ...v, meta: now }; }); if (versions?.some((v, i) => v !== meta.versions[i])) meta = { ...meta, versions };
+    return meta === g.meta ? g : { ...g, meta };
   }) };
 };
 

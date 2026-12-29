@@ -16,13 +16,17 @@ export const gradientColr = (v0, glyphs) => {
   w.u16(1).u16(d.getUint16(2)).u32(d.getUint32(4) + add).u32(d.getUint32(8) + add).u16(d.getUint16(12));
   const baseAt = w.pos; w.u32(0); const layersAt = w.pos; w.u32(0); w.u32(0).u32(0).u32(0);
   w.bytes(v0.subarray(14));
-  // BaseGlyphList: one PaintColrLayers for each glyph
+  // BaseGlyphList: one PaintColrLayers for each glyph. It counts its layers in one byte: more of them go in runs of 255, and the glyph shows the runs
   const base = w.pos; w.setU32(baseAt, base); w.u32(list.length);
   const rec = list.map((g) => { w.u16(g.gid); const at = w.pos; w.u32(0); return at; }); let first = 0;
-  list.forEach((g, i) => { w.setU32(rec[i], w.pos - base); w.u8(1).u8(g.layers.length).u32(first); first += g.layers.length; });
+  const runs = []; let more = list.reduce((n, g) => n + g.layers.length, 0); const run = (n, from) => { w.u8(1).u8(n).u32(from); };
+  list.forEach((g, i) => {
+    const n = g.layers.length; w.setU32(rec[i], w.pos - base); if (n <= 255) run(n, first); else { const parts = Math.ceil(n / 255); run(parts, more); more += parts; for (let k = 0; k < n; k += 255) runs.push([Math.min(255, n - k), first + k]); }
+    first += n;
+  });
   // LayerList: PaintGlyph over a solid colour or a gradient
-  const top = w.pos; w.setU32(layersAt, top); const all = list.flatMap(g => g.layers); w.u32(all.length);
-  const offs = all.map(() => { const at = w.pos; w.u32(0); return at; });
+  const top = w.pos; w.setU32(layersAt, top); const all = list.flatMap(g => g.layers); w.u32(all.length + runs.length);
+  const offs = [...all, ...runs].map(() => { const at = w.pos; w.u32(0); return at; });
   all.forEach((l, i) => {
     w.setU32(offs[i], w.pos - top); w.u8(10).u24(6).u16(l.gid);
     if (!l.paint) { w.u8(2).u16(l.color).f2dot14(1); return; }
@@ -31,6 +35,7 @@ export const gradientColr = (v0, glyphs) => {
     else w.u8(4).u24(16).i16(q.x0).i16(q.y0).i16(q.x1).i16(q.y1).i16(q.x0 - (q.y1 - q.y0)).i16(q.y0 + (q.x1 - q.x0));
     w.u8(0).u16(2).f2dot14(0).u16(l.color).f2dot14(1).f2dot14(1).u16(l.paint.to).f2dot14(1);
   });
+  runs.forEach(([n, from], i) => { w.setU32(offs[all.length + i], w.pos - top); run(n, from); });
   return w.toBytes();
 };
 
