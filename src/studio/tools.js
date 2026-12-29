@@ -112,7 +112,7 @@ export const EVERYWHERE = [['Hold a tool’s key', 'use it for a moment; let go 
 export const ERASER_MODES = [
   ['area', 'Area', 'Rubs out what the eraser passes over, and closes the outline around the gap.'],
   ['stroke', 'Whole shape', 'Takes away every shape the eraser touches, whole.'],
-  ['to-crossing', 'Up to the crossing', 'Takes the touched stroke away as far as where it crosses another, and leaves the other whole.'],
+  ['to-crossing', 'Up to the crossing', 'Takes the touched stroke away as far as where it crosses another, or itself, and leaves the rest whole.'],
   ['points', 'Points', 'Takes away the points it touches; the curve closes over them. Fewer points, a calmer outline.'],
   ['gap', 'Gap', 'Tap a stroke: a gap straight across it, as in a stencil. Or drag the way the gap should go.'],
   ['back', 'Bring back', 'Rubs back what you rubbed out: it shows in pale red.'],
