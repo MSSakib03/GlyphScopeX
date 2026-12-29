@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as opentype from 'opentype.js';
 import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
-import { compileProject, inkBounds } from '../src/fontlab/engine/project.js';
+import { compileProject, inkBounds, resolveContours } from '../src/fontlab/engine/project.js';
 import { addGlyph, replaceGlyphs } from '../src/fontlab/engine/edits.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
@@ -11,7 +11,7 @@ import { autoPlaceAnchors, followMarks, markSide, placeMarks, scriptMarksAndBase
 import { anchorPlan } from '../src/fontlab/engine/anchorPlan.js';
 import { placeOf } from '../src/fontlab/engine/accentSpots.js';
 import { proposeStemMarks } from '../src/fontlab/engine/scriptHelp.js';
-import { buildOwn } from '../src/fontlab/engine/families.js';
+import { buildLetters, buildOwn } from '../src/fontlab/engine/families.js';
 import { beginningOf } from '../src/fontlab/engine/beginFrom.js';
 import { SCRIPTS, isConsonant, isIndependentVowel, scriptOf, scriptOfName } from '../src/fontlab/engine/scripts.js';
 import { linesOf, metricsIn, profileOf, withScriptGuides } from '../src/fontlab/engine/scriptProfiles.js';
@@ -88,6 +88,17 @@ describe('places for marks', () => {
   it('a sign such as # is no mark, whatever its glyph is called', async () => {
     const p = await font({ '#': LETTER }); const g = p.glyphs[gidOf(p, '#')];
     expect(anchorPlan(p, { ...g, name: 'numbersign' }, { x: 0, y: 600 }).role).toBe('bases'); expect(anchorPlan(p, { ...g, name: 'trademark' }, { x: 0, y: 600 }).role).toBe('bases'); expect(anchorPlan(p, { ...g, name: 'nukta.mark', unicodes: [] }, { x: 0, y: 600 }).role).toBe('marks');
+  });
+});
+
+describe('letters made from a shape', () => {
+  it('have the dot of ظ beside the upright stroke, not on top of it', async () => {
+    const p = await font({ ط: { advance: 900, contours: [box(60, 0, 860, 300), box(200, 0, 260, 900)] }, ظ: { contours: [] } }, ['Arab']); const q = buildLetters(p, [0x0638]).project; const [, dot] = q.glyphs[gidOf(q, 'ظ')].components; const b = inkBounds(q, dot.glyph);
+    expect(b.xMin + dot.dx).toBeGreaterThan(260); expect(b.xMax + dot.dx).toBeLessThan(860); expect(b.yMin + dot.dy).toBeGreaterThan(300); expect(b.yMax + dot.dy).toBeLessThan(900);
+  });
+  it('are never made of each other: a shape that is a copy of the letter takes the drawing over', async () => {
+    const f = await font({ ی: LETTER, ى: { contours: [] } }, ['Arab']); const p = redraw(f, 'ى', { advance: 600, components: [{ glyph: gidOf(f, 'ی'), a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] });
+    const q = buildLetters(p, [0x06CC], { redo: true, forms: false }).project; ['ی', 'ى'].forEach(c => expect(resolveContours(q, gidOf(q, c)), c).toEqual(LETTER.contours)); expect(q.glyphs[gidOf(q, 'ی')].components.length).toBe(1);
   });
 });
 
