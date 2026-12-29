@@ -9,6 +9,7 @@ import { setSpacing } from '../fontlab/engine/edits';
 import { isLink, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { spacingRef } from '../fontlab/engine/autoSides';
 import { linkParts } from '../fontlab/engine/glyphRefs';
+import { setOwnWidth } from './ghost';
 
 export const SIDE_NAME = { l: 'left side', r: 'right side' };
 const charOf = (g) => (g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '');
@@ -70,6 +71,15 @@ export const setSideValue = (p, gid, field, value) => {
   const set = setSpacing(freed, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
   // its other side may mirror this one: a glyph's own links are worked out here (what follows other glyphs comes with every change)
   return ['l', 'r', 'w'].some(f => isLink(set.glyphs[gid].meta?.metrics?.[f])) ? resolveMetrics(set, { only: [gid] }).project : set;
+};
+
+/**
+ * What was typed in the glyph's bar at the foot (glyphStatus.js `spacingPatch`): a width, or both sides with one of them new. The link on what was
+ * typed is taken off, or the next "Update spacing links" would put the old value back; the link of the other side stays.
+ */
+export const typedSides = (p, gid, { advance, lsb, rsb }) => {
+  if (advance !== undefined) { const m = p.glyphs[gid].meta?.metrics; return setOwnWidth(isLink(m?.w) ? setMeta(p, [gid], { metrics: { ...m, w: undefined } }) : p, gid, advance); }
+  const now = sidesOf(p, gid); return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(p, gid, 'r', rsb) : p;
 };
 
 /**
