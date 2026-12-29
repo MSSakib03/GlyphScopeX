@@ -9,7 +9,7 @@ import { addPiece, strokePiece } from '../src/fontlab/engine/live.js';
 import { brushById } from '../src/fontlab/engine/brushSet.js';
 import { addMaster, masterAsProject } from '../src/fontlab/engine/masters.js';
 import { fitMade, penMaster } from '../src/fontlab/engine/penWeight.js';
-import { openHeadlines, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
+import { openHeadlines, sidesState, sidesToCheck, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
 import { setSource } from '../src/fontlab/engine/source.js';
 import { sameToasts, standing } from '../src/toasts.js';
 
@@ -32,6 +32,11 @@ describe('a heavier style of letters written with a round pen', () => {
     expect(open(font)).toEqual([]);
     for (const style of [{ weight: 700, pen: true }, { weight: 900, pen: true }, { weight: 700 }, { weight: 300, pen: true }]) { const { project } = await makeStyle(font, style); expect(open(project), JSON.stringify(style)).toEqual([]); }
   }, 60000);
+  it('the letters of a font that was opened have their own sides: nothing is said of them until they are changed here', () => {
+    const at0 = at(font, 'ক'); const bare = { ...font, glyphs: font.glyphs.map(g => (g.meta?.sidesBy ? { ...g, meta: { ...g.meta, sidesBy: undefined } } : g)) };
+    expect(sidesState(bare, at0).note).toMatch(/^Sides not set yet/); const opened = { ...bare, opened: true };
+    expect(sidesState(opened, at0)).toMatchObject({ state: 'own', note: '' }); expect(sidesToCheck(opened)).toEqual([]); expect(openHeadlines(opened)).toEqual([]);
+  });
   it('and so do the masters made from it', async () => {
     const pen = penFor(font, 700); const withPen = penMaster(addMaster(font, { name: 'Bold', location: { wght: 700 }, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project, 'Bold', pen);
     expect(open(masterAsProject(withPen, 'Bold'))).toEqual([]);

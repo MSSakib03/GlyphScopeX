@@ -277,11 +277,12 @@ export const sidesSaid = (p, gid, proposal) => {
  *   state  'empty' nothing drawn · 'mark' a combining mark, which has no sides · 'linked' they follow another glyph ·
  *          'hand' typed or dragged · 'proposed' set by a proposal when the letter was left ·
  *          'made' it came with the font (.notdef, the dotted circle) ·
+ *          'own' the sides the font was opened with ·
  *          'square' a sign of a script written in squares: its width is the square's, whatever the ink ·
  *          'model' drawn, but the sides are still what the pale letter's width left: nobody set them
  *   lsb, rsb  as they are now; negative: one of them is below 0 (ink reaches out of the width)
  *   note   a sentence for the screen when there is something to say, else ''
- * A font opened from a file has its own sides: ask only for fonts begun here, or for glyphs drawn here.
+ * (A letter that is drawn anew in an opened font has 'proposed' ones as soon as it is left.)
  */
 export const sidesState = (p, gid) => {
   const g = p.glyphs[gid]; const b = g && !g.removed ? inkBounds(p, gid) : null;
@@ -290,14 +291,14 @@ export const sidesState = (p, gid) => {
   if (g.advance <= 0 || (cp !== undefined && /\p{M}/u.test(String.fromCodePoint(cp)))) return { state: 'mark', lsb, rsb, negative: false, note: '' };
   // (the two glyphs every new font comes with are nobody's letters)
   if (g.name === '.notdef' || cp === 0x25CC) return { state: 'made', lsb, rsb, negative: false, note: '' };
-  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : 'model';
+  const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : p.opened ? 'own' : 'model';
   // under a headline a side goes below 0 by as much as the bar's end is cut or the letter reaches past it: that is how it joins
   const ends = headlineEnds(p, gid); const low = (v, e) => v < 0 && !(e?.joins && -v <= e.in + (e.in ? Math.max(3, p.upm * 0.006) : 1));
   const joined = joinedSides(p, g, gid); const negative = (!joined?.left && low(lsb, ends?.left)) || (!joined?.right && low(rsb, ends?.right));
   // the bars of two letters do not meet: a slit, or a side that is open though the headline nearly reaches it
-  const slit = (v, e) => !!e && (e.joins ? v > -e.in + Math.max(3, p.upm * 0.006) : e.unsure); const open = ends && state !== 'linked' ? ['left', 'right'].filter((k, i) => slit(i ? rsb : lsb, ends[k])) : [];
+  const slit = (v, e) => !!e && (e.joins ? v > -e.in + Math.max(3, p.upm * 0.006) : e.unsure); const open = ends && state !== 'linked' && state !== 'own' ? ['left', 'right'].filter((k, i) => slit(i ? rsb : lsb, ends[k])) : [];
   const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`
-    : negative && state !== 'linked' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width`
+    : negative && state !== 'linked' && state !== 'own' ? `A side is below 0 (${lsb} · ${rsb}): the ink reaches out of its width`
       : open.length ? `The headline is open at the ${open.join(' and the ')}: a slit of white stands between this letter and the next` : '';
   return { state, lsb, rsb, negative, note, ...(open.length && !negative && state !== 'model' && { open }) };
 };
