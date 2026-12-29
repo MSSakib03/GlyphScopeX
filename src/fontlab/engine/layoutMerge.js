@@ -340,9 +340,10 @@ const lacksFeature = (L, ls, tag) => !ls?.features.some(i => L.features[i]?.tag 
  * Join two GSUB or GPOS tables. `b` is the second font's table as it is in its own font.
  * @param {'GSUB'|'GPOS'} tag
  * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number, fill?: string }} opts
+ *        `more`: lookups that come last, for rules to call: { type, flag, markSet, subtables: their bytes }
  *        `fill`: a feature tag; `b` then goes only to the languages in which `a` lacks that feature (see kernAsGpos)
  */
-export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null, fill = '' }) => {
+export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null, more = [], fill = '' }) => {
   if (!b) return a || null;
   const A = readLayout(a, tag);
   const bCopy = b.slice();
@@ -353,12 +354,13 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   // lookups: the first font's, then the second's
   const lookups = [
     ...A.lookups.map(l => ({ ...l, blob: 0 })),
-    ...B0.lookups.map(l => ({
+    ...B0.lookups.map((l, li) => ({
       ...l, blob: 1,
-      ...(expand && { subtables: l.subtables.flatMap(p => expand(l.type, p) || [p]) }), // new ones come as their bytes
+      ...(expand && { subtables: l.subtables.flatMap((p, k) => expand(l.type, p, li, k) || [p]) }), // new ones come as their bytes
       flag: (l.flag & 0xFF00) && markClassOffset ? ((((l.flag >> 8) + markClassOffset) & 0xFF) << 8) | (l.flag & 0xFF) : l.flag,
       markSet: l.markSet === null ? null : l.markSet + markSetOffset,
     })),
+    ...more.map(l => ({ ...l, blob: 1 })),
   ];
 
   // scripts and languages: the union; a feature tag found in both becomes one feature

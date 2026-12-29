@@ -19,6 +19,8 @@ const PROBLEM_TEXT = {
   missing: 'missing from',
   points: 'drawn with different points in',
   components: 'built from different parts in',
+  folds: 'drawn with its points in another order in',
+  parts: 'built from a letter that does not match',
 };
 
 /**
@@ -150,8 +152,9 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       const bytes = compileProject(setNames(project, { 3: uniqueName(project, getName(project.names, 6)) }));
       await onBuilt(bytes, { name: variableFamily(fam), sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
-      const parts = [lay.kerning ? `${plural(lay.kerning, 'kerning pair')} and ` : '', lay.anchors ? `${plural(lay.anchors, 'mark group')} ` : ''].join('');
-      toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} ${report.problems.length === 1 ? 'stays' : 'stay'} fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts.replace(/ and $/, ' ')}change with the style.` : ''}${report.hinting ? ' The hinting of one style does not fit the others, so it was left out.' : ''}`);
+      const changes = [lay.kerning && plural(lay.kerning, 'kerning pair'), lay.anchors && plural(lay.anchors, 'mark group'), lay.adjustments && plural(lay.adjustments, 'other adjustment')].filter(Boolean); const parts = changes.length > 1 ? `${changes.slice(0, -1).join(', ')} and ${changes[changes.length - 1]}` : changes[0];
+      const kept = lay.skipped?.length ? ` Some positions stay as in the default style, as the fonts do not match there: ${lay.skipped.slice(0, 3).join(', ')}${lay.skipped.length > 3 ? ` and ${lay.skipped.length - 3} more` : ''}.` : '';
+      toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} ${report.problems.length === 1 ? 'stays' : 'stay'} fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts} change with the style.` : ''}${kept}${report.hinting ? ' The hinting of one style does not fit the others, so it was left out.' : ''}`);
     } catch (err) { console.error(err); toast.error(`Could not build it: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
