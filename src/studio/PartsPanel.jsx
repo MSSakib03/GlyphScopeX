@@ -23,12 +23,14 @@ import { wordOf } from './glyphWords';
 import PartEnds from './PartEnds';
 import ImportDrawing from './ImportDrawing';
 
-const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) => {
+/** `main`: the main master is the one shown (a letter follows a shared part there; the other masters have drawings only). */
+const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, main = true }) => {
   const t = useT();
   const [parts, setParts] = useState(listParts);
   const [name, setName] = useState('');
 
   const g = current !== null && current !== undefined ? project.glyphs[current] : null;
+  const built = !!g?.components?.length; const closed = !g ? t('Open a glyph to place a part in it.') : built ? t('This glyph is built of other letters') : ''; // (it shows those letters: a shape put in it would be seen nowhere)
   const hasPoints = !!pointSel?.size;
   // the selected contours, or the whole glyph (components resolved) when no point is picked
   const toSave = useMemo(() => {
@@ -53,14 +55,14 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
   };
   const [way, setWay] = useState({ turn: 0, flipX: false, flipY: false }); const asSet = !way.turn && !way.flipX && !way.flipY; // how the next part is laid: turned and flipped by the three buttons
   const place = (part) => {
-    if (!g) { toast(t('Open a glyph to place a part in it.')); return; }
+    if (closed) { toast(closed); return; }
     const { dx, dy } = partOrigin(project, current);
     const cs = turnPart(placePart(part, project.upm, dx, dy), way);
     apply((p) => appendContours(p, current, cs), `Placed ${part.name}`);
   };
   const ready = useMemo(() => readyParts(project), [project]);
   const tile = (part, onPlace) => (
-    <button type="button" onClick={onPlace} disabled={!g} title={g ? t('Place “{n}” in {g}', { n: part.name, g: g.name }) : t('Open a glyph to place a part in it.')} className="w-full rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 disabled:opacity-50 p-1 text-left">
+    <button type="button" onClick={onPlace} disabled={!!closed} title={closed || t('Place “{n}” in {g}', { n: part.name, g: g?.name })} className="w-full rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 disabled:opacity-50 p-1 text-left">
       <GlyphThumb contours={turnPart(part.contours, way)} guides={false} className="w-full h-12" label={part.name} /><span className="block truncate text-[11px] text-gray-600 dark:text-gray-300 text-center">{part.name}</span>
     </button>
   );
@@ -107,6 +109,7 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5" data-shared-parts>
         <span className={labelCls}><Link2 size={11} className="inline mr-1" />{t('Shared by letters of this font')}</span>
+        {!main ? <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Letters follow a shared part in the main master. Show it at the bottom of the text tab to make or use one.')}</p> : <>
         <div className="flex gap-1.5"><input value={sharedName} onChange={e => setSharedName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && picked.length) share(); }} placeholder={picked.length ? t('Name, such as arch') : t('Select points of a shape first')} disabled={!picked.length} aria-label={t('Name of the shared part')} className={cn(fieldCls, 'flex-1 min-w-0')} /><Button size="xs" onClick={share} disabled={!picked.length} title={t('The selected contours become a part that other letters can have too')}>{t('Share')}</Button></div>
         {!shared.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('Select an arch or a stem, share it, and use it in other letters: redraw it once and they all change.')}</p>}
         {shared.filter(x => !(project.glyphs[x.gid].meta?.tags || []).includes('part end')).map(part => { const mine = part.used.includes(current); return (
@@ -116,12 +119,12 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null }) =
             <div className="flex gap-1.5"><input value={into[part.name] || ''} onChange={e => setInto(s => ({ ...s, [part.name]: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') spread(part); }} placeholder={t('Use it in: h m r')} aria-label={t('Letters to use {n} in', { n: part.label })} className={cn(fieldCls, 'flex-1 min-w-0')} /><Button size="xs" variant="secondary" onClick={() => spread(part)} disabled={!(into[part.name] || '').trim()}>{t('Use')}</Button></div>
             <PartEnds project={project} apply={apply} part={part} onOpenGlyph={onOpenGlyph} />
           </div>
-        ); })}
+        ); })}</>}
       </div>
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
         <span className={labelCls}>{t('A drawing from another program')}</span>
-        <Button size="xs" variant="secondary" onClick={() => setImporting(true)} disabled={!g}><FileUp size={12} /> {t('Import SVG or PDF')}</Button>
+        <Button size="xs" variant="secondary" onClick={() => setImporting(true)} disabled={!!closed} title={closed || undefined}><FileUp size={12} /> {t('Import SVG or PDF')}</Button>
         {importing && g && createPortal(<ImportDrawing project={project} apply={apply} gid={current} onClose={() => setImporting(false)} />, document.body)}
         <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('You are asked which lines it reaches, with the likely ones for this letter first.')}</p>
       </div>

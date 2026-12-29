@@ -16,6 +16,7 @@ import { joinStrokes } from '../src/fontlab/engine/live.js';
 import { makePart } from '../src/fontlab/engine/sharedParts.js';
 import { deleteGlyphs } from '../src/studio/commands.js';
 import HeadlineBars from '../src/studio/HeadlineBars.jsx';
+import PartsPanel from '../src/studio/PartsPanel.jsx';
 
 // (letters without a headline are looked for in the background: here at once)
 vi.mock('../src/studio/useWorked', async (load) => { const real = await load(); const { inOneGo } = await import('../src/fontlab/engine/pieces.js'); return { ...real, useWorked: (make) => { const g = make(); return [g ? inOneGo(g) : undefined, false]; } }; });
@@ -104,4 +105,16 @@ describe('headlines the Studio lays', () => {
 it('an empty contour in a font’s letter does not stop changes under a headline style', () => {
   const p = whole(FONTS.Beng()); const h = followAll(p, setHeadline(p, { style: 'double', amount: 30 }).project); const odd = { ...h, glyphs: h.glyphs.map((g, i) => (i === 1 ? { ...g, contours: [[], ...g.contours] } : g)) };
   const next = followAll(h, odd); expect(() => followAll(next, setSpacing(next, 1, { lsb: 60 }))).not.toThrow();
+});
+
+describe('the Parts library', () => {
+  const said = (p, gid, more = {}) => renderToString(<PartsPanel project={p} apply={() => {}} current={gid} pointSel={new Set()} {...more} />);
+  const tiles = (html) => html.split('data-ready-parts')[1].split('</div>')[0].match(/<button[^>]*>/g);
+  it('puts nothing into a letter built of others, where it would not be seen', () => {
+    const p = { ...cyrillic(), os2: FONTS.Cyrl().os2 }; expect(tiles(said(p, 4)).every(b => !/disabled=""/.test(b))).toBe(true);
+    const html = said(p, 3); expect(tiles(html).length).toBeGreaterThan(3); expect(tiles(html).every(b => /disabled=""/.test(b) && /built of other letters/.test(b))).toBe(true);
+  });
+  it('shares shapes in the main master only, where letters can follow them', () => {
+    const p = whole(FONTS.Latn()); expect(said(p, 1)).toContain('Name of the shared part'); const html = said(p, 1, { main: false }); expect(html).not.toContain('Name of the shared part'); expect(html).toContain('in the main master');
+  });
 });
