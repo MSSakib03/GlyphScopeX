@@ -9,7 +9,9 @@ import { resolveContours } from '../src/fontlab/engine/project.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
 import { decompose, setSpacing } from '../src/fontlab/engine/edits.js';
 import { designMaker, designedBase, designedCount, designsOn, dropDesign, hasStrokes, noteDesign, showsDesign, underDesigns, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
-import { setHeadline } from '../src/fontlab/engine/headline.js';
+import { headlineBand, headlineIn, setHeadline } from '../src/fontlab/engine/headline.js';
+import { circle } from '../src/fontlab/engine/designOps.js';
+import { inkSpans } from '../src/fontlab/engine/stems.js';
 import { addMaster, glyphMasterStatus } from '../src/fontlab/engine/masters.js';
 import { layBars, liftBars } from '../src/fontlab/engine/matraBar.js';
 import { joinStrokes } from '../src/fontlab/engine/live.js';
@@ -138,5 +140,22 @@ describe('words shown with a design before it is used', () => {
   it('a conjunct is made of the letters as they will be', () => {
     const p0 = whole(FONTS.Beng()); const res = makeConjuncts({ ...p0, glyphs: [...p0.glyphs, plain('uni09CD', 0x9CD, 0, [box(-100, -100, -20, -40)])] }, ['ন্ত'], {}); const p = followAll(p0, res.project); const gid = res.gids[0]; expect(p.glyphs[gid].contours.length).toBeGreaterThan(0);
     const [seen, used] = both(p, gid, 'width', { width: 80 }); expect(used).not.toEqual(p.glyphs[gid].contours); const [a, b] = [seen, used].map(cs => exactBounds(cs)); for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) expect(Math.abs(a[k] - b[k])).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('the line and the round tops that pass through it', () => {
+  const back = (c) => c.slice().reverse(); const ring = (cx, cy, R, t) => [circle(cx, cy, R), back(circle(cx, cy, R - t))];
+  /** ং or ৪: a ring as high as the headline (430–520 in this font) and a little over it. প: such a ring, a stem beside it and a short piece of the line at its right. */
+  const font = () => { const p = whole(FONTS.Beng()); const { lo, hi } = headlineBand(p); const top = hi + 8; const t = hi - lo; const R = 150; return { lo, hi, p: { ...p, glyphs: [...p.glyphs, plain('uni09EA', 0x9EA, 400, ring(200, top - R, R, t)), plain('uni09AA', 0x9AA, 620, [...ring(200, top - R, R, t), box(380, 0, 470, hi + 60), box(460, lo, 600, hi)])] } }; };
+  const styles = [['none'], ['double', 30], ['broken', 10], ['weight', 50], ['wavy', 30]];
+  it('no style cuts a round top open', () => {
+    const { p } = font(); const i = at(p, 'uni09EA'); for (const [style, amount] of styles) { const q = setHeadline(p, { style, amount }).project; expect(q.glyphs[i].contours, style).toEqual(p.glyphs[i].contours); expect(q.glyphs[1].contours, style).not.toEqual(p.glyphs[1].contours); }
+  });
+  it('of a letter with a round top and a piece of the line, only the piece goes', () => {
+    const { p, lo, hi } = font(); const i = at(p, 'uni09AA'); const { contours } = setHeadline(p, { style: 'none' }).project.glyphs[i]; const mid = (lo + hi) / 2;
+    const spans = (y) => inkSpans(contours, 'x', y); expect(spans(mid).pop()[1]).toBeCloseTo(470, -1); expect(inkSpans(contours, 'y', 200).some(([a, b]) => a < hi && b > hi)).toBe(true); expect(contours).toHaveLength(3);
+  });
+  it('a line with something hanging under it is still a line from end to end', () => {
+    const { p } = font(); for (let i = 1; i <= 5; i++) expect(headlineIn(p.glyphs[i].contours, headlineBand(p)).free.length).toBeGreaterThan(0);
   });
 });
