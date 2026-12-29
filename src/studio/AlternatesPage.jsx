@@ -19,6 +19,8 @@ import { lineFor } from './wordBank';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10'; const big = 'max-md:w-10 max-md:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10';
 
+/** Whether the second shape is the first one still: the same outline, and the same parts in the same places. */
+const sameDrawing = (a, b) => ['contours', 'components'].every(k => JSON.stringify(a[k] || []) === JSON.stringify(b[k] || []));
 const AlternatesPage = ({ project, apply, family, onOpenGlyph }) => {
   const sets = useMemo(() => setsOf(project), [project]); const [tag, setTag] = useState(null); const now = sets.find(s => s.tag === tag) || sets[0] || null; const [typed, setTyped] = useState(''); const [on, setOn] = useState(true); const [text, setText] = useState(null); const [name, setName] = useState({ tag: null, text: '' });
   const frame = useMemo(() => verticalFrame(project), [project]); const free = useMemo(() => freeSet(project), [project]);
@@ -42,7 +44,7 @@ const AlternatesPage = ({ project, apply, family, onOpenGlyph }) => {
         {!now.items.length && <Button size="sm" variant="ghost" onClick={() => apply(p => nameSet(p, now.tag, null), 'Took an empty set away')} className={finger}>Take this set away</Button>}
       </div>}
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}><label className="block w-48"><span className={labelCls}>Letters to give another shape</span><input value={typed} onChange={e => setTyped(e.target.value)} dir="auto" placeholder="a g" className={cn(fieldCls, 'mt-1', finger)} /></label><Button size="sm" type="submit" disabled={!typed.trim() || (!now && !free)} className={finger}><Plus size={14} /> Begin {now ? 'in this set' : 'the first set'}</Button></form>
-      {now?.items.length > 0 && <ul className="grid gap-2 sm:grid-cols-2">{now.items.map(({ base, alt }) => { const copy = formState(project, alt) === 'copy' || JSON.stringify(project.glyphs[alt].contours) === JSON.stringify(project.glyphs[base].contours); const word = glyphWord(project, project.glyphs[base]); return (
+      {now?.items.length > 0 && <ul className="grid gap-2 sm:grid-cols-2">{now.items.map(({ base, alt }) => { const copy = formState(project, alt) === 'copy' || sameDrawing(project.glyphs[alt], project.glyphs[base]); const word = glyphWord(project, project.glyphs[base]); return (
         <li key={alt} className="flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2">{shape(base, 'usual')}<ArrowLeftRight size={14} className="text-gray-400 shrink-0" />{shape(alt, copy ? 'still a copy' : 'in the set')}
           <div className="ml-auto flex flex-col gap-1"><IconBtn icon={PenTool} label={`Draw the other ${word}`} onClick={() => onOpenGlyph(alt)} className={big} size={14} /><IconBtn icon={ArrowLeftRight} label={`Make it the usual ${word}: the two change places`} onClick={() => apply(p => swapShapes(p, base, alt), `The two shapes of ${word} changed places`)} className={big} size={14} /><IconBtn icon={Trash2} label={`Take the other ${word} away`} onClick={() => apply(p => dropFromSet(p, now.tag, alt), `Took the other ${word} away`)} className={big} size={14} /></div></li>
       ); })}</ul>}

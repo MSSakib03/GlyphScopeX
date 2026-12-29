@@ -15,6 +15,7 @@ import { gdefWithDesign, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
 import { IGNORE_MARKS, joinsPastMarks } from './joining';
+import { asSet } from './signOrder';
 import { resolveContours } from './project';
 import { exactBounds } from './outline';
 import { hasDrawing, needsDrawing } from './drawn';
@@ -219,18 +220,31 @@ const lettersBeside = (p, gid, letters) => {
  * A conjunct of theirs that is still its letters side by side, as it was made, gives null: it would
  * take the place of the letter and its below form, which are right.
  * Where a letter has no below form, Khmer and Myanmar get the letters themselves in the rule.
+ * And in every script the signs written before a letter stand in front of it (signOrder.js).
  */
-export const asShaped = (p, rules) => {
-  const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return asShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
+export const asShaped = (p, rules) => signsSet(p, belowShaped(p, rules));
+// what is looked for once the signs are in their places; the shaper of these scripts puts them there first of all, the others after the conjuncts
+const LATE = new Set(['pres', 'abvs', 'blws', 'psts', 'haln']);
+const signsSet = (p, rules) => {
+  if (!rules.some(r => r?.kind === 'sub' && r.input.length > 1 && (LATE.has(r.feature) || r.feature === 'akhn'))) return rules; const cpOf = new Map(); const nameOf = new Map();
+  p.glyphs.forEach((g) => { if (g.removed) return; if (g.unicodes.length && !cpOf.has(g.name)) cpOf.set(g.name, g.unicodes[0]); g.unicodes.forEach(cp => { if (!nameOf.has(cp)) nameOf.set(cp, g.name); }); });
+  return rules.map((r) => {
+    if (r?.kind !== 'sub' || r.input.length < 2 || !(LATE.has(r.feature) || r.feature === 'akhn')) return r; const cps = r.input.map(n => cpOf.get(n) ?? n); const first = cps.find(cp => typeof cp === 'number');
+    const set = asSet(cps, cp => nameOf.has(cp), { move: r.feature !== 'akhn' || SCRIPT_BY_ID[scriptOf(first ?? 0)]?.model === 'indic' }); return set === cps ? r : { ...r, input: set.map((cp, i) => (cp === cps[i] ? r.input[i] : typeof cp === 'number' ? nameOf.get(cp) : cp)) };
+  });
+};
+const belowShaped = (p, rules) => {
+  const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return belowShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
   const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
   if (!viramas.size) return rules;
   const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
-  const late = new Set([...viramas].filter(n => p.glyphs.some(g => !g.removed && g.name === n && g.unicodes.some(cp => cp === 0x17D2 || cp === 0x1039)))); const ro = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(0x179A));
+  const late = new Set([...viramas].filter(n => p.glyphs.some(g => !g.removed && g.name === n && g.unicodes.some(cp => cp === 0x17D2 || cp === 0x1039)))); const ro = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(0x179A)); const asat = p.glyphs.find(g => !g.removed && g.unicodes.includes(0x103A))?.name;
   const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const waiting = (r) => { const gid = byName.get(r.output); return gid !== undefined && lettersBeside(p, gid, r.input.map(n => byName.get(n)).filter(i => i !== undefined && !/\p{Mn}/u.test(String.fromCodePoint(p.glyphs[i].unicodes[0] ?? 0x20)))); };
   return rules.map((r) => {
     if (r.kind !== 'sub' || r.feature !== 'akhn' || !r.input.some(n => viramas.has(n))) return r;
-    const kinzi = r.input.length > 3 && forms.get(r.input.slice(0, 3).join(' ')); let rest = kinzi ? r.input.slice(3) : r.input;
-    const first = rest[0]; const front = []; const after = []; let bare = false; rest = rest.slice(1);
+    // (a kinzi is set behind its letter, before all else that hangs on that: as its form, or as the three characters it is typed with)
+    const head = r.input.length > 3 && r.input.slice(0, 3); const form = head && forms.get(head.join(' ')); const kinzi = form ? [form[0]] : head && asat !== undefined && head[1] === asat && late.has(head[2]) ? head : [];
+    let rest = kinzi.length ? r.input.slice(3) : r.input; const first = rest[0]; const front = []; const after = []; let bare = kinzi.length > 1; rest = rest.slice(1);
     for (let i = 0; i < rest.length; i++) {
       if (!viramas.has(rest[i])) { after.push(rest[i]); continue; }
       const f = forms.get(`${rest[i]} ${rest[i + 1]}`);
@@ -239,7 +253,30 @@ export const asShaped = (p, rules) => {
       (f[1] === 'pref' ? front : after).push(f[0]); i++;
     }
     if (!bare && waiting(r)) return null;
-    return { ...r, feature: 'blws', input: [...front, first, ...after, ...(kinzi ? [kinzi[0]] : [])] };
+    return { ...r, feature: 'blws', input: [...front, first, ...kinzi, ...after] };
+  });
+};
+// (the scripts whose shapers set some vowel signs right behind the first letter, before the forms below it)
+const SIGN_BETWEEN = ['Telu', 'Knda', 'Orya'];
+/**
+ * What brings a conjunct back where a vowel sign has come between its letter and the form below: ନ + ି + ତ.below → ନ୍ତ + ି.
+ * `rules`: those that can act. Cases for a lookup in context, the longest conjuncts first: the letter becomes the
+ * conjunct (`map`), and the forms behind the sign go (`ligs`: the sign and the forms → the sign).
+ */
+const pastSigns = (p, rules, byName) => {
+  const at = (cp) => p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp));
+  return SIGN_BETWEEN.flatMap((id) => {
+    const v = p.glyphs[at(SCRIPT_BY_ID[id].virama)]?.name; if (!v) return [];
+    const forms = new Map(rules.flatMap(r => (r.kind === 'sub' && ['blwf', 'pstf'].includes(r.feature) && r.input.length === 2 && r.input[0] === v && !r.lang ? [[r.input[1], r.output]] : []))); if (!forms.size) return [];
+    const below = new Set(forms.values()); const by = new Map();
+    rules.forEach((r) => {
+      if (r.kind !== 'sub' || r.lang || r.not || r.input.length < 2 || !byName.has(r.output)) return; let under = null;
+      if (r.feature === 'blws') under = r.input.slice(1); else if (r.feature === 'akhn' && r.input.length % 2 && r.input.every((n, i) => (i % 2 ? n === v : n !== v))) under = r.input.filter((n, i) => i && !(i % 2)).map(n => forms.get(n));
+      if (!under?.length || !under.every(n => below.has(n))) return; const key = under.join(' '); if (!by.has(key)) by.set(key, { under, map: new Map() }); const { map } = by.get(key); const from = byName.get(r.input[0]); if (!map.has(from)) map.set(from, byName.get(r.output));
+    });
+    const reph = new Set(rules.flatMap(r => (r.kind === 'sub' && r.feature === 'rphf' && r.input[1] === v ? [r.output] : []))); // (it stands there too)
+    const signs = p.glyphs.flatMap((g, i) => (!g.removed && g.name !== v && (reph.has(g.name) || g.unicodes.some(cp => scriptOf(cp) === id && /\p{M}/u.test(String.fromCodePoint(cp)) && (cp & 0x7F) !== 0x3C)) ? [i] : [])); if (!signs.length) return [];
+    return [...by.values()].sort((a, b) => b.under.length - a.under.length).flatMap(({ under, map }) => { const forms = under.map(n => byName.get(n)); const ligs = signs.map(g => ({ input: [g, ...forms], out: g })); return [1, 2].map(n => ({ backtrack: [], input: [[...map.keys()], ...Array(n).fill(signs), ...forms.map(g => [g])], lookahead: [], map, ligs, seq: n })); });
   });
 };
 /**
@@ -290,7 +327,8 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
   const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
   const own = ownKern(p);
   yield; // the letters stay until what takes their place is drawn
-  activeRules(p, inOrthographies(p, rules)).forEach(({ r, index, quiet }) => {
+  const active = activeRules(p, inOrthographies(p, rules));
+  active.forEach(({ r, index, quiet }) => {
     if (['cycle', 'edge', 'fit', 'near'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'near' ? nearSubtables(r, byName) : r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);
       if (!subs.length) problems.push({ index, message: 'The glyphs of this rule are no longer in the font.' }); else slot(r).runs.push({ rank: r.kind === 'edge' ? 0 : r.kind === 'near' ? 2 : 1, flag: r.flag || 0, subs });
@@ -336,6 +374,7 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
     if (taken(r, kind, input)) { if (!quiet) problems.push({ index, message: `An earlier rule in this feature already replaces ${input.length === 1 ? 'that glyph' : 'those glyphs'}.` }); return; }
     put(r, kind, input.map(g => [g]), [out], kind === 'ligs' ? { input, out } : [input[0], out]);
   });
+  const past = pastSigns(p, active.map(x => x.r), byName); if (past.length) slot({ feature: 'blws', input: [] }).runs.push({ rank: 3, flag: 0, subs: past });
 
   yield;
   let GSUB = null;
@@ -352,8 +391,9 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
     // the single substitutions that rules in context call go after every feature's lookups
     const placed = new Map(); // (cases that put the same glyphs in place share one)
     const single = (map) => { if (!placed.has(map)) { nested.push({ type: 1, flag: 0, subtables: [singleSubtable(map)] }); placed.set(map, lookups.length + nested.length - 1); } return placed.get(map); };
+    const joined = (ligs) => { if (!placed.has(ligs)) { nested.push({ type: 4, flag: 0, subtables: [ligatureSubtable(ligs)] }); placed.set(ligs, lookups.length + nested.length - 1); } return placed.get(ligs); };
     lookups.forEach((l) => {
-      if (l.runs) { l.subtables = l.runs.map(c => chainSubtable({ ...c, records: c.map ? [{ seq: 0, lookup: single(c.map) }] : [] })); delete l.runs; return; }
+      if (l.runs) { l.subtables = l.runs.map(c => chainSubtable({ ...c, records: c.map ? [{ seq: 0, lookup: single(c.map) }, ...(c.ligs ? [{ seq: c.seq, lookup: joined(c.ligs) }] : [])] : [] })); delete l.runs; return; }
       if (!l.ctx) return;
       const at = lookups.length + nested.length;
       nested.push({ type: 1, flag: 0, subtables: [singleSubtable(l.ctx.map)] });

@@ -16,7 +16,7 @@ import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { setMeta, sourceOf } from '../fontlab/engine/source';
 import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
-import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
+import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, inShape, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
 import { AS_BEFORE, setConjunctStyle, showsSign, whyNoSign } from '../fontlab/engine/conjunctStyle';
 import { conjunctsToMake, runTool } from './scriptTools';
 import NumberField from './NumberField';
@@ -30,7 +30,7 @@ const isDrawn = (g) => !!(g?.contours?.length || g?.components?.length);
 const HANDLES = [['nw', 0, 1], ['n', 0.5, 1], ['ne', 1, 1], ['e', 1, 0.5], ['se', 1, 0], ['s', 0.5, 0], ['sw', 0, 0], ['w', 0, 0.5]];
 const r = Math.round;
 /** A conjunct in each of the usual shapes, for the pictures to choose from. */
-const waysOf = (conj) => PRESETS.map(pr => ({ ...conj, auto: true, preset: pr.id, join: false }));
+const waysOf = (p, conj) => PRESETS.map(pr => ({ ...inShape(p, conj, pr.id), join: false }));
 const NOTHING = { outlines: [], made: null };
 const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 
@@ -92,12 +92,12 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   useEffect(() => { wantRef.current = want ? { conj, solved } : null; });
   useEffect(() => {
     if (sure || !want) return undefined; let off = false;
-    afterPaint().then(() => (off || !wantRef.current ? null : inPieces(composing(project, [wantRef.current.conj, ...waysOf(wantRef.current.conj)], wantRef.current.solved.items), { stop: () => off }))).then(() => { if (!off) setReadyFor(active); });
+    afterPaint().then(() => (off || !wantRef.current ? null : inPieces(composing(project, [wantRef.current.conj, ...waysOf(project, wantRef.current.conj)], wantRef.current.solved.items), { stop: () => off }))).then(() => { if (!off) setReadyFor(active); });
     return () => { off = true; };
   }, [sure, want, active, project]);
   const now = useMemo(() => (sure && want ? { outlines: solved.items.map(it => partOutline(it)), made: composeConjunct(project, conj) } : null), [sure, want, project, conj, solved]);
   const [last, setLast] = useState(null); if (now && now !== last) setLast(now);
-  const ways = useMemo(() => (sure && want ? waysOf(conj).map(x => composeConjunct(project, x)) : []), [sure, want, project, conj]);
+  const ways = useMemo(() => (sure && want ? waysOf(project, conj).map(x => composeConjunct(project, x)) : []), [sure, want, project, conj]);
   const { outlines, made } = now || (want && last) || NOTHING; // (until the new one is ready the one before it stays)
   const at = Math.min(picked, Math.max(0, solved.items.length - 1));
   const part = solved.items[at]?.part || null;
@@ -152,22 +152,22 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     // a finger on a part or a handle moves it, anywhere else it scrolls the page (Safari asks here, not in the style of the part)
     const hold = (e) => { if (e.target.closest?.('[data-hold]')) e.preventDefault(); };
     el.addEventListener('touchstart', hold, { passive: false });
-    return () => { ro.disconnect(); el.removeEventListener('touchstart', hold); };
+    return () => { drag.current = null; ro.disconnect(); el.removeEventListener('touchstart', hold); };
   }, [canvas]);
   const unit = Math.max(vb.w / px.w, vb.h / px.h); // font units per pixel
   const toFont = (e) => { const m = svgRef.current.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return { x: q.x, y: -q.y }; };
 
   const begin = (e, kind, i, handle) => {
-    if (e.button !== 0 || !now) return;
+    if (e.button !== 0 || !now || drag.current) return; // (a palm or a second finger does not take the part that is being dragged)
     e.stopPropagation(); e.preventDefault();
     svgRef.current.setPointerCapture?.(e.pointerId);
     svgRef.current.focus?.();
     setPicked(i); setHeld(vb);
-    drag.current = { kind, i, handle, from: toFont(e), parts: handParts(), box: bounds[i], item: solved.items[i] };
+    drag.current = { id: e.pointerId, kind, i, handle, from: toFont(e), parts: handParts(), box: bounds[i], item: solved.items[i] };
   };
   const onMove = (e) => {
     const d = drag.current;
-    if (!d) return;
+    if (d?.id !== e.pointerId) return;
     const q = toFont(e); const was = d.parts[d.i];
     let next;
     if (d.kind === 'move') {
@@ -194,9 +194,9 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
     // (kept with the drag too: the pointer can be lifted before the last move is drawn)
     d.next = { ...conj, live: true, auto: false, parts: d.parts.map((x, i) => (i === d.i ? next : x)) }; setDraft(d.next);
   };
-  const onUp = () => {
-    const d = drag.current; drag.current = null; setHeld(null);
-    if (d?.next) save(d.next, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
+  const onUp = (e) => {
+    const d = drag.current; if (d?.id !== e.pointerId) return; drag.current = null; setHeld(null);
+    if (d.next) save(d.next, { move: 'Moved a part', turn: 'Turned a part', size: 'Resized a part' }[d.kind]);
   };
   const onKey = (e) => {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
