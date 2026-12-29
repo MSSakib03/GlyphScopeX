@@ -9,7 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { glyphPath, verticalFrame, charOf, hex } from '../fontlab/labUtils';
 import { colorDrawing } from '../fontlab/engine/color';
 import ColorPaths from './ColorPaths';
-import { matches, oneCode, searchRank, SEARCH_WORDS } from '../editor/glyphSearch';
+import { matches, matchingChars, oneCode, searchRank, SEARCH_WORDS } from '../editor/glyphSearch';
 import { isNameQuery } from '../editor/charNames';
 import { glyphOutlineProblems } from '../fontlab/engine/outlineChecks';
 import { inkBounds } from '../fontlab/engine/project';
@@ -18,6 +18,7 @@ import { examplesOf } from './glyphWords';
 import { drawnState } from '../fontlab/engine/counts';
 import { needsDrawing, sectionOf, sectionInfo, scriptOf, targetChars, nameForChar } from './glyphSets';
 import { mainScriptOf, scriptName } from '../fontlab/engine/scripts';
+import { GROUP_NAMES } from './fontGroups';
 import { IconBtn, Popover } from './ui';
 import { useT } from '../fontlab/i18n';
 import { blockCoverage, blockByName, blockRangeLabel } from '../fontlab/engine/unicodeBlocks';
@@ -132,13 +133,13 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
     const tags = [...new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.meta?.tags || [])))].sort();
     return {
       main: [
-        { id: 'all', label: 'All glyphs', count: live.length },
-        { id: 'empty', label: 'Not drawn yet', count: count(i => i.waits) },
-        ...(madeHere ? [{ id: 'hand', label: 'Drawn by hand', count: count(i => i.state === 'hand') }, { id: 'made', label: 'Made for you', count: count(i => i.state === 'made') }] : []),
-        ...(ghosts.length ? [{ id: 'missing', label: 'Missing characters', count: ghosts.length }] : []),
-        ...(madeHere ? [] : [{ id: 'changed', label: 'Changed', count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
-        { id: 'components', label: 'Built from parts', count: count(i => i.composite) },
-        { id: 'problems', label: 'Outlines to tidy', count: tidy?.size },
+        { id: 'all', label: GROUP_NAMES.all, count: live.length },
+        { id: 'empty', label: GROUP_NAMES.empty, count: count(i => i.waits) },
+        ...(madeHere ? [{ id: 'hand', label: GROUP_NAMES.hand, count: count(i => i.state === 'hand') }, { id: 'made', label: GROUP_NAMES.made, count: count(i => i.state === 'made') }] : []),
+        ...(ghosts.length ? [{ id: 'missing', label: GROUP_NAMES.missing, count: ghosts.length }] : []),
+        ...(madeHere ? [] : [{ id: 'changed', label: GROUP_NAMES.changed, count: count(i => project.glyphs[i.gid].edited) }]), // every glyph of a font made here is new
+        { id: 'components', label: GROUP_NAMES.components, count: count(i => i.composite) },
+        { id: 'problems', label: GROUP_NAMES.problems, count: tidy?.size },
       ],
       scripts: scripts.map(s => ({ id: `script:${s}`, label: s, count: byScript.get(s) })),
       sections: [...bySection.keys()].map(id => ({ id: `section:${id}`, ...sectionInfo(id, main), count: bySection.get(id) })).sort((x, y) => x.order - y.order),
@@ -161,7 +162,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   };
 
   const items = useMemo(() => {
-    if (group === 'missing') return ghosts.map(cp => ({ ghost: true, cp, key: `c${cp}` }));
+    if (group === 'missing') return matchingChars(ghosts, q, nameForChar).map(cp => ({ ghost: true, cp, key: `c${cp}` }));
     const inGroup = (i) => {
       if (group === 'all') return true;
       if (group === 'empty') return i.waits;

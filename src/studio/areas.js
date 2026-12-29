@@ -8,7 +8,7 @@ import { PenTool, Columns2, Shapes, Sparkles, Bold, FileText } from 'lucide-reac
 import { LINED, headlineBand, signScripts } from '../fontlab/engine/headline';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
-import { pagesFor, scriptsInFont } from './scriptTools';
+import { FORM_PAGES, pagesFor, scriptsInFont } from './scriptTools';
 
 export const AREAS = [
   { id: 'draw', name: 'Draw', icon: PenTool, about: 'The letters: draw, trace and change them' },
@@ -70,6 +70,10 @@ export const INFO_PAGES = [
   { id: 'notes', label: 'Notes', hint: 'Design notes, font log' },
   { id: 'axes', label: 'Axes', hint: 'Variable font', variable: true },
 ];
+
+const PAGES = { kerning: SPACE_PAGES, forms: FORM_PAGES, features: FEATURE_PAGES, design: DESIGN_PAGES, info: INFO_PAGES };
+/** What a page is called in the list of its area (“Line up”), for the steps one has been at; '' for the first one, which has no page set. */
+export const pageName = (type, page) => PAGES[type]?.find(x => x.id === page)?.label || '';
 
 export const designPages = (p) => { const has = { band: !!headlineBand(p) || LINED.has(mainScriptOf(p)), signs: signScripts(p).length > 0, joining: hasJoiningLetters(p) }; return DESIGN_PAGES.filter(x => !x.when || has[x.when]); };
 export const infoPages = (p) => INFO_PAGES.filter(x => !x.variable || !!p.raw?.fvar);

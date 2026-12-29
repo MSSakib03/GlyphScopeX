@@ -9,12 +9,8 @@ import { DialogPanel } from '../components/UIComponents';
 import { fingerOnly, helpRows } from './traceFlow';
 import { canRun, keyText, searchCommands, showKeys } from './commands';
 import { helpEntries, searchHelp, takeExplain } from './helpList';
-import { matches, oneCode } from '../editor/glyphSearch';
+import { glyphsFor, oneCode } from '../editor/glyphSearch';
 import { charOf, hex } from '../fontlab/labUtils';
-
-// A word like "extremes" means a command, not its letters: glyphs match by one character, a
-// code point, a /name, text in a non-Latin script, or a name containing the word
-const glyphWanted = (g, q) => [...q].length === 1 || /^(u\+|\/)/i.test(q) || /[^\u0020-\u024F\s]/.test(q) || g.name.toLowerCase().includes(q.toLowerCase().replace(/^\//, ''));
 
 const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onGlyph, onClose }) => {
   const t = useT();
@@ -33,12 +29,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
   const results = useMemo(() => {
     if (explain) return searchHelp(helpEntries(commands).map(e => ({ ...e, title: t(e.title), text: t(e.text) })), q).slice(0, 60).map(e => ({ kind: 'help', e, ok: e.c ? canRun(e.c, ctx) : null }));
     const cmds = searchCommands(commands.map(c => (c.label ? { ...c, names: [...(c.names || []), t(c.label)] } : c)), q).slice(0, 40).map(c => ({ kind: 'cmd', c, ok: canRun(c, ctx) }));
-    const glyphs = [];
-    if (project && q.trim()) {
-      for (let i = 0; i < project.glyphs.length && glyphs.length < 30; i++) {
-        if (!project.glyphs[i].removed && glyphWanted(project.glyphs[i], q.trim()) && matches(project, i, q.trim())) glyphs.push({ kind: 'glyph', gid: i });
-      }
-    }
+    const glyphs = project ? glyphsFor(project, q).map(gid => ({ kind: 'glyph', gid })) : [];
     // a lone character or glyph name: glyphs first
     const glyphFirst = q.trim() && ([...q.trim()].length === 1 || (project && oneCode(project, q) !== null) || /^[/\\]|^u\+/i.test(q.trim()));
     return glyphFirst ? [...glyphs, ...cmds] : [...cmds, ...glyphs];
