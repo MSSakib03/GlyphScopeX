@@ -18,6 +18,7 @@ import { sourceOf, setGroup, setMeta } from '../fontlab/engine/source';
 import { glyphNamesIn, dropKernGroup } from '../fontlab/engine/kerning';
 import { GDEF_CLASSES, glyphClassOf, readCarets } from '../fontlab/engine/gdef';
 import { readGdef } from '../fontlab/engine/layoutMerge';
+import { shownProject } from '../fontlab/engine/nastaliq';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import { groupEdge } from './kernPairs';
@@ -262,7 +263,7 @@ const TracePage = ({ project, buffer, family }) => {
     const timer = setTimeout(() => { getHarfBuzz().then(hb => { if (live) { try { setTrace({ steps: traceShape(hb, buffer, text, { features }).steps, of: `${text}\n${features}` }); setError(null); } catch (err) { setError(err.message); } } }).catch(err => live && setError(err.message)); }, 140);
     return () => { live = false; clearTimeout(timer); };
   }, [buffer, text, features]);
-  const names = useMemo(() => project.glyphs.map(g => g.name), [project.glyphs]);
+  const names = useMemo(() => (buffer ? shownProject(project).glyphs.map(g => g.name) : []), [project, buffer]); // (with those the font gets besides its own)
   return (
     <Card title="Shaping trace" text="What happens to a piece of text, rule by rule: which lookup changed which glyphs. Use it to find why a conjunct or ligature doesn’t form.">
       <div className="grid sm:grid-cols-[1fr,14rem] gap-2">

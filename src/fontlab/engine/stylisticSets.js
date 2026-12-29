@@ -32,11 +32,16 @@ export const addToSet = (p, gids, tag) => {
   });
   if (made.length && !(tag in (sourceOf(q).settings?.setNames || {}))) q = nameSet(q, tag, ''); return { project: q, made };
 };
-const DRAWING = ['live', 'layers', 'masters', 'headed', 'designed', 'versions', 'built', 'matra'];
+const DRAWING = ['live', 'layers', 'masters', 'headed', 'designed', 'versions', 'built', 'matra', 'madeAs', 'penMade', 'curs'];
+/** The places for marks of two glyphs (names) taken by each other: they were set on the drawings. */
+const placesSwapped = (anchors, a, b) => anchors?.map((c) => {
+  const by = (o) => { if (!o || (!(a in o) && !(b in o))) return o; const { [a]: x, [b]: y, ...rest } = o; return { ...rest, ...(y && { [a]: y }), ...(x && { [b]: x }) }; }; const named = (l) => l?.map(n => (n === a ? b : n === b ? a : n));
+  return { ...c, marks: by(c.marks), bases: by(c.bases), ...(c.ligs && { ligs: by(c.ligs) }), ...(c.stem && { stem: Object.fromEntries(Object.entries(c.stem).map(([k, o]) => [k, by(o)])) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([k, l]) => [k, named(l)])) }) };
+});
 /** The other shape becomes the usual one, and the usual one the other: their drawings change places, names and rules stay. */
 export const swapShapes = (p, base, alt) => {
   const [a, b] = [p.glyphs[base], p.glyphs[alt]]; const take = (to, from) => ({ ...to, contours: from.contours, components: from.components, advance: from.advance, instructions: null, vars: from.vars || null, edited: true });
-  const q = replaceGlyphs(p, new Map([[base, take(a, b)], [alt, take(b, a)]])); const meta = (g) => Object.fromEntries(DRAWING.map(k => [k, g.meta?.[k]])); return setMeta(setMeta(q, [base], meta(b)), [alt], meta(a));
+  const q = replaceGlyphs(p, new Map([[base, take(a, b)], [alt, take(b, a)]])); const meta = (g) => Object.fromEntries(DRAWING.map(k => [k, g.meta?.[k]])); return setMeta(setMeta({ ...q, ...(p.anchors && { anchors: placesSwapped(p.anchors, a.name, b.name) }) }, [base], meta(b)), [alt], meta(a));
 };
 /** Take another shape out of a set, with its rule and its glyph (which stays when any other rule names it). */
 export const dropFromSet = (p, tag, alt) => { const name = p.glyphs[alt]?.name; const q = { ...p, rules: (p.rules || []).filter(r => !(r.feature === tag && r.kind === 'sub' && r.output === name)) }; const said = JSON.stringify(name); return (q.rules || []).some(r => JSON.stringify(r).includes(said)) ? q : clearGlyphs(q, [alt]); };

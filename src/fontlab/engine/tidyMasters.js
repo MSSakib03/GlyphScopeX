@@ -5,14 +5,16 @@ import { glyphMasterStatus, mastersOf, sameShape, setMasterGlyph } from './maste
 import { samePoints } from './matchmaker';
 import { fixOutline } from './outlineChecks';
 import { explicitImplied } from '../editorOps';
-import { asLines, reverseContour, wrongDirection } from './outline';
+import { ptAt, toSegments } from './contourOps';
+import { reverseContour, wrongDirection } from './outline';
 import { distanceTo } from './carry';
 import { setOutline } from './edits';
 import { keepLinks } from './conjunctBuilder';
 import { plainContours } from './layerRuns';
 
 const FAR = 0.002; // of the em: so far an outline may move when points go
-const looksAs = (a, b, upm) => [[a, b], [b, a]].every(([x, y]) => { const far = distanceTo(y); return x.every(c => asLines(c).every(q => far(q) <= upm * FAR)); });
+const lined = (cs) => cs.map(c => toSegments(c).flatMap(s => (s.kind === 'line' ? [s.P[0]] : Array.from({ length: 24 }, (_, k) => ({ ...ptAt(s, k / 24), on: true })))));
+const looksAs = (a, b, upm) => { const [x, y] = [lined(a), lined(b)]; return [[x, y], [y, x]].every(([m, n]) => { const far = distanceTo(n); return m.every(c => c.every(q => far(q) <= upm * FAR)); }); };
 
 /**
  * One kind of outline problem fixed in a drawing and in those that have the same points.
