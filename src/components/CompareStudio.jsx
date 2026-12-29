@@ -8,7 +8,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, DialogPanel } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, isDefaultCoords, positionLabel, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus, formatBytes } from '../utils/utils';
+import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, isDefaultCoords, coordsToKey, positionLabel, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus, formatBytes } from '../utils/utils';
 import { featureLabel, plainText, safeCanvasScale } from '../utils/typeTester';
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
@@ -261,6 +261,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const [glyphBlock, setGlyphBlock] = useState('');
   const [glyphPage, setGlyphPage] = useState(1);
   const [detailCp, setDetailCp] = useState(null);
+  const [seenCp, setSeenCp] = useState(null); // the character looked at last: the Export tab offers its drawing once the dialog is closed
+  const openDetail = (cp) => { setDetailCp(cp); setSeenCp(cp); };
   /** Open the Glyphs view on a filter (and a block), without what an earlier search left. */
   const showGlyphs = (filter, block = '') => { set({ mode: 'glyphs', glyphFilter: filter }); setGlyphBlock(block); setGlyphQuery(''); setGlyphPage(1); };
   // How far apart the advance widths of every shared character are
@@ -397,12 +399,13 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const instancePicker = (f, i) => {
     if (!f || !isVariableFont(f.fontObj)) return null;
     const named = getNamedInstances(f.fontObj);
-    const current = getInstanceName(f.fontObj, variations[f.id] || getDefaultCoords(f.fontObj)) || 'Custom instance';
-    if (!named.length) return <p className="text-[10px] text-gray-500 dark:text-gray-400">Variable font: {current}. Set its axes in the Font tab.</p>;
+    if (!named.length) return <p className="text-[10px] text-gray-500 dark:text-gray-400">Variable font: Custom instance. Set its axes in the Font tab.</p>;
+    // by number: two instances of a font can have one name
+    const key = coordsToKey(variations[f.id] || getDefaultCoords(f.fontObj)); const current = named.find(n => coordsToKey(n.coordinates) === key);
     return (
-      <select aria-label={`Instance of ${letter(i)}`} value={named.find(n => n.name === current)?.name ?? ''} onChange={(e) => { const n = named.find(x => x.name === e.target.value); if (n) onVariationChange?.(f.id, n.coordinates); }} className={fieldCls}>
-        {!named.some(n => n.name === current) && <option value="" disabled>{current}</option>}
-        {named.map(n => <option key={n.name} value={n.name}>{n.name}</option>)}
+      <select aria-label={`Instance of ${letter(i)}`} value={current ? current.index : ''} onChange={(e) => { const n = named.find(x => String(x.index) === e.target.value); if (n) onVariationChange?.(f.id, n.coordinates); }} className={fieldCls}>
+        {!current && <option value="" disabled>Custom instance</option>}
+        {named.map(n => <option key={n.index} value={n.index}>{n.name}</option>)}
       </select>
     );
   };
@@ -508,7 +511,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportTextSvg(true)}><ImageIcon size={14} /> Text comparison (.png)</Button>
           <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('A')}><FileText size={14} /> <span className="truncate">Only in {a.name} (.txt)</span></Button>
           <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportMissing('B')}><FileText size={14} /> <span className="truncate">Only in {b.name} (.txt)</span></Button>
-          {detailCp !== null && <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportGlyphSvg(detailCp)}><ImageIcon size={14} /> {hex(detailCp)} overlaid (.svg)</Button>}
+          {(data.ca.has(seenCp) || data.cb.has(seenCp)) && <Button variant="secondary" size="sm" className="w-full justify-start" onClick={() => exportGlyphSvg(seenCp)}><ImageIcon size={14} /> {hex(seenCp)} overlaid (.svg)</Button>}
         </div>
       )}
     </Section>
@@ -722,7 +725,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
     const mb = gb ? glyphMeasures(b.fontObj, gb) : null;
     // Step through the characters the Glyphs view lists, in its order
     const at = glyphList.indexOf(detailCp);
-    const step = (dir) => { const next = glyphList[at + dir]; if (next !== undefined) { setDetailCp(next); setGlyphPage(Math.floor((at + dir) / GLYPHS_PER_PAGE) + 1); } };
+    const step = (dir) => { const next = glyphList[at + dir]; if (next !== undefined) { openDetail(next); setGlyphPage(Math.floor((at + dir) / GLYPHS_PER_PAGE) + 1); } };
     const rows = [['Advance width', 'advance'], ['Left side bearing', 'lsb'], ['Right side bearing', 'rsb'], ['Ink width', 'width'], ['Ink height', 'height'], ['Top', 'top'], ['Bottom', 'bottom'], ['Contours', 'contours'], ['Points', 'points']];
     return (
       <div className="fixed inset-0 z-[70] bg-gray-950/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setDetailCp(null)} role="presentation">
@@ -806,12 +809,12 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
             const inA = data.ca.has(cp); const inB = data.cb.has(cp);
             const diff = pageDiffs?.get(cp);
             return (
-              <button key={cp} type="button" onClick={() => setDetailCp(cp)} className={cn(panelCls, 'group p-1 text-left hover:border-brand-300 dark:hover:border-brand-700 hover:shadow-sm transition')} title={`${hex(cp)}${!inA ? `: not in ${a.name}` : !inB ? `: not in ${b.name}` : ''}`}>
+              <button key={cp} type="button" onClick={() => openDetail(cp)} className={cn(panelCls, 'group p-1 text-left hover:border-brand-300 dark:hover:border-brand-700 hover:shadow-sm transition')} title={`${hex(cp)}${!inA ? `: not in ${a.name}` : !inB ? `: not in ${b.name}` : ''}`}>
                 <svg viewBox="0 0 100 100" className="w-full aspect-square" aria-hidden="true">{glyphPair(cp, 100)}</svg>
                 <div className="flex items-center justify-between gap-1 px-1 pb-0.5 text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
                   <span className="truncate">{hex(cp)}</span>
                   {(!inA || !inB) && <span className={cn('font-semibold', !inA ? tone(1).text : tone(0).text)}>{!inA ? 'B' : 'A'} only</span>}
-                  {typeof diff === 'number' && <span className={cn('font-semibold', diff > 0 ? tone(1).text : tone(0).text)} title={`${b.name}'s advance width minus ${a.name}'s, per 1000 units`}>{diff > 0 ? `+${diff}` : diff}</span>}
+                  {typeof diff === 'number' && <span className={cn('font-semibold', diff > 0 ? tone(1).text : tone(0).text)} title={`${b.name}'s advance width minus ${a.name}'s, per 1000 units`}>{diff > 0 ? `+${diff}` : withMinus(diff)}</span>}
                 </div>
               </button>
             );

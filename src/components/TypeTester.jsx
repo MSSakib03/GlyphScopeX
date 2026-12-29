@@ -12,7 +12,7 @@ import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { ownSample, sampleTexts } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -90,10 +90,11 @@ const ensureInstanceFace = (f, coords) => {
  * CSS `font` shorthand for a font at its selected instance (weight + nearest width keyword). Characters it
  * lacks show as boxes, as they do in the fonts drawn from outlines, not in a font of this computer.
  */
-const cssFontFor = (f, coords, fontSize, exact = false) => {
-  const instance = readyInstance(f, coords, exact);
+const cssFontFor = (f, chosen, fontSize, exact = false) => {
+  const instance = readyInstance(f, chosen, exact);
   if (instance) return `${fontSize}px "${instance.family}", "${NOTDEF_FAMILY}"`;
   const parts = [];
+  const coords = cssCoords(f.fontObj, chosen);
   if (coords && axisOf(f, 'wght') && coords.wght !== undefined) parts.push(Math.round(Math.max(1, Math.min(1000, coords.wght))));
   if (coords && axisOf(f, 'wdth') && coords.wdth !== undefined) {
     const nearest = STRETCH_KEYWORDS.reduce((best, k) => (Math.abs(k[0] - coords.wdth) < Math.abs(best[0] - coords.wdth) ? k : best));
@@ -787,7 +788,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const fontForText = async (f, texts) => {
     try {
       const { subsetFont } = await import('../utils/hb');
-      return await subsetFont(f.buffer, { unicodes: new Set(texts.flatMap(t => Array.from(t, ch => ch.codePointAt(0)))) });
+      return await subsetFont(f.buffer, { unicodes: charactersSet(texts) });
     } catch (e) { console.warn('The whole font goes into the SVG', e); return f.buffer; }
   };
   const buildSvg = async (canvasId) => {
@@ -836,31 +837,26 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         });
         if (parts.length) body += `<path d="${parts.join('')}" ${fill}/>`;
       } else {
+        const at = cssCoords(f.fontObj, coords);
         const family = familyFor(f);
         const data = await fontForText(f, rows.map(r => r.text));
         const format = fontFormatFromBuffer(data);
         const desc = faceDescriptors(f);
         const descCss = `${desc.weight ? `font-weight:${desc.weight};` : ''}${desc.stretch ? `font-stretch:${desc.stretch};` : ''}`;
         css += `@font-face{font-family:'${family}';src:url('data:${format.mime};base64,${arrayBufferToBase64(data)}') format('${format.css}');${descCss}}`;
-        const featCss = featureCss(features, featureSets[f.id] || new Set());
         rows.forEach((row, i) => {
           if (!row.text) return;
           const y = top + baselines[i];
           const ls = spacingPx(row.size);
           const ws = wordPx(row.size);
+          const featCss = featureCss(features, featureSets[f.id] || new Set(), !!ls);
           const style = [
-            coords ? `font-variation-settings:${Object.entries(coords).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
+            at ? `font-variation-settings:${Object.entries(at).map(([k, v]) => `'${k}' ${v}`).join(',')}` : '',
             featCss ? `font-feature-settings:${featCss}` : '',
             ls ? `letter-spacing:${+ls.toFixed(3)}px` : '',
             ws ? `word-spacing:${+ws.toFixed(3)}px` : '',
           ].filter(Boolean).join(';');
-          // CSS letter spacing also follows the last character, on the right in left-to-right text and on the
-          // left in right-to-left text: move the text by it so that it lines up with the preview
-          const left = sidePad + gutter;
-          const right = w - sidePad;
-          const x = row.rtl
-            ? (align === 'center' ? (left + right) / 2 - ls / 2 : align === 'left' ? left - ls : right)
-            : (align === 'center' ? (left + right) / 2 + ls / 2 : align === 'right' ? right + ls : left);
+          const x = spacedTextX(align, sidePad + gutter, w - sidePad, ls);
           body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}', '${NOTDEF_FAMILY}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align, row.rtl)}"${row.rtl ? ' direction="rtl"' : ''}${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
         });
       }
