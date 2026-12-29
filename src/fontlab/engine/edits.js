@@ -432,10 +432,10 @@ export const placeLike = (p, gid, from, move = null) => {
   return { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, meta: { ...g.meta, like } } : g)) };
 };
 
-/** Copies of glyphs, added at the end without code points (and without being the conjunct the glyph is). */
-export const duplicateGlyphs = (p, gids) => gids.reduce((acc, _, k) => withOwnLayers(acc, p.glyphs.length + k), gids.reduce((acc, gid) => {
+/** Copies of glyphs, added at the end without code points (and without being the conjunct the glyph is). `named`: what the copy of a glyph is called. */
+export const duplicateGlyphs = (p, gids, named = (g) => `${g.name}.copy`) => gids.reduce((acc, _, k) => withOwnLayers(acc, p.glyphs.length + k), gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
-  const q = addGlyph(acc, { name: `${g.name}.copy`, advance: g.advance, contours: g.contours, components: g.components });
+  const q = addGlyph(acc, { name: named(g), advance: g.advance, contours: g.contours, components: g.components });
   const { conjunct, madeAs, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
   return placeLike(setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) }), q.glyphs.length - 1, gid);
 }, p));

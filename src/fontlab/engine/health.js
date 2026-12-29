@@ -7,7 +7,7 @@ import { needsDrawing } from './drawn';
 import { undrawnOutputs } from './rules';
 import { featureGaps } from './gaps';
 import { markReach } from './anchors';
-import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps, setOutline } from './edits';
+import { setVerticalMetrics, setSpacing, putGlyph, setOS2, setNames, setGlyphProps } from './edits';
 import { readGlyphClasses, GLYPH_CLASS } from './layout';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { exactBounds, wrongDirection } from './outline';
@@ -15,12 +15,14 @@ import { dottedCircle, rect, notdefBox } from './shapes';
 import { getName, psName } from './tables/name';
 import { kernsByTable, validGlyphName, GLYPH_NAME_RULE } from './kerning';
 import { FS } from './tables/os2';
-import { OUTLINE_CHECKS, glyphOutlineProblems, fixOutline } from './outlineChecks';
+import { OUTLINE_CHECKS, glyphOutlineProblems } from './outlineChecks';
+import { fixInMasters, turnInMasters } from './tidyMasters';
+import { masterAsProject, mastersOf } from './masters';
+import { styleExtent } from './styleExtent';
 import { sourceOf, setSource } from './source';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
 import { inOneGo } from './pieces';
-import { keepLinks } from './conjunctBuilder';
 import { closeHeadlines, findOpenHeadlines, headlineEnds } from './sidesAfterStroke';
 
 
@@ -56,9 +58,11 @@ export const allBounds = (p) => {
   return p.glyphs.map((g, i) => (g.removed ? null : g.components?.length ? inkBounds(p, i, cache) : kept(boundsOf, g.contours, exactBounds)));
 };
 
-/** How far the ink of a font goes up and down, with marks counted where they stand on their letters; null for a font without ink. */
+/** How far each glyph goes up and down in the other masters of a font, a mark also where it stands on letters: [{ gid, yMin, yMax }]. All of them share the lines and limits of the font. */
+const reachInMasters = (p) => mastersOf(p).masters.flatMap(({ name }) => { const q = masterAsProject(p, name); const bounds = allBounds(q); return [...bounds.flatMap((b, gid) => (b ? [{ gid, yMin: b.yMin, yMax: b.yMax }] : [])), ...markReach(q, i => bounds[i])]; });
+/** How far the ink of a font goes up and down in all its masters, with marks counted where they stand on their letters; null for a font without ink. */
 export const inkReach = (p) => {
-  const bounds = allBounds(p); const all = [...bounds.filter(Boolean), ...markReach(p, i => bounds[i])]; if (!all.length) return null;
+  const bounds = allBounds(p); const all = [...bounds.filter(Boolean), ...markReach(p, i => bounds[i]), ...reachInMasters(p)]; if (!all.length) return null;
   return all.reduce((r, b) => ({ yMin: Math.min(r.yMin, b.yMin), yMax: Math.max(r.yMax, b.yMax) }), { yMin: Infinity, yMax: -Infinity });
 };
 
@@ -72,14 +76,6 @@ export const lineHeightOneBox = (p) => {
 const listOf = (gids) => gids.slice().sort((a, b) => a - b);
 const n = (v) => v.toLocaleString();
 const isOff = (off, id) => !!off && off.has(id);
-
-/** Fix one kind of outline problem in the given glyphs. */
-export const fixOutlineIn = (p, gids, kind) => keepLinks(p, gids.reduce((acc, gid) => {
-  const g = acc.glyphs[gid];
-  if (!g || g.components?.length) return acc;
-  const contours = fixOutline(g.contours, kind);
-  return contours === g.contours ? acc : setOutline(acc, gid, { contours });
-}, p), gids, { tidy: true });
 
 /**
  * Run every check. `waits`: (glyph, project) → whether an empty glyph still needs a drawing.
@@ -97,11 +93,14 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   // where marks end up on their letters counts as well as each glyph by itself
   const placed = new Map(markReach(p, i => bounds[i]).map(m => [m.gid, m]));
   yield;
-  const topOf = (i) => Math.max(bounds[i].yMax, placed.get(i)?.yMax ?? -Infinity); const footOf = (i) => Math.min(bounds[i].yMin, placed.get(i)?.yMin ?? Infinity);
+  const there = new Map(); reachInMasters(p).forEach(({ gid, yMin: lo, yMax: hi }) => { const had = there.get(gid); there.set(gid, { yMin: Math.min(lo, had?.yMin ?? lo), yMax: Math.max(hi, had?.yMax ?? hi) }); });
+  yield;
+  const topOf = (i) => Math.max(bounds[i].yMax, placed.get(i)?.yMax ?? -Infinity, there.get(i)?.yMax ?? -Infinity); const footOf = (i) => Math.min(bounds[i].yMin, placed.get(i)?.yMin ?? Infinity, there.get(i)?.yMin ?? Infinity);
   const yMax = Math.max(0, ...inked.map(topOf));
   const yMin = Math.min(0, ...inked.map(footOf));
-  const onLetters = (list) => (list.some(i => placed.has(i)) ? ' Marks are measured where they stand on their letters.' : '');
+  const measured = (list) => (list.some(i => placed.has(i)) ? ' Marks are measured where they stand on their letters.' : '') + (there.size ? ' The other masters count too.' : '');
   const variable = !!p.raw.fvar;
+  const furthest = (q) => { const e = variable && styleExtent(q); return e ? [Math.max(yMax, e.yMax), Math.min(yMin, e.yMin)] : [yMax, yMin]; }; // (worked out when a fix is used: every style of a large variable font takes a while)
 
   yield; // 1. Cut off on Windows: outside usWinAscent / usWinDescent
   const winTop = os2.usWinAscent ?? hhea.ascender; const winBottom = -(os2.usWinDescent ?? -hhea.descender);
@@ -110,9 +109,9 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
     issues.push({
       id: 'win-clip', severity: 'error',
       title: `${n(winCut.length)} glyph${winCut.length === 1 ? ' is' : 's are'} cut off on Windows`,
-      detail: `Windows draws nothing above the font's win ascent (${winTop}) or below its win descent (${-winBottom}). Raise the limits, or move or shrink these glyphs.${onLetters(winCut)}`,
+      detail: `Windows draws nothing above the font's win ascent (${winTop}) or below its win descent (${-winBottom}). Raise the limits, or move or shrink these glyphs.${measured(winCut)}`,
       glyphs: listOf(winCut),
-      fixes: [{ label: `Raise the limits to ${Math.ceil(yMax)} / ${Math.ceil(-yMin)}`, apply: (q) => setVerticalMetrics(q, { usWinAscent: Math.ceil(Math.max(winTop, yMax)), usWinDescent: Math.ceil(Math.max(-winBottom, -yMin)) }) }],
+      fixes: [{ label: variable ? 'Raise the limits to fit every style' : `Raise the limits to ${Math.ceil(yMax)} / ${Math.ceil(-yMin)}`, apply: (q) => { const [top, foot] = furthest(q); return setVerticalMetrics(q, { usWinAscent: Math.ceil(Math.max(winTop, top)), usWinDescent: Math.ceil(Math.max(-winBottom, -foot)) }); } }],
     });
   }
 
@@ -125,12 +124,12 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
     issues.push({
       id: 'line-clip', severity: 'warning',
       title: `${n(lineCut.length)} glyph${lineCut.length === 1 ? ' reaches' : 's reach'} outside the line`,
-      detail: `With line-height: normal a line runs from ${lineTop} to ${lineBottom} (${useTypo ? 'typo' : 'hhea'} metrics). In a box that hides overflow, such as a button or a one-line field, these glyphs get cut.${onLetters(lineCut)}`,
+      detail: `With line-height: normal a line runs from ${lineTop} to ${lineBottom} (${useTypo ? 'typo' : 'hhea'} metrics). In a box that hides overflow, such as a button or a one-line field, these glyphs get cut.${measured(lineCut)}`,
       glyphs: listOf(lineCut),
       fixes: [{
         label: 'Make the line fit every glyph',
         apply: (q) => {
-          const asc = Math.ceil(Math.max(lineTop, yMax)); const desc = Math.floor(Math.min(lineBottom, yMin));
+          const [top, foot] = furthest(q); const asc = Math.ceil(Math.max(lineTop, top)); const desc = Math.floor(Math.min(lineBottom, foot));
           // Keep hhea and typo in step when they agreed before
           const same = q.hhea.ascender === q.os2.sTypoAscender && q.hhea.descender === q.os2.sTypoDescender;
           if (useTypo || same) return setVerticalMetrics(q, { sTypoAscender: asc, sTypoDescender: desc, ...(same ? { ascender: asc, descender: desc } : {}) });
@@ -291,7 +290,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
         id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,
         detail: 'Most apps still fill them correctly, but some printers and older systems leave holes or fill counters.',
         glyphs: wrong,
-        fixes: [{ label: 'Correct the direction', apply: (q) => wrong.reduce((acc, gid) => { const g = acc.glyphs[gid]; const bad = new Set(wrongDirection(g.contours)); return setOutline(acc, gid, { contours: g.contours.map((c, k) => (bad.has(k) ? [c[0], ...c.slice(1).reverse()] : c)) }); }, q) }],
+        fixes: [{ label: 'Correct the direction', apply: (q) => turnInMasters(q, wrong) }],
       });
     }
   }
@@ -349,7 +348,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
         title: `${c.label}: ${spots === gids.length ? '' : `${n(spots)} spots in `}${n(gids.length)} glyph${gids.length === 1 ? '' : 's'}`,
         detail: c.detail,
         glyphs: gids,
-        fixes: c.fix ? [{ label: c.fix, apply: (q) => fixOutlineIn(q, gids, c.id) }] : undefined,
+        fixes: c.fix ? [{ label: c.fix, apply: (q) => fixInMasters(q, gids, c.id) }] : undefined,
       });
     });
   }

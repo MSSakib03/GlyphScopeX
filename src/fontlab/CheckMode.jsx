@@ -38,6 +38,10 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply(p => fixAllProblems(p, { madeHere }), `Fixed ${plural(recommended.length, 'problem')}`);
+  const use = (issue, fix) => {
+    let left = 0; apply((p) => { const q = fix.apply(p); if (issue.outline && hasMasters(p)) left = issue.glyphs.filter(i => q.glyphs[i] === p.glyphs[i]).length; return q; }, fix.label);
+    if (left) toast(`${plural(left, 'glyph')} left as drawn: without these points ${left === 1 ? 'it' : 'they'} would look different in another master, or no longer fit it.`, { id: 'fix-left', duration: 6000 });
+  };
   const counts = { error: 0, warning: 0, info: 0 };
   issues.forEach(i => { counts[i.severity]++; });
   const shown = showInfo ? issues : issues.filter(i => i.severity !== 'info');
@@ -87,7 +91,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
               </div>
               {(issue.fixes?.length || issue.glyphs?.length) ? (
                 <div className="flex flex-wrap gap-1.5 pl-7">
-                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => apply(fix.apply, fix.label)}><Wand2 size={13} /> {fix.label}</Button>)}
+                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => use(issue, fix)}><Wand2 size={13} /> {fix.label}</Button>)}
                   {issue.glyphs?.length > 0 && <Button variant="outline" size="sm" onClick={() => onShowGlyphs(issue.glyphs, issue.title)}><Eye size={13} /> Show {issue.glyphs.length === 1 ? 'the glyph' : `the ${issue.glyphs.length} glyphs`}</Button>}
                 </div>
               ) : null}

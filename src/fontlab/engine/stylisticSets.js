@@ -3,7 +3,7 @@
 // own; the set's name goes into the font, so that programs show "Single-storey a" and not "Set 1".
 
 import { setMeta, setSource, sourceOf } from './source';
-import { replaceGlyphs, clearGlyphs, putGlyph } from './edits';
+import { replaceGlyphs, clearGlyphs, duplicateGlyphs } from './edits';
 import { hasDrawing } from './drawn';
 import { SET_TAGS, isSetTag } from './setNames';
 import { readLayoutSummary } from './layout';
@@ -27,7 +27,7 @@ export const addToSet = (p, gids, tag) => {
   let q = p; const made = []; const has = new Set(setsOf(p).find(s => s.tag === tag)?.items.map(x => x.base) || []);
   gids.forEach((gid) => {
     const g = q.glyphs[gid]; if (!g || g.removed || has.has(gid) || !hasDrawing(q, g)) return; has.add(gid); const name = `${g.name}.${tag}`; const there = q.glyphs.findIndex(x => !x.removed && x.name === name); let alt = there;
-    if (there < 0) { const live = g.meta?.live; const got = putGlyph(q, { name, advance: g.advance, contours: (g.contours || []).map(c => c.map(pt => ({ ...pt }))), components: (g.components || []).map(c => ({ ...c })) }); q = got.project; alt = got.gid; if (live) q = setMeta(q, [alt], { live }); }
+    if (there < 0) { q = duplicateGlyphs(q, [gid], () => name); alt = q.glyphs.length - 1; } // (with its layers, its drawings in the other masters, its designs and its places for marks)
     if (!(q.rules || []).some(r => r.kind === 'sub' && r.feature === tag && r.input?.length === 1 && r.input[0] === g.name)) q = { ...q, rules: [...(q.rules || []), { kind: 'sub', feature: tag, input: [g.name], output: name }] }; made.push(alt);
   });
   if (made.length && !(tag in (sourceOf(q).settings?.setNames || {}))) q = nameSet(q, tag, ''); return { project: q, made };

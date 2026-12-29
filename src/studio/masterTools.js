@@ -7,14 +7,15 @@ import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { forFont } from '../fontlab/engine/layerOps';
-import { matchContours } from '../fontlab/engine/matchmaker';
+import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
 import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
-import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
 import { contoursToPath } from '../fontlab/engine/outline';
+
+export { samePoints };
 
 /** Where a new master usually sits on each axis, how far the axis may go, and where the main master stands. */
 export const PLACES = {
@@ -128,51 +129,6 @@ export const styleMasters = (p, now) => {
 };
 /** The master somebody drew for a style: the one that sits there, else the one of that name. */
 export const masterForStyle = (list, s) => list.find(m => m.weight === s.weight && m.italic === s.italic) || list.find(m => plain(m.name) === plain(s.name) && !list.some(x => x !== m && x.weight === s.weight && x.italic === s.italic)) || null;
-
-/** Where on a segment a point stands: { t, d }, d = how far off it is. */
-const nearestOn = (seg, q) => {
-  const off = (t) => { const w = ptAt(seg, t); return Math.hypot(w.x - q.x, w.y - q.y); };
-  let t = 0; let d = Infinity; let step = 1 / 24;
-  for (let k = 0; k <= 24; k++) { const e = off(k * step); if (e < d) { d = e; t = k * step; } }
-  for (; step > 1e-4; step /= 2) for (const u of [t - step, t + step]) if (u > 0 && u < 1) { const e = off(u); if (e < d) { d = e; t = u; } }
-  return { t, d };
-};
-const near = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
-const kind = (q) => (q.on ? 'o' : q.cubic ? 'c' : 'q');
-/**
- * A change that only gave an outline points on its curves, or took needless ones away, made in another
- * master too: the same points on the same part of the same curve. Null when the change did more than that.
- */
-export const samePoints = (before, after, other) => {
-  if (before.length !== after.length || !sameShape(before, other)) return null;
-  const out = [];
-  for (const [ci, now] of after.entries()) {
-    if (sameShape([before[ci]], [now]) && now.every((q, i) => near(q, before[ci][i]))) { out.push(other[ci]); continue; }
-    const was = toSegments(before[ci]); const there = toSegments(other[ci]);
-    if (!was.length || was.length !== there.length) return null;
-    const cuts = was.map(() => []);
-    for (const q of now) {
-      if (!q.on || was.some(s => near(s.P[0], q))) continue;
-      let best = null; was.forEach((s, i) => { const e = nearestOn(s, q); if (!best || e.d < best.d) best = { i, ...e }; });
-      if (best.d > 1) return null;
-      cuts[best.i].push(best.t);
-    }
-    const cut = (segs) => fromSegments(segs.flatMap((s, i) => (cuts[i].length ? splitAny(s, cuts[i]) : [s])));
-    const full = cut(was); const twin = cut(there); if (full.length !== twin.length) return null;
-    // the points that are left, in their order round the contour
-    const n = full.length; const fits = (q, i) => kind(q) === kind(full[i]) && near(q, full[i]);
-    let got = null;
-    for (let from = 0; from < n && !got; from++) {
-      if (!fits(now[0], from)) continue;
-      const take = []; let k = 0;
-      for (const q of now) { while (k < n && !fits(q, (from + k) % n)) k++; if (k === n) break; take.push((from + k) % n); k++; }
-      if (take.length === now.length) got = take;
-    }
-    if (!got) return null;
-    out.push(got.map((i, k) => ({ ...now[k], x: Math.round(twin[i].x), y: Math.round(twin[i].y) })));
-  }
-  return out;
-};
 
 /**
  * A list of actions, on glyphs that have other masters too. Points that only came or went on the curves come and go

@@ -5,6 +5,7 @@ import { cn } from '../utils/utils';
 import { setVerticalMetrics } from './engine/edits';
 import { allBounds, inkReach } from './engine/health';
 import { styleExtent } from './engine/styleExtent';
+import { hasMasters, mastersOf } from './engine/masters';
 import { SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import { FS } from './engine/tables/os2';
 import { glyphPath, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
@@ -110,7 +111,7 @@ const MetricsMode = ({ project, apply, family, originalFamily }) => {
         <div className="flex flex-wrap gap-1.5">
           {presets.map(pr => <Button key={pr.label} variant="outline" size="sm" title={pr.title} onClick={() => apply(pr.fn, pr.label)}><Wand2 size={13} /> {pr.label}</Button>)}
         </div>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}{project.raw.fvar ? ' in the default style; the buttons cover the other styles too' : ''}. The buttons count marks where they stand on their letters. {project.upm} units to the em.</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Tallest glyph reaches {yMax}, lowest {yMin}{project.raw.fvar ? ' in the default style; the buttons cover the other styles too' : hasMasters(project) ? ` in ${mastersOf(project).mainName}; the buttons cover the other masters too` : ''}. The buttons count marks where they stand on their letters. {project.upm} units to the em.</p>
       </div>
       <div className={cn(panelCls, 'p-3 overflow-x-auto')}>
         <svg viewBox={`${-pad} ${-top - pad} ${width + pad * 2 + project.upm * 1.6} ${top - bottom + pad * 2}`} className="w-full min-w-[520px] max-h-[360px]" role="img" aria-label="Glyphs against the line metrics">

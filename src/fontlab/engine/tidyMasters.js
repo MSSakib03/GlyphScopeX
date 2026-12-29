@@ -1,0 +1,60 @@
+// Fixes that add, drop or turn the points of an outline, in every master of a letter at once: done in the main master
+// alone, the letter would have other points there than in the Bold, and would no longer vary between the two.
+
+import { glyphMasterStatus, mastersOf, sameShape, setMasterGlyph } from './masters';
+import { samePoints } from './matchmaker';
+import { fixOutline } from './outlineChecks';
+import { explicitImplied } from '../editorOps';
+import { asLines, reverseContour, wrongDirection } from './outline';
+import { distanceTo } from './carry';
+import { setOutline } from './edits';
+import { keepLinks } from './conjunctBuilder';
+
+const FAR = 0.002; // of the em: so far an outline may move when points go
+const looksAs = (a, b, upm) => [[a, b], [b, a]].every(([x, y]) => { const far = distanceTo(y); return x.every(c => asLines(c).every(q => far(q) <= upm * FAR)); });
+
+/**
+ * One kind of outline problem fixed in a drawing and in those that have the same points.
+ * @returns {{ contours, others }|null}  null when the others would look different without the points that go, or nothing changes
+ */
+const fixAcross = (contours, others, kind, upm) => {
+  const made = fixOutline(contours, kind); if (made === contours) return null; if (sameShape(made, contours)) return { contours: made, others }; // (only moved: the other masters keep their places)
+  const all = contours.map((c, ci) => explicitImplied(c).map((q, i) => ({ ...q, from: [ci, i] }))); const theirs = others.map(o => o.map(explicitImplied));
+  for (const keep of kind === 'straight' || kind === 'kink' ? [false, true] : [false]) { // (keep: with every point that may be left out, as those can stand elsewhere in the others)
+    const next = fixOutline(all, kind, { keep }); const want = next.map(c => c.map((q) => { const { from: _, ...rest } = q; return rest; })); const known = next.every(c => c.length && c.every(q => q.from));
+    const stays = new Set(next.map(c => c[0]?.from?.[0])); const gone = known ? contours.flatMap((_, ci) => (stays.has(ci) ? [] : [ci])) : [];
+    const there = others.map((o, k) => {
+      const cs = known ? next.map(c => c.map(q => theirs[k][q.from[0]][q.from[1]])) : samePoints(contours, want, o);
+      return cs && sameShape(cs, want) && !fixOutline(gone.map(ci => o[ci]), 'tiny').length && looksAs(cs, o.filter((_, ci) => !gone.includes(ci)), upm) ? cs : null;
+    });
+    if (there.every(Boolean)) return { contours: want, others: there };
+  }
+  return null;
+};
+
+/** `across(contours, the same letter in the masters that fit it, gid)` → { contours, others } or null, for each of these glyphs. */
+const inEachMaster = (p, gids, across) => {
+  const names = mastersOf(p).masters.map(m => m.name);
+  return gids.reduce((q, gid) => {
+    const g = p.glyphs[gid]; if (!g || g.removed || g.components?.length || !g.contours.length) return q;
+    const fits = names.length ? glyphMasterStatus(p, gid) : {}; const own = names.filter(n => fits[n] === 'same');
+    const res = across(g.contours, own.map(n => g.meta.masters[n].contours), gid); if (!res) return q;
+    return own.reduce((out, n, k) => { const was = g.meta.masters[n]; return res.others[k] === was.contours ? out : setMasterGlyph(out, gid, n, { contours: res.others[k], advance: was.advance }); }, setOutline(q, gid, { contours: res.contours }));
+  }, p);
+};
+
+/** (conjuncts go on following their letters: each shape stays as it was) */
+const linked = (p, q, gids) => keepLinks(p, q, gids.filter(i => q.glyphs[i] !== p.glyphs[i]), { tidy: true });
+
+/** Fix one kind of outline problem in these glyphs; a letter that would stop varying stays as it is. */
+export const fixInMasters = (p, gids, kind) => linked(p, inEachMaster(p, gids, (cs, others) => fixAcross(cs, others, kind, p.upm)), gids);
+
+const turned = (cs, wrong) => cs.map((c, i) => (wrong.has(i) ? reverseContour(c) : c));
+/** Turn the contours that run the wrong way round. `shown`: the master that is looked at, when it is not the main one. */
+export const turnInMasters = (p, gids, shown = null) => {
+  const alone = shown ? gids.filter(i => glyphMasterStatus(p, i)[shown] === 'differs') : []; // (drawn with other points there: the others have nothing to do with it)
+  const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongDirection(m.contours)); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
+  return linked(p, inEachMaster(there, gids.filter(i => !alone.includes(i)), (cs, others, gid) => {
+    const wrong = new Set(wrongDirection((shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs)); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
+  }), gids);
+};
