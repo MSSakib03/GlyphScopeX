@@ -327,12 +327,15 @@ export const INDIC_TAGS = [['beng', 'bng2', 'Bengali'], ['deva', 'dev2', 'Devana
 const tagsOf = ([v1, v2]) => [...(v2 === 'mym2' ? [] : [`${v2.slice(0, 3)}3`]), v2, v1];
 const pairOf = (tag) => INDIC_TAGS.find(p => tagsOf(p).includes(tag));
 /** The script a shaper would use in a font for text tagged `tag`: the tag, its old/new twin, then the defaults. */
-const pickScript = (scripts, tag) => {
+export const pickScript = (scripts, tag) => {
   const pair = pairOf(tag);
   const order = [tag, ...(pair ? tagsOf(pair).filter(t => t !== tag) : []), 'DFLT', 'dflt', 'latn'];
   for (const t of order) { const s = scripts.find(x => x.tag === t); if (s) return s; }
   return null;
 };
+
+/** Of some script tags those a font takes: with a tag of an Indic script in its table already, only the tags it has (see mergeLayout). */
+export const tagsTaken = (scripts, tags) => { const has = (t) => scripts.some(s => s.tag === t); return tags.filter((t) => { const pair = pairOf(t); return !pair || has(t) || !tagsOf(pair).some(has); }); };
 
 /** The same for the positions of one font: Hebrew text takes them only from a table that names its script. */
 const ownScript = (scripts, tag) => (tag === 'hebr' && !scripts.some(s => s.tag === tag) ? null : pickScript(scripts, tag));

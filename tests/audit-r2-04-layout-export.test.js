@@ -4,13 +4,14 @@ import JSZip from 'jszip';
 import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
 import { addGlyph } from '../src/fontlab/engine/edits.js';
-import { setMeta } from '../src/fontlab/engine/source.js';
+import { setMeta, setSource } from '../src/fontlab/engine/source.js';
 import { mergeFonts } from '../src/fontlab/engine/merge.js';
 import { chainSubtable, layoutReads, mergeLayout, readGdef, readKernPairs, readLayout, singleSubtable, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
 import { readCoverage } from '../src/fontlab/engine/layout.js';
 import { gdefWithDesign, readCarets } from '../src/fontlab/engine/gdef.js';
 import { gdefWithMarks } from '../src/fontlab/engine/anchors.js';
-import { applyFea, parseFea } from '../src/fontlab/engine/fea.js';
+import { applyFea, parseFea, projectToFea } from '../src/fontlab/engine/fea.js';
+import { projectToUfo } from '../src/fontlab/engine/ufo.js';
 import { fixAllProblems } from '../src/fontlab/engine/batch.js';
 import { accentsToLook } from '../src/fontlab/engine/fixList.js';
 import { checkProject } from '../src/fontlab/engine/health.js';
@@ -27,6 +28,7 @@ const box = (x, y, w, h) => [[[x, y], [x, y + h], [x + w, y + h], [x + w, y]].ma
 /** The test font with thousands of Chinese characters in it. */
 const large = async (n) => { const p = await open(makeTestFontBuffer()); return { ...p, glyphs: [...p.glyphs, ...Array.from({ length: n }, (_, i) => ({ ...p.glyphs[at(p, 'B')], name: `han${i}`, unicodes: [0x4E00 + i], edited: true }))] }; };
 const shaped = async (p, text) => { const line = layoutLine(await getHarfBuzz(), compileProject(p), text, { fontSize: p.upm }); return line.glyphs.map(g => p.glyphs[g.id].name); };
+const featuresOf = (p) => { const { data } = projectToUfo(p).files.find(f => f.path.endsWith('features.fea')); return typeof data === 'string' ? data : new TextDecoder().decode(data); };
 const u16 = (...l) => l.flatMap(x => [(x >> 8) & 0xFF, x & 0xFF]);
 
 describe('rules in a font with very many glyphs', () => {
@@ -106,5 +108,36 @@ describe('a family in one ZIP', () => {
   it('has a file for each style, also when two names give one file name', async () => {
     const p = await open(makeTestFontBuffer()); const { blob } = await buildFamilyZip([{ project: p, name: 'Semi Bold' }, { project: p, name: 'SemiBold' }, { project: p, name: 'Semibold' }], { family: 'T', format: 'ttf', hinting: 'keep' });
     expect(Object.keys((await JSZip.loadAsync(await blob.arrayBuffer())).files).sort()).toEqual(['T-SemiBold-2.ttf', 'T-SemiBold.ttf', 'T-Semibold-3.ttf']);
+  });
+});
+
+describe('the rules as feature code for other font apps', () => {
+  const font = async (rules, more = {}) => {
+    let p = await open(makeTestFontBuffer()); [['ka-deva', 0x915], ['virama-deva', 0x94D], ['one', 0x31], ['two', 0x32]].forEach(([name, cp]) => { p = addGlyph(p, { name, unicodes: [cp], advance: 500, contours: box(0, 0, 400, 500) }); });
+    ['k-deva', 'A.TRK', 'one.x'].forEach((name) => { p = addGlyph(p, { name, advance: 500, contours: box(0, 0, 300, 500) }); }); return { ...p, ...more, raw: { ...p.raw, GSUB: undefined, ...more.raw }, rules };
+  };
+  const HALF = { kind: 'sub', feature: 'half', input: ['ka-deva', 'virama-deva'], output: 'k-deva' }; const TRK = { kind: 'sub', feature: 'locl', input: ['A'], output: 'A.TRK', lang: 'TRK' };
+  const systems = (code) => [...code.matchAll(/^languagesystem (\S+) (\S+);$/gm)].map(m => `${m[1]} ${m[2]}`);
+  it('names the scripts and languages they act in', async () => {
+    // (without them a compiler puts all under the default, where Devanagari is not shaped, and Turkish text has nothing but its own rule)
+    expect(systems(projectToFea(await font([HALF, TRK])))).toEqual(['DFLT dflt', 'latn dflt', 'dev2 dflt', 'deva dflt', 'latn TRK']);
+    const latin = await open(makeTestFontBuffer()); expect(systems(projectToFea({ ...latin, rules: [{ kind: 'sub', feature: 'liga', input: ['f', 'i'], output: 'A' }] }))).toEqual([]); expect(projectToFea(await font([]))).toBe('');
+    expect(systems(featuresOf(await font([HALF])))).toEqual(['DFLT dflt', 'latn dflt', 'dev2 dflt', 'deva dflt']);
+  });
+  it('names the newest tag of the script before a language, and every script for figures, which come back as one rule', async () => {
+    const p = await font([{ ...HALF, lang: 'MAR' }, { kind: 'ctx', feature: 'locl', backtrack: [['two']], input: [['one']], lookahead: [], output: 'one.x', lang: 'HIN' }]); const code = projectToFea(p);
+    expect(code).toContain('script dev2;\n  language MAR;'); expect(code).toMatch(/script latn;\n {2}language HIN;\n.*\n {2}script dev2;\n {2}language HIN;/);
+    const parsed = parseFea(code, p); expect(parsed.problems).toEqual([]); const key = (r) => JSON.stringify([r.kind, r.feature, r.input, r.output, r.lang]); expect(applyFea(p, parsed).rules.map(key).sort()).toEqual(p.rules.map(key).sort()); expect(projectToFea(applyFea(p, parsed))).toBe(code);
+  });
+  it('has the features in the order they act in the font, and the pairs that win first', async () => {
+    const sub = (feature, a, b) => ({ kind: 'sub', feature, input: [a], output: b }); let p = await font([sub('calt', 'B', 'V'), sub('ccmp', 'A', 'B'), sub('liga', 'V', 'one')]);
+    expect([...projectToFea(p).matchAll(/^feature (\w+)/gm)].map(m => m[1])).toEqual(['ccmp', 'calt', 'liga']);
+    p = setSource(p, { groups: { '@kern1.x': ['A', 'B'], '@kern2.y': ['V', 'one'] }, kerning: { '@kern1.x|V': 30, 'A|@kern2.y': -20, '@kern1.x|@kern2.y': -50, 'A|B': 5 } });
+    expect(projectToFea(p).split('\n').filter(l => /pos /.test(l)).map(l => l.trim())).toEqual(['pos A B 5;', 'enum pos A @kern2.y -20;', 'enum pos @kern1.x V 30;', 'pos @kern1.x @kern2.y -50;']);
+  });
+  it('gives a script that is new to an opened font its features too, in a UFO', async () => {
+    const GSUB = writeLayout('GSUB', ['DFLT', 'latn'], [{ tag: 'ccmp', lookups: [0] }], [{ type: 1, subtables: [singleSubtable(new Map([[1, 2]]))] }]); const code = featuresOf(await font([HALF, TRK], { raw: { GSUB } }));
+    expect(systems(code)).toEqual(expect.arrayContaining(['dev2 dflt', 'latn TRK'])); ['script dev2;\n  language dflt;\n    lookup L0;', 'script latn;\n  language TRK exclude_dflt;\n    lookup L0;'].forEach(x => expect(code).toContain(x));
+    expect(systems(featuresOf(await font([], { raw: { GSUB } })))).toEqual(['DFLT dflt', 'latn dflt']);
   });
 });

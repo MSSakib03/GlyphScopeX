@@ -29,5 +29,5 @@ describe('Malayalam in feature code', () => {
     Object.entries(at).filter(([t]) => t !== 'kern').forEach(([, x]) => expect(Object.keys(x)).toEqual(expect.arrayContaining(['mlm2 MLR', 'mlm2 MAL', 'mlym MLR', 'mlym MAL'])));
   }, 30000);
   it('read back, it is the same rules, each once', async () => { const p = await font('traditional'); const parsed = parseFea(projectToFea(p), p); expect(parsed.problems).toEqual([]); const key = (r) => JSON.stringify([r.kind, r.feature, r.input, r.output, r.lang || '']); expect(applyFea(p, parsed).rules.map(key).sort()).toEqual(p.rules.map(key).sort()); }, 30000);
-  it('the reformed orthography is written as before, without languages', async () => { const code = projectToFea(await font('reformed')); expect(code).not.toMatch(/languagesystem|language |MLR/); }, 30000);
+  it('the reformed orthography is written without languages', async () => { const code = projectToFea(await font('reformed')); expect(code).toMatch(/^languagesystem mlm2 dflt;$/m); expect(code).not.toMatch(/language |MLR/); }, 30000);
 });

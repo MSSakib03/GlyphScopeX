@@ -144,7 +144,8 @@ const projectKern = (p, leftName, rightName) => {
 /** Put a kerning table in, marked as one whose pairs replace the font's own (see ownKern). */
 export const setKerning = (p, kerning) => setSource(p, { kerning, ...(!sourceOf(p).kernAdds && { kernOver: true }) });
 
-const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
+/** How plain a pair is: glyph and glyph 0, glyph and group 1, group and glyph 2, two groups 3. */
+export const rankOf = (key) => { const [l, r] = key.split('|'); return (l.startsWith('@') ? 2 : 0) + (r.startsWith('@') ? 1 : 0); }; // lower wins
 
 /** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the key that decides the pair now is changed (an exception stays one); a new pair goes on the glyphs' groups when they have them. */
 export const setKern = (p, left, right, value, { exception = false } = {}) => {
