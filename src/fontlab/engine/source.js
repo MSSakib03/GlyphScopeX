@@ -124,11 +124,11 @@ const needsSource = (contours) => contours.some(c => !c.length || c.some(pt => p
  * @param {object[]} written  the outlines written in the file; one is put back only while it still fits
  */
 export const encodeGlyphState = (p, names, written) => {
-  const state = { n: p.glyphs.length, names: {}, removed: [], had: {}, edited: [], outlines: {} };
+  const state = { n: p.glyphs.length, names: {}, removed: [], had: {}, edited: [], widths: [], outlines: {} };
   p.glyphs.forEach((g, i) => {
     if (g.name !== names[i]) state.names[i] = g.name;
     if (g.removed) { state.removed.push(i); if (g.had) state.had[i] = g.had; }
-    if (g.edited) state.edited.push(i);
+    if (g.edited) state[g.edited === 'width' ? 'widths' : 'edited'].push(i);
     const k = keyOf(written[i]);
     if (g.components?.length) { if (!written[i].components?.length && !p.gvarInfo) state.outlines[i] = { k, parts: g.components }; }
     else { const c = packedOf(g.contours); if (c) state.outlines[i] = { k, c }; }
@@ -139,14 +139,14 @@ export const encodeGlyphState = (p, names, written) => {
 /** Put it back on a freshly opened project (glyph numbers don't move between saving and opening). */
 export const applyGlyphState = (p, state) => {
   if (!state || state.n !== p.glyphs.length) return p;
-  const removed = new Set(state.removed); const edited = new Set(state.edited);
+  const removed = new Set(state.removed); const edited = new Set(state.edited); const widths = new Set(state.widths);
   return {
     ...p,
     glyphs: p.glyphs.map((g, i) => {
       const o = state.outlines?.[i]; const fits = o && o.k === structureKey(g);
       return {
         ...g, name: state.names?.[i] ?? g.name,
-        ...(edited.has(i) && { edited: true }), ...(removed.has(i) && { removed: true, ...(state.had?.[i] && { had: state.had[i] }) }),
+        ...(edited.has(i) && { edited: true }), ...(widths.has(i) && { edited: 'width' }), ...(removed.has(i) && { removed: true, ...(state.had?.[i] && { had: state.had[i] }) }),
         ...(fits && (o.parts ? { contours: [], components: o.parts } : { contours: o.c.map(openContour) })),
       };
     }),

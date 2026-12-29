@@ -13,7 +13,7 @@ import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
 import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
-import { loadPathOps, hasOverlaps, removeOverlapsIn } from './engine/pathops';
+import { loadPathOps, overlapsInGlyph, removeOverlapsIn } from './engine/pathops';
 import { hasMasters, joinInMasters } from './engine/masters';
 
 const looked = new Map(); // font → what was found so far, while the app is open
@@ -38,6 +38,11 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
   const fixAll = () => apply(p => fixAllProblems(p, { madeHere }), `Fixed ${plural(recommended.length, 'problem')}`);
+  const use = (issue, fix) => {
+    let left = []; let was = null; apply((p) => { const q = fix.apply(p); was = p; if (issue.outline) left = issue.glyphs.filter(i => p.glyphs[i] && q.glyphs[i].contours === p.glyphs[i].contours); return q; }, fix.label);
+    if (!left.length) return; const styled = left.filter(i => was.glyphs[i].meta?.headed).length; const others = left.length - styled;
+    toast([others && `${plural(others, 'glyph')} left as drawn: without these points ${others === 1 ? 'it' : 'they'} would look different in another master, or no longer fit it.`, styled && `${plural(styled, 'glyph')} left: the points come with the headline style that is on.`].filter(Boolean).join(' '), { id: 'fix-left', duration: 6000 });
+  };
   const counts = { error: 0, warning: 0, info: 0 };
   issues.forEach(i => { counts[i.severity]++; });
   const shown = showInfo ? issues : issues.filter(i => i.severity !== 'info');
@@ -87,7 +92,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
               </div>
               {(issue.fixes?.length || issue.glyphs?.length) ? (
                 <div className="flex flex-wrap gap-1.5 pl-7">
-                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => apply(fix.apply, fix.label)}><Wand2 size={13} /> {fix.label}</Button>)}
+                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => use(issue, fix)}><Wand2 size={13} /> {fix.label}</Button>)}
                   {issue.glyphs?.length > 0 && <Button variant="outline" size="sm" onClick={() => onShowGlyphs(issue.glyphs, issue.title)}><Eye size={13} /> Show {issue.glyphs.length === 1 ? 'the glyph' : `the ${issue.glyphs.length} glyphs`}</Button>}
                 </div>
               ) : null}
@@ -108,7 +113,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   );
 };
 
-const overlaps = new WeakMap(); // contours → whether they overlap (an edit makes new ones)
+const overlaps = new WeakMap(); // glyph → whether its contours overlap (an edit makes a new one)
 
 /** Glyphs whose contours overlap: fine for most apps, but some tools and older printers draw them wrongly. */
 const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
@@ -124,11 +129,11 @@ const OverlapNote = ({ project, apply, onShowGlyphs, family }) => {
       for (let i = 0; i < project.glyphs.length && live; i++) {
         const g = project.glyphs[i];
         if (g.removed || g.components?.length || !g.contours.length) continue;
-        if (!overlaps.has(g.contours)) {
+        if (!overlaps.has(g)) {
           if (performance.now() - from > 12) { await new Promise((next) => { setTimeout(next, 0); }); from = performance.now(); }
-          overlaps.set(g.contours, hasOverlaps(g.contours));
+          overlaps.set(g, overlapsInGlyph(g));
         }
-        if (overlaps.get(g.contours)) gids.push(i);
+        if (overlaps.get(g)) gids.push(i);
       }
       if (live) { setFound({ project, gids }); setFailed(false); }
     };

@@ -685,6 +685,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   and the joins changed since a master came go into its own table. A made or thicker-penned master starts from the drawings
   (`plainFont`, `addPenMaster` in `masterTools.js`), never from letters that wear a headline style or a design. Tables that
   can't be read are left out, not carried on (`withoutDamaged`).
+- **Fixes of Problems** (`engine/tidyMasters.js`): what adds, drops or turns points is done in every master at once, on the drawing
+  under a headline style, and a letter that would stop varying is left as it is. `wrongToTurn` (`engine/outline.js`) names only contours
+  that can be turned while the letter shows the same. `engine/layerRuns.js` says which contours are not cut out or left out by a layer.
 
 ## 11. Unicode data
 

@@ -50,6 +50,6 @@ export const hasDrawing = (p, g) => hasInk(p, g) || (!!g && !g.removed && (!!g.m
 export const showsNothing = (g, p) => !g.removed && !isBlank(g, p) && !hasDrawing(p, g);
 /**
  * Whether a glyph still waits for a drawing. One that came empty in an opened font (`p.opened`) is as its maker
- * meant it, until it is changed here.
+ * meant it, until it is changed here (another width alone is no such change).
  */
-export const needsDrawing = (g, p = null) => (p ? showsNothing(g, p) && !(p.opened && !g.edited) : !g.removed && !isBlank(g) && !g.contours?.length && !g.components?.length);
+export const needsDrawing = (g, p = null) => (p ? showsNothing(g, p) && !(p.opened && (!g.edited || g.edited === 'width')) : !g.removed && !isBlank(g) && !g.contours?.length && !g.components?.length);

@@ -17,7 +17,8 @@ import { MOST, activate, closeIn, closeOthers, currentOf, cycle, isGlyphTab, kee
 import { cn, plural, tabKeys } from '../utils/utils';
 import { familyName, hasInk, inkBounds, partsFirst, resolveContours } from '../fontlab/engine/project';
 import { setOutline, duplicateGlyphs, decompose, putGlyph, setSpacing } from '../fontlab/engine/edits';
-import { correctDirections, reverseContour } from '../fontlab/engine/outline';
+import { reverseContour } from '../fontlab/engine/outline';
+import { turnInMasters, wrongWay } from '../fontlab/engine/tidyMasters';
 import { setMeta } from '../fontlab/engine/source';
 import { checking, measureAhead } from '../fontlab/engine/health';
 import { addExtrema, addInflections, setStartPoint, roundPoints, cleanUp, balance, alignPoints, distributePoints, sortContours, addIntersections } from '../fontlab/engine/contourOps';
@@ -750,9 +751,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         });
       } },
       { id: 'directions', label: 'Correct contour directions', when: () => (targets().length ? true : noGlyph), run: () => {
-        const wrong = targets().filter(i => { const cs = seen.glyphs[i].contours; return correctDirections(cs) !== cs; });
+        const wrong = targets().filter(i => wrongWay(seen.glyphs[i]).length);
         const fixed = wrong.filter(i => !varies(i));
-        if (fixed.length) { applySeen((p) => fixed.reduce((acc, i) => setOutline(acc, i, { contours: correctDirections(acc.glyphs[i].contours) }), p), 'Corrected directions'); if (drawing) setPointSel(s => pickAgain(shown.glyphs[current].contours, correctDirections(shown.glyphs[current].contours), s)); }
+        if (fixed.length) { apply((p) => turnInMasters(p, fixed, { asked: true, shown: seen !== project && master ? master : null }), 'Corrected directions'); if (drawing) setPointSel(s => { const g = shown.glyphs[current]; const bad = new Set(wrongWay(g)); return pickAgain(g.contours, g.contours.map((c, i) => (bad.has(i) ? reverseContour(c) : c)), s); }); }
         if (wrong.length > fixed.length) toast(`${plural(wrong.length - fixed.length, 'glyph')} left as drawn: in a glyph that varies the points must keep their order.`, { id: 'directions' });
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
