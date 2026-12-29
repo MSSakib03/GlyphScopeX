@@ -38,10 +38,13 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
   if (L && kernLookups.length) {
     const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
     const u16 = (q) => v.getUint16(q);
+    const firstOf = new Map(); p.glyphs.forEach((g, i) => { if (!firstOf.has(g?.name)) firstOf.set(g?.name, i); }); const alone = firstOf.size === p.glyphs.length; // (every glyph with a name of its own)
+    const one = alone ? (g) => g : (g) => firstOf.get(name(g)) ?? g;
     kernLookups.forEach(li => {
       const look = L.lookups[li];
       if (!look || look.type !== 2) return;
-      const done = new Set(); // pairs this lookup already decided (first subtable wins)
+      // pairs this lookup already decided (first subtable wins): glyph → the glyphs after it. Two glyphs of one name count as one
+      const done = new Map(); const seen = (a, b) => { const l = one(a); const r = one(b); let set = done.get(l); if (!set) done.set(l, set = new Set()); if (set.has(r)) return true; set.add(r); return false; };
       const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
       look.subtables.forEach(st => {
         const fmt = u16(st); const cov = readCoverage(gpos, st + u16(st + 2));
@@ -52,9 +55,8 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
             const ps = st + u16(st + 10 + i * 2); const n = u16(ps);
             for (let j = 0; j < n; j++) {
               const rec = ps + 2 + j * (2 + s1 + s2);
-              const key = `${name(first)} ${name(u16(rec))}`;
-              if (done.has(key)) continue;
-              done.add(key);
+              const second = u16(rec); if (seen(first, second)) continue;
+              const key = `${name(first)} ${name(second)}`;
               const val = xAdvanceAt(v, rec + 2, vf1);
               if (val) out.set(key, (out.get(key) || 0) + val);
             }
@@ -67,14 +69,14 @@ export const readKerning = (p, { limit = 300000 } = {}) => {
             if (closed.has(first)) return;
             closed.add(first);
             const c1 = cd1.get(first) || 0;
-            if (c1 >= c1n) return;
+            if (c1 >= c1n) return; const had = done.get(first); const left = name(first);
             for (let c2 = 1; c2 < c2n; c2++) {
               const val = xAdvanceAt(v, st + 16 + (c1 * c2n + c2) * (s1 + s2), vf1);
+              if (!val && alone) continue; // (nothing after this subtable asks for `first` again)
               (byClass2.get(c2) || []).forEach(second => {
-                const key = `${name(first)} ${name(second)}`;
-                if (done.has(key)) return;
-                done.add(key);
+                if (alone ? had?.has(second) : seen(first, second)) return;
                 if (!val) return;
+                const key = `${left} ${name(second)}`;
                 if (out.size < limit || out.has(key)) out.set(key, (out.get(key) || 0) + val); else out.truncated = true;
               });
             }

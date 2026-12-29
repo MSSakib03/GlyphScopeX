@@ -13,6 +13,7 @@ import { charOf, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labU
 import StaticsNeeded from './StaticsNeeded';
 import { useOpenProjects, revOf } from './useOpenProjects';
 import { variableFamily } from './builtNames';
+import { afterPaint } from '../studio/useWorked';
 
 
 const PROBLEM_TEXT = {
@@ -142,7 +143,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   };
 
   const build = async () => {
-    setBusy(true);
+    setBusy(true); await afterPaint(); // (the button says that it is at work before the work begins)
     try {
       const fam = family.trim() || variableFamily(familyName(masters[design.defaultIndex].project));
       const avar = Object.fromEntries(Object.entries(maps).map(([tag, rows]) => [tag, rows.filter(([u, d]) => u !== '' && d !== '').map(([u, d]) => [Number(u), Number(d)]).filter(([u, d]) => Number.isFinite(u) && Number.isFinite(d))]));
