@@ -164,7 +164,7 @@ const Joins = ({ project, apply, onOpen, family }) => {
 
 const Kashida = ({ project, apply, family, buffer }) => {
   const t = useT(); const [sag, setSag] = useState(12); const [text, setText] = useState('الخط العربي فن جميل'); const [target, setTarget] = useState(130); const [out, setOut] = useState('');
-  const go = async () => (await mayReplace(t, project, makeKashida(project, { sag }).project)) && runTool(apply, p => makeKashida(p, { sag }), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' })));
+  const go = async () => { const made = makeKashida(project, { sag }); if (!(await mayReplace(t, project, made.project))) return; await breath(); runTool(apply, p => (p === project ? made : makeKashida(p, { sag })), 'Made kashidas', r => (r.made ? toast.success(r.made > 3 ? 'Tatweel and three long kashidas made' : 'Three long kashidas made; the tatweel you drew is kept', { id: 'design' }) : toast('Draw the joining forms first.', { id: 'design' }))); };
   const stretch = async () => { try { const { getHarfBuzz, layoutLine } = await import('../utils/hb'); const hb = await getHarfBuzz(); const m = (s) => layoutLine(hb, buffer, s, { fontSize: 100 }).width; setOut(justifyLine(text, (m(text) * target) / 100, m).text); } catch { toast.error(t('The line could not be measured. Check the connection and try again.'), { id: 'design' }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(out); toast.success(t('Copied')); } catch { toast.error(t('The browser did not allow copying. Select the text and copy it yourself.')); } };
   return (

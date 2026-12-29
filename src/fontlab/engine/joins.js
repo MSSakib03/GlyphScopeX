@@ -38,7 +38,9 @@ export const formWaits = (p, gid, depth = 0) => {
  * The sides that join, by group: 'joined' (Arabic and other joining scripts, from the .init .medi
  * .fina forms, or those an opened font puts in by its own rules), 'latin' (small letters of a script hand), 'headline' (letters that share a matra).
  */
-export const joinGroups = (p) => {
+export const joinGroups = (p) => { let g = grouped.get(p); if (!g) { g = groupsOf(p); grouped.set(p, g); } return g; };
+const grouped = new WeakMap(); // (every step of a tool asks for them)
+const groupsOf = (p) => {
   const out = { joined: [], latin: [], headline: [] }; const byName = new Map(p.glyphs.map(g => [g.name, g]));
   const band = headlineBand(p); const formRtl = rtlForms(p, byName);
   p.glyphs.forEach((g, gid) => {
