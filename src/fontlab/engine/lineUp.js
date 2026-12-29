@@ -72,10 +72,11 @@ export const nudgeLetters = (p, gids, { up = 0, size = 1 } = {}) => {
 /**
  * Put letters on their lines: the size so that top and foot are as far apart as they should be, then the foot on its line. A
  * letter with one line only is moved to it. What would have to change by more than `most` is left (it is another shape, or badly read).
+ * `into`: the letters to change when they are not the ones that are measured (as they were drawn, beneath a design).
  * @returns {{ project, changed: number[], left: number[] }}
  */
-export const fitLetters = (p, gids = null, { most = 0.35 } = {}) => {
-  const only = gids && new Set(gids); let q = p; const changed = []; const left = [];
+export const fitLetters = (p, gids = null, { most = 0.35, into = p } = {}) => {
+  const only = gids && new Set(gids); let q = into; const changed = []; const left = [];
   wallOf(p).filter(x => x.off && (!only || only.has(x.gid))).forEach((x) => {
     if (!p.glyphs[x.gid].contours?.length) return; // it follows its parts
     let size = 1; let up = 0;

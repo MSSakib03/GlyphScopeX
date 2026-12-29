@@ -7,7 +7,7 @@ import { layersOf, layerOfStep, restoreLayer } from '../fontlab/engine/layers';
 import { lockedWords } from '../fontlab/engine/lockedLayers';
 import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
-import { setOutline, setSpacing, renameLetter, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
+import { setOutline, renameLetter, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { keepLean } from '../fontlab/engine/conjunctBuilder';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
@@ -22,7 +22,8 @@ import { hex } from '../fontlab/labUtils';
 import { colorLayersOf, palettesOf, cssColor, addColorLayer, splitIntoColorLayers, addShadowLayer, moveColorLayer, setColorLayers, setLayerPaint, keptColorTable, FOREGROUND } from '../fontlab/engine/color';
 import NumberField from './NumberField';
 import { keysForCanvas } from './tools';
-import { setOwnWidth, shownAdvance } from './ghost';
+import { shownAdvance } from './ghost';
+import { typedSides } from './sideLinks';
 import { parseCodePoints } from './glyphSets';
 import { validGlyphName, GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { AnchorsPanel, GuidesPanel, PartsLibraryPanel } from './GlyphPanels';
@@ -180,9 +181,9 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-3 gap-2">
-        <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} min={-32768} max={32767} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, or =r(o) for the right side of o) to link it." onChange={(v) => applySeen((p) => setSpacing(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
-        <NumberField label="Width" value={shownAdvance(seen, sg)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} max={65535} onChange={(v) => applySeen((p) => setOwnWidth(p, current, v), `Width of ${g.name}`)} />
-        <NumberField label="Right" value={rsb} allowLink link={links.r || ''} linkHint={hint('r')} onLink={(t) => setLink('r', t)} min={-32768} max={32767} disabled={!b} onChange={(v) => applySeen((p) => setSpacing(p, current, { lsb, rsb: v }), `Right side of ${g.name}`)} />
+        <NumberField label="Left" value={lsb} allowLink link={links.l || ''} linkHint={hint('l')} onLink={(t) => setLink('l', t)} min={-32768} max={32767} disabled={!b} title="Left side bearing. Type a glyph (n, o+10, or =r(o) for the right side of o) to link it." onChange={(v) => applySeen((p) => typedSides(p, current, { lsb: v, rsb }), `Left side of ${g.name}`)} />
+        <NumberField label="Width" value={shownAdvance(seen, sg)} allowLink link={links.w || ''} linkHint={hint('w')} onLink={(t) => setLink('w', t)} min={0} max={65535} onChange={(v) => applySeen((p) => typedSides(p, current, { advance: v }), `Width of ${g.name}`)} />
+        <NumberField label="Right" value={rsb} allowLink link={links.r || ''} linkHint={hint('r')} onLink={(t) => setLink('r', t)} min={-32768} max={32767} disabled={!b} onChange={(v) => applySeen((p) => typedSides(p, current, { lsb, rsb: v }), `Right side of ${g.name}`)} />
       </div>
       <div>
         <span className={labelCls}>Flag</span>
