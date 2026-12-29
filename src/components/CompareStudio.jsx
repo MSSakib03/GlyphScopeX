@@ -99,7 +99,7 @@ const Stat = ({ label, value, className, onClick, title }) => {
   return (
     <Tag type={onClick ? 'button' : undefined} onClick={onClick} title={title} className={cn('rounded-2xl border px-4 py-3 text-left', onClick && 'hover:shadow-sm transition-shadow', className)}>
       <div className="text-2xl font-semibold tabular-nums">{typeof value === 'number' ? value.toLocaleString() : value}</div>
-      <div className="text-xs mt-0.5 opacity-80">{label}</div>
+      <div className="text-xs mt-0.5 opacity-90">{label}</div>
     </Tag>
   );
 };

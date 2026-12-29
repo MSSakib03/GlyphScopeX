@@ -1249,7 +1249,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
       {isReady && viewMode !== 'overlay' && fontList.map((f, idx) => (
         <div key={f.id} className={`border rounded-xl overflow-hidden ${selectedFonts.has(idx) ? 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900' : 'border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 opacity-60'}`}>
           <div className="px-3 py-1.5 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center flex-wrap gap-x-3 gap-y-1">
-            <button type="button" className="flex items-center gap-2 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)} aria-pressed={selectedFonts.has(idx)} title={selectedFonts.has(idx) ? 'Hide this font' : 'Show this font'}>
+            <button type="button" className="tap-more flex items-center gap-2 min-w-0 flex-1 text-left" onClick={() => toggleFontSelection(idx)} aria-pressed={selectedFonts.has(idx)} title={selectedFonts.has(idx) ? 'Hide this font' : 'Show this font'}>
               <span className={selectedFonts.has(idx) ? "text-brand-600 dark:text-brand-400" : "text-gray-300 hover:text-gray-500 dark:text-gray-600 dark:hover:text-gray-400"}>
                 {selectedFonts.has(idx) ? <CheckSquare size={16} /> : <Square size={16} />}
               </span>

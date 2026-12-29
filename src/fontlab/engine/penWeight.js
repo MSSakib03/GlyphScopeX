@@ -13,6 +13,7 @@ import { growPoints } from './strokeTune';
 import { sameShape, setMasterGlyph } from './masters';
 import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
+import { barLap } from './sidesAfterStroke';
 
 const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
 const strokesIn = (it) => (it.kind === 'stroke' ? [it] : it.kind === 'join' ? it.items.flatMap(strokesIn) : []);
@@ -51,23 +52,25 @@ export const penGlyph = (p, g, plan, { points = false } = {}) => {
 // --- a master written with a thicker pen --------------------------------------------------------------
 
 /** The plan kept with a master: { ratio, dx, x, y, top }. */
-const planOf = (m) => ({ ...penPlan({ stems: { x: m.pen.x, y: m.pen.y }, top: m.pen.top, dx: m.pen.dx, ratio: m.pen.ratio }), grow: m.pen.dx });
-const written = (p, g, m) => { const plan = planOf(m); const made = penGlyph(p, g, plan, { points: true }); return { contours: made ? made.contours : thickerOutline(g.contours, plan, g), advance: g.advance > 0 ? Math.max(1, r(g.advance + 2 * m.pen.dx)) : g.advance }; };
+const planOf = (m, lap) => ({ ...penPlan({ stems: { x: m.pen.x, y: m.pen.y }, top: m.pen.top, dx: m.pen.dx, ratio: m.pen.ratio, shift: g => shiftOf(g, m.pen, lap) }), grow: m.pen.dx });
+// (`lap`, barLap: the ends of a thicker headline lie further over each other)
+const shiftOf = (g, pen, lap) => (g.advance > 0 ? pen.dx - lap(g.name).left : -pen.dx); const wideOf = (g, pen, lap) => { if (!(g.advance > 0)) return g.advance; const { left, right } = lap(g.name); return Math.max(1, r(g.advance + 2 * pen.dx - left - right)); };
+const written = (p, g, m, lap) => { const plan = planOf(m, lap); const made = penGlyph(p, g, plan, { points: true }); return { contours: made ? made.contours : thickerOutline(g.contours, plan, g), advance: wideOf(g, m.pen, lap) }; };
 const inkless = (g) => !g || g.removed || g.components?.length || !g.contours?.length;
 /** Write the drawings of a master `name` with its pen (`pen`: { ratio, dx, x, y, top }). */
 export const penMaster = (p, name, pen) => {
-  let q = setSource(p, { masters: sourceOf(p).masters.map(m => (m.name === name ? { ...m, pen } : m)) }); const m = sourceOf(q).masters.find(x => x.name === name);
+  let q = setSource(p, { masters: sourceOf(p).masters.map(m => (m.name === name ? { ...m, pen } : m)) }); const m = sourceOf(q).masters.find(x => x.name === name); const lap = barLap(p, pen.ratio);
   q.glyphs.forEach((g, i) => {
-    if (g.removed) return; if (g.components?.length) { q = setMasterGlyph(q, i, name, { contours: [], advance: g.advance > 0 ? r(g.advance + 2 * pen.dx) : g.advance, parts: g.components.map(c => ({ dx: c.dx + (g.advance > 0 ? pen.dx : -pen.dx) - (q.glyphs[c.glyph].advance > 0 ? pen.dx : -pen.dx), dy: c.dy })) }); return; }
-    if (inkless(g)) return; const made = written(q, g, m); q = setMasterGlyph(q, i, name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [name]: shapeKey(made.contours) } });
+    if (g.removed) return; if (g.components?.length) { q = setMasterGlyph(q, i, name, { contours: [], advance: wideOf(g, pen, lap), parts: g.components.map(c => ({ dx: c.dx + shiftOf(g, pen, lap) - shiftOf(q.glyphs[c.glyph], pen, lap), dy: c.dy })) }); return; }
+    if (inkless(g)) return; const made = written(q, g, m, lap); q = setMasterGlyph(q, i, name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [name]: shapeKey(made.contours) } });
   }); return q;
 };
 /** After a change: letters whose main drawing changed are written again in every master of the pen, unless that drawing was corrected by hand there. */
 export const followPen = (prev, next) => {
-  const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next;
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || key !== shapeKey(own.contours))) return; const made = written(q, g, m); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
+  const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next; const laps = new Map(masters.map(m => [m, barLap(next, m.pen.ratio)]));
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || key !== shapeKey(own.contours))) return; const made = written(q, g, m, laps.get(m)); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
   return q;
 };
 
 /** A made weight whose letters all keep the points of the main ones, so that it can be a master: where the shapes grew into one (strokes that lie on each other) the letter is grown point by point instead. `pen`: see penFor. */
-export const fitMade = (p, made, pen) => { const plan = { ...penPlan({ stems: { x: pen.x, y: pen.y }, top: pen.top, dx: pen.dx, ratio: pen.ratio }), grow: pen.dx }; return { ...made, glyphs: made.glyphs.map((g, i) => { const was = p.glyphs[i]; return !was || inkless(was) || !g.contours?.length || sameShape(g.contours, was.contours) ? g : { ...g, contours: thickerOutline(was.contours, plan, was) }; }) }; };
+export const fitMade = (p, made, pen) => { const lap = barLap(p, pen.ratio); const plan = planOf({ pen }, lap); return { ...made, glyphs: made.glyphs.map((g, i) => { const was = p.glyphs[i]; return !was || inkless(was) || !g.contours?.length || sameShape(g.contours, was.contours) ? g : { ...g, advance: wideOf(was, pen, lap), contours: thickerOutline(was.contours, plan, was) }; }) }; };

@@ -94,6 +94,7 @@ and grid-only shortcuts.
 | `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, PNG, data URI or React component, single download |
 | `components/ExportDialogs.jsx` | `SubsetDialog` and `SpriteDialog` |
 | `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
+| `ToastRoom.jsx`, `toasts.js`, `toastPlace.js` | Messages: kept off the buttons of a dialog; `toasts.js` tells other parts which ones stand (only `ToastRoom` may ask react-hot-toast for them) |
 | `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
 | `utils/utils.js` | Shared core: settings defaults, glyph layout, SVG export, clipping geometry, PNG, sprites, WOFF, variable fonts, CSS, prefs |
 | `utils/fontLoader.js` | Decode containers and parse each face into a font entry |

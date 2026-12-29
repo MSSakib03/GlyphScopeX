@@ -163,7 +163,7 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
         <label className="relative flex-1 min-w-[12rem] max-w-md"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t('Find a design: serif, dots, loop, Arabic…')} aria-label={t('Find a design')} className={cn(fieldCls, tall, 'pl-8')} /></label>
         <span className="text-xs text-gray-600 dark:text-gray-400" role="status">{active ? `${plural(active, 'design')} on${outlineOn ? (count.shown ? ` · ${plural(count.shown, 'letter')} changed by them` : ` · ${t('no letter is changed by them yet')}`) : ''}` : t('No design is on: the font is as you drew it.')}</span>
         {active > 0 && <Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={dropAll}><Undo2 size={13} /> {t('Everything as drawn')}</Button>}
-        {busy?.id === 'all' && <span className="text-[11px] tabular-nums text-gray-500" role="status">{Math.round(busy.part * 100)}%</span>}
+        {busy?.id === 'all' && <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400" role="status">{Math.round(busy.part * 100)}%</span>}
       </div>
       {usual && <div className="sticky -top-4 z-10 -mx-1 px-1 py-2 bg-white dark:bg-gray-950 space-y-1.5" data-design-try>
         <DesignLine project={project} buffer={buffer} ready={ready} trial={tried} text={(typed ?? usual) || usual} className="h-24 sm:h-28" />

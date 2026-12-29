@@ -380,6 +380,14 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 [data-turned] text:not(.stands text, .in-window text, [data-pale]) { transform-box: fill-box; transform-origin: center; transform: rotate(var(--unturn)); }
 [data-turned] .stands { transform-origin: 0 0; transform: rotate(var(--unturn)); }
 
+/* under a finger: small words and icons that can be pressed take a tap round them too, and a slider has a thumb and a height a finger finds */
+@media (pointer: coarse) {
+  .tap-more { position: relative; }
+  .tap-more::after { content: ''; position: absolute; inset: -6px -2px; }
+  .range-input { height: 24px; padding-block: 9px; margin-block: -9px; background-clip: content-box; }
+  .range-input::-webkit-slider-thumb { width: 22px; height: 22px; }
+  .range-input::-moz-range-thumb { width: 22px; height: 22px; }
+}
 /* keys are named only where there are keys */
 @media (hover: none) and (pointer: coarse) { .for-keys { display: none !important; } }
 

@@ -246,15 +246,16 @@ const joinedAs = (p, text) => {
  * Put many SVG drawings into a font at once, matched by file name. A missing character gets a
  * new glyph; a sequence gets a ligature glyph and its rule (of joined letters: on their joining forms, unless `joins` is false).
  * @param {{ name: string, text: string }[]} files
- * @returns {{ project, done: number, skipped: string[], added: number, backgrounds: number }} backgrounds: drawings whose light sheet behind was left out
+ * @returns {{ project, done: number, skipped: string[], lines: string[], added: number, backgrounds: number }} skipped: files with no filled shape;
+ *   lines: files whose strokes were left out beside their shapes; backgrounds: drawings whose light sheet behind was left out
  */
 export const importSvgSet = (p, files, { joins = true } = {}) => {
-  let q = p; let done = 0; let added = 0; let backgrounds = 0; const skipped = [];
+  let q = p; let done = 0; let added = 0; let backgrounds = 0; const skipped = []; const lines = [];
   files.forEach(({ name, text }) => {
     let what = parseSvgName(name);
     if (what.named && !q.glyphs.some(g => !g.removed && g.unicodes.includes(what.cp))) what = { name: what.named }; // star.svg among icons is an icon
-    let contours; let viewBox; let background;
-    try { ({ contours, viewBox, background } = svgToContours(text)); } catch { skipped.push(name); return; }
+    let contours; let viewBox; let background; let strokes;
+    try { ({ contours, viewBox, background, strokes } = svgToContours(text)); } catch { skipped.push(name); return; }
     if (!contours.length) { skipped.push(name); return; }
     let gid;
     if (what.cp !== undefined) {
@@ -275,7 +276,7 @@ export const importSvgSet = (p, files, { joins = true } = {}) => {
     }
     if (gid === undefined || gid < 0) { skipped.push(name); return; }
     q = importDrawing(q, gid, contours, { fit: viewBox ? 'em' : 'cap', viewBox });
-    done++; if (background) backgrounds++;
+    done++; if (background) backgrounds++; if (strokes) lines.push(name);
   });
-  return { project: q, done, skipped, added, backgrounds };
+  return { project: q, done, skipped, lines, added, backgrounds };
 };

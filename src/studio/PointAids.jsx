@@ -42,10 +42,10 @@ export const TensionLines = ({ lines, X, Y, touch = false }) => lines.map(l => (
 
 /** The worst places of the outline, three at most, named where they are; a press mends one. `top`: where the bar over the canvas ends. `spots`: from `weakSpots`; `at`: a place of the letter in the window. */
 export const WeakSpots = ({ spots, at, size, top = 4, onMend }) => {
-  const t = useT(); const used = [];
+  const t = useT(); const used = []; const step = globalThis.matchMedia?.('(pointer: coarse)').matches ? 44 : 34; // (under a finger they are 40 px tall)
   return spots.map((q) => {
-    const w = q.vars ? 250 : 170; const spot = at(q.at); const x = Math.max(4, Math.min(size.w - w, spot.x + 12)); let y = Math.max(top, Math.min(size.h - 44, spot.y - 14));
-    while (used.some(u => Math.abs(u.y - y) < 34 && Math.abs(u.x - x) < w)) y += 34; // one beside another, never over it
+    const w = 76 + t(q.label, q.vars).length * 6; /* as wide as its words, so that none ends outside the window */ const spot = at(q.at); const x = Math.max(4, Math.min(size.w - w, spot.x + 12)); let y = Math.max(top, Math.min(size.h - 44, spot.y - 14));
+    while (used.some(u => Math.abs(u.y - y) < step && Math.abs(u.x - x) < w)) y += step; // one beside another, never over it
     used.push({ x, y });
     return (
       <React.Fragment key={`${q.ci}:${q.i}:${q.kind}`}>

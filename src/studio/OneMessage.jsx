@@ -2,12 +2,13 @@
 // first strokes are made or a finger is drawing.
 
 import { useEffect, useRef } from 'react';
-import toast, { useToasterStore } from 'react-hot-toast';
+import toast from 'react-hot-toast';
 import { firstStrokes, messagePlace, oneOf } from './messagePlace';
+import { useToasts } from '../toasts';
 
 /** @param on  whether a letter is on a phone's screen */
 const OneMessage = ({ on }) => {
-  const { toasts } = useToasterStore(); const seen = useRef(new Map());
+  const toasts = useToasts(); const seen = useRef(new Map());
   useEffect(() => { if (!on) return undefined; messagePlace.set('top'); return () => messagePlace.set('corner'); }, [on]);
   useEffect(() => {
     if (!on) return undefined; const now = toasts.filter(t => t.visible); if (!now.length) return undefined;

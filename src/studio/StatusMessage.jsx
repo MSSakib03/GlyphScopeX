@@ -3,16 +3,17 @@
 // A button in a message always stands in view: where there is no room it stays at the right edge, over the end of the words.
 
 import React, { useEffect } from 'react';
-import { resolveValue, useToasterStore } from 'react-hot-toast';
+import { resolveValue } from 'react-hot-toast';
 import { AlertTriangle, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useT } from '../fontlab/i18n';
 import { messagePlace, oneOf } from './messagePlace';
+import { useToasts } from '../toasts';
 
 // a tip has its words above its buttons: here they stand side by side, or the line grows and the canvas moves under the hand
 const TWO = '[&>span.block]:!flex [&>span.block]:items-center [&>span.block]:gap-3 [&>span.block>span:first-child]:min-w-0 [&>span.block>span:first-child]:truncate [&>span.block>span+span]:!flex-nowrap [&>span.block>span+span]:shrink-0';
 const StatusMessage = ({ on }) => {
-  const t = useT(); const { toasts } = useToasterStore(); const it = on ? oneOf(toasts) : null; const bad = it?.type === 'error';
+  const t = useT(); const toasts = useToasts(); const it = on ? oneOf(toasts) : null; const bad = it?.type === 'error';
   useEffect(() => { messagePlace.set(on ? 'line' : 'corner'); return () => messagePlace.set('corner'); }, [on]);
   return (
     <span role="status" aria-live={bad ? 'assertive' : 'polite'} data-message={it ? it.type : undefined} className="min-w-0 flex items-center gap-1.5 overflow-hidden whitespace-nowrap [&_button]:!py-0 [@media(pointer:fine)]:[&_button]:!min-h-0 [&_p]:truncate">

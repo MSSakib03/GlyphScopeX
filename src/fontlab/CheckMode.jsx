@@ -87,7 +87,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
               </div>
               {(issue.fixes?.length || issue.glyphs?.length) ? (
                 <div className="flex flex-wrap gap-1.5 pl-7">
-                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => apply(fix.apply, fix.label)}><Wand2 size={13} /> {fix.label}</Button>)}
+                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => apply(fix.apply, fix.label)}><Wand2 size={13} /> {fix.label}</Button>)}
                   {issue.glyphs?.length > 0 && <Button variant="outline" size="sm" onClick={() => onShowGlyphs(issue.glyphs, issue.title)}><Eye size={13} /> Show {issue.glyphs.length === 1 ? 'the glyph' : `the ${issue.glyphs.length} glyphs`}</Button>}
                 </div>
               ) : null}

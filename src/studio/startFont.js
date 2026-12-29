@@ -42,10 +42,14 @@ export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24
   return [...out];
 };
 
+const some = (names) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
+/** What of a set of SVG files did not come into the font, in a sentence or two, or '' when all did. */
+export const svgLeft = ({ skipped, lines }) => [skipped.length && `No filled shape was found in ${some(skipped)}.`, lines.length && `Lines were left out of ${some(lines)}.`, (skipped.length || lines.length) && 'Turn strokes into outlines in your drawing program, and import those drawings again.'].filter(Boolean).join(' ');
+
 /**
  * Make the font. `src`: a font to take the drawings from; `svgs`: [{ name, text }] to place; `touched`: the
  * proportions were set by hand (else a font to start from keeps its own).
- * @returns {Promise<{ project, notes: string[] }>}
+ * @returns {Promise<{ project, notes: string[], left: string }>}  left: what of the SVG files did not come in (svgLeft)
  */
 export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null }) => {
   const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount, types }); await breath();
@@ -59,9 +63,9 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
     settings: { ...sourceOf(p).settings, scripts, kind, ...(types && Object.keys(types).length && { types }), ...(headline ? { headline: Math.round(headline * upm / 1000) } : {}) },
   });
   if (designer.trim()) p = setNames(p, { 9: designer.trim() });
-  const notes = [];
+  const notes = []; let left = '';
   if (src) { const res = copyDrawingsFrom(p, src); p = res.project; notes.push(`${plural(res.copied, 'drawing')} copied (not the kerning, rules or other glyphs)`); }
-  if (svgs.length) { await loadPathOps().catch(() => {}); const res = importSvgSet(p, svgs, { joins: joining }); p = res.project; notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
+  if (svgs.length) { await loadPathOps().catch(() => {}); const res = importSvgSet(p, svgs, { joins: joining }); p = res.project; left = svgLeft(res); notes.push(`${plural(res.done, 'drawing')} placed${res.backgrounds ? ` (without the background of ${res.backgrounds})` : ''}`); }
   p = linkNukta(p);
   if (kind === 'mono') p = makeMonospaced(p, Math.round(600 * upm / 1000));
   if (joining && joiningScripts.length) { const res = makeJoiningForms(p); p = res.project; if (res.added) notes.push(`${plural(res.added, 'joining form')} with their rules`); }
@@ -84,5 +88,5 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   await breath();
   // the lines of its script that the font's own lines do not show, as guides on the canvas
   if (kind !== 'icons' && scripts.length) { const before = sourceOf(p).settings?.guides?.length || 0; p = withStartGuides(p); const laid = (sourceOf(p).settings?.guides?.length || 0) - before; if (laid) notes.push(`${plural(laid, 'guide')} for the lines of ${SCRIPT_BY_ID[mainScriptOf(p)]?.name || 'the script'}`); }
-  return { project: p, notes };
+  return { project: p, notes, left };
 };

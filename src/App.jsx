@@ -2271,7 +2271,7 @@ ${samples}
       if (e.key === 'Escape') {
         // Inside a dialog, Escape closes the dialog; elsewhere it just leaves the field
         if (isTyping && !e.target.closest?.('[role="dialog"]')) { e.target.blur(); return; }
-        if (isSearchMenuOpen) { setIsSearchMenuOpen(false); return; }
+        if (isSearchMenuOpen) { if (searchMenuRef.current?.contains(document.activeElement)) searchMenuRef.current.querySelector('button').focus(); setIsSearchMenuOpen(false); return; }
         if (confirmState.isOpen) { closeConfirm(); return; }
         if (showShortcuts) { setShowShortcuts(false); return; }
         if (isDownloadSheetOpen) { setIsDownloadSheetOpen(false); return; }
@@ -2849,19 +2849,19 @@ ${samples}
             <span>{plural(blocks.length, 'block')}</span>
             <span className="text-gray-300 dark:text-gray-600">•</span>
             {hiddenGlyphs.length > 0
-              ? <button type="button" onClick={() => handleModeSwitch('all')} className="hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Show every glyph, also ligatures, conjuncts and alternates, which have no character of their own">Unicode only, {hiddenGlyphs.length.toLocaleString()} hidden</button>
+              ? <button type="button" onClick={() => handleModeSwitch('all')} className="tap-more hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Show every glyph, also ligatures, conjuncts and alternates, which have no character of their own">Unicode only, {hiddenGlyphs.length.toLocaleString()} hidden</button>
               : filterMode === 'all' && activeFont.glyphs.some(g => !hasUnicode(g))
-              ? <button type="button" onClick={() => handleModeSwitch('unicode')} className="hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Show only the glyphs with a character">All glyphs</button>
+              ? <button type="button" onClick={() => handleModeSwitch('unicode')} className="tap-more hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Show only the glyphs with a character">All glyphs</button>
               : <span>All glyphs</span>}
             {damaged > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-red-600 dark:text-red-400 font-medium" title="Their outlines can't be read from the font file, so they are shown empty and left out of downloads">{damaged.toLocaleString()} damaged</span></>)}
             {selectedIndices.size > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><span className="text-brand-600 dark:text-brand-400 font-medium">{selectedIndices.size.toLocaleString()} selected</span></>)}
-            {activeFont.removed?.length > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><button type="button" onClick={restoreRemovedGlyphs} className="hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Put the removed glyphs back">{activeFont.removed.length.toLocaleString()} removed · Restore</button></>)}
+            {activeFont.removed?.length > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><button type="button" onClick={restoreRemovedGlyphs} className="tap-more hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Put the removed glyphs back">{activeFont.removed.length.toLocaleString()} removed · Restore</button></>)}
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden lg:inline tabular-nums text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat === 'both' ? 'SVG + PNG' : exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
               <div className="flex items-center gap-0.5" role="group" aria-label="Card size">
-                <button type="button" onClick={() => changeCardSize(-1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === 0} className="p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Smaller cards (−)" aria-label="Smaller cards"><ZoomOut size={14} /></button>
+                <button type="button" onClick={() => changeCardSize(-1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === 0} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Smaller cards (−)" aria-label="Smaller cards"><ZoomOut size={14} /></button>
                 <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20 sm:w-24 mx-1" aria-label="Card size" title="Card size (+ / −)" />
-                <button type="button" onClick={() => changeCardSize(1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === CARD_SIZE_ORDER.length - 1} className="p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Bigger cards (+)" aria-label="Bigger cards"><ZoomIn size={14} /></button>
+                <button type="button" onClick={() => changeCardSize(1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === CARD_SIZE_ORDER.length - 1} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Bigger cards (+)" aria-label="Bigger cards"><ZoomIn size={14} /></button>
               </div>
             </div>
           </div>
@@ -2973,7 +2973,7 @@ ${samples}
                   {(isSearching ? hiddenMatches > 0 : hiddenConjuncts > 0) && (
                     <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
                       {isSearching ? `${plural(hiddenMatches, 'more match', 'more matches')} among the glyphs without a character of their own.` : `${plural(hiddenConjuncts, 'ligature or conjunct is', 'ligatures and conjuncts are')} hidden, also from Download all: Unicode only is on.`}{' '}
-                      <button type="button" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => handleModeSwitch('all')}>Show all glyphs</button>
+                      <button type="button" className="tap-more font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => handleModeSwitch('all')}>Show all glyphs</button>
                     </p>
                   )}
                   {(paginatedBlocks[page - 1] || []).slice(0, wholePage ? undefined : 1).map((block, nth) => {
