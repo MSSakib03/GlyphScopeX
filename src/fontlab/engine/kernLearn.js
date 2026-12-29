@@ -7,17 +7,18 @@
 
 import { sideProfile } from './kernGroups';
 import { autoKernValues, KERN_SHARE } from './autoKern';
+import { kernFor } from './kerning';
 import { sourceOf } from './source';
 
 const r = Math.round;
 /** Fewer pairs than this say nothing about a hand. */
 export const LEARN_LEAST = 6;
 
-/** The pairs made in this project, as glyph ids: a pair with a class stands for the first letters of it. */
+/** The pairs made in this project, as glyph ids: a pair with a class stands for the first letters of it, those with an exception of their own left out. */
 export const ownPairs = (p) => {
   const { kerning = {}, groups = {} } = sourceOf(p); const id = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !id.has(g.name)) id.set(g.name, i); });
   const members = (n) => (n.startsWith('@') ? (groups[n] || []).slice(0, 3) : [n]).map(x => id.get(x)).filter(x => x !== undefined);
-  return Object.entries(kerning).flatMap(([key, value]) => { const [l, q] = key.split('|'); return members(l).flatMap(left => members(q).map(right => ({ left, right, value, key }))); });
+  return Object.entries(kerning).flatMap(([key, value]) => { const [l, q] = key.split('|'); return members(l).flatMap(left => members(q).flatMap(right => (kernFor(p, p.glyphs[left].name, p.glyphs[right].name).key === key ? [{ left, right, value, key }] : []))); });
 };
 
 /**

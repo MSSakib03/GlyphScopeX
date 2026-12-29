@@ -19,7 +19,7 @@ const WhiteBubbles = ({ project, apply, line, onSay }) => {
   const down = (e, i) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); hold.current = { i, x: e.clientX, k: unitsInPixel(svg.current) }; setDrag({ i, d: 0 }); };
   const move = (e) => { const s = hold.current; if (s) setDrag({ i: s.i, d: Math.round((e.clientX - s.x) * s.k) }); };
   const up = () => { const s = hold.current; hold.current = null; if (s && drag) take(s.i, drag.d); setDrag(null); };
-  const key = (e, i) => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!n) return; e.preventDefault(); e.stopPropagation(); take(i, n * (e.shiftKey ? 10 : 1)); };
+  const key = (e, i) => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!n || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); take(i, n * (e.shiftKey ? 10 : 1)); };
   return (
     <><div className="overflow-x-auto"><svg ref={svg} viewBox={`${-pad} ${-frame.top} ${width} ${h}`} className="block w-full select-none text-gray-950 dark:text-gray-50" style={{ minWidth: `${start.items.length * 56}px`, maxHeight: '15rem' }} preserveAspectRatio="xMinYMid meet" role="group" aria-label="The white between the letters">
       <Letters project={drag?.d ? widenWhite(project, start.whites[drag.i], drag.d) : project} items={trial.items} />

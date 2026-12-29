@@ -21,37 +21,25 @@ import PairView, { PairDrawing } from './PairView';
 import { typingIn } from './commands';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { kernFor, setKern, setKerning, glyphNamesIn } from '../fontlab/engine/kerning';
-import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { fieldCls } from './styles';
 import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
 import { pairRtl } from './kernPairs';
 import { worthLooking } from './kernWorth';
-import { classesBySide, exceptionTo, keepProposal, keepRow, keptProposal, pairsToCheck, proposalNote, proposalSig, proposalsFor, show, shownRow, withoutGroups, wordGlyphs } from './kernPairs';
+import { NO_OWN, ownIsSmall, ownRead, readOwn } from './ownKerning';
+import { classesBySide, exceptionTo, groupEdge, keepProposal, keepRow, keptProposal, pairSideOf, pairsToCheck, proposalNote, proposalSig, proposalsFor, rowNames, show, shownRow, withoutGroups, wordGlyphs } from './kernPairs';
 import { sheetLetters } from './toolHelpers';
 import { LEARN_LEAST, learnKern, ownPairs as ownKerns } from '../fontlab/engine/kernLearn';
 import { wordsWithPair } from './wordBank';
 import GroupPile from './GroupPile';
 
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
-const LIST_MOST = 1e6; // of the font's own pairs: more would fill the memory
 const order = new Intl.Collator();
 const SidesPage = lazy(() => import('./SidesPage'));
 const CollisionsPage = lazy(() => import('./CollisionsPage'));
 const RhythmPage = lazy(() => import('./RhythmPage'));
 const VIEWS = SPACE_PAGES.map(x => [x.id, x.label, x.hint]);
 const ProofPage = lazy(() => import('./ProofPage'));
-const NO_OWN = { own: [], ownCount: 0 };
-const ownPairs = new WeakMap(); // a font's tables → the pairs it came with, read once
-const ownIsSmall = (raw) => (raw?.GPOS?.byteLength || 0) + (raw?.kern?.byteLength || 0) < 40000;
-const readOwn = (glyphs, raw) => {
-  if (ownPairs.has(raw)) return ownPairs.get(raw);
-  let got = { ...NO_OWN, raw };
-  try { const all = readKerning({ glyphs, raw }, { limit: ALL_PAIRS }); got = { raw, ownCount: all.size, own: (all.size > LIST_MOST ? [...all].slice(0, LIST_MOST) : [...all]).map(([names, value]) => { const [left, right] = names.split(' '); return { key: `${left}|${right}`, left, right, value, own: true }; }) }; } catch { /* none to list */ }
-  if (raw) ownPairs.set(raw, got);
-  return got;
-};
-
 /** A row of the list: a pair small, its two sides by name, its value. */
 const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, except, onPick, onValue, onShow, onRemove }) => (
   <tr id={`kp-${row.key}`} aria-rowindex={i + 1} style={{ height: ROW }} onClick={() => onPick(row)} aria-selected={on} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', on ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>
@@ -83,7 +71,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
     const members = gText.trim() ? list.names : gridNames;
     if (!name || !members.length) { toast.error(!name ? 'Give the group a name.' : 'Type the glyphs, or select them in the Font tab.'); return; }
     const on = ['left', 'right'].filter(k => sides[k]);
-    apply(p => on.reduce((acc, side) => members.reduce((a, n) => setKernGroup(a, n, side, name), acc), p), `Kerning group ${name}`);
+    apply(p => on.reduce((acc, edge) => members.reduce((a, n) => setKernGroup(a, n, pairSideOf(project, idOf.get(n), edge), name), acc), p), `Kerning group ${name}`);
     setGName(''); setGText('');
   };
   const autoGroups = () => {
@@ -164,16 +152,16 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
 
   // the pairs an opened font came with; one changed here is replaced by the project's
   const { glyphs, raw } = project;
-  const [ownRead, setOwnRead] = useState(null);
-  const ownNow = src.kernAdds ? NO_OWN : ownPairs.get(raw) || (ownIsSmall(raw) ? readOwn(glyphs, raw) : null);
+  const [, setRead] = useState(null);
+  const ownNow = src.kernAdds ? NO_OWN : ownRead(glyphs, raw) || (ownIsSmall(raw) ? readOwn(glyphs, raw) : null);
   useEffect(() => {
     if (ownNow) return undefined;
     // a font that kerns whole classes has hundreds of thousands of pairs: they are read once the page is drawn
-    const id = setTimeout(() => setOwnRead(readOwn(glyphs, raw)), 60);
+    const id = setTimeout(() => setRead(readOwn(glyphs, raw)), 60);
     return () => clearTimeout(id);
   }, [glyphs, raw, ownNow]);
-  const reading = !ownNow && ownRead?.raw !== raw;
-  const { own, ownCount } = ownNow || (reading ? NO_OWN : ownRead);
+  const reading = !ownNow;
+  const { own, ownCount } = ownNow || NO_OWN;
   const [listOwn, setListOwn] = useState(false);
   const ownShown = listOwn && own.length > 0;
 
@@ -182,7 +170,8 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
     // "A V" or just "AV"
     const s = q.trim(); const [l = '', r = ''] = !s.includes(' ') && [...s].length === 2 ? [...s] : s.split(/\s+/);
     // one character means that character; anything longer can be the start of a name
-    const m = (name, f) => !f || f === '*' || name === f || charOfName.get(name) === f || (([...f].length > 1 || f === '@') && show(name).toLowerCase().startsWith(f.toLowerCase())) || (name.startsWith('@') && (groups[name] || []).some(n => n === f || charOfName.get(n) === f));
+    const is = (name, f) => name === f || charOfName.get(name) === f || (idOf.has(f) && idOf.get(f) === idOf.get(name)); // (a glyph can have several characters: A is also Α and А)
+    const m = (name, f) => !f || f === '*' || is(name, f) || (([...f].length > 1 || f === '@') && show(name).toLowerCase().startsWith(f.toLowerCase())) || (name.startsWith('@') && (groups[name] || []).some(n => is(n, f)));
     const list = (ownShown ? own : Object.entries(kerning).map(([key, value]) => { const [left, right] = key.split('|'); return { key, left, right, value }; }))
       .filter(x => m(x.left, l) && m(x.right, r) && (kind === 'all' || ownShown || keepRow(x, kind, kerning, bySide)));
     if (sort === 'value') list.sort((a, b) => a.value - b.value);
@@ -192,12 +181,13 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
       list.sort((a, b) => rank.get(a.left) - rank.get(b.left) || rank.get(a.right) - rank.get(b.right));
     }
     return list;
-  }, [kerning, own, ownShown, q, sort, charOfName, groups, kind, bySide]);
+  }, [kerning, own, ownShown, q, sort, charOfName, idOf, groups, kind, bySide]);
   const valueOf = (x) => (x.own ? kernFor(project, x.left, x.right).value : x.value);
 
   // the pair shown large: the row picked, or two characters typed in the search that have none yet
   const frame = useMemo(() => verticalFrame(project), [project]);
-  const gidsOf = (row) => { const f = (n) => idOf.get(n.startsWith('@') ? groups[n]?.find(x => idOf.has(x)) : n); const [l, r] = [f(row.left), f(row.right)]; return l === undefined || r === undefined ? null : { left: l, right: r, rtl: pairRtl(project, l, r) }; };
+  const gidsOf = (row) => { const at = rowNames(project, row, groups, n => idOf.has(n)); if (!at) return null; const [l, r] = at.map(n => idOf.get(n)); return { left: l, right: r, rtl: pairRtl(project, l, r) }; };
+  const showRowText = (x) => { const [l, r] = rowNames(project, x, groups, n => idOf.has(n)) || [x.left, x.right]; onShowPair(`${sample(l)}${sample(r)}`.replace(/\s+$/, '')); };
   const typed = (() => { const s = q.trim(); const parts = s.includes(' ') ? s.split(/\s+/) : [...s]; if (parts.length !== 2 || (parts.includes('*') && rows.length)) return null; const [l, r] = parts.map(x => idOf.get(x)); return l === undefined || r === undefined ? null : { left: l, right: r }; })();
   // (two glyphs typed whose value comes from a class are shown themselves, not the first letters of the class; the class's row is marked)
   const { row, at: shownAt } = shownRow(project, rows, picked, typed);
@@ -276,7 +266,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
               <tbody>
                 {seen.before > 0 && <tr aria-hidden="true" style={{ height: seen.before }}><td colSpan={5} /></tr>}
                 {stage > 1 && rows.slice(seen.from, seen.to).map((row, k) => <PairRow key={row.key} project={project} row={row} i={seen.from + k} on={seen.from + k === shownAt} ids={gidsOf(row)} value={valueOf(row)} frame={frame} chars={[charOfName.get(row.left), charOfName.get(row.right)]} members={[row.left, row.right].map(n => (n.startsWith('@') ? (groups[n] || []).slice(0, 8).map(x => charOfName.get(x) || x).join(' ') : ''))} except={row.own ? null : exceptionTo(row, kerning, bySide)?.split('|').map(show).join(' ')}
-                  onPick={(x) => setPicked(x.key)} onValue={setValue} onShow={(x) => onShowPair(`${sample(x.left)}${sample(x.right)}`.replace(/\s+$/, ''))} onRemove={remove} />)}
+                  onPick={(x) => setPicked(x.key)} onValue={setValue} onShow={showRowText} onRemove={remove} />)}
                 {seen.after > 0 && <tr aria-hidden="true" style={{ height: seen.after }}><td colSpan={5} /></tr>}
               </tbody>
             </table>
@@ -290,7 +280,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
           <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder={`Group name, e.g. ${eg.group[0]}`} aria-label="Group name" className={cn(fieldCls, 'max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           <input value={gText} onChange={(e) => setGText(e.target.value)} placeholder={gridNames.length ? `${gridNames.length} selected in the Font tab, or type: ${eg.group.join(' ')}` : `Glyphs: ${eg.group.join(' ')}`} aria-label="Glyphs in the group" className={cn(fieldCls, 'max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           <div className="flex items-center gap-3 text-xs text-gray-600 dark:text-gray-300">
-            {[['right', 'Left side'], ['left', 'Right side']].map(([k, label]) => <label key={k} className="flex items-center gap-1"><input type="checkbox" checked={sides[k]} onChange={(e) => setSides(x => ({ ...x, [k]: e.target.checked }))} className="rounded text-brand-600" />{label}</label>)}
+            {[['left', 'Left side'], ['right', 'Right side']].map(([k, label]) => <label key={k} className="flex items-center gap-1"><input type="checkbox" checked={sides[k]} onChange={(e) => setSides(x => ({ ...x, [k]: e.target.checked }))} className="rounded text-brand-600" />{label}</label>)}
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Plus size={14} /> Make</Button>
@@ -316,9 +306,9 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
         <ul className="space-y-2">
           {groupRows.map(([name, members]) => (
             <li key={name} className="text-xs">
-              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-500 dark:text-gray-400 font-normal">{name.startsWith('@kern1.') ? 'right side' : 'left side'}</span></div>
+              <div className="font-medium text-gray-800 dark:text-gray-200">{show(name)} <span className="text-gray-500 dark:text-gray-400 font-normal">{groupEdge(project, name, members)} side</span></div>
               <div className="text-gray-500 dark:text-gray-400 break-words">{members.map(n => charOfName.get(n) || n).join(' ')}</div>
-              {(() => { const ids = members.map(n => idOf.get(n)).filter(i => i !== undefined && (project.glyphs[i].contours?.length || project.glyphs[i].components?.length)); return ids.length > 1 && <GroupPile project={project} gids={ids} edge={name.startsWith('@kern1.') !== pairRtl(project, ids[0], ids[0]) ? 'right' : 'left'} frame={frame} nameOf={i => charOfName.get(project.glyphs[i].name) || project.glyphs[i].name} onTakeOut={i => apply(p => setKernGroup(p, p.glyphs[i].name, name.startsWith('@kern1.') ? 'left' : 'right', ''), `Took ${charOfName.get(project.glyphs[i].name) || project.glyphs[i].name} out of ${show(name)}`)} />; })()}
+              {(() => { const ids = members.map(n => idOf.get(n)).filter(i => i !== undefined && (project.glyphs[i].contours?.length || project.glyphs[i].components?.length)); return ids.length > 1 && <GroupPile project={project} gids={ids} edge={groupEdge(project, name, members)} frame={frame} nameOf={i => charOfName.get(project.glyphs[i].name) || project.glyphs[i].name} onTakeOut={i => apply(p => setKernGroup(p, p.glyphs[i].name, name.startsWith('@kern1.') ? 'left' : 'right', ''), `Took ${charOfName.get(project.glyphs[i].name) || project.glyphs[i].name} out of ${show(name)}`)} />; })()}
             </li>
           ))}
         </ul>

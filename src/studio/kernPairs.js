@@ -59,11 +59,8 @@ export const layoutWord = (p, gids, held = null) => {
  * @returns {{ gap: object, sign: 1|-1 }|null}
  */
 export const gapOfLetter = (lay, i) => {
-  const it = lay.items[i]; if (!it || !lay.gaps.length) return null;
-  const before = lay.gaps.filter(g => g.x <= it.x + Math.abs(g.value) / 2 + 1e-6).sort((a, b) => b.x - a.x)[0];
-  if (before) return { gap: before, sign: 1 };
-  const after = [...lay.gaps].sort((a, b) => a.x - b.x)[0];
-  return { gap: after, sign: -1 };
+  if (!lay.items[i] || !lay.gaps.length) return null; const left = lay.rtl ? i : i - 1; // (by its number, not its place: a sign without a width has both its gaps at one place)
+  const before = lay.gaps.find(g => g.at === left); return before ? { gap: before, sign: 1 } : { gap: lay.gaps.find(g => g.at === (lay.rtl ? i - 1 : i)), sign: -1 };
 };
 
 /** A drag of `dx` units on a gap: the new value, in whole units (Shift: in tens). */
@@ -101,7 +98,7 @@ export const pairsToCheck = (p) => {
 /** For each glyph, the class it is in on each side: { left: Map name → '@kern1.X', right: Map name → '@kern2.X' }. */
 export const classesBySide = (groups) => {
   const left = new Map(); const right = new Map();
-  Object.entries(groups || {}).forEach(([k, members]) => { const to = k.startsWith('@kern1.') ? left : k.startsWith('@kern2.') ? right : null; if (to) members.forEach(n => to.set(n, k)); });
+  Object.entries(groups || {}).forEach(([k, members]) => { const to = k.startsWith('@kern1.') ? left : k.startsWith('@kern2.') ? right : null; if (to) members.forEach(n => to.has(n) || to.set(n, k)); });
   return { left, right };
 };
 
@@ -123,6 +120,17 @@ export const shownRow = (p, rows, picked, typed) => {
   if (!typed) return { row: rows[0] || null, at: rows.length ? 0 : -1 };
   const names = [typed.left, typed.right].map(i => p.glyphs[i].name); const own = rows.findIndex(x => x.left === names[0] && x.right === names[1]); if (own >= 0) return { row: rows[own], at: own };
   const { key } = kernFor(p, ...names); return { row: null, at: rows.findIndex(x => x.key === key) };
+};
+
+/**
+ * The two glyphs a row of the list is shown by: of a class the first letter there is, but one the class decides. A letter
+ * with an exception of its own would show another value than the row, and a drag on it would change the exception.
+ * @returns {[string, string]|null}  null when one side has no glyph left
+ */
+export const rowNames = (p, row, groups, has) => {
+  const [ls, rs] = [row.left, row.right].map(n => (isGroup(n) ? groups[n] || [] : [n]).filter(has).slice(0, 24)); if (!ls.length || !rs.length) return null;
+  if (!row.own && ls.length * rs.length > 1) for (const l of ls) for (const r of rs) if (kernFor(p, l, r).key === row.key) return [l, r];
+  return [ls[0], rs[0]];
 };
 
 /** `only`: 'all' | 'classes' (a class on either side) | 'exceptions' | 'glyphs' (two glyphs, no class). */
@@ -195,7 +203,7 @@ export const keptProposal = (p) => {
   const list = k.pairs.flatMap((row, i) => {
     if (!Array.isArray(row) || typeof row[2] !== 'number') return [];
     const left = at.get(row[0]); const right = at.get(row[1]); if (left === undefined || right === undefined) return [];
-    const now = kernFor(p, row[0], row[1]).value;
+    const hit = kernFor(p, row[0], row[1]); const now = hit.value; if (row[2] === now || (!k.replace && (hit.key !== null || now))) return []; // (kerned meanwhile, by hand or with its class: taking it would change nothing)
     return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now), ...(k.ranked && { rank: i + 1 }) }]; // (the pairs learned from one's own come in the order of their worth: kernWorth.js)
   });
   if (!list.length) return null; // (nothing left of it: every pair was looked at, or its glyphs are gone)
@@ -223,3 +231,11 @@ export const pairRtl = (p, l, r) => {
   const both = [p.glyphs[l], p.glyphs[r]]; const bare = both.filter(g => !g.unicodes.length).map(g => scriptOfName(g.name || '')).filter(id => id !== 'Latn');
   return [...both.filter(g => g.unicodes.length).map(g => scriptOf(g.unicodes[0])), ...bare].map(id => SCRIPT_BY_ID[id]).find(Boolean)?.dir === 'rtl';
 };
+/**
+ * Which side of a pair (as `setKernGroup` takes it: 'left' is the glyph written first) meets its neighbour with this edge:
+ * written from left to right the first glyph does with its right edge, from right to left with its left one.
+ * @param {'left'|'right'} edge
+ */
+export const pairSideOf = (p, gid, edge) => ((edge === 'right') !== (!!p.glyphs[gid] && !!pairRtl(p, gid, gid)) ? 'left' : 'right');
+/** The edge of its letters a kerning group is about: 'left' or 'right', as one sees them. */
+export const groupEdge = (p, name, members) => { const gid = p.glyphs.findIndex(g => !g.removed && members.includes(g.name)); return name.startsWith('@kern1.') !== (gid >= 0 && !!pairRtl(p, gid, gid)) ? 'right' : 'left'; };
