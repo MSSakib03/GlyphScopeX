@@ -497,7 +497,8 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
 // --- glyphs that stand in for others ---------------------------------------------------------
 /**
  * A GPOS table in which forms of letters are kerned and carry marks as the letters do (pair
- * lookups and mark-to-base ones; what a form has of its own stays).
+ * lookups and mark-to-base ones; what a form has of its own stays). What changes along the axes of a variable font
+ * changes for the forms too.
  * @param {Uint8Array} gpos
  * @param {Map<number, number>} like  a form → the glyph it stands in for
  */
@@ -508,69 +509,73 @@ export const placedAlike = (gpos, like, places = new Map()) => {
   const twins = new Map(); places.forEach((m, g) => { if (!like.has(g)) (twins.get(m.of) || twins.set(m.of, []).get(m.of)).push([g, m]); });
   // the forms of a letter that take its place for marks, each with that place as it is there
   const placed = (g, has, a) => [...formsOf(g, has).map(f => [f, a(null)]), ...(twins.get(g) || []).filter(([f]) => !has(f)).map(([f, m]) => [f, a(m)])];
-  const moved = (a, m) => {
-    if (!a || !m?.x) return a;
-    const from = new DataView(a.buffer, a.byteOffset, 4); const out = new Uint8Array(4); const to = new DataView(out.buffer);
-    [m.x, m.y].forEach(([k, d], i) => to.setInt16(i * 2, Math.round(from.getInt16(i * 2) * k + d))); return out;
-  };
+  const moved = (a, m) => (!a || !m?.x ? a : { at: [m.x, m.y].map(([k, d], i) => Math.round(a.at[i] * k + d)), vary: a.vary && [m.x, m.y].map(([k], i) => (k > 0.5 ? a.vary[i] : null)) });
+  // where a number varies: its row in the variation store as [outer, inner], from the offset at `q` that counts from `from`
+  const rowAt = (q, from) => { const off = u16(q); return off && u16(from + off + 4) === 0x8000 ? [u16(from + off), u16(from + off + 2)] : null; };
+  /** Such rows written after what names them: `fix`, [place of the offset, row] pairs. */
+  const writeRows = (w, from, fix) => { const had = new Map(); fix.forEach(([q, row]) => { const key = row.join(); if (!had.has(key)) { had.set(key, w.pos - from); w.u16(row[0]).u16(row[1]).u16(0x8000); } w.setU16(q, had.get(key)); }); };
+  /** A value record as its numbers, and for each that can vary its row or null. */
+  const numbersAt = (q, vf, from) => { const out = []; for (let b = 0; b < 8; b++) if (vf & (1 << b)) { out.push(b < 4 ? v.getInt16(q) : rowAt(q, from)); q += 2; } return out; };
+  const writeNumbers = (w, value, fix) => value.forEach((x) => { if (typeof x === 'number') w.i16(x); else { if (x) fix.push([w.pos, x]); w.u16(0); } });
   // pairs named one by one, in as many subtables as they need: rows of { firsts, recs: [second, value][] }
   const pairSets = (rows, g1, g2) => {
-    const chunks = []; let size = Infinity;
-    rows.forEach((row) => { const bytes = 2 + row.recs.length * (2 + valueSize(g1) + valueSize(g2)) + row.firsts.length * 4; if (size + bytes > MOST) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(row); size += bytes; });
+    const chunks = []; let size = Infinity; const one = 2 + valueSize(g1) + valueSize(g2) + (valueSize(g1 & 0xF0) + valueSize(g2 & 0xF0)) * 3; const most = Math.floor(MOST / 2 / one);
+    rows.flatMap(({ firsts, recs }) => Array.from({ length: Math.ceil(recs.length / most) }, (_, i) => ({ firsts, recs: recs.slice(i * most, (i + 1) * most) }))).forEach((row) => { const bytes = 2 + row.recs.length * one + row.firsts.length * 4; if (size + bytes > MOST || chunks[chunks.length - 1].some(x => x.firsts === row.firsts)) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(row); size += bytes; });
     return chunks.map((list) => {
       const w = new Writer(4096); const firsts = list.flatMap((row, k) => row.firsts.map(g => [g, k])).sort((a, b) => a[0] - b[0]);
       w.u16(1).u16(0).u16(g1).u16(g2).u16(firsts.length); const rec = firsts.map(() => { const at = w.pos; w.u16(0); return at; });
       w.setU16(2, w.pos); writeCoverage(w, firsts.map(x => x[0]));
-      const at = list.map(({ recs }) => { const p = w.pos; w.u16(recs.length); recs.sort((a, b) => a[0] - b[0]).forEach(([r, value]) => w.u16(r).bytes(value)); return p; });
+      const at = list.map(({ recs }) => { const p = w.pos; const fix = []; w.u16(recs.length); recs.sort((a, b) => a[0] - b[0]).forEach(([r, value]) => { w.u16(r); writeNumbers(w, value, fix); }); writeRows(w, p, fix); return p; });
       firsts.forEach(([, k], i) => w.setU16(rec[i], at[k]));
       return w.toBytes();
     });
   };
   const pairs = (s) => {
     const [f1, f2] = [u16(s + 4), u16(s + 6)]; const [n1, n2] = [valueSize(f1), valueSize(f2)]; const cov = readCoverage(gpos, s + u16(s + 2)); const covered = new Set(cov);
-    const varies = !!((f1 | f2) & 0xF0); // values that vary have offsets from their own place: those stay as they are, and the forms get the plain values before them
-    const [g1, g2] = varies ? [f1 & 0xF, f2 & 0xF] : [f1, f2]; const plain = (q) => [...gpos.subarray(q, q + valueSize(g1)), ...gpos.subarray(q + n1, q + n1 + valueSize(g2))];
+    const varies = !!((f1 | f2) & 0xF0); // values that vary have offsets from their own place: those stay as they are, and the forms get theirs beside them
+    const value = (q, from) => [...numbersAt(q, f1, from), ...numbersAt(q + n1, f2, from)];
     if (u16(s) === 1) {
       const rows = []; let any = false; // { firsts, recs }
       cov.forEach((g, i) => {
         const set = s + u16(s + 10 + i * 2); const own = Array.from({ length: u16(set) }, (_, k) => set + 2 + k * (2 + n1 + n2)); const has = new Set(own.map(u16));
-        const more = own.flatMap(q => formsOf(u16(q), x => has.has(x)).map(f => [f, plain(q + 2)])); const firsts = formsOf(g, x => covered.has(x));
+        const more = own.flatMap(q => formsOf(u16(q), x => has.has(x)).map(f => [f, value(q + 2, set)])); const firsts = formsOf(g, x => covered.has(x));
         if (more.length || firsts.length) any = true;
-        const all = own.map(q => [u16(q), plain(q + 2)]);
+        const all = own.map(q => [u16(q), value(q + 2, set)]);
         if (!varies) rows.push({ firsts: [g, ...firsts], recs: [...all, ...more] });
         else { if (more.length) rows.push({ firsts: [g], recs: more }); if (firsts.length) rows.push({ firsts, recs: [...all, ...more] }); }
       });
       if (!any) return null;
-      return [...pairSets(rows, g1, g2), ...(varies ? [s] : [])];
+      return [...pairSets(rows, f1, f2), ...(varies ? [s] : [])];
     }
     const [c1, c2] = [readClassDef(gpos, s + u16(s + 8)), readClassDef(gpos, s + u16(s + 10))]; const firsts = cov.flatMap(g => formsOf(g, x => covered.has(x)).map(f => [f, c1.get(g) || 0]));
     const seconds = [...c2].flatMap(([g, c]) => formsOf(g, x => c2.has(x)).map(f => [f, c]));
     if (!firsts.length && !seconds.length) return null;
     // the table itself stays (it can be as large as a table may be); beside it go small ones for the forms
-    const cols = u16(s + 14); const one = n1 + n2; const cell = (r, c) => plain(s + 16 + (r * cols + c) * one);
+    const cols = u16(s + 14); const one = n1 + n2; const cell = (r, c) => value(s + 16 + (r * cols + c) * one, s); const wide = one + (valueSize(f1 & 0xF0) + valueSize(f2 & 0xF0)) * 3;
     // on the right: pair by pair, as a table of classes would end the search for every other letter there
-    const same = (a, b) => a.every((x, i) => x === b[i]); const byRow = new Map(); if (seconds.length) cov.forEach((g) => { const r = c1.get(g) || 0; (byRow.get(r) || byRow.set(r, []).get(r)).push(g); });
+    const same = (a, b) => a.every((x, i) => x === b[i] || (x && b[i] && x.join() === b[i].join())); const byRow = new Map(); if (seconds.length) cov.forEach((g) => { const r = c1.get(g) || 0; (byRow.get(r) || byRow.set(r, []).get(r)).push(g); });
     const right = [...byRow].map(([r, gs]) => { const none = cell(r, 0); return { firsts: gs, recs: seconds.map(([f, c]) => [f, cell(r, c)]).filter(([, value]) => !same(value, none)) }; }).filter(x => x.recs.length);
     // on the left: a table of classes with the rows of their letters only
-    const used = [...new Set(firsts.map(x => x[1]))]; const step = Math.max(1, Math.floor((MOST - firsts.length * 8) / (cols * (valueSize(g1) + valueSize(g2)) || 1))); const left = [];
+    const used = [...new Set(firsts.map(x => x[1]))]; const step = Math.max(1, Math.floor((MOST - firsts.length * 8) / (cols * wide || 1))); const left = [];
     for (let i = 0; i < used.length; i += step) {
-      const rows = used.slice(i, i + step); const own = firsts.filter(x => rows.includes(x[1])); const w = new Writer(4096);
-      w.u16(2).u16(0).u16(g1).u16(g2).u16(0).u16(0).u16(rows.length).u16(cols); rows.forEach((r) => { for (let c = 0; c < cols; c++) w.bytes(cell(r, c)); });
+      const rows = used.slice(i, i + step); const own = firsts.filter(x => rows.includes(x[1])); const w = new Writer(4096); const fix = [];
+      w.u16(2).u16(0).u16(f1).u16(f2).u16(0).u16(0).u16(rows.length).u16(cols); rows.forEach((r) => { for (let c = 0; c < cols; c++) writeNumbers(w, cell(r, c), fix); }); writeRows(w, 0, fix);
       w.setU16(2, w.pos); writeCoverage(w, own.map(x => x[0])); w.setU16(8, w.pos); writeClassDef(w, new Map(own.map(([f, r]) => [f, rows.indexOf(r)])));
       w.setU16(10, w.pos); writeClassDef(w, new Map([...c2, ...seconds])); left.push(w.toBytes());
     }
-    return left.length || right.length ? [...left, ...pairSets(right, g1, g2), s] : null;
+    return left.length || right.length ? [...left, ...pairSets(right, f1, f2), s] : null;
   };
   const markPlaces = (s) => {
     if (u16(s) !== 1) return null;
-    const mc = readCoverage(gpos, s + u16(s + 2)); const bc = readCoverage(gpos, s + u16(s + 4)); const n = u16(s + 6); const ma = s + u16(s + 8); const ba = s + u16(s + 10); const at = (q) => gpos.subarray(q + 2, q + 6);
+    const mc = readCoverage(gpos, s + u16(s + 2)); const bc = readCoverage(gpos, s + u16(s + 4)); const n = u16(s + 6); const ma = s + u16(s + 8); const ba = s + u16(s + 10); const at = (q) => ({ at: [v.getInt16(q + 2), v.getInt16(q + 4)], vary: u16(q) === 3 ? [rowAt(q + 6, q), rowAt(q + 8, q)] : null });
     const marks = mc.map((g, i) => [g, u16(ma + 2 + i * 4), at(ma + u16(ma + 4 + i * 4))]); const bases = bc.map((g, i) => [g, Array.from({ length: n }, (_, k) => { const off = u16(ba + 2 + (i * n + k) * 2); return off ? at(ba + off) : null; })]);
     const [ms, bs] = [new Set(mc), new Set(bc)]; const newMarks = marks.flatMap(([g, c, a]) => placed(g, x => ms.has(x), m => moved(a, m)).map(([f, to]) => [f, c, to])); const newBases = bases.flatMap(([g, list]) => placed(g, x => bs.has(x), m => list.map(a => moved(a, m))));
     const write = (m, all) => {
-      if (!m.length || !all.length || m.length * 12 > MOST / 2) return [];
-      const step = Math.max(1, Math.floor((MOST - m.length * 12) / (4 + n * 8))); const out = []; m.sort((a, b) => a[0] - b[0]); all.sort((a, b) => a[0] - b[0]);
+      const varies = (a) => a?.vary?.some(Boolean); const wide = m.some(x => varies(x[2])) || all.some(x => x[1].some(varies)) ? 16 : 0; const size = m.length * (12 + wide);
+      if (!m.length || !all.length || size > MOST / 2) return [];
+      const step = Math.max(1, Math.floor((MOST - size) / (4 + n * (8 + wide)))); const out = []; m.sort((a, b) => a[0] - b[0]); all.sort((a, b) => a[0] - b[0]);
       for (let i = 0; i < all.length; i += step) {
-        const b = all.slice(i, i + step); const w = new Writer(4096); const anchor = (from, rec, a) => { w.setU16(rec, w.pos - from); w.u16(1).bytes(a); };
+        const b = all.slice(i, i + step); const w = new Writer(4096); const anchor = (from, rec, a) => { const p = w.pos; w.setU16(rec, p - from); w.u16(varies(a) ? 3 : 1).i16(a.at[0]).i16(a.at[1]); if (varies(a)) { w.u16(0).u16(0); writeRows(w, p, a.vary.flatMap((row, i) => (row ? [[p + 6 + i * 2, row]] : []))); } };
         w.u16(1).u16(0).u16(0).u16(n).u16(0).u16(0); w.setU16(2, w.pos); writeCoverage(w, m.map(x => x[0])); w.setU16(4, w.pos); writeCoverage(w, b.map(x => x[0]));
         const m0 = w.pos; w.setU16(8, m0); w.u16(m.length); const mr = m.map(([, c]) => { w.u16(c); const p = w.pos; w.u16(0); return p; }); m.forEach(([, , a], k) => anchor(m0, mr[k], a));
         const b0 = w.pos; w.setU16(10, b0); w.u16(b.length); const br = b.map(() => { const p = w.pos; for (let k = 0; k < n; k++) w.u16(0); return p; }); b.forEach(([, list], k) => list.forEach((a, c) => { if (a) anchor(b0, br[k] + c * 2, a); }));

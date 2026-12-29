@@ -37,12 +37,12 @@ const following = function* (prev, next, { hold = null, gently = false } = {}) {
   // that takes a linked width changes its conjuncts, and those the glyphs linked to them
   next = followEffects(prev, next); // (a layer with lasting effects: what was drawn into it gets them too)
   next = keepAsleep(prev, next); // (a stroke whose outline was changed by hand keeps what it was made from)
-  next = followPen(prev, next); // (a master written with a thicker pen has the strokes of the main one)
+  const plain = drawnOf(prev); if (plain === prev) next = followPen(prev, next); // (a master written with a thicker pen has the strokes of the main one)
   next = followHeld(prev, next); // (a side with a padlock keeps its white when the letter gets another shape)
   next = followBars(prev, next); // (a headline laid by the Studio reaches from edge to edge of its letter, whatever its width is now)
   const steps = [followMetrics, null, followBuilt, followJoined]; const seen = steps.map(() => prev);
   // what is made from letters is made from their drawings; a headline style goes on afterwards
-  const shown = followStyle(prev, followHeadline(prev, linkAgain(prev, followLive(prev, next)))); const plain = drawnOf(prev); seen.fill(plain); const drawn = drawnOf(shown); let q = followParts(plain, drawn);
+  const shown = followStyle(prev, followHeadline(prev, linkAgain(prev, followLive(prev, next)))); seen.fill(plain); const drawn = drawnOf(shown); let q = followParts(plain, plain === prev ? drawn : followPen(plain, drawn)); // (the pen wrote the drawings, not what a headline style makes of them)
   for (let round = 0; round < 4; round++) {
     const before = q;
     for (let i = 0; i < steps.length; i++) { q = steps[i] ? steps[i](seen[i], q) : yield* followingConjuncts(seen[i], q, hold); seen[i] = q; if (gently) yield; }

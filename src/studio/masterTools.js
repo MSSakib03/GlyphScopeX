@@ -2,7 +2,7 @@
 // and places changed after the fact, one master as a font of its own, and which glyphs vary.
 
 import { checkMasters, nameInstance } from '../fontlab/engine/variable';
-import { mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, fittingProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
+import { addMaster, mastersOf, masterAsProject, masterDrawnOut, matchMasterGlyph, fittingProjects, removeMaster, setMasterGlyph, glyphMasterStatus, sameShape } from '../fontlab/engine/masters';
 import { setMeta, setSource } from '../fontlab/engine/source';
 import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
@@ -13,6 +13,9 @@ import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
+import { drawnBefore, masterWithDesigns } from '../fontlab/engine/designs';
+import { penFor } from '../fontlab/engine/family';
+import { penMaster } from '../fontlab/engine/penWeight';
 import { fromSegments, ptAt, splitAny, toSegments } from '../fontlab/engine/contourOps';
 import { contoursToPath } from '../fontlab/engine/outline';
 
@@ -89,6 +92,13 @@ const alone = (p) => {
   const names = new Set(mastersOf(p).masters.map(m => m.name)); if (!names.size) return p;
   const bare = setMeta(p, p.glyphs.flatMap((g, i) => (g.meta?.masters ? [i] : [])), { masters: undefined });
   return [...names].reduce(removeMaster, bare);
+};
+
+/** What a made master is made from: the main one's letters as drawn. The designs and headline styles that are on go on the new master as on the main one, once it is there. */
+export const plainFont = (p) => drawnBefore(drawnOf(alone(p)));
+/** A new master (`o` as addMaster takes it) of weight `weight`, the main one's strokes written with a thicker or thinner pen. `from`: the weight of the main one. */
+export const addPenMaster = (p, o, weight, from) => {
+  const pen = penFor(plainFont(p), weight, from); return masterWithDesigns(p, (q) => { const res = addMaster(q, o); return { ...res, project: penMaster(res.project, o.name.trim(), pen) }; });
 };
 
 /** One of the other masters as a static font of its own, named `style` in the family. */

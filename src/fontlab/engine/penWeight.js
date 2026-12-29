@@ -14,6 +14,7 @@ import { sameShape, setMasterGlyph } from './masters';
 import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
 import { barLap } from './sidesAfterStroke';
+import { designedBase } from './designs';
 
 const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
 const strokesIn = (it) => (it.kind === 'stroke' ? [it] : it.kind === 'join' ? it.items.flatMap(strokesIn) : []);
@@ -68,7 +69,7 @@ export const penMaster = (p, name, pen) => {
 /** After a change: letters whose main drawing changed are written again in every master of the pen, unless that drawing was corrected by hand there. */
 export const followPen = (prev, next) => {
   const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next; const laps = new Map(masters.map(m => [m, barLap(next, m.pen.ratio)]));
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || key !== shapeKey(own.contours))) return; const made = written(q, g, m, laps.get(m)); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
+  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || (key !== shapeKey(own.contours) && !(was?.meta?.masters?.[m.name] === own && sameShape(was.contours, own.contours) && key === shapeKey(designedBase(was, m.name)?.contours || []))))) return; /* (a design can lie on what the pen wrote) */ const made = written(q, g, m, laps.get(m)); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
   return q;
 };
 
