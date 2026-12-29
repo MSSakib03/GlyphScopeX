@@ -543,6 +543,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (started from its letters) and a rule whose feature is worked out from the letters (akhn, rphf,
   blwf, pstf, half, pres or liga); SVG file names are read as code points, sequences or glyph
   names, so a folder of drawings lands in the right glyphs in one step.
+  When the font is written, `asShaped` (`engine/rules.js`) puts the letters of a rule in the order a shaper has them by then:
+  a vowel sign before its letter, a two-part one in two pieces (`engine/signOrder.js`), forms below in place of virama + letter.
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.

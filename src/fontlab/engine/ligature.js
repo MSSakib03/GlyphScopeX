@@ -5,6 +5,7 @@
 import { addParts, importDrawing } from './edits';
 import { svgToContours } from './svgImport';
 import { SCRIPTS, SCRIPT_BY_ID, consonantsOf, scriptOf } from './scripts';
+import { asSet } from './signOrder';
 import { addNamed, joinedLigature, makeJoiningForms, makeLamAlef, ruleOutputs } from './joining';
 
 // Scripts shaped by HarfBuzz's Indic shaper, with their virama (hasanta) and letter ra. The letters that stand after the virama in a
@@ -138,14 +139,11 @@ export const planLigatures = (p, input) => {
 export const makeLigatures = (p, plan, { fromParts = true } = {}) => {
   let q = p; const gids = [];
   plan.filter(x => !x.missing.length && !x.exists).forEach(x => {
-    const ids = glyphsFor(q, x.text); let gid;
-    ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];
+    let gid; ({ project: q, gid } = addNamed(q, { name: x.name, advance: 0 })); const { name } = q.glyphs[gid];
     const s = indicOf(x.text);
-    const parts = ids.filter((id, i) => {
-      const ch = [...x.text][i];
-      if (s && ch.codePointAt(0) === s.virama) return false;
-      return !(/\p{Mn}/u.test(ch) && [...x.text].length > 2);
-    }).map(id => ({ src: q, gid: id }));
+    // (a sign that is written before its letter stands before it here too)
+    const { byCp } = placesIn(q); const set = asSet([...x.text].map(ch => ch.codePointAt(0)), cp => byCp.has(cp));
+    const parts = set.filter(cp => !(s && cp === s.virama) && !(/\p{Mn}/u.test(String.fromCodePoint(cp)) && [...x.text].length > 2)).map(cp => ({ src: q, gid: byCp.get(cp) }));
     if ([...x.text].map(ch => SCRIPT_BY_ID[scriptOf(ch.codePointAt(0))]?.dir).find(Boolean) === 'rtl') parts.reverse();
     if (fromParts && parts.length) q = addParts(q, gid, parts.map(part => ({ ...part, src: q }))).project;
     if (!q.glyphs[gid].advance) q = { ...q, glyphs: q.glyphs.map((g, i) => (i === gid ? { ...g, advance: Math.round(q.upm * 0.6) } : g)) };

@@ -337,14 +337,21 @@ const formsIn = (p, conj, names) => {
  * of the letters: the forms would be taken for letters, and made small a second time.
  */
 const lettersAgain = (p, conj, names) => {
-  if (conj.auto === false || !conj.parts.some(x => { const g = p.glyphs[names.get(x.glyph)]; return g && !g.unicodes.length; })) return conj;
+  if (!conj.parts.some(x => { const g = p.glyphs[names.get(x.glyph)]; return g && !g.unicodes.length; })) return conj;
   const { byCp } = placesIn(p); const letterOf = new Map();
   lettersOf(conj.text).forEach((ch) => { const g = p.glyphs[byCp.get(ch.codePointAt(0))]; if (g) Object.keys(FORM_RULE).forEach(s => [formRule(p.rules, s, g.name), `${g.name}.${s}`].forEach(n => { if (n && n !== g.name && !letterOf.has(n)) letterOf.set(n, g.name); })); });
   return conj.parts.some(x => letterOf.has(x.glyph)) ? { ...conj, parts: conj.parts.map(x => (letterOf.has(x.glyph) ? newPart(letterOf.get(x.glyph)) : x)) } : conj;
 };
+/** A conjunct as it is laid out by a shape. */
+export const inShape = (p, conj, preset) => ({ ...(conj.auto === false ? lettersAgain(p, conj, nameMap(p)) : conj), auto: true, preset });
+/** One kept with its forms as parts by an older version: of the letters, where the same forms take their places again. (Another one was picked for that part, and stays.) */
+const keptForms = (p, conj, names) => {
+  const by = conj.auto === false ? conj : lettersAgain(p, conj, names); if (by === conj) return conj; const forms = formsIn(p, by, names);
+  return by.parts.every((x, i) => x === conj.parts[i] || forms.get(i) === names.get(conj.parts[i].glyph)) ? by : conj;
+};
 /** Parts of a project made when ড় was still two parts, a letter and a dot: one again where the font has the letter. */
 const joinDots = (p, asked, names) => {
-  const conj = lettersAgain(p, asked, names); if (conj.auto === false || !conj.parts.some((x, i) => i && isNukta(codeOf(p.glyphs[names.get(x.glyph)])))) return conj;
+  const conj = keptForms(p, asked, names); if (conj.auto === false || !conj.parts.some((x, i) => i && isNukta(codeOf(p.glyphs[names.get(x.glyph)])))) return conj;
   const codes = codeMap(p); const parts = [];
   conj.parts.forEach((x) => {
     const cp = codeOf(p.glyphs[names.get(x.glyph)]); const before = parts[parts.length - 1];
@@ -657,7 +664,8 @@ const carriedTo = (p, gid, conj, master) => {
 
 /** Set how a glyph is built and build it (in every master). It stays as it is while letters are missing. */
 export const buildConjunct = (p, gid, asked) => onDrawings(p, d => buildIn(d, gid, asked));
-const buildIn = (p, gid, asked) => {
+const buildIn = (p, gid, to) => {
+  const asked = p.glyphs[gid].meta?.conjunct?.auto === false && to.auto !== false ? inShape(p, { ...to, auto: false }, to.preset) : to;
   const out = buildMain(p, gid, asked);
   if (!out) { const conj = joinDots(p, asked, nameMap(p)); return conj === p.glyphs[gid].meta?.conjunct ? p : setMeta(p, [gid], { conjunct: conj }); }
   return buildThere(out, gid, mastersOf(p).masters.map(m => m.name));

@@ -7,7 +7,7 @@ import { layersOf, layerOfStep, restoreLayer } from '../fontlab/engine/layers';
 import { lockedWords } from '../fontlab/engine/lockedLayers';
 import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
-import { setOutline, setSpacing, renameGlyph, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
+import { setOutline, setSpacing, renameLetter, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { keepLean } from '../fontlab/engine/conjunctBuilder';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
@@ -199,7 +199,7 @@ const GlyphSection = ({ project, apply, seen, applySeen, current }) => {
               const n = v.trim(); if (!n || n === g.name) return false;
               if (!validGlyphName(n)) { toast.error(GLYPH_NAME_RULE); return false; }
               if (project.glyphs.some((x, i) => i !== current && !x.removed && x.name === n)) { toast.error(`There is already a glyph called ${n}.`); return false; }
-              return apply((p) => renameGlyph(p, current, n), `Renamed ${g.name} to ${n}`); }} />
+              return apply((p) => renameLetter(p, current, n), `Renamed ${g.name} to ${n}`); }} />
             <TextField label="Code points" mono value={g.unicodes.map(cp => cp.toString(16).toUpperCase().padStart(4, '0')).join(' ')}
               onCommit={(v) => { const { cps, bad } = parseCodePoints(v, g.unicodes); if (bad) { toast.error(`“${bad}” is not a character or a code point such as 0995.`); return false; } return apply((p) => setUnicodes(p, current, cps), `Code points of ${g.name}`); }} placeholder="0995" />
           </div>

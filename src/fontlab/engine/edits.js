@@ -203,12 +203,23 @@ export const renameGlyph = (p, gid, name) => {
     rules: (q.rules || []).map((r) => {
       const deep = (v) => (Array.isArray(v) ? v.map(deep) : swap(v));
       const next = { ...r, input: deep(r.input) };
-      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead', 'sets', 'pairs', 'sign'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
+      ['output', 'outputs', 'alternates', 'backtrack', 'lookahead', 'sets', 'pairs', 'sign', 'of'].forEach((k) => { if (r[k] !== undefined) next[k] = deep(r[k]); });
       if (r.cases) next.cases = r.cases.map(c => ({ to: swap(c.to), near: c.near.map(swap) }));
       return next;
     }),
     anchors: (q.anchors || []).map(c => ({ ...c, marks: keys(c.marks), bases: keys(c.bases), ...(c.ligs && { ligs: keys(c.ligs) }), ...(c.own && { own: Object.fromEntries(Object.entries(c.own).map(([role, list]) => [role, list.map(swap)])) }) })),
   }, old, name);
+};
+
+const FORM_NAME = /^(?:[a-z]+\.)?(?:isol|init|medi|fina|half|below|reph|post|pre|kinzi|right|tall|short)$/;
+/**
+ * Rename a letter with its forms: uni0628.init of uni0628 is known by its name in many places (joining, conjunct forms,
+ * Nastaliq, "still a copy"). Those a script asks for, and those a rule of the project puts there. One whose new name is taken stays.
+ */
+export const renameLetter = (p, gid, name) => {
+  const old = p.glyphs[gid]?.name; const q = renameGlyph(p, gid, name); if (q === p) return p;
+  const ruled = new Set((p.rules || []).flatMap(r => (r.input?.flat().includes(old) ? [r.output, r.alternates].flat(2) : [])));
+  return p.glyphs.reduce((a, g, i) => (i !== gid && !g.removed && !g.unicodes.length && g.name.startsWith(`${old}.`) && (FORM_NAME.test(g.name.slice(old.length + 1)) || ruled.has(g.name)) ? renameGlyph(a, i, name + g.name.slice(old.length)) : a), q);
 };
 
 /** Give code points to a glyph; they are taken away from any other glyph. */
