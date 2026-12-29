@@ -680,6 +680,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
   master beside plain kerning and marks.
+  A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).
+  The forms a Nastaliq letter has before certain others are made in every master before the tables are written (`nearInMasters`),
+  and the joins changed since a master came go into its own table. A made or thicker-penned master starts from the drawings
+  (`plainFont`, `addPenMaster` in `masterTools.js`), never from letters that wear a headline style or a design. Tables that
+  can't be read are left out, not carried on (`withoutDamaged`).
 
 ## 11. Unicode data
 
