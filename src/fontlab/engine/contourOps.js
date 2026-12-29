@@ -200,7 +200,7 @@ export const harmonize = (contours, keys = null) => {
       const c1 = c[(i - 1 + n) % n]; const c0 = c[(i - 2 + n) % n]; const c2 = c[(i + 1) % n]; const c3 = c[(i + 2) % n];
       if (!(c1.cubic && c0.cubic && c2.cubic && c3.cubic)) return;
       // only smooth points: handles in line with the point
-      if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1) return;
+      if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1 || (p.x - c1.x) * (c2.x - p.x) + (p.y - c1.y) * (c2.y - p.y) <= 0) return; // (and on either side of it: a tip whose handles go one way is a corner)
       const h1 = lineDist(c0, c1, c2); const h2 = lineDist(c3, c1, c2);
       if (h1 < 1e-6 && h2 < 1e-6) return;
       const k = Math.sqrt(h1) / (Math.sqrt(h1) + Math.sqrt(h2));

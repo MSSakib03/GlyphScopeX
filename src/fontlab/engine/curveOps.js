@@ -39,7 +39,7 @@ const changedPieces = (contour, closed, round, sel, fn) => {
   const pieces = piecesOf(contour, closed); let changed = 0; let sum = 0;
   const next = pieces.map((s) => {
     if (s.line || !chosen(sel, s, contour.length)) return s;
-    const T = tensionOf(s.P); if (!T) return s;
+    const T = tensionOf(s.P); if (!T || Math.max(dist(s.P[0], T), dist(s.P[3], T)) > dist(s.P[0], s.P[3]) * 2) return s; // (handles that run almost alike cross far away: a share of the way there would send them off the letter)
     const t = fn(T); if (t === null) return s;
     sum += t; changed++; return withTension(s, T, t);
   });
@@ -47,7 +47,7 @@ const changedPieces = (contour, closed, round, sel, fn) => {
 };
 /**
  * Give the chosen curves one tension: both handles go that share of the way to where their lines cross. The points on
- * the curve and the directions of the handles stay. Curves whose handle lines do not cross ahead (an S) are left.
+ * the curve and the directions of the handles stay. Curves whose handle lines do not cross ahead (an S), or only far off, are left.
  * @returns {{ contour, changed, tension }}
  */
 export const setTension = (contour, tension, { sel = null, closed = true, round = true } = {}) => changedPieces(contour, closed, round, sel, () => Math.max(0.05, Math.min(1, tension)));
@@ -99,6 +99,7 @@ export const smoothIt = (contour, { sel = null, most = 4, balance = true, closed
       const f = Math.min(1, most / Math.max(Math.abs(w1 - b1), Math.abs(w2 - b2), 1e-9)); done = f >= 1;
       const l1 = b1 + (w1 - b1) * f; const l2 = b2 + (w2 - b2) * f;
       n1 = { ...off(c1), x: q.x - u.x * l1, y: q.y - u.y * l1 }; n2 = { ...off(c2), x: q.x + u.x * l2, y: q.y + u.y * l2 };
+      if (dist(n1, c1) > most + 0.5 || dist(n2, c2) > most + 0.5) { left++; continue; } // (marked smooth, but its handles are far from one line: to put them on one is "Smooth point", not this)
       touched.add(`${b}:2`).add(`${a}:1`);
     }
     next[b] = { ...before, P: [before.P[0], before.P[1], n1, q] }; next[a] = { ...next[a], P: [q, n2, after.P[2], after.P[3]] };
