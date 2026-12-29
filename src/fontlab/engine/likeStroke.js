@@ -24,6 +24,12 @@ export const lookAlike = (p, gid, id) => {
   p.glyphs.forEach((g, i) => { if (i === gid || g.removed || !g.meta?.live?.length || !hasInk(p, g)) return; strokesOf(g).forEach(({ item }) => { const b = shapeOf(item.line); if (!b || b.len / a.len > 1.2 || a.len / b.len > 1.2) return; const off = apart(a, b); if (off < ALIKE && (!best || off < best.off)) best = { gid: i, id: item.id, off }; }); });
   return best && best.off > 0.002 ? best : null;
 };
+/**
+ * The stroke to look at after a change of a letter: the one that came in, or the one still waited with (`was.wait`) while only what hangs on
+ * the letter was made anew (its conjuncts, its marks: they come a moment after the stroke). Null: none, or several (an Undo, a paste).
+ * @param was  { ids: Set, wait: string|null }: the strokes before  @param ids  those now
+ */
+export const strokeToTell = (was, ids) => { const fresh = [...ids].filter(id => !was.ids.has(id)); return fresh.length ? (fresh.length === 1 ? fresh[0] : null) : ids.size === was.ids.size && ids.has(was.wait) ? was.wait : null; };
 const moved = (l, dx, dy) => l.map(([x, y, ...more]) => [Math.round(x + dx), Math.round(y + dy), ...more]);
 /** The stroke of the other letter in the place of this one: the same line, brush and size, where this one stands. */
 export const useStrokeOf = (p, gid, id, like) => {

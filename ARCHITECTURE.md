@@ -66,7 +66,7 @@ and grid-only shortcuts.
 | `src/blocks.js` | Unicode block table (`UNICODE_BLOCKS`) |
 | `src/unicodeNames.js` / `unicodeNamesData.js` | Character name decoder and its compact generated data |
 | `src/components/` | Views, sidebar, cards, dialogs and shared UI primitives |
-| `src/studio/` | The Studio: home, new font, editor window, tabs, panels, commands (see §10) |
+| `src/studio/` | The Studio: home, new font, editor window with its work areas, panels, commands (see §10) |
 | `src/fontlab/` | Pages the Studio reuses, and in `engine/` the font engine itself |
 | `src/pwa.js`, `src/sw-template.js` | Offline use, updates and installing |
 | `fonts/kolmi/` | Kolmi, a Bangla font drawn by script with the same engine, under the SIL Open Font License (`OFL.txt`) |
@@ -456,19 +456,29 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   project in memory when you leave the Studio so it is there when you come back.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
-  the device keep their own joining rules in a private `GSXr` table; a normal build bakes them
-  into GSUB and GPOS.
+  the device, and `.gsx` files, keep in a private `GSXr` table (`encodeSaved` in `engine/source.js`) what a font file has no
+  place for: their own joining rules, which a normal build bakes into GSUB and GPOS, the source data, and every
+  outline as it was drawn (cubic curves, smooth points), beside its TrueType form. So the project of a font drawn here is larger
+  than the font (Kolmi: 1.0 MB for 0.2), and each master, and a design or a headline style on the whole font, adds its outlines
+  once more (there about 2 to 3 MB). What is taken out of the project leaves the file.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
-  palette from one command list (`commands.js`), the work areas (`areas.js`, `AreaShell.jsx`), the inspector and the status
-  bar. Draw has tabs: Progress, Font and the text tabs where glyphs are drawn (`TextTab.jsx`, `drawTools.js`). The other areas
-  show pages with a list of their parts at the left: Space (`KerningTab.jsx`), Forms (`FormsTab.jsx`, `ConjunctTab.jsx`,
-  `FeaturesTab.jsx`), Design, Styles and Info. A page is kept in the window's state as a tab is, so it opens as it was left. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
-  builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
-  (`engine/variable.js`) still make new projects. The interface is English only;
-  `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens them through a request
+  palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
+  (`fontlab/CheckMode.jsx`) open under whatever is in front, or over the panel at its right. Masters are drawn through `masterAsProject` and written
+  back with `setMasterGlyph`. The builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`), `VariableBuilder`
+  (`engine/variable.js`) and `BatchBuilder` are pages of the start of the Studio and make new projects or files. The interface is
+  English only; `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens the Studio through a request
   (`labRequest` in `App.jsx`): a font and glyphs to edit, or a builder page.
-- **Steps back and forward** (`trail.js`): the places visited in the Studio (project, tab, page,
+- **Work areas** (`areas.js`, `AreaShell.jsx`): the title row switches between Draw, which holds the letters, and five areas for
+  the font as a whole: Space (`KerningTab.jsx`), Forms (`FormsTab.jsx`, `ConjunctTab.jsx`, `FeaturesTab.jsx`), Design (`DesignTab.jsx`),
+  Styles (`StylesTab.jsx`) and Info (`InfoTab.jsx`). An area shows one page, with the list of its parts at the left; on a phone a
+  button opens the sheet of all pages, and the parts are in a select. What an area lists depends on the font (`partsOf`: no Headline
+  without one, no Axes in a static font). A page is still a record in the window's state (`{ id, type, page }`), beside the tabs of Draw
+  but never in their row, so it opens as it was left; `settleAreas` keeps the tab to come back to (`lastDraw`) and the page each area
+  was left on (`lastIn`), and `movedPage` leads old places to where a page stands now.
+- **Tabs of Draw** (`glyphTabs.js`): Progress, Font, and the text tabs where letters are drawn in a line (`TextTab.jsx`, `drawTools.js`),
+  up to eight letters each in a tab of its own. They are written down for each project on the device.
+- **Steps back and forward** (`trail.js`): the places visited in the Studio (project, tab or area, page,
   group of the font table, glyph) are kept beside the browser's history, so the buttons, Alt+arrows
   and the browser's Back all go one step. `useBackCloses` lets a dialog or a wizard step close on
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
@@ -552,7 +562,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
-  changes on each project (Check's recommended fixes, shared line spacing from `familyExtent`,
+  changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
@@ -607,7 +617,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
 - **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
   `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
-- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in Check, the shaping test in Features):
+- **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
   each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
   .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so

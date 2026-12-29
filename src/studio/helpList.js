@@ -2,7 +2,6 @@
 
 import { runCommand } from './commands';
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
-
 const topic = (kind, where) => (x, id = x.id) => ({ kind, id: `${kind}-${id}`, title: x.label || x.name, text: x.about || '', how: x.how || [], where, keys: x.keys || '' });
 /**
  * Everything the help can say, from what the Studio already knows about itself.
