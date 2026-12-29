@@ -321,12 +321,18 @@ export const offsetContours = (contours, d) => contours.map((c) => {
  */
 export const lineHits = (contours, a, b, steps = 32, every = false) => hitsIn(contours.map(toSegments), a, b, steps, every);
 /** Whether a place lies in a contour. */
-export const holds = (c, x, y) => c.length > 2 && lineHits([c], { x, y }, { x: x + 1e5, y: y + 0.013 }).length % 2 === 1;
+export const holds = (c, x, y) => c.length > 2 && lineHits([c], { x, y }, { x: x + 1e5, y: y + 0.013 }, 32, true).length % 2 === 1; // (every crossing counts, also two close to each other at a narrow tip)
 /** The picked contours by shape: a hole goes with the contour it is cut out of, when that one is picked too. */
 export const wholeShapes = (contours, given) => {
   const picked = given.filter(ci => contours[ci]?.length);
   const area = new Map(picked.map(ci => [ci, signedArea(contours[ci])])); const size = (ci) => Math.abs(area.get(ci));
-  const ofHole = (i) => picked.filter(o => area.get(o) * area.get(i) < 0 && size(i) < size(o) && holds(contours[o], contours[i][0].x, contours[i][0].y)).sort((a, b) => size(a) - size(b))[0];
+  const box = new Map(picked.map((ci) => { const xs = contours[ci].map(p => p.x); const ys = contours[ci].map(p => p.y); return [ci, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]]; }));
+  const inIt = (i, o) => { const [x0, y0, x1, y1] = box.get(o); const ons = contours[i].filter(p => p.on); const pts = ons.length ? ons : contours[i]; const near = pts.filter(p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1); return near.length * 2 > pts.length && near.filter(p => holds(contours[o], p.x, p.y)).length * 2 > pts.length; };
+  const ofHole = (i) => {
+    const round = picked.filter(o => o !== i && size(i) < size(o) && inIt(i, o)).sort((a, b) => size(a) - size(b)); const other = round.findIndex(o => area.get(o) * area.get(i) > 0);
+    // with no hole between them, two that both lie round it only lie over each other: it belongs to the one it was drawn after, as contours are written
+    const near = other < 0 ? round : round.slice(0, other); return near.length > 1 ? near.filter(o => o < i).sort((a, b) => b - a)[0] ?? Math.min(...near) : near[0];
+  };
   // (outer contours run the way the largest one does)
   const way = picked.length ? Math.sign(area.get(picked.reduce((a, b) => (size(b) > size(a) ? b : a)))) : 0; const by = new Map();
   picked.forEach((ci) => { const at = Math.sign(area.get(ci)) === -way ? ofHole(ci) ?? ci : ci; if (!by.has(at)) by.set(at, []); by.get(at).push(ci); });

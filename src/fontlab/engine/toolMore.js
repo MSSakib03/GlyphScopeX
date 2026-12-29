@@ -2,7 +2,7 @@
 // copies all round for the Rotate tool; ready bends for the Mesh; lines held level or upright for the Measure tool.
 
 import { piecesOf, split } from './curveMath';
-import { lineHits } from './contourOps';
+import { lineHits, wholeShapes } from './contourOps';
 import { inkSpans, setStemWidth, stemAt } from './stems';
 import { boundsOfKeys, movingSet, transformPoints } from '../editorOps';
 import { makeMatrix } from './outline';
@@ -48,7 +48,9 @@ export const knifeMore = (contours, a, b, { gap = 0, count = 1, apart = 40, keep
   if (out === contours || keep === 'both') return out;
   const had = new Set(contours); const side = aboveOf(a, b); // a piece lies where its ink does: how far that is from the line, over all of it (the middle of its box lies on the line itself when a corner is cut off)
   const lies = (c) => { let area = 0; let sum = 0; c.forEach((p, i) => { const q = c[(i + 1) % c.length]; const x = p.x * q.y - q.x * p.y; area += x; sum += x * side({ x: p.x + q.x, y: p.y + q.y }) + 2 * x * side({ x: 0, y: 0 }); }); return Math.abs(area) > 1e-6 ? sum / area : c.reduce((s, p) => s + side(p), 0); };
-  const left = out.filter((c) => had.has(c) || !c.length || (lies(c) > 0) === (keep === 'above'));
+  // a hole of a shape that was cut goes with the piece round it, also where the cut did not reach the hole
+  const there = new Set(out); const cut = new Set(wholeShapes(contours, contours.map((_, i) => i)).filter(l => l.some(i => !there.has(contours[i]))).flatMap(l => l.map(i => contours[i])));
+  const left = out.filter((c) => !c.length || (had.has(c) && !cut.has(c)) || (lies(c) > 0) === (keep === 'above'));
   return left.length ? left : out;
 };
 

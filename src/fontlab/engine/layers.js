@@ -29,7 +29,7 @@
 import { metaOf, cleanMeta, packContour, openContour, mendLayers } from './source';
 import { structureKey } from './outline';
 import { formOf, newId, livePieces } from './live';
-import { replaceGlyphs } from './edits';
+import { decompose, replaceGlyphs } from './edits';
 import { mastersOf, sameShape } from './masters';
 
 export const LAYER_NAMES = { ink: 'Drawing', sketch: 'Sketch', picture: 'Photo', guides: 'Guides' };
@@ -572,13 +572,14 @@ export const useAsInk = (g, id, { copy = false } = {}) => {
 /**
  * Copy a layer into other glyphs, as a new layer there: contours and live recipes (ink in each master, from the
  * same master here when both have it), a picture by reference. `move` takes it out of this glyph afterwards.
+ * A glyph built from parts shows and holds its parts and no drawing: ink is not copied into it.
  */
 export const copyLayerTo = (p, gid, id, gids, { move = false } = {}) => {
   const src = p.glyphs[gid]; const l = src && layerOf(src, id);
   if (!l || l.kind === 'guides') return p;
   const lists = listsOf(src); const pieces = l.kind === 'ink' ? piecesIn(src, l.start, l.end) : []; let q = p; let any = false;
   [...new Set(gids)].forEach((to) => {
-    const g = q.glyphs[to]; if (to === gid || !g || g.removed) return;
+    const g = q.glyphs[to]; if (to === gid || !g || g.removed || (l.kind === 'ink' && g.components?.length)) return;
     any = true;
     q = onGlyph(q, to, () => {
       const work = workOf(g); const base = { id: freshIn(new Set(work.map(x => x.id)), l.kind), name: l.name };
@@ -742,8 +743,16 @@ export const restoreLayer = (nowProject, olderProject, gid, id) => {
   if (!src) return nowProject;
   const work = workOf(g); const i = find(work, id); let meta = null;
   if (i >= 0 && work[i].kind !== src.kind) return nowProject; // the name is another layer's now
-  let back = { ...src };
-  if (src.kind === 'ink') {
+  let back = { ...src }; const parts = src.kind === 'ink' && (old.components?.length || g.components?.length);
+  if (parts && !(old.components?.length && work.some((l, k) => k !== i && l.kind === 'ink' && l.run.length))) {
+    // the letter was, or is now, built from parts: these are its drawing, so they come or go with the layer, in every master
+    const tmp = { ...g, contours: old.contours, components: old.components || [], edited: true, instructions: null, vars: null, meta: cleanMeta({ ...g.meta, layers: undefined, masters: old.meta?.masters, live: old.meta?.live }) };
+    return onGlyph(nowProject, gid, () => put(tmp, [...layersOf(g).filter(l => l.kind !== 'ink'), ...layersOf(old).filter(l => l.kind === 'ink')]));
+  }
+  if (parts) { // (beside other layers that are drawn: as the parts looked)
+    const there = listsOf(decompose(olderProject, gid).glyphs[gid]); back = { ...less(src, ['start', 'end']), run: there[''].map((c, j) => ({ c, in: Object.fromEntries(Object.keys(there).map(name => [name, there[name][j]])) })) };
+  }
+  else if (src.kind === 'ink') {
     const there = listsOf(old); const here = i >= 0 ? work[i] : null;
     back = { ...less(src, ['start', 'end']), marks: { hid: src.hid, fix: src.fix }, run: range(src.start, src.end).map(j => ({ c: old.contours[j], in: Object.fromEntries(Object.keys(there).filter(Boolean).map(name => [name, there[name][j]])) })) };
     // (a contour that is still the same one keeps its place in the plan: a master that is newer than the old state keeps its own)

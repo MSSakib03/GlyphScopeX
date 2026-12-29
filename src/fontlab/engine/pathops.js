@@ -318,13 +318,16 @@ export const findOverlaps = function* (p) {
 
 /**
  * Combine contours of one outline. `picked` are contour indices; for difference and intersect
- * the last one picked is the shape that cuts (or is kept where it overlaps) the others; its holes, picked with it, go with it.
+ * the last one picked is the shape that cuts (or is kept where it overlaps) the others. The holes of what is picked go with it, picked or
+ * not: left behind, a hole would be ink once the shape round it is gone.
  * `tools`: how many of the last picked are that shape, where one knows (a ring and its hole); otherwise it is worked out.
  * @returns {number[][]|null} the new contours, or null when there is nothing to do
  */
 export const combineContours = (contours, picked, op, tools = 0) => {
-  const idx = [...new Set(picked)].filter(i => contours[i]?.length);
-  if (op === 'union' ? idx.length < 1 : idx.length < 2 || idx.length <= tools) return null;
+  const given = [...new Set(picked)].filter(i => contours[i]?.length);
+  if (op === 'union' ? given.length < 1 : given.length < 2 || given.length <= tools) return null;
+  const outer = (s) => s.reduce((a, b) => (Math.abs(polyArea(contours[b])) > Math.abs(polyArea(contours[a])) ? b : a));
+  const idx = [...wholeShapes(contours, contours.map((_, i) => i)).filter(s => s.length > 1 && given.includes(outer(s))).flat().filter(i => !given.includes(i)), ...given];
   const rest = contours.filter((_, i) => !idx.includes(i));
   if (op === 'union') return [...rest, ...removeOverlaps(contours.filter((_, i) => idx.includes(i)))];
   const last = idx[idx.length - 1]; const whole = tools ? idx.slice(-tools) : wholeShapes(contours, idx).find(s => s.includes(last));

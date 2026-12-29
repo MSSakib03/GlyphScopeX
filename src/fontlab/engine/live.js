@@ -119,7 +119,7 @@ export const addKnot = (item, x, y) => {
   const l = item.line; let best = null;
   for (let i = 0; i < l.length - 1; i++) { const [ax, ay] = l[i]; const [bx, by] = l[i + 1]; const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1; const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); const d = Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y); if (!best || d < best.d) best = { i, t, d }; }
   if (!best) return item;
-  const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - a[k]) * best.t));
+  const a = l[best.i]; const b = l[best.i + 1]; const mid = [2, 3, 4].map(k => (a[k] == null || b[k] == null ? null : a[k] + (b[k] - (k === 4 ? Math.round((b[k] - a[k]) / 180) * 180 : 0) - a[k]) * best.t)); // (a nib is the same after half a turn: from 175° to 5° it is ten degrees)
   // on the line itself, wherever in the stroke's width the pointer was: the stroke looks as before
   const n = best.i + 1;
   return { ...item, raw: undefined, ...(item.curled ? { curled: item.curled.map(q => q.map(i => (i >= n ? i + 1 : i))) } : {}), bends: [...(item.bends || []).map(i => (i >= n ? i + 1 : i)), n], line: [...l.slice(0, n), [one(a[0] + (b[0] - a[0]) * best.t), one(a[1] + (b[1] - a[1]) * best.t), ...mid], ...l.slice(n)] };

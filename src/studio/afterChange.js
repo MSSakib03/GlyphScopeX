@@ -21,7 +21,7 @@ const ready = (project) => ({ next: () => ({ done: true, value: project }) });
  */
 export const soon = (prev, next, { over = false } = {}) => {
   const first = over ? { project: next, kept: [] } : keepLocked(prev, next); if (first.project === prev) return { project: prev, rest: null, kept: first.kept };
-  const { project, rest, held } = followSoon(prev, first.project); const then = over ? { project, kept: [] } : keepLocked(prev, project);
+  const { project, rest, held } = followSoon(prev, first.project); const then = over ? { project, kept: [] } : keepLocked(prev, project, { followed: true });
   return { project: followSelections(prev, then.project), rest: rest && { gen: rest, held, prev, over }, kept: [...first.kept, ...then.kept.filter(k => !first.kept.some(x => x.gid === k.gid))] };
 };
 
@@ -34,7 +34,7 @@ export const soon = (prev, next, { over = false } = {}) => {
  */
 export const makeRest = ({ docRef, put, failed, told }) => {
   let job = null; // { gen, prev, project: as it was put on the page, before: the document before the step }
-  const done = (j, made) => { const { project, kept } = j.over ? { project: made, kept: [] } : keepLocked(j.prev, made); const d = docRef.current; if (d?.project !== j.project) return; put({ ...d, project: followSelections(j.prev, project) }); if (kept.length) told?.(kept); };
+  const done = (j, made) => { const { project, kept } = j.over ? { project: made, kept: [] } : keepLocked(j.prev, made, { followed: true }); const d = docRef.current; if (d?.project !== j.project) return; put({ ...d, project: followSelections(j.prev, project) }); if (kept.length) told?.(kept); };
   const wrong = (j, error) => { const d = docRef.current; if (d?.project === j.project) put({ ...d, project: j.before.project, past: j.before.past, future: j.before.future }); failed(error); };
   const run = async (j) => {
     await pause(); let over = false;
