@@ -19,9 +19,9 @@ vi.mock('../src/fontlab/projectStore', () => ({
 }));
 vi.mock('../src/fontlab/engine/project', () => ({ openProject: async (b) => ({ glyphs: [], text: b.text ?? '', ...(b.damaged && { damaged: b.damaged }), ...(b.tables && { damagedTables: b.tables }) }), compileProject: (p) => ({ text: p.text }), compiling: function* (p) { return ({ text: p.text }); }, familyName: () => 'F', styleName: () => 'Regular', newProjectId: () => `p${store.time++}` }));
 vi.mock('../src/fontlab/engine/live', () => ({ followLive: (a, b) => b }));
-vi.mock('../src/fontlab/engine/conjunctBuilder', () => ({ followConjuncts: (a, b) => b, linkAgain: (a, b) => b }));
+vi.mock('../src/fontlab/engine/conjunctBuilder', () => ({ followConjuncts: (a, b) => b, followingConjuncts: function* (a, b) { return b; }, linkAgain: (a, b) => b }));
 vi.mock('../src/fontlab/engine/families', () => ({ followBuilt: (a, b) => b }));
-vi.mock('../src/fontlab/engine/anchors', () => ({ followMarks: (a, b) => b }));
+vi.mock('../src/fontlab/engine/anchors', () => ({ followMarks: (a, b) => b, placesAhead: () => {} }));
 vi.mock('../src/fontlab/engine/metricsExpr', () => ({ followMetrics: (a, b) => b }));
 const said = vi.hoisted(() => []);
 vi.mock('react-hot-toast', () => ({ default: Object.assign(() => {}, { error(m) { said.push(m); }, success() {} }) }));

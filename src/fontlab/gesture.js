@@ -26,6 +26,8 @@ export const gestureBegan = () => { active = true; };
 export const gestureEnded = () => { if (!active) return; active = false; endedAt = clock(); lookLater(); };
 /** Something short that is a gesture as a whole: one step of the wheel. */
 export const gesturePulse = () => { if (active) return; endedAt = clock(); };
+/** Whether one is under way this moment. */
+export const gestureOn = () => active;
 /** Whether a gesture is under way, or one ended less than CALM_MS ago. */
 export const gestureBusy = () => active || clock() - endedAt < CALM_MS;
 
