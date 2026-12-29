@@ -6,7 +6,7 @@ import { openProject, compileProject } from '../src/fontlab/engine/project.js';
 import { addGlyph } from '../src/fontlab/engine/edits.js';
 import { setMeta, setSource } from '../src/fontlab/engine/source.js';
 import { mergeFonts } from '../src/fontlab/engine/merge.js';
-import { chainSubtable, layoutReads, mergeLayout, readGdef, readKernPairs, readLayout, singleSubtable, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
+import { chainSubtable, layoutReads, mergeGdef, mergeLayout, readGdef, readKernPairs, readLayout, singleSubtable, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
 import { readCoverage } from '../src/fontlab/engine/layout.js';
 import { gdefWithDesign, readCarets } from '../src/fontlab/engine/gdef.js';
 import { gdefWithMarks } from '../src/fontlab/engine/anchors.js';
@@ -80,6 +80,10 @@ describe('joining two fonts', () => {
     const a = { ...p, raw: { ...p.raw, kern, GPOS: undefined } }; delete a.raw.GPOS;
     const { project } = await mergeFonts(a, makeTestFontBuffer(), { take: [0x66], parseCff, subsetFont });
     const line = layoutLine(await getHarfBuzz(), compileProject(project), 'AV', { fontSize: p.upm }); expect(line.glyphs[1].x).toBe(p.glyphs[A].advance - 90);
+  });
+  it('keeps marks and carets when the glyph classes of both fonts fill more than 64 KB', () => {
+    const part = (n) => writeGdef({ glyphClasses: new Map(Array.from({ length: 30000 }, (_, i) => [i, 1 + (i % 2)])), markAttach: new Map([[n, 1]]), markSets: [], carets: new Map([[n, [{ at: n }]]]) });
+    const g = readGdef(mergeGdef(part(7), part(9), 30000).bytes); expect([...g.markAttach]).toEqual([[7, 1], [30009, 2]]); expect([...g.carets]).toEqual([[7, [{ at: 7 }]], [30009, [{ at: 9 }]]]); expect(g.glyphClasses.size).toBe(60000);
   });
   it('keeps the newest tag of an Indic script with the font that shapes it', () => {
     const table = (tags, out) => writeLayout('GSUB', tags, [{ tag: 'akhn', lookups: [0] }], [{ type: 1, subtables: [singleSubtable(new Map([[1, out]]))] }]);

@@ -621,7 +621,6 @@ export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map
   const sets = markSets.length > 0;
   w.u16(1).u16(sets ? 2 : 0).u16(0).u16(0).u16(0).u16(0);
   if (sets) w.u16(0);
-  if (glyphClasses.size) { w.setU16(4, w.pos); writeClassDef(w, glyphClasses); }
   if (markAttach.size) { w.setU16(10, w.pos); writeClassDef(w, markAttach); }
   const list = (header, map, write) => {
     if (!map.size) return;
@@ -638,6 +637,7 @@ export const writeGdef = ({ glyphClasses, markAttach, markSets, carets = new Map
     const rec = markSets.map(() => { const at = w.pos; w.u32(0); return at; });
     markSets.forEach((set, i) => { w.setU32(rec[i], w.pos - ms); writeCoverage(w, set); });
   }
+  if (glyphClasses.size) { w.setU16(4, w.pos); writeClassDef(w, glyphClasses); } // (last: of two large fonts it can be longer than an offset to what follows reaches)
   return w.toBytes();
 };
 
