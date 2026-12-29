@@ -8,7 +8,7 @@
 // keep a square or a fixed width stay as they are.
 
 import { hasInk, partsFirst } from './project';
-import { sourceOf } from './source';
+import { inEveryMaster } from './masters';
 import { isLink, resolveMetrics } from './metricsExpr';
 import { setSpacing } from './edits';
 import { fixedWidth } from './newFont';
@@ -76,4 +76,4 @@ export const withRhythm = (p, { tight = 1, letters = 0, word = null, hand = true
 };
 
 /** The same change in every master of a font with several: `edit(p, name, fn)` changes one of them. */
-export const rhythmInMasters = (p, want, edit) => (sourceOf(p).masters || []).reduce((q, m) => edit(q, m.name, x => withRhythm(x, want).project), withRhythm(p, want).project);
+export const rhythmInMasters = (p, want, edit) => inEveryMaster(p, x => withRhythm(x, want).project, edit);

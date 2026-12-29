@@ -31,12 +31,13 @@ import { scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
 import { inOneGo } from './pieces';
 import { formsFrom } from './ownForms';
+import { isLink } from './metricsExpr';
 
 const r = Math.round; const under = (v) => (v > 0 ? -v : 0);
 const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp));
 /** The least white a measured side gets, as a share of the em: no proposal makes a side negative. */
 export const LEAST_SIDE = 0.01;
-const linked = (g) => { const m = metaOf(g).metrics; return !!m && ['lsb', 'rsb', 'advance'].some(k => typeof m[k] === 'string' && m[k].trim()); };
+const linked = (g) => Object.values(metaOf(g).metrics || {}).some(isLink);
 /** Whether a glyph's sides are someone's own doing: typed, dragged, linked, or held with a padlock. */
 export const sidesSetByHand = (g) => metaOf(g).sidesBy === 'hand' || !!metaOf(g).hold || linked(g);
 /** Mark glyphs as spaced by hand (after the sides were typed or dragged), or take the mark off again. */

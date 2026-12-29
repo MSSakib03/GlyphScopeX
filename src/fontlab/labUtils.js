@@ -74,10 +74,10 @@ let faceCounter = 0;
 let compileMs = 0; // how long the last compile took: a big font waits longer, so drawing stays smooth
 /**
  * Compile the project in the background (after a short pause) and register it as a FontFace.
- * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null }}
+ * @returns {{ family: string|null, buffer: ArrayBuffer|null, error: string|null, of: object|null }}  of: the project the file was made from (a change of a moment ago is not in it yet)
  */
 export const useCompiledFont = (project, delay = 250) => {
-  const [state, setState] = useState({ family: null, buffer: null, error: null });
+  const [state, setState] = useState({ family: null, buffer: null, error: null, of: null });
   const faceRef = useRef(null); const before = useRef(null); // the font in use and the one before it, which text may still be drawn with
   useEffect(() => {
     if (!project) return undefined;
@@ -101,7 +101,7 @@ export const useCompiledFont = (project, delay = 250) => {
           document.fonts.add(face);
           before.current = faceRef.current;
           faceRef.current = face;
-          setState({ family, buffer, error: null });
+          setState({ family, buffer, error: null, of: project });
         });
       } catch (err) {
         if (!cancelled) setState(s => ({ ...s, error: err?.message || String(err) }));

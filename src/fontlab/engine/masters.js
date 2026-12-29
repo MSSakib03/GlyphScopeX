@@ -457,6 +457,16 @@ export const masterAsProject = (p, name, { layout = false } = {}) => {
   return layout && all[i]?.layout ? layoutOf(q, all[i]).project : q;
 };
 
+/** Whether a glyph, or a part it is built from, has a drawing or a width of its own in a master. */
+const ownIn = (p, gid, name, depth = 0) => { const g = p.glyphs[gid]; return !!metaOf(g).masters?.[name] || (depth < 9 && !!g?.components?.some(c => ownIn(p, c.glyph, name, depth + 1))); };
+/**
+ * The same change made in every master: each of the others by its own letters, then the main one. A glyph that is not drawn in
+ * a master goes by the main one's, so it is changed there only (once, and it goes on following); so are the settings, and what
+ * is noted of a letter (each master is changed by what was noted before: which contour is a laid headline).
+ * @param {(p, name, fn) => object} edit  changes one master (commands.js `editMaster`)
+ */
+export const inEveryMaster = (p, fn, edit) => fn((sourceOf(p).masters || []).reduce((q, { name }) => edit(q, name, (x) => { const y = fn(x); return y === x ? x : { ...x, anchors: y.anchors, glyphs: y.glyphs.map((g, i) => (g === x.glyphs[i] || !x.glyphs[i] ? g : ownIn(p, i, name) ? { ...g, meta: x.glyphs[i].meta } : x.glyphs[i])) }; }), p));
+
 /**
  * Join overlaps in a font with other masters: in every master at once. A glyph whose masters fitted
  * each other and would no longer do so is left as it is.

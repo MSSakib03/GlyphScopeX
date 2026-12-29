@@ -253,7 +253,7 @@ export const setKernGroup = (p, name, side, group) => {
     const rest = groups[k].filter(n => n !== name);
     if (rest.length) groups[k] = rest; else delete groups[k];
   });
-  const g = (group || '').trim().replace(/^@/, '');
+  const g = (group || '').trim().replace(/^@/, '').replace(/\|/g, '_'); // (a pair is kept as "left|right")
   if (g) groups[prefix + g] = [...(groups[prefix + g] || []), name];
   return setSource(p, { groups });
 };

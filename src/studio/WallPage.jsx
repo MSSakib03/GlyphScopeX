@@ -9,7 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { fitLetters, nudgeLetters, resizeAll, sizeBeside, wallGroups, wallOf } from '../fontlab/engine/lineUp';
-import { sourceOf } from '../fontlab/engine/source';
+import { inEveryMaster } from '../fontlab/engine/masters';
 import { editMaster, typingIn } from './commands';
 import { Card } from './pageBits';
 import { fieldCls } from './styles';
@@ -17,7 +17,7 @@ import { fieldCls } from './styles';
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const chip = (on) => cn('shrink-0 h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
 const say = (x) => [x.offFoot && `foot ${Math.abs(x.offFoot)} ${x.offFoot > 0 ? 'above' : 'below'} the line`, x.offTop && `top ${Math.abs(x.offTop)} too ${x.offTop > 0 ? 'high' : 'low'}`].filter(Boolean).join(', ');
-const everywhere = (p, fn) => (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, fn).project, fn(p));
+const everywhere = (p, fn) => inEveryMaster(p, fn, (q, name, f) => editMaster(q, name, f).project);
 
 let pen = null;
 /** The ink of a letter in a font of the device, in units of an em of 1000: { top, wide }. null when that font has it not at all. */
@@ -33,11 +33,11 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
   const press = (gid, add) => setPicked((s) => { const n = new Set(add ? s : []); if (s.has(gid) && (add || s.size === 1)) n.delete(gid); else n.add(gid); return n; });
   const names = top.length === 1 ? top[0].ch : plural(top.length, 'letter');
   const move = (o, label) => { if (!top.length) return; const gids = top.map(x => x.gid); apply(p => everywhere(p, q => nudgeLetters(q, gids, o)), `${label} ${names}`, { merge: true }); };
-  const fit = (gids, label) => { let done = null; apply((p) => { done = fitLetters(p, gids); return (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, x => fitLetters(x, gids).project).project, done.project); }, label); setTimeout(() => { if (done) toast[done.changed.length ? 'success' : 'error'](`${plural(done.changed.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); }, 0); };
+  const fit = (gids, label) => { let done = null; apply(p => everywhere(p, (x) => { done = fitLetters(x, gids); return done.project; }), label); /* (the main master comes last: what it says is told) */ setTimeout(() => { if (done) toast[done.changed.length ? 'success' : 'error'](`${plural(done.changed.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); }, 0); };
   const step = Math.max(1, Math.round(upm / 500));
   const acts = { ArrowUp: n => move({ up: step * n }, 'Raised'), ArrowDown: n => move({ up: -step * n }, 'Lowered'), '+': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '=': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '-': n => move({ size: 1 / (1 + 0.01 * n) }, 'Reduced') };
   const keys = useRef(null); useEffect(() => { keys.current = acts; });
-  useEffect(() => { const on = (e) => { if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return; const act = keys.current?.[e.key]; if (act && document.querySelector('[data-wall] [aria-pressed="true"]')) { e.preventDefault(); act(e.shiftKey && e.key.startsWith('Arrow') ? 5 : 1); } }; window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
+  useEffect(() => { const on = (e) => { if (typingIn(e) || e.target?.type === 'range' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return; const act = keys.current?.[e.key]; if (act && document.querySelector('[data-wall] [aria-pressed="true"]')) { e.preventDefault(); act(e.shiftKey && e.key.startsWith('Arrow') ? 5 : 1); } }; window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []);
   if (!now) return <Card title="Line up" text="Draw or trace a few letters first: they stand here in one row." />;
   const h = frame.top - frame.bottom; const px = 104; const k = px / h; const off = list.filter(x => x.off);
   const beside = between ? (now.kind === 'capital' ? 'H' : now.kind === 'small' ? 'n' : now.kind === 'figure' ? '0' : list[0]?.ch || 'n') : null; const guest = beside && inkIn(other, beside); const gw = guest ? (guest.wide * upm) / 1000 : 0;

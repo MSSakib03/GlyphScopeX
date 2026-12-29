@@ -34,7 +34,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   // a key of the typing help writes where the caret is (at the end when the field was not used yet); the field itself is not entered, or a phone would open its own keyboard
   const type = (ch) => { const el = field.current; if (!el) return; const used = caret.current?.el === el && caret.current.value === el.value; const n = el.value.length; const [from, to] = used ? caret.current.at : [n, n]; const now = typedInto(el.value, from, to, ch); caret.current = { el, value: now.value, at: [now.at, now.at] }; (view === 'waterfall' ? setLine : setPara)(now.value); };
   const keep = { ref: field, onSelect: (e) => { const el = e.currentTarget; caret.current = { el, value: el.value, at: [el.selectionStart, el.selectionEnd] }; } };
-  useEffect(() => () => { if (face.current) document.fonts.delete(face.current); }, []);
+  const gone = useRef(false); useEffect(() => { gone.current = false; return () => { gone.current = true; if (face.current) document.fonts.delete(face.current); }; }, []);
   const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
   const dir = sample.rtl ? 'rtl' : 'auto';
@@ -45,7 +45,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const places = useMemo(() => wordsWith(sample.words, pick), [sample, pick]);
   const load = async (f) => {
     if (!f) return;
-    try { const name = `Proof beside ${Date.now()}`; const made = await new FontFace(name, await f.arrayBuffer()).load(); if (face.current) document.fonts.delete(face.current); document.fonts.add(made); face.current = made; setOther({ name: f.name, family: name }); } catch { setOther({ name: '', family: '', failed: f.name }); }
+    try { const name = `Proof beside ${Date.now()}`; const made = await new FontFace(name, await f.arrayBuffer()).load(); if (gone.current) return; if (face.current) document.fonts.delete(face.current); document.fonts.add(made); face.current = made; setOther({ name: f.name, family: name }); } catch { setOther({ name: '', family: '', failed: f.name }); }
   };
   const wordButton = (w) => { const no = lacking(w).length > 0; return <button key={w} type="button" onClick={() => { setLine(w); setView('waterfall'); }} title={no ? 'Some of its letters are not in the font yet' : 'Set this word in every size'} className={cn('px-2.5 py-1 max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 rounded-md border text-2xl leading-snug', no ? 'border-dashed border-gray-300 dark:border-gray-700 text-gray-400 dark:text-gray-500' : 'border-gray-200 dark:border-gray-800 text-gray-950 dark:text-gray-50 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }} dir={dir}>{w}</button>; };
   const help = <TypingHelp key={sample.script} script={sample.script} lacks={lacking} onType={type} />;

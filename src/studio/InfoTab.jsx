@@ -252,7 +252,7 @@ const InfoTab = ({ project, apply, compiled, tab, onOpenProject, onShowGlyphs, o
         <div className="max-w-4xl 2xl:max-w-6xl">
           <Suspense fallback={<p className="p-6 text-sm text-gray-500 dark:text-gray-400">Loading…</p>}>
             {page === 'names' && <InfoMode project={project} apply={apply} />}
-            {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.buffer} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}
+            {page === 'metrics' && <div className="space-y-4"><LineRoom project={project} apply={apply} buffer={compiled.of === project ? compiled.buffer : null} /><MetricsMode project={project} apply={apply} family={compiled.family} originalFamily={null} /></div>}
             {page === 'type' && <TypePage project={project} apply={apply} />}
             {page === 'scripts' && <ScriptsPage project={project} apply={apply} />}
             {page === 'measures' && <MeasurePage project={project} apply={apply} />}

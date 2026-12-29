@@ -7,7 +7,7 @@ import { Button } from '../components/UIComponents';
 import { glyphPath, verticalFrame } from '../fontlab/labUtils';
 import { hasInk } from '../fontlab/engine/project';
 import { mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
-import { sourceOf } from '../fontlab/engine/source';
+import { inEveryMaster } from '../fontlab/engine/masters';
 import { tidyHand } from '../fontlab/engine/tidyHand';
 import { editMaster } from './commands';
 import { Card, Range } from './pageBits';
@@ -21,7 +21,7 @@ const TidyWord = ({ project, apply }) => {
   const [text, setText] = useState(null); const [much, setMuch] = useState(60); const late = useDeferredValue(much); const word = text ?? own; const frame = useMemo(() => verticalFrame(project), [project]);
   const gids = useMemo(() => lettersOf(word).map(c => (/^\s+$/.test(c) ? -1 : glyphOf(project, c))).filter(i => i === -1 || (project.glyphs[i] && hasInk(project, project.glyphs[i]))), [word, project]); const letters = useMemo(() => [...new Set(gids.filter(i => i >= 0))], [gids]);
   const got = useMemo(() => tidyHand(project, letters, { much: late }), [project, letters, late]); if (!own) return null;
-  const take = () => { apply(p => (sourceOf(p).masters || []).reduce((q, m) => editMaster(q, m.name, x => tidyHand(x, letters, { much }).project).project, tidyHand(p, letters, { much }).project), `Tidied ${word}`); toast.success(`${plural(got.changed.length, 'letter')} of “${word}” moved, in every word, in every word. Undo brings them back.`, { id: 'design' }); };
+  const take = () => { apply(p => inEveryMaster(p, x => tidyHand(x, letters, { much }).project, (q, name, fn) => editMaster(q, name, fn).project), `Tidied ${word}`); toast.success(`${plural(got.changed.length, 'letter')} of “${word}” moved, in every word. Undo brings them back.`, { id: 'design' }); };
   return (
     <Card title="Tidy a written word" text="For letters that were written or traced: they come nearer to their line and to one size, and keep the hand. The strokes themselves are not changed.">
       <div className="space-y-2"><input value={word} onChange={e => setText(e.target.value)} dir="auto" aria-label="Word to tidy" className={cn(fieldCls, '!w-48 max-md:h-10 [@media(pointer:coarse)]:h-10')} /><Range label="How much of it" value={much} min={0} max={100} suffix="%" onChange={setMuch} /></div>

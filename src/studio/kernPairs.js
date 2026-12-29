@@ -113,6 +113,18 @@ export const exceptionTo = (row, kerning, sides) => {
   return wider.find(k => kerning[k] !== undefined) || null;
 };
 
+/**
+ * The row of the list the pair shown large stands for: the one picked, else the first. Two glyphs that were typed (`typed`:
+ * { left, right }) are shown themselves when no row is theirs alone: `row` is null then, and `at` the row of the class that
+ * gives them their value (−1 when none does).
+ */
+export const shownRow = (p, rows, picked, typed) => {
+  const at = rows.findIndex(x => x.key === picked); if (at >= 0) return { row: rows[at], at };
+  if (!typed) return { row: rows[0] || null, at: rows.length ? 0 : -1 };
+  const names = [typed.left, typed.right].map(i => p.glyphs[i].name); const own = rows.findIndex(x => x.left === names[0] && x.right === names[1]); if (own >= 0) return { row: rows[own], at: own };
+  const { key } = kernFor(p, ...names); return { row: null, at: rows.findIndex(x => x.key === key) };
+};
+
 /** `only`: 'all' | 'classes' (a class on either side) | 'exceptions' | 'glyphs' (two glyphs, no class). */
 export const keepRow = (row, only, kerning, sides) => (only === 'classes' ? isGroup(row.left) || isGroup(row.right) : only === 'exceptions' ? !!exceptionTo(row, kerning, sides) : only === 'glyphs' ? !isGroup(row.left) && !isGroup(row.right) : true);
 
