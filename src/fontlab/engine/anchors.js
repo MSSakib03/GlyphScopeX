@@ -312,7 +312,8 @@ const accentPlaces = (p, c, below, gid, marks) => {
   return (n, role) => {
     if (role === 'marks') return accentHold(p, drawn(n), at, { onMark });
     if (onMark) return accentOnMark(p, drawn(n), at);
-    const i = gid.get(n); const whole = drawn(n); const s = spotFor(p, { whole, letter: letterOf(p, i, whole, codes), advance: p.glyphs[i].advance, mark, at }); return [hold[0] + s.dx, hold[1] + s.dy];
+    const i = gid.get(n); const whole = drawn(n); const by = (letter) => spotFor(p, { whole, letter, advance: p.glyphs[i].advance, mark, at });
+    const s = by(letterOf(p, i, whole, codes)) || by(whole) || { dx: 0, dy: 0 }; /* (the letter it is built from is not drawn, or no longer: the place goes by what is there) */ return [hold[0] + s.dx, hold[1] + s.dy];
   };
 };
 

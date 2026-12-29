@@ -5,7 +5,9 @@ import { renderToString } from 'react-dom/server';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
 import { openProject } from '../src/fontlab/engine/project.js';
-import { setOutline } from '../src/fontlab/engine/edits.js';
+import { putGlyph, setOutline } from '../src/fontlab/engine/edits.js';
+import { placeMarks, scriptsWithMarks } from '../src/fontlab/engine/anchors.js';
+import { setMeta } from '../src/fontlab/engine/source.js';
 import { addMaster, masterAsProject, setMasterGlyph } from '../src/fontlab/engine/masters.js';
 import { addLayer, layersOf, onGlyph } from '../src/fontlab/engine/layers.js';
 import { clearBackground, commandForKey, emptyGlyph, enterTaken } from '../src/studio/commands.js';
@@ -51,6 +53,17 @@ describe('Empty this glyph and Clear the background', () => {
     p = onGlyph(p, A, g => addLayer(g, { kind: 'sketch' })); p = onGlyph(p, A, g => addLayer(g, { kind: 'sketch', contours: [box(1, 1, 50)] })); // an empty sketch lies under the drawn one
     const after = layersOf(clearBackground(p.glyphs[A])).filter(l => l.kind === 'sketch'); expect(after).toHaveLength(1); expect(after[0].contours).toHaveLength(0);
     const g = p.glyphs[A]; const locked = { ...g, meta: { ...g.meta, layers: g.meta.layers.map(l => (l.kind === 'sketch' ? { ...l, lock: true } : l)) } }; expect(clearBackground(locked)).toBe(locked);
+  });
+});
+
+describe('Place the marks on every letter', () => {
+  it('works while a letter that others are built from is empty: it stopped without a word', async () => {
+    let p = await font(); const A = letterA(p); p = setOutline(p, A, { contours: [box(0, 0, 500)] });
+    const acute = putGlyph(p, { unicodes: [0x301] }); p = setOutline(acute.project, acute.gid, { contours: [box(200, 550, 60)] });
+    const both = putGlyph(p, { unicodes: [0xC1] }); const part = (glyph, dx = 0) => ({ glyph, dx, dy: 0, a: 1, b: 0, c: 0, d: 1 });
+    p = setMeta(setOutline(both.project, both.gid, { contours: [], components: [part(A), part(acute.gid)] }), [both.gid], { recipe: 'A+acute' });
+    expect(placeMarks(p, scriptsWithMarks(p)).bases).toBeGreaterThan(0);
+    const q = emptyGlyph(p, A).project; expect(placeMarks(q, scriptsWithMarks(q)).bases).toBeGreaterThan(0);
   });
 });
 

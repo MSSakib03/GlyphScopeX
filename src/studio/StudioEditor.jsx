@@ -906,7 +906,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
 
   const runnable = commands.filter(c => !c.sep && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c.menu === m.id && !c.unlisted)])), [commands]);
-  const run = useCallback((c) => { c.run(ctx); if (!c.noRepeat) setLastId(c.id); }, [ctx]);
+  const run = useCallback((c) => { const failed = (err) => { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); }; try { c.run(ctx)?.catch?.(failed); } catch (err) { failed(err); return; } if (!c.noRepeat) setLastId(c.id); }, [ctx]);
   useEffect(() => { heardRun.current = (id) => { const c = commands.find(x => x.id === id); if (c) run(c); }; });
 
   // a tool's key held down lends the tool: letting go brings the last one back (a tap keeps it)
