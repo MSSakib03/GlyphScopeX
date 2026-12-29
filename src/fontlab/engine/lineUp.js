@@ -72,10 +72,11 @@ export const nudgeLetters = (p, gids, { up = 0, size = 1 } = {}) => {
 /**
  * Put letters on their lines: the size so that top and foot are as far apart as they should be, then the foot on its line. A
  * letter with one line only is moved to it. What would have to change by more than `most` is left (it is another shape, or badly read).
+ * `into`: the letters to change when they are not the ones that are measured (as they were drawn, beneath a design).
  * @returns {{ project, changed: number[], left: number[] }}
  */
-export const fitLetters = (p, gids = null, { most = 0.35 } = {}) => {
-  const only = gids && new Set(gids); let q = p; const changed = []; const left = [];
+export const fitLetters = (p, gids = null, { most = 0.35, into = p } = {}) => {
+  const only = gids && new Set(gids); let q = into; const changed = []; const left = [];
   wallOf(p).filter(x => x.off && (!only || only.has(x.gid))).forEach((x) => {
     if (!p.glyphs[x.gid].contours?.length) return; // it follows its parts
     let size = 1; let up = 0;
@@ -96,7 +97,7 @@ export const wallGroups = (wall) => { const m = new Map(); wall.forEach((x) => {
 export const resizeAll = (p, size) => {
   if (Math.abs(size - 1) < 0.001) return p; const gids = p.glyphs.flatMap((g, i) => (!g.removed && (g.contours?.length || g.components?.length) ? [i] : []));
   const q = transformGlyphs(p, gids, { sx: size, sy: size, ox: 0, oy: 0 }, { scaleAdvance: true }); const s = q.design?.settings || {};
-  return { ...q, os2: { ...q.os2, ...(q.os2.sxHeight && { sxHeight: r(q.os2.sxHeight * size) }), ...(q.os2.sCapHeight && { sCapHeight: r(q.os2.sCapHeight * size) }) }, ...(s.headline && { design: { ...q.design, settings: { ...s, headline: r(s.headline * size) } } }) };
+  return { ...q, os2: { ...q.os2, ...(q.os2.sxHeight && { sxHeight: r(q.os2.sxHeight * size) }), ...(q.os2.sCapHeight && { sCapHeight: r(q.os2.sCapHeight * size) }) }, ...((s.headline || s.headThick) && { design: { ...q.design, settings: { ...s, ...(s.headline && { headline: r(s.headline * size) }), ...(s.headThick && { headThick: Math.max(1, r(s.headThick * size)) }) } } }) };
 };
 /** How large the letters look beside another font's: the middle of their heights against each other. `theirs(ch)`: the height of the ink of a letter there, in units of an em of 1000, or null. */
 export const sizeBeside = (p, wall, theirs) => { const seen = wall.filter(x => x.wantTop !== null && x.ch.normalize('NFD').length === 1).slice(0, 24).flatMap((x) => { const t = theirs(x.ch); return t > 0 ? [((x.top * 1000) / p.upm) / t] : []; }); return seen.length > 1 ? median(seen) : null; };

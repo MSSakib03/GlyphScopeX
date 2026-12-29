@@ -15,11 +15,11 @@ const WhiteBubbles = ({ project, apply, line, onSay }) => {
   if (start.why) return <p className="text-xs text-gray-600 dark:text-gray-300">{start.why}</p>;
   if (!start.whites.length) return <p className="text-xs text-gray-600 dark:text-gray-300">Draw two letters of this line first.</p>;
   const name = (g) => glyphWord(project, project.glyphs[g]); const pad = upm * 0.05; const low = frame.bottom - upm * 0.2; const width = start.width + pad * 2 + upm * 0.3; const h = frame.top - low;
-  const take = (i, d) => { const w = start.whites[i]; if (!d || !w || (!w.free.l && !w.free.r)) return; const who = [w.free.r && `${name(w.left)} on its right`, w.free.l && `${name(w.right)} on its left`].filter(Boolean).join(' and '); apply(p => widenWhite(p, w, d), `White between ${name(w.left)} and ${name(w.right)}`); onSay?.(`${d > 0 ? '+' : '−'}${Math.abs(d)} units: ${who}, everywhere these letters stand.`); };
+  const take = (i, d, held = undefined) => { const w = start.whites[i]; if (!d || !w || (!w.free.l && !w.free.r)) return; const who = [w.free.r && `${name(w.left)} on its right`, w.free.l && `${name(w.right)} on its left`].filter(Boolean).join(' and '); apply(p => widenWhite(p, w, d), `White between ${name(w.left)} and ${name(w.right)}`, held); onSay?.(`${d > 0 ? '+' : '−'}${Math.abs(d)} units: ${who}, everywhere these letters stand.`); };
   const down = (e, i) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); hold.current = { i, x: e.clientX, k: unitsInPixel(svg.current) }; setDrag({ i, d: 0 }); };
   const move = (e) => { const s = hold.current; if (s) setDrag({ i: s.i, d: Math.round((e.clientX - s.x) * s.k) }); };
   const up = () => { const s = hold.current; hold.current = null; if (s && drag) take(s.i, drag.d); setDrag(null); };
-  const key = (e, i) => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!n || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); take(i, n * (e.shiftKey ? 10 : 1)); };
+  const key = (e, i) => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!n || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); take(i, n * (e.shiftKey ? 10 : 1), { merge: true }); /* (a key held down is one step for Undo) */ };
   return (
     <><div className="overflow-x-auto"><svg ref={svg} viewBox={`${-pad} ${-frame.top} ${width} ${h}`} className="block w-full select-none text-gray-950 dark:text-gray-50" style={{ minWidth: `${start.items.length * 56}px`, maxHeight: '15rem' }} preserveAspectRatio="xMinYMid meet" role="group" aria-label="The white between the letters">
       <Letters project={drag?.d ? widenWhite(project, start.whites[drag.i], drag.d) : project} items={trial.items} />

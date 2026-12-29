@@ -6,7 +6,7 @@
 import { hasInk, inkBounds } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 import { setSpacing } from '../fontlab/engine/edits';
-import { isLink, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
+import { isLink, linksOff, previewLink, resolveMetrics } from '../fontlab/engine/metricsExpr';
 import { spacingRef } from '../fontlab/engine/autoSides';
 import { linkParts } from '../fontlab/engine/glyphRefs';
 import { setOwnWidth } from './ghost';
@@ -64,24 +64,33 @@ export const setSideLink = (p, gid, field, text) => {
   return text ? resolveMetrics(q, { only: [gid] }).project : q;
 };
 
-/** Set a side by a number: a link on it is taken off, as a number typed over a link means. */
-export const setSideValue = (p, gid, field, value) => {
-  const g = p.glyphs[gid]; const freed = isLink(g.meta?.metrics?.[field]) ? setMeta(p, [gid], { metrics: { ...g.meta.metrics, [field]: undefined } }) : p;
-  const now = sidesOf(freed, gid);
-  const set = setSpacing(freed, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
+/** The links on these fields of a glyph taken off. */
+const freed = (p, gid, fields) => { const m = p.glyphs[gid].meta?.metrics; const on = fields.filter(f => isLink(m?.[f])); return on.length ? setMeta(p, [gid], { metrics: { ...m, ...Object.fromEntries(on.map(f => [f, undefined])) } }) : p; };
+
+/**
+ * Set a side by a number: a link on it is taken off, as a number typed over a link means. The right side makes the width, so a link
+ * on the width goes too: it would put the old side back.
+ */
+export const setSideValue = (was, gid, field, value) => {
+  const p = freed(was, gid, field === 'r' ? ['r', 'w'] : ['l']);
+  const now = sidesOf(p, gid);
+  const set = setSpacing(p, gid, field === 'l' ? { lsb: value, rsb: now.rsb } : { lsb: now.lsb, rsb: value });
   // its other side may mirror this one: a glyph's own links are worked out here (what follows other glyphs comes with every change)
   return ['l', 'r', 'w'].some(f => isLink(set.glyphs[gid].meta?.metrics?.[f])) ? resolveMetrics(set, { only: [gid] }).project : set;
 };
 
 /**
- * What was typed in the glyph's bar at the foot (glyphStatus.js `spacingPatch`): a width, or both sides with one of them new. The link on what was
- * typed is taken off, or the next "Update spacing links" would put the old value back; the link of the other side stays.
- * A right side typed is a width as well, so it takes the place of the width's link too.
+ * What was typed in the glyph's bar at the foot (glyphStatus.js `spacingPatch`) or in the Glyph panel: a width, or both sides with one of them new.
+ * The link on what was typed is taken off, or the next "Update spacing links" would put the old value back; the link of the other side stays.
+ * A width typed is a right side as well, and the other way round, so one takes the place of the other's link too.
  */
 export const typedSides = (p, gid, { advance, lsb, rsb }) => {
-  const m = p.glyphs[gid].meta?.metrics; const free = isLink(m?.w) ? setMeta(p, [gid], { metrics: { ...m, w: undefined } }) : p;
-  if (advance !== undefined) return setOwnWidth(free, gid, advance);
-  const now = sidesOf(p, gid); return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(free, gid, 'r', rsb) : p;
+  const now = sidesOf(p, gid);
+  if (advance !== undefined) {
+    const wide = setOwnWidth(freed(p, gid, ['r', 'w']), gid, advance); if (now.links.l !== '|' || !now.ink) return wide;
+    return setSpacing(wide, gid, { lsb: Math.floor((advance - (now.advance - now.lsb - now.rsb)) / 2), advance }); // (a left side that mirrors the right one: the ink stands in the middle)
+  }
+  return lsb !== now.lsb ? setSideValue(p, gid, 'l', lsb) : rsb !== now.rsb ? setSideValue(p, gid, 'r', rsb) : p;
 };
 
 /**
@@ -104,9 +113,9 @@ const OWN_OTHER = { l: /\||\b(rsb|r)\(\s*\)/, r: /\||\b(lsb|l)\(\s*\)/ };
 export const brokenLinks = (p) => {
   const out = new Map();
   if (!p.glyphs.some(g => g.meta?.metrics && Object.values(g.meta.metrics).some(isLink))) return out;
-  // each linked side is asked by itself: one broken link must not hide another
-  p.glyphs.forEach((g, gid) => {
-    const m = g.meta?.metrics; if (!m || g.removed) return;
+  // each linked side that does not work out is asked by itself: one broken link must not hide another, nor make the other side look broken
+  new Set(linksOff(p).map(x => x.gid)).forEach((gid) => {
+    const m = p.glyphs[gid].meta.metrics; if (p.glyphs[gid].removed) return;
     const round = isLink(m.l) && isLink(m.r) && OWN_OTHER.l.test(m.l) && OWN_OTHER.r.test(m.r); // each side waits for the other
     ['l', 'r', 'w'].forEach((f) => { if (!isLink(m[f])) return; const r = round && f !== 'w' ? { error: 'Both sides mirror each other' } : previewLink(p, gid, f, m[f]); if (r?.error) out.set(gid, { ...(out.get(gid) || {}), [f]: r.error }); });
   });

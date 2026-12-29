@@ -24,7 +24,7 @@ const tokenize = (s, known) => formulaParts(s, known).map(x => x.t);
  * Work out every link in one master's drawings and move glyphs to match.
  * @param {object} p project
  * @param {{ only?: number[], keep?: number[] }} [opts] only these glyphs and the ones that follow them; `keep`: stay as they are
- * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[] }}
+ * @returns {{ project: object, problems: { gid: number, field: string, message: string }[], changed: number[], off: object[] }}  off: the problems of every field, also two of one letter that say the same
  */
 const resolveOnce = (p, { only = null, keep = [] } = {}) => {
   const byName = new Map();
@@ -44,7 +44,7 @@ const resolveOnce = (p, { only = null, keep = [] } = {}) => {
 
   const linked = [];
   p.glyphs.forEach((g, i) => { const m = g.meta?.metrics; if (m && ['l', 'r', 'w'].some(k => isLink(m[k]))) linked.push(i); });
-  if (!linked.length) return { project: p, problems: [], changed: [] };
+  if (!linked.length) return { project: p, problems: [], changed: [], off: [] };
 
   const ink = new Map();
   const geo = (gid) => {
@@ -60,6 +60,7 @@ const resolveOnce = (p, { only = null, keep = [] } = {}) => {
   const done = new Map(); // `${gid}:${field}` → value
   const visiting = new Set();
 
+  const inCircle = (gid) => Object.assign(new Error(`Links go round in a circle through ${p.glyphs[gid].name}`), { circle: true });
   const evalExpr = (gid, field, text) => {
     const t = text.trim();
     const other = field === 'l' ? 'r' : field === 'r' ? 'l' : 'w';
@@ -119,9 +120,12 @@ const resolveOnce = (p, { only = null, keep = [] } = {}) => {
     const m = p.glyphs[gid].meta?.metrics || {};
     let v;
     if (isLink(m[field])) {
-      if (visiting.has(key)) throw new Error(`Links go round in a circle through ${p.glyphs[gid].name}`);
+      if (visiting.has(key)) throw inCircle(gid);
       visiting.add(key);
       try { v = evalExpr(gid, field, m[field]); } finally { visiting.delete(key); }
+    } else if (field === 'r' && isLink(m.w)) { // (the right side is what the width it follows leaves: what follows that side takes the new one)
+      if (visiting.has(`${gid}:w`)) throw inCircle(gid);
+      try { v = value(gid, 'w') - value(gid, 'l') - geo(gid).inkW; } catch (err) { if (err.circle) throw err; v = geo(gid).rsb; }
     } else if (field === 'w') {
       v = value(gid, 'l') + geo(gid).inkW + value(gid, 'r');
     } else {
@@ -180,10 +184,13 @@ const resolveOnce = (p, { only = null, keep = [] } = {}) => {
     q = setSpacing(q, gid, { lsb: Math.round(nl), rsb: Math.round(nr) });
     changed.push(gid);
   });
-  return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed };
+  return { project: q, problems: problems.filter((x, i, a) => a.findIndex(y => y.gid === x.gid && y.message === x.message) === i), changed, off: problems };
 };
 
-/** The same, and then what follows a glyph that only went along with its letter (é with a linked e). */
+/** The links that do not work out as the letters stand now: { gid, field, message } for each of them. */
+export const linksOff = (p) => resolveOnce(p).off;
+
+/** The links worked out, and then what follows a glyph that only went along with its letter (é with a linked e). */
 const resolveHere = (p, opts = {}) => {
   let res = resolveOnce(p, opts); let was = p;
   for (let n = 0; n < 3 && res.changed.length; n++) { // (a few rounds: links could go in a circle through such glyphs)

@@ -11,7 +11,7 @@ import toast from 'react-hot-toast';
 import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
-import { withProposedSides, sidesByHand, sidesSaid } from '../fontlab/engine/sidesAfterStroke';
+import { sidesByHand, sidesSaid } from '../fontlab/engine/sidesAfterStroke';
 import { glyphWord } from './glyphWords';
 import { MOST, activate, closeIn, closeOthers, currentOf, cycle, isGlyphTab, keepIn, moveTab, openIn, packTabs, pin, restoreTabs, setCurrentIn, undoGate, TABS_PREF } from './glyphTabs';
 import { cn, plural, tabKeys } from '../utils/utils';
@@ -44,6 +44,7 @@ import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
 import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
+import { proposedAsDrawn } from './beneathDesigns';
 import { MENUS, RUN_COMMAND, commandForKey, canRun, enterTaken, typingIn, copyGlyphs, pasteGlyphs, pasteContours, pointsLeft, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph, clearBackground, takeBack } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
@@ -319,7 +320,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     // (the step belongs to the letter that was left: Undo says so, and goes there)
     const word = glyphWord(project, project.glyphs[was]) || 'the new letter';
     const there = (fn, label) => { const sel = selectionRef.current; selectionRef.current = { current: was, points: [] }; try { return apply(fn, label); } finally { selectionRef.current = sel; } };
-    there((p) => { const got = withProposedSides(p, [was]); said = got.changed.length ? got.proposals[was] : null; before = p.glyphs[was]; return got.project; }, `${SIDES_LABEL}${word}`);
+    there((p) => { const got = proposedAsDrawn(p, [was]); said = got.changed.length ? got.proposals[was] : null; before = p.glyphs[was]; return got.project; }, `${SIDES_LABEL}${word}`);
     // (the message stays while one draws on in the next letter: its Undo takes back this step, not the newest one)
     const now = docRef.current; const made = now?.past[now.past.length - 1]; const after = now?.project.glyphs[was];
     const back = () => lifts.after(() => {

@@ -13,7 +13,7 @@ import { unitsInPixel } from './whites';
 /**
  * @param {number[]} gids  the word, in reading order
  * @param {[number, number]|null} picked  the pair shown as chosen
- * @param {(left: number, right: number, value: number) => void} onKern  keep a pair's new value
+ * @param {(left: number, right: number, value: number, opts?: { merge: true }) => void} onKern  keep a pair's new value; `merge`: by an arrow key, which held down is one step for Undo
  * @param {(left: number, right: number) => void} onPick
  */
 const KernWord = ({ project, gids, frame, picked = null, onKern, onPick, className }) => {
@@ -31,7 +31,7 @@ const KernWord = ({ project, gids, frame, picked = null, onKern, onPick, classNa
   const up = (gap = held?.gap) => { if (!held) return; const { value, from } = held; setHeld(null); if (value !== from) onKern(gap.left, gap.right, value); };
   const key = (e, gap) => {
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault(); e.stopPropagation(); onPick?.(gap.left, gap.right); onKern(gap.left, gap.right, gap.value + d * (e.shiftKey ? 10 : 1));
+    e.preventDefault(); e.stopPropagation(); onPick?.(gap.left, gap.right); onKern(gap.left, gap.right, gap.value + d * (e.shiftKey ? 10 : 1), { merge: true });
   };
   if (gids.length < 2) return null;
   return (

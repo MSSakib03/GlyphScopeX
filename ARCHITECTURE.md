@@ -539,7 +539,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the drawing, `design.settings.designs` says which designs are on; `withDesigns` makes every letter again from its drawing. Letters
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
-  (a headline laid by the Studio) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
+  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
   (`engine/layersKept.js`, for headline styles too).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
@@ -549,7 +549,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   there point by point (`engine/carry.js`), so it always fits and a change in one master never touches
   another. `conjunct.masters[name]` keeps what was set by hand in one master, `conjunct.slant` how its letters
   lean. A master or a style made a font of its own (`masterFont`, `makeStyle`) goes on following from where it stands.
-- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there.
+- **Spacing links** (`engine/metricsExpr.js`): worked out in each master by the sides the letters have there. A side or a width
+  given by hand takes its own link off, and the other one that would put it back (`setSideValue`, `typedSides` in `studio/sideLinks.js`).
 - **Pictures of letters** (`PicturesDialog.jsx`, `engine/pictureFit.js`, `inkMask` in
   `engine/imageTrace.js`): a threshold that follows the light on the paper, ruled lines and shadows
   dropped, then the ink scaled to where that letter sits (`letterSpan`; `pageScale` for a page).
