@@ -103,6 +103,25 @@ export const verticalMetrics = (font) => {
   };
 };
 
+/** The guide lines of a font set in a text, as [name, height above the baseline]; a height it doesn't give is left out. */
+export const guideLines = ({ xHeight, capHeight, ascender, descender }) => [['baseline', 0], ['x-height', xHeight], ['cap height', capHeight], ['ascender', ascender], ['descender', descender]]
+  .filter(([name, v]) => name === 'baseline' || v);
+
+/** Room round a text that is `width` × `height`, as { left, right, top, bottom }: `pad`, and more where the outline (path data) reaches out of it. */
+export const roomFor = (items, height, pad = 12) => {
+  const room = { left: pad, right: pad, top: pad, bottom: pad }; const spare = 2;
+  items.forEach(({ d, width }) => {
+    let isX = true;
+    for (const [n] of d.matchAll(/-?\d+(?:\.\d+)?/g)) {
+      const v = Number(n);
+      if (isX) { if (v < 0) room.left = Math.max(room.left, Math.ceil(spare - v)); else if (v > width) room.right = Math.max(room.right, Math.ceil(v - width + spare)); }
+      else if (v < 0) room.top = Math.max(room.top, Math.ceil(spare - v)); else if (v > height) room.bottom = Math.max(room.bottom, Math.ceil(v - height + spare));
+      isX = !isX;
+    }
+  });
+  return room;
+};
+
 /**
  * How much bigger to set each font so a chosen measure matches the first font's:
  * 'em' sets every font at the same size, 'x' matches the x-heights, 'cap' the cap heights.

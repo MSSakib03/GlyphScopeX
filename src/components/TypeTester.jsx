@@ -366,18 +366,16 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   // Adding or closing a font, or leaving the tester, starts a new tester: its Undo would do nothing, so take it away
   useEffect(() => () => toast.dismiss('tester-reset'), []);
 
+  const [refused, setRefused] = useState([]); // fonts the browser won't take
   // Register all fonts with the browser
   useEffect(() => {
     let cancelled = false;
     forgetClosedFonts(fontList.map(faceId));
     Promise.allSettled([...fontList.map(ensureFontFace), loadNotdefFace()]).then(results => {
       if (cancelled) return;
-      results.slice(0, fontList.length).forEach((r, i) => {
-        if (r.status === 'rejected') {
-          console.error(`Failed to load ${fontList[i].name}`, r.reason);
-          toast.error(`Type Tester could not load "${fontList[i].name}".`);
-        }
-      });
+      const failed = fontList.filter((_, i) => results[i].status === 'rejected');
+      failed.forEach((f) => console.warn(`The browser refuses ${f.name}`, results[fontList.indexOf(f)].reason));
+      setRefused(failed);
       setIsFontsReady(true);
     });
     return () => { cancelled = true; };
@@ -403,6 +401,8 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   // Colour fonts are drawn by the browser, which shows their colours
   const colorFonts = useMemo(() => new Set(fontList.filter(f => isColorFont(f.buffer)).map(f => f.id)), [fontList]);
   const drawnByBrowser = (f) => shaperFailed || colorFonts.has(f.id);
+  // A font the browser refuses is missed only where the browser draws: HarfBuzz reads more of the old ones
+  useEffect(() => { refused.filter(f => shaperFailed || colorFonts.has(f.id)).forEach(f => toast.error(`Type Tester could not load "${f.name}".`, { id: `tester-refused-${f.id}` })); }, [refused, shaperFailed, colorFonts]);
 
   // Static copies for instances the canvas can't show by itself (see ensureInstanceFace).
   // Only needed where the browser draws (no HarfBuzz, or a colour font): HarfBuzz draws every axis itself.
