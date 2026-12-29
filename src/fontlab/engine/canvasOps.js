@@ -198,7 +198,8 @@ export const shapeAt = (contours, x, y) => {
   if (!ink) return []; // inside a counter
   // in the counter of a shape that lies on a larger one: that shape is meant, not its hole alone
   const top = around.filter(i => Math.sign(area[i]) === ink).reduce((a, b) => (Math.abs(area[b]) < Math.abs(area[a]) ? b : a));
-  // the holes of this shape: contours the other way round that lie in it, and in no smaller shape of its own direction
-  const inIt = (i, o) => i !== o && Math.abs(area[i]) < Math.abs(area[o]) && holds(contours[o], contours[i][0].x, contours[i][0].y);
-  return [top, ...contours.map((_, i) => i).filter(i => area[i] * area[top] < 0 && inIt(i, top) && !contours.some((_c, k) => k !== top && area[k] * area[top] > 0 && inIt(k, top) && inIt(i, k)))];
+  // with the holes of this shape, and not one of a shape it only lies over
+  const boxes = contours.map(c => (c.length ? exactBounds([c]) : null)); const b = boxes[top];
+  const near = contours.map((_, i) => i).filter((i) => { const o = boxes[i]; return !!o && o.xMin <= b.xMax && o.xMax >= b.xMin && o.yMin <= b.yMax && o.yMax >= b.yMin; });
+  return [top, ...(near.length > 1 ? wholeShapes(contours, near).find(s => s.includes(top)) : []).filter(i => area[i] * area[top] < 0)];
 };

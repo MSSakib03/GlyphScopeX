@@ -107,7 +107,11 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   };
   const setMode = (l, mode) => { const go = () => set(l, { mode }, t('Changed how a layer joins the letter')); if (mode === 'add') go(); else withShapes(() => { go(); redraw(n => n + 1); }); };
   const send = () => {
-    const l = layers.find(x => x.id === sending.id); const to = glyphsNamed(project, sending.text).filter(i => i !== current);
+    const l = layers.find(x => x.id === sending.id); const named = glyphsNamed(project, sending.text).filter(i => i !== current);
+    // a letter built from parts has no drawing of its own to add to
+    const built = l?.kind === 'ink' ? named.filter(i => project.glyphs[i].components?.length) : []; const to = named.filter(i => !built.includes(i));
+    if (built.length) toast(t('Built from parts, so nothing was copied there: {names}. Decompose first.', { names: built.map(i => project.glyphs[i].name).join(', ') }), { id: 'layer-parts', duration: 6000 });
+    if (built.length && !to.length) return;
     if (!l || !to.length) { toast(t('Write the letters to copy it to.'), { id: 'layer-send' }); return; }
     if (sending.move && locked(l)) return;
     if (apply((p) => copyLayerTo(p, current, l.id, to, { move: sending.move }), sending.move ? t('Moved a layer to {n}', { n: plural(to.length, 'glyph') }) : t('Copied a layer to {n}', { n: plural(to.length, 'glyph') }))) { toast.success(t('{name} is in {n} now.', { name: l.name, n: plural(to.length, 'glyph') }), { id: 'layer-send' }); if (sending.move) setPointSel(new Set()); }

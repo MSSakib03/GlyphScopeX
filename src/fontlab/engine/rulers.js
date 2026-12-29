@@ -611,8 +611,8 @@ export const cleanRuler = (r) => {
 };
 /** A ruler to be written to a file: numbers to a hundredth. */
 export const packRuler = (r) => { const round = (v) => (typeof v === 'number' ? fine(v) : Array.isArray(v) ? v.map(round) : v); const c = cleanRuler(r); return c && Object.fromEntries(Object.entries(c).map(([k, v]) => [k, round(v)])); };
-/** The rulers read back; what is damaged is left out. */
-export const readRulers = (list) => { const seen = new Set(); return (Array.isArray(list) ? list : []).flatMap((r) => { const c = cleanRuler(r); if (!c) return []; if (seen.has(c.id)) c.id = newId(); seen.add(c.id); return [c]; }).slice(0, 50); };
+/** The rulers read back; what is damaged is left out. Each letter may have fifty of its own, beside the fifty that lie in every letter. */
+export const readRulers = (list) => { const seen = new Set(); const count = new Map(); return (Array.isArray(list) ? list : []).flatMap((r) => { const c = cleanRuler(r); if (!c) return []; const n = count.get(c.of) || 0; if (n >= 50) return []; count.set(c.of, n + 1); if (seen.has(c.id)) c.id = newId(); seen.add(c.id); return [c]; }); };
 
 const KEY = 'gsx-rulers';
 const store0 = () => { try { return globalThis.localStorage || null; } catch { return null; } };

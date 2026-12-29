@@ -12,6 +12,7 @@ import { resolveContours } from '../fontlab/engine/project';
 import { setMeta } from '../fontlab/engine/source';
 import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '../fontlab/engine/layers';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
+import { followLive } from '../fontlab/engine/live';
 import { swapKeys } from './keySet';
 
 export const MENUS = [
@@ -239,12 +240,13 @@ export const penLeft = (contours, ci, run = null) => {
 const onlyMoved = (a, b) => { if (!a?.length || a.length !== b.length || !b[0].length) return false; const dx = b[0][0].x - a[0][0]?.x; const dy = b[0][0].y - a[0][0]?.y; return a.every((c, i) => c.length === b[i].length && c.every((q, k) => q.x + dx === b[i][k].x && q.y + dy === b[i][k].y)); };
 /**
  * The conjuncts built since `at`, while the shape tools were not there to cut and join them, built again. The rest stay as
- * they were saved. Each gets its description anew, so that this is not taken for a change by hand (followConjuncts).
+ * they were saved. Each gets its description anew, so that this is not taken for a change by hand (followConjuncts). Strokes with a
+ * pattern of a glyph that was changed meanwhile are painted now too.
  */
 export const rebuildEarly = (p, at) => p.glyphs.reduce((acc, g, gid) => {
   const conj = g.meta?.conjunct; const was = at.glyphs[gid]?.contours;
   return g.removed || !conj || conj.live === false || !g.contours.length || g.contours === was || onlyMoved(was, g.contours) ? acc : buildConjunct(acc, gid, { ...conj });
-}, p);
+}, followLive(at, p));
 export { joinInMasters } from '../fontlab/engine/masters';
 
 // ---------------------------------------------------------------------------

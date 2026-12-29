@@ -390,7 +390,7 @@ export default function useProjectDoc() {
     try {
       next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next);
       if (record && next && next !== d.project) ({ project: next, rest: later, kept } = soon(d.project, next, { over }));
-      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next)); next = followSelections(d.project, next); }
+      else { next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next, { followed: true })); next = followSelections(d.project, next); }
     } catch (err) { didNotWork(err); return false; }
     const same = !next || sameProject(d.project, next); // (what was there already, put in again: no step, and Redo stays)
     if (kept.length) { tellLocked(kept, d.project, same && kept[0].gid === selectionRef.current?.current); lost = lost.filter(i => !kept.some(k => k.gid === i)); }
