@@ -68,7 +68,8 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
   );
 };
 
-const Control = ({ c, value, onChange }) => {
+/** `usual`: the value the control starts from; for the angle of a pen that is the script's own. */
+const Control = ({ c, value, usual, onChange }) => {
   const t = useT(); const id = useId();
   if (c.kind === 'choice') return <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-28 sm:w-32 shrink-0">{t(c.label)}</span><select value={value} onChange={e => onChange(e.target.value)} className={cn(fieldCls, tall, 'flex-1 min-w-0')}>{c.options.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></label>;
   const unit = c.unit === '°' ? '°' : c.unit?.startsWith('%') ? '%' : '';
@@ -78,11 +79,11 @@ const Control = ({ c, value, onChange }) => {
       <span className="relative flex-1 min-w-0 flex items-center"><input id={id} type="range" min={c.min} max={c.max} step={c.step || 1} value={value} onChange={e => onChange(Number(e.target.value))} aria-valuetext={`${value}${unit}${far ? ', past the usual range' : ''}`} className={cn('w-full min-w-0', tall, far ? 'accent-red-600' : 'accent-brand-600')} />
         {c.safe && <span aria-hidden="true" data-safe className="absolute left-0 right-0 bottom-0 h-1 rounded-full overflow-hidden bg-emerald-600/40 pointer-events-none"><span className="absolute inset-y-0 left-0 bg-red-500/80" style={{ width: at(c.safe[0]) }} /><span className="absolute inset-y-0 right-0 bg-red-500/80" style={{ left: at(c.safe[1]) }} /></span>}</span>
       <span className={cn('w-10 tabular-nums text-right', far && 'font-semibold text-red-700 dark:text-red-400')}>{value}{unit}</span>
-      <button type="button" aria-label={`${t(c.label)}: ${t('back to the usual value')}`} title={t('Back to the usual value')} disabled={value === c.value} onClick={() => onChange(c.value)} className={cn('shrink-0 w-7 [@media(pointer:coarse)]:w-10 inline-flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white disabled:opacity-0', tall)}><Undo2 size={13} /></button></div>
+      <button type="button" aria-label={`${t(c.label)}: ${t('back to the usual value')}`} title={t('Back to the usual value')} disabled={value === usual} onClick={() => onChange(usual)} className={cn('shrink-0 w-7 [@media(pointer:coarse)]:w-10 inline-flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white disabled:opacity-0', tall)}><Undo2 size={13} /></button></div>
   );
 };
 
-const DesignCard = ({ design, script, project, bare, ready, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName }) => {
+const DesignCard = ({ design, script, project, bare, ready, usual, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName }) => {
   const t = useT(); const on = !!now; const same = on && JSON.stringify(cleanSettings(design, now)) === JSON.stringify(settings); const presets = design.presets?.[script] || (script ? null : design.presets?.[mainScriptOf(project)]) || [];
   const set = (patch) => setSettings(design.id, { ...settings, ...patch }); const controls = (design.controls || []).filter(c => !c.when || c.when(settings)); const mine = busy?.id === design.id;
   return (
@@ -93,7 +94,7 @@ const DesignCard = ({ design, script, project, bare, ready, settings, setSetting
         {HOW[design.how] && <p className="mt-1 text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
       </div>
       <Picture project={project} bare={bare} design={design} script={script} settings={settings} ready={ready} on={on} />
-      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}
+      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} usual={usual[c.key]} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}
       {presets.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Ready settings')}>{presets.map(([name, s]) => <button key={name} type="button" onClick={() => set(s)} className={cn('rounded-full border border-gray-200 dark:border-gray-700 px-2.5 text-[11px] text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800', tall)}>{t(name)}</button>)}</div>}
       <div className="mt-auto pt-1 flex flex-wrap items-center gap-2">
         {design.how === 'link' ? <Button size="sm" variant="secondary" className={tall} onClick={() => onPage(design.page)}>{t('Open')} {t(pageName)} <ArrowRight size={13} /></Button> : <>
@@ -139,7 +140,7 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
   const said = (r) => (r.changed ? toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }) : toast(t('It is on, but there is nothing for it to change in the letters drawn so far.'), { id: 'design', duration: 6000 }));
   // designs that redraw outlines (the guided settings and the made forms change no letter)
   const outlineOn = Object.keys(on).some(id => ['outline', 'pen'].includes(DESIGN_BY_ID[id]?.how));
-  // stroke ends are shaped before serifs are looked for: an end that is no longer flat gets no serif
+  // serifs are put on first, and stroke ends are shaped after them: then it is the serif that is flared or gets the ball
   const endsHideSerifs = !!on.serifs && !!on.ends && on.ends.shape !== 'flat';
   const onUse = (d, s) => {
     if (d.how === 'guided') { runTool(apply, p => putDesign(p, d.id, s), `Design: ${d.name}`, () => { const n = guidesOfDesign(project, d.id, s).length; toast.success(n ? `Setting noted, ${plural(n, 'guide')} laid` : t('Setting noted.'), { id: 'design' }); }); return; }
@@ -173,12 +174,12 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
           <input value={typed ?? usual} onChange={e => setTyped(e.target.value)} dir="auto" spellCheck={false} aria-label={t('Words to try designs on')} className={cn(fieldCls, tall, '!w-44 max-sm:!w-full')} />
         </div>
       </div>}
-      {endsHideSerifs && <p className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-ends-serifs>{t('Stroke ends and Serifs are both on. The ends are shaped first, and a stem that no longer ends flat gets no serif: use one of the two, or set Stroke ends to Flat.')}</p>}
+      {endsHideSerifs && <p className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-ends-serifs>{t('Stroke ends and Serifs are both on. The serifs are put on first, and Stroke ends then shapes the serifs, not the stems: use one of the two, or set Stroke ends to Flat.')}</p>}
       {count.stale > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"><span className="flex-1 min-w-[12rem]">{plural(count.stale, 'letter')} {t('drawn on since the designs were put on: they show what you drew.')}</span><Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={again}>{t('Put the designs on them')}</Button></div>}
       {shown.map(g => (
         <section key={g.id} aria-label={t(g.name)} data-group={g.id}>
           <div className="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t(g.name)}</h2>{g.script && <ScriptLine project={project} id={g.script} apply={apply} />}</div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} usual={defaultsOf(d, pen)} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
         </section>
       ))}
       {!shown.length && <p className="text-sm text-gray-600 dark:text-gray-400">{t('No design matches that. Try another word, or a script’s name.')}</p>}

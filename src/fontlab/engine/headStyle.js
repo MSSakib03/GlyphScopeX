@@ -13,11 +13,15 @@ import { resolveContours } from './project';
 import { inkOff, withCuts } from './conjunctBuilder';
 import { followColours, followingLayers } from './color';
 import { bandIn, canHang, headlineIn } from './headline';
+import { asInFont, keepKnown, knownOf, layersBack, layersChanged, layersToKeep, shownInOne, stillKnown } from './layersKept';
+import { followLayersIn } from './layers';
 
 const r = Math.round;
 const whole = (cs) => cs.map(c => c.map(q => ({ ...q, x: r(q.x), y: r(q.y) })));
 const shift = (cs, dx, dy) => (dx || dy ? cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))) : cs);
-const keyOf = (cs, dx = 0, dy = 0) => { let h = 5381; (cs || []).forEach(c => c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - dx) * 7 + r(q.y - dy))) >>> 0; })); return h; };
+// An outline as a short text. (Until now it was a number, which stayed the same when a point moved by 1 across and 7 down: fonts saved with one are still known by it.)
+const keyOf = (cs, dx = 0, dy = 0) => { let h = 2166136261; const mix = (n) => { h = Math.imul(h ^ (n & 0xFFFF), 16777619) >>> 0; }; (cs || []).forEach((c) => { mix(c.length); c.forEach((q) => { mix(r(q.x - dx)); mix(r(q.y - dy)); }); }); return h.toString(36); };
+const oldKeyOf = (cs, dx = 0, dy = 0) => { let h = 5381; (cs || []).forEach(c => c.forEach((q) => { h = (Math.imul(h, 33) ^ (r(q.x - dx) * 7 + r(q.y - dy))) >>> 0; })); return h; };
 
 // --- what is kept -------------------------------------------------------------------------------------
 
@@ -29,7 +33,7 @@ export const headedBase = (g, name = null) => {
   const m = keptIn(g, name); const cs = shownIn(g, name); if (!m?.base || !cs?.length) return null;
   const had = baseOf.get(cs); if (had && had.m === m) return had.base;
   const { x, y } = cs[0][0]; const dx = m.at ? x - m.at[0] : 0; const dy = m.at ? y - m.at[1] : 0; // (moved by its side bearings)
-  const base = m.key === keyOf(cs, dx, dy) ? shift(m.base, dx, dy) : null; baseOf.set(cs, { m, base }); return base;
+  const base = m.key === (typeof m.key === 'number' ? oldKeyOf : keyOf)(cs, dx, dy) ? stillKnown(m.base, shift(m.base, dx, dy)) : null; baseOf.set(cs, { m, base }); return base;
 };
 const kept = (base, made, own = false) => ({ base, key: keyOf(made), at: [made[0][0].x, made[0][0].y], ...(own && { own: true }) });
 /** What is kept of a style with a glyph: `made`, drawn from `base`. */
@@ -39,14 +43,18 @@ const anyHeaded = (p) => p.glyphs.some(g => g.meta?.headed);
 const bareGlyph = new WeakMap(); const bareMaster = new WeakMap();
 const drawnGlyph = (g) => {
   if (!g.meta?.headed) return g; const had = bareGlyph.get(g); if (had) return had;
-  const { headed: _, ...meta } = g.meta;
+  const { headed: note, ...meta } = g.meta;
+  if (note.layers && headedBase(g)) { // (the drawing has its layers again, where it stands now)
+    const by = (at, cs) => (at && cs?.[0]?.[0] ? [cs[0][0].x - at[0], cs[0][0].y - at[1]] : [0, 0]);
+    meta.layers = layersBack(meta.layers, note.layers, { '': by(note.at, g.contours), ...Object.fromEntries(Object.entries(note.masters || {}).map(([n, o]) => [n, by(o.at, g.meta.masters?.[n]?.contours)])) });
+  }
   if (meta.masters) {
     meta.masters = Object.fromEntries(Object.entries(meta.masters).map(([n, m]) => {
       const base = headedBase(g, n); if (!base) return [n, m]; const last = bareMaster.get(m);
       const own = last?.contours === base ? last : { ...m, contours: base }; bareMaster.set(m, own); return [n, own];
     }));
   }
-  const out = { ...g, contours: headedBase(g) || g.contours, meta: Object.keys(meta).length ? meta : undefined }; bareGlyph.set(g, out); return out;
+  const base = headedBase(g); const out = { ...g, contours: base || g.contours, ...(base && (g.vars || g.instructions ? null : knownOf(base))), meta: Object.keys(meta).length ? meta : undefined }; bareGlyph.set(g, out); return out;
 };
 const bareFonts = new WeakMap();
 /** The font as it was drawn, in every master: no glyph has a headline style. */
@@ -140,14 +148,18 @@ const styler = (p) => {
   return { alone, there };
 };
 
+/** A style on single letters of a drawn font, as `setHeadline` makes it, for a picture of it: (g, { style, amount }) → outline or null. `key`: what it depends on beside the letter. */
+export const headlineTrial = (p) => { const tool = styler(p); const make = (g, how) => tool.alone(asInFont(g).contours, g.advance, how); make.key = JSON.stringify([bandIn(p), leanOf(p), p.upm]); return make; };
+
 // --- putting it on ------------------------------------------------------------------------------------
 
 const ownMasters = (g) => Object.keys(g.meta?.masters || {});
 /** A drawn glyph with a style on. `names`: the masters that have it, `main`: the shown outline when it is known, `own`: it was changed by hand. */
 const styledGlyph = (tool, g, how, names, { main = null, own = false } = {}) => {
-  const made = main || tool.alone(g.contours, g.advance, how) || g.contours; const there = tool.there(g, how, names, made); const masters = g.meta?.masters && { ...g.meta.masters }; const at = {};
-  names.forEach((n) => { const m = masters?.[n]; if (!m?.contours.length) return; const cs = there[n] || m.contours; masters[n] = { ...m, contours: cs }; bareMaster.set(masters[n], m); at[n] = kept(m.contours, cs); }); // (the drawing taken out again is the very one that went in)
-  return { ...g, contours: made, edited: true, meta: { ...g.meta, ...(masters && { masters }), headed: { style: how.style, amount: how.amount, ...kept(g.contours, made, own), ...(Object.keys(at).length && { masters: at }) } } };
+  const seen = asInFont(g); const made = main || tool.alone(seen.contours, g.advance, how) || seen.contours; const there = tool.there(seen, how, names, made); const layers = layersToKeep(g, made); const masters = g.meta?.masters && { ...g.meta.masters }; const at = {};
+  names.forEach((n) => { const m = masters?.[n]; if (!m?.contours.length) return; const cs = there[n] || seen.meta.masters?.[n]?.contours || m.contours; masters[n] = { ...m, contours: cs }; bareMaster.set(masters[n], m); at[n] = kept(m.contours, cs); }); // (the drawing taken out again is the very one that went in)
+  if (made !== g.contours) keepKnown(g); // (another outline: neither the points that vary nor the hinting are its own)
+  return shownInOne({ ...g, contours: made, edited: true, ...(made !== g.contours && { vars: null, instructions: null }), meta: { ...g.meta, ...(masters && { masters }), headed: { style: how.style, amount: how.amount, ...kept(g.contours, made, own), ...(layers && { layers }), ...(Object.keys(at).length && { masters: at }) } } }, layers);
 };
 const layerNames = (p) => new Set(p.glyphs.flatMap(g => (g.removed ? [] : (g.meta?.colorLayers || []).flatMap(l => (l.made ? [l.glyph] : [])))));
 const byName = new WeakMap();
@@ -176,10 +188,11 @@ export const dressing = function* (made, shown, drawn = drawnOf(shown)) {
     if (headed && !headedBase(seen)) return was.contours === g.contours ? { ...g, meta: { ...g.meta, headed } } : g; // drawn on by an older version: it has no style
     // a master that came with this change takes the style too, one that was plain beside a style stays so
     const names = ownMasters(g).filter(n => (was?.meta?.masters?.[n] && headed ? !!headedBase(seen, n) : !from.meta.masters?.[n] || !!headedBase(from, n)));
-    const same = headed && was.contours === g.contours && was.advance === g.advance;
-    if (same && names.every(n => g.meta.masters[n] === was.meta?.masters?.[n])) { const masters = g.meta?.masters && Object.fromEntries(Object.entries(g.meta.masters).map(([n, m]) => [n, m === was.meta?.masters?.[n] ? seen.meta.masters[n] : m])); return { ...g, contours: seen.contours, meta: { ...g.meta, ...(masters && { masters }), headed: trimmed(headed, names) } }; }
+    const cut = (x) => asInFont(x) !== x; const relaid = headed && g.meta?.layers !== was.meta?.layers && (cut(g) || cut(was)); // (a layer is cut out now, or no longer)
+    const same = headed && was.contours === g.contours && was.advance === g.advance && !relaid;
+    if (same && names.every(n => g.meta.masters[n] === was.meta?.masters?.[n])) { const masters = g.meta?.masters && Object.fromEntries(Object.entries(g.meta.masters).map(([n, m]) => [n, m === was.meta?.masters?.[n] ? seen.meta.masters[n] : m])); const { layers: _, ...note } = trimmed(headed, names); const layers = layersToKeep(g, seen.contours); return shownInOne({ ...g, contours: seen.contours, vars: seen.vars, instructions: seen.instructions, meta: { ...g.meta, ...(masters && { masters }), headed: { ...note, ...(layers && { layers }) } } }, layers); }
     // the shown one that was changed by hand only moves along
-    yield; const by = headed?.own && !same && movedBy(was.contours, g.contours); const main = same ? seen.contours : by ? shift(seen.contours, by.dx, by.dy) : null;
+    yield; const by = headed?.own && !same && !relaid && movedBy(was.contours, g.contours); const main = same ? seen.contours : by ? shift(seen.contours, by.dx, by.dy) : null;
     const out = styledGlyph(get(), g, how, names, { main, own: !!main && !!headed.own });
     names.forEach((n) => { if (same && headed && g.meta.masters[n] === was.meta?.masters?.[n] && headedBase(seen, n)) { out.meta.masters[n] = seen.meta.masters[n]; out.meta.headed.masters[n] = headed.masters[n]; } });
     return out;
@@ -222,7 +235,7 @@ export const headlineMaker = (p, { style, amount, gids = null }) => {
   const layers = followingLayers(p); const hangs = canHang(new Map(p.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]])))); const tool = styler(d);
   return (some) => some.flatMap((gid) => {
     const g = all.glyphs[gid]; const bare = d.glyphs[gid]; if (!g || g.removed || !bare.contours?.length) return []; const plain = style === 'plain' || layers.has(gid) || !hangs(g);
-    const main = plain ? null : tool.alone(bare.contours, bare.advance, { style, amount }); if (!main) return g.meta?.headed ? [[gid, { ...bare, edited: true }]] : [];
+    const main = plain ? null : tool.alone(asInFont(bare).contours, bare.advance, { style, amount }); if (!main) return g.meta?.headed ? [[gid, { ...bare, edited: true }]] : [];
     return [[gid, styledGlyph(tool, bare, { style, amount }, ownMasters(bare), { main })]];
   });
 };
@@ -406,18 +419,27 @@ export const followHeadline = (prev, next) => {
     // a point that a curve got in one master, it gets in all that fitted
     if (more) Object.keys(drawings).forEach((n) => { if (first && sameShape(first, drawings[n])) drawings[n] = grow(drawings[n], more); });
     if (!fresh && !again.length && !more && Object.keys(drawings).every(n => before?.masters?.[n])) return; any = true;
-    const bare = { ...g, contours: base, meta: { ...g.meta, headed: undefined, ...(masters && { masters: Object.fromEntries(Object.entries(masters).map(([n, m]) => [n, drawings[n] ? { ...m, contours: drawings[n] } : m])) }) } };
+    let recs = g.meta?.layers;
+    if (headed.layers) { // the layers of the drawing go with it
+      const from1 = before ? was : src; const old = (from1 && headedBase(from1)) || base; const by = movedBy(old, base);
+      if (by) recs = layersBack(recs, headed.layers, { '': [by.dx, by.dy], ...Object.fromEntries(Object.keys(drawings).map((n) => { const o = from1 && headedBase(from1, n); const m = o && movedBy(o, drawings[n]); return [n, m ? [m.dx, m.dy] : [0, 0]]; })) });
+      else {
+        const own1 = layersChanged(headed.layers); const { glyph } = followLayersIn({ contours: old, meta: { layers: own1 } }, { contours: base, meta: { layers: own1, masters: Object.fromEntries(Object.entries(drawings).map(([n, contours]) => [n, { contours }])) } });
+        base = glyph.contours; Object.keys(drawings).forEach((n) => { drawings[n] = glyph.meta.masters[n].contours; }); recs = layersBack(recs, glyph.meta.layers.filter(l => l.kind === 'ink'));
+      }
+    }
+    const bare = { ...g, contours: base, meta: { ...g.meta, headed: undefined, layers: recs, ...(masters && { masters: Object.fromEntries(Object.entries(masters).map(([n, m]) => [n, drawings[n] ? { ...m, contours: drawings[n] } : m])) }) } }; const inFont = asInFont(bare);
     let main = g.contours;
     if (fresh && !own && pathOpsReady()) {
-      const R = get().alone(base, g.advance, headed); // what looks as it did under the hand stays, point by point
+      const R = get().alone(inFont.contours, g.advance, headed); // what looks as it did under the hand stays, point by point
       if (!R) own = true; else if (!(sameShape(R, main) ? within(R, main, 2) : inkOff(R, main) < 0.004)) main = R;
     }
     const names = Object.keys(drawings); const at = {};
     // an outline there that fitted the main one goes on doing so
     const redo = names.filter(n => again.includes(n) || (!shownThere[n].own && !before?.masters?.[n]?.own && sameShape(base, drawings[n]) && !sameShape(main, shownThere[n].contours)));
-    const made = redo.length && pathOpsReady() ? get().there(bare, headed, redo, main) : {};
+    const made = redo.length && pathOpsReady() ? get().there(inFont, headed, redo, main) : {};
     names.forEach((n) => { const { own: hand, ...m } = shownThere[n]; const got = made[n]; const cs = got && !(sameShape(got, m.contours) && within(got, m.contours, 2)) ? got : m.contours; if (cs !== m.contours) masters[n] = { ...m, contours: cs }; at[n] = kept(drawings[n], cs, hand || before?.masters?.[n]?.own); });
-    glyphs[i] = { ...g, contours: main, meta: { ...g.meta, ...(masters && { masters }), headed: { style: headed.style, amount: headed.amount, ...kept(base, main, own), ...(names.length && { masters: at }) } } };
+    const keep = layersToKeep(bare, main); glyphs[i] = shownInOne({ ...g, contours: main, meta: { ...g.meta, ...(masters && { masters }), headed: { style: headed.style, amount: headed.amount, ...kept(base, main, own), ...(keep && { layers: keep }), ...(names.length && { masters: at }) } } }, keep);
   });
   return any ? { ...next, glyphs } : next;
 };

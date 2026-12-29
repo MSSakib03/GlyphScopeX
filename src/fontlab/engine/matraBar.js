@@ -70,7 +70,7 @@ export const followBars = (prev, next) => {
   let q = next; if (prev.glyphs === next.glyphs) return next;
   next.glyphs.forEach((g, gid) => {
     const m = g.meta?.matra; const was = prev.glyphs[gid]; if (!m || g === was || g.removed || g.meta.headed || !g.contours?.length || (was && was.contours === g.contours && was.advance === g.advance)) return;
-    const at = g.contours.findIndex(c => isBar(c, m)); if (at < 0) { q = setMeta(q, [gid], { matra: undefined }); return; }
+    const at = g.contours.findIndex(c => isBar(c, m)); if (at < 0) { if (g.meta.designed?.base) return; /* (a design is on it: its drawing has the bar, and shows it again when the design is taken back) */ q = setMeta(q, [gid], { matra: undefined }); return; }
     const own = g.contours.filter((_, i) => i !== at); if (!own.length) return;
     const b = inkBounds(next, gid); if (!b) return; const to = place(g, own, m); const now = g.contours[at];
     if (to.every(t => now.some(c => c.x === t.x && c.y === t.y))) return;

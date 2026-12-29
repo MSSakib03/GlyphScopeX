@@ -516,6 +516,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   outline (its lines, stems, thickened parts, the places of marks) is remembered by the outline itself in a `WeakMap`, so an
   edit works again only on what hangs on the changed letter: contours are never changed in place, always made anew. A style
   for the whole font is put on a few glyphs at a time (`headlineMaker`, then `placesAhead` for their marks).
+- **Designs** (`engine/designs.js`, the Design page): a look for the whole font is a function of the drawings. `meta.designed.base` is
+  the drawing, `design.settings.designs` says which designs are on; `withDesigns` makes every letter again from its drawing. Letters
+  built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`), a copy of a letter takes the
+  letter's note, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
+  (`engine/layersKept.js`, for headline styles too).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. `buildConjunct` makes the
   contours from it; `followConjuncts` runs inside `apply` and makes a conjunct again when a glyph it

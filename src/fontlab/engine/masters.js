@@ -290,7 +290,7 @@ const drawnThere = (g, own, name) => {
   const parts = own.contours.length ? [] : own.parts && own.parts.length === g.components?.length ? g.components.map((c, i) => ({ ...c, ...own.parts[i] })) : g.components;
   // (a headline style is the one of that master, with the drawing it was made from there)
   // (and so is a design: the note of the drawing it was made from in that master)
-  const { headed, designed } = metaOf(g); const meta = (headed || designed) && { ...g.meta, ...(headed && { headed: headed.masters?.[name] && { style: headed.style, amount: headed.amount, ...headed.masters[name] } }), ...(designed && { designed: designed.masters?.[name] }) };
+  const { headed, designed } = metaOf(g); const meta = (headed || designed) && { ...g.meta, ...(headed && { headed: headed.masters?.[name] && { style: headed.style, amount: headed.amount, ...(headed.layers && { layers: headed.layers }), ...headed.masters[name] } }), ...(designed && { designed: designed.masters?.[name] && (designed.layers ? { ...designed.masters[name], layers: designed.layers } : designed.masters[name]) }) };
   return { ...g, contours: copyContours(own.contours), advance: own.advance, components: parts, edited: true, instructions: null, ...(meta && { meta }) };
 };
 /** A glyph drawn out as plain contours in another master, or null when that master has nothing of its own for it or its parts. */

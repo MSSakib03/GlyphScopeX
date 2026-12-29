@@ -6,7 +6,7 @@
 // Sign widths: the arch of ি or ী reaches over its letter; a narrow and a wide letter need
 // different ones. Several widths of the sign are made and the font picks one by the letter beside it.
 
-import { setOutline, addGlyph } from './edits';
+import { setOutline, addGlyph, replaceGlyphs } from './edits';
 import { setMeta, metaOf } from './source';
 import { resolveContours } from './project';
 import { exactBounds } from './outline';
@@ -136,10 +136,10 @@ const widthsOf = (p, { steps = 4 } = {}) => {
   ARCHED.forEach(([cp, side]) => {
     const gid = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return;
     const ch = String.fromCodePoint(cp); const g = p.glyphs[gid]; const a = archOf(p, gid, side); if (!a) return;
-    const list = hosts(p, scriptOf(cp)); if (list.length < 3) return;
-    if (a.reach < p.upm * 0.12) { short.push(ch); return; }
+    const list = hosts(p, scriptOf(cp)); if (list.length < 3) return; const ruled = (x) => x.kind === 'fit' && x.sign === g.name; const none = () => { if (q.rules?.some(ruled)) q = { ...q, rules: q.rules.filter(x => !ruled(x)) }; }; // (one width fits all now: what an earlier run made is not picked any more)
+    if (a.reach < p.upm * 0.12) { short.push(ch); none(); return; }
     const usual = median(list.map(x => x.w)); const lo = Math.min(...list.map(x => x.w)); const hi = list.map(x => x.w).sort((x, y) => x - y)[Math.floor(list.length * 0.97)];
-    if (hi - lo < p.upm * 0.08) return;
+    if (hi - lo < p.upm * 0.08) { none(); return; }
     const cases = [];
     for (let k = 0; k < steps; k++) {
       const from = lo + ((hi - lo) * k) / steps; const to = lo + ((hi - lo) * (k + 1)) / steps;
@@ -149,14 +149,14 @@ const widthsOf = (p, { steps = 4 } = {}) => {
       if (a.reach + by < a.stem) continue;
       const name = `${g.name}.wide${k + 1}`; const contours = reachTo(a, side, by); const old = q.glyphs.findIndex(x => x.name === name && !x.removed);
       if (old >= 0 && drawnSince(q.glyphs[old])) { cases.push({ to: name, near: near.map(x => x.name) }); continue; }
-      if (old >= 0) q = setOutline(q, old, { contours }); else q = addGlyph(q, { name, advance: g.advance, contours });
+      if (old >= 0) { q = setOutline(q, old, { contours }); if (q.glyphs[old].advance !== g.advance) q = replaceGlyphs(q, new Map([[old, { ...q.glyphs[old], advance: g.advance }]])); } else q = addGlyph(q, { name, advance: g.advance, contours });
       const id = old >= 0 ? old : q.glyphs.length - 1; q = setMeta(q, [id], { tags: ['sign width'], madeAs: shapeKey(contours) }); made++;
       q = inMasters(q, id, gid, (m) => { const there = archOf(m, gid, side); return there && { contours: reachTo(there, side, by), advance: m.glyphs[gid].advance }; });
       cases.push({ to: name, near: near.map(x => x.name) });
     }
-    if (!cases.length) return;
+    if (!cases.length) { none(); return; }
     signs.push(ch);
-    q = { ...q, rules: [...(q.rules || []).filter(x => !(x.kind === 'fit' && x.sign === g.name)), { kind: 'fit', feature: 'psts', side, sign: g.name, input: [g.name], output: cases.map(c => c.to).join(' '), cases }] };
+    q = { ...q, rules: [...(q.rules || []).filter(x => !ruled(x)), { kind: 'fit', feature: 'psts', side, sign: g.name, input: [g.name], output: cases.map(c => c.to).join(' '), cases }] };
   });
   return { project: q, signs, short, made };
 };

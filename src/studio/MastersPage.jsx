@@ -9,7 +9,8 @@ import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
-import { designsOn, withDesigns } from '../fontlab/engine/designs';
+import { designsOn, drawnBefore, masterWithDesigns } from '../fontlab/engine/designs';
+import { drawnOf } from '../fontlab/engine/headStyle';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
 import { PLACES, mainPlace, matchGlyph, moveMaster, renameMaster, stayingGlyphs } from './masterTools';
 import NumberField from './NumberField';
@@ -82,7 +83,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
     let start = null;
     if (byMade) {
       setBusy(true); const id = 'made-master'; toast.loading(`Making ${name.trim()} from your letters…`, { id }); await new Promise((ok) => { setTimeout(ok, 30); });
-      try { await loadPathOps(); const plain = info.masters.reduce((p, m) => removeMaster(p, m.name), project); start = (await makeStyle(plain, { weight: typed, from: main }, { stop: () => !live.current }))?.project || null; if (start) start = fitMade(plain, start, penFor(plain, typed, main)); }
+      try { await loadPathOps(); const one = info.masters.reduce((p, m) => removeMaster(p, m.name), project); const plain = designsOn(one).length ? drawnBefore(drawnOf(one)) : one; start = (await makeStyle(plain, { weight: typed, from: main }, { stop: () => !live.current }))?.project || null; if (start) start = fitMade(plain, start, penFor(plain, typed, main)); }
       catch (err) { toast.error(err.message, { id }); return; } finally { setBusy(false); toast.dismiss(id); }
       if (!start) return;
     }
@@ -90,7 +91,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
       let res = null;
       const axis = fresh ? { tag, name: AXIS_NAMES[tag], default: main } : null;
       // a master that comes from another font is drawings: the designs that are on are put on them, as on the main one
-      apply((p) => { res = addMaster(p, { name, location: { [tag]: typed }, source: adjust ? null : start || source?.project || null, axis, adjust }); if (byPen && !adjust) return penMaster(res.project, name.trim(), penFor(p, typed, main)); return source && designsOn(res.project).length && pathOpsReady() ? withDesigns(res.project).project : res.project; }, `Added the master ${name}`);
+      apply((p) => { const from = adjust ? null : start || source?.project || null; const put = q => addMaster(q, { name, location: { [tag]: typed }, source: from, axis, adjust }); res = from && !byPen && pathOpsReady() ? masterWithDesigns(p, put) : put(p); if (byPen && !adjust) return penMaster(res.project, name.trim(), penFor(p, typed, main)); return res.project; }, `Added the master ${name}`);
       setTimeout(() => {
         if (!res) return;
         toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : byPen ? `${name} is written with a ${typed > main ? 'thicker' : 'thinner'} pen on your own strokes. Change a stroke in ${info.mainName} and it is written again there.` : start ? `${name.trim()} is made from your letters, ${typed > main ? 'heavier' : 'lighter'}: ${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}. Open a letter and correct what you do not like.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
