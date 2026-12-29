@@ -44,6 +44,8 @@ export const listProjects = async () => ((await tx('readonly', s => s.getAll()))
 
 // the name this tab knows each project by, to tell a new name given here from one given in another tab
 const knownNames = new Map();
+/** This tab goes by the name another tab gave a project (`renamedTo` of saveProject): what differs from it later is a new name given here. */
+export const tookName = (id, name) => { knownNames.set(id, name); };
 export const loadProject = async (id) => { const rec = await tx('readonly', s => s.get(id)); if (rec) knownNames.set(id, rec.name); return rec; };
 
 // which tab of the browser wrote a record, so one tab does not write over the work of another

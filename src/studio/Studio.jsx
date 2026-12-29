@@ -176,7 +176,9 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     try {
       const rec = await loadProject(id); if (!rec) throw new Error('it is no longer on this device');
       const { downloadGsx } = await import('./gsxFile');
-      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project: await openProject(rec.bytes, { parseCff }) });
+      const project = await openProject(rec.bytes, { parseCff });
+      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project });
+      if (project.damaged?.length) toast.error(`“${rec.name}” is damaged on this device. Lost: ${project.damaged.join(', ')}. The file holds the rest.`, { id: 'studio-damaged', duration: 15000 });
     } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
   };
 
