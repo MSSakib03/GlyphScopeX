@@ -7,7 +7,7 @@
 // (mark positioning, tables) is reported with its line so nothing is dropped without a word.
 
 import { feaGlyph, gsubToFea } from './ufo';
-import { uniName } from './project';
+import { uniName, withoutDamaged } from './project';
 import { sourceOf } from './source';
 import { rankOf, setKerning } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
@@ -151,7 +151,8 @@ export const projectToFea = (p, { systems = true } = {}) => {
 };
 
 /** The font's own substitutions and kerning as feature code, to read (the tables themselves stay as they are). */
-export const fontToFea = (p, { kernLimit = 400 } = {}) => {
+export const fontToFea = (given, { kernLimit = 400 } = {}) => {
+  const p = withoutDamaged(given);
   const parts = [];
   if (p.raw.GSUB) {
     const g = gsubToFea(p);

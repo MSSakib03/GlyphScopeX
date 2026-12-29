@@ -123,7 +123,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   const [newKind, setNewKind] = useState('base');
   const [sample, setSample] = useState('');
 
-  const fontAnchors = useMemo(() => readFontAnchors(project.raw.GPOS), [project.raw.GPOS]);
+  const fontAnchors = useMemo(() => { try { return readFontAnchors(project.raw.GPOS); } catch { return []; } /* a damaged table has none */ }, [project.raw.GPOS]);
   const fontGroups = fontAnchors.length;
   // (what is wrong with a group is known from the groups alone: the font's other rules are not built for it)
   const anchorProblems = useMemo(() => buildAnchorLookups(project).problems, [project]);

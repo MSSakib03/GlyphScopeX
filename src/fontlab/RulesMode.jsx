@@ -130,7 +130,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
   useEffect(() => { const id = setTimeout(() => setChecked({ project, problems: buildRuleTables(project, project.rules || []).problems }), 150); return () => clearTimeout(id); }, [project]);
   const problems = checked?.project === project ? checked.problems : NO_PROBLEMS;
   const [namesAsked, setNamesAsked] = useState(false); // the list of names to pick from is made when a field is first used
-  const own = useMemo(() => [...new Set(['GSUB', 'GPOS'].flatMap(t => (project.raw[t] ? readLayoutSummary(project.raw[t]).features.map(f => f.tag) : [])))].sort(), [project.raw]);
+  const own = useMemo(() => [...new Set(['GSUB', 'GPOS'].flatMap(t => (project.raw[t] && !project.damagedTables?.includes(t) ? readLayoutSummary(project.raw[t]).features.map(f => f.tag) : [])))].sort(), [project.raw, project.damagedTables]);
   const f = featureOf(feature);
   const names = useMemo(() => project.glyphs.filter(g => !g.removed).map(g => g.name), [project.glyphs]);
   // one word written like a glyph name (a.sc, f_i, uni0041) is a name even when the font lacks it; H2O is letters

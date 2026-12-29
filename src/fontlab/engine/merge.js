@@ -1,7 +1,7 @@
 // Joining two fonts: characters from a second font are added to a first one (say, Latin from one
 // font into a Bangla font), with their shaping and positioning rules, scaled and placed to fit.
 
-import { openProject, compileProject, isVariable, uniName, inkBounds } from './project';
+import { openProject, compileProject, isVariable, uniName, inkBounds, withoutDamaged } from './project';
 import { transformContours } from './outline';
 import { readyForFont } from './layerOps';
 import { setOS2, setNames, renameFamily } from './edits';
@@ -74,7 +74,7 @@ const joinNotices = (a, b) => {
 /**
  * Join fonts. The first font keeps its names, metrics, hinting and shaping; the chosen characters
  * of the second come with everything their shaping needs (ligatures, alternates, kerning, marks).
- * @param {object} a            the first font as a project
+ * @param {object} first        the first font as a project
  * @param {ArrayBuffer} bBuffer the second font's file
  * @param {object} opts
  * @param {number[]} opts.take      code points to take from the second font (where both have one, its drawing wins)
@@ -85,9 +85,10 @@ const joinNotices = (a, b) => {
  * @param {Function} opts.subsetFont HarfBuzz subsetting
  * @returns {Promise<{ project, report }>}  report.colours: taken glyphs whose colours stayed behind; report.taller: the font's clipping limits were raised to the taken glyphs; report.notices: names (0 copyright, 13 licence…) that say what the second font's say too; report.stricter: embedding rights are the second font's
  */
-export const mergeFonts = async (a, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
+export const mergeFonts = async (first, bBuffer, { take, scale = 1, dy = 0, family = '', parseCff, subsetFont }) => {
+  const a = withoutDamaged(first);
   if (isVariable(a)) throw new Error('Make a static font from the variable one first (in its Axes view).');
-  const bFull = await openProject(bBuffer, { parseCff });
+  const bFull = withoutDamaged(await openProject(bBuffer, { parseCff }));
   if (isVariable(bFull)) throw new Error('The second font is variable. Make a static font from it first (in its Axes view).');
   if (!take.length) throw new Error('Pick some characters to take.');
 

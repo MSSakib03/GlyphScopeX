@@ -1,16 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import * as opentype from 'opentype.js';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
 import JSZip from 'jszip';
 import { makeTestFontBuffer } from './fixture.js';
 import { openProject, compileProject } from '../src/fontlab/engine/project.js';
-import { addGlyph } from '../src/fontlab/engine/edits.js';
+import { addGlyph, clearGlyphs } from '../src/fontlab/engine/edits.js';
 import { setMeta, setSource } from '../src/fontlab/engine/source.js';
 import { mergeFonts } from '../src/fontlab/engine/merge.js';
 import { chainSubtable, layoutReads, mergeGdef, mergeLayout, readGdef, readKernPairs, readLayout, singleSubtable, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
 import { readCoverage } from '../src/fontlab/engine/layout.js';
 import { gdefWithDesign, readCarets } from '../src/fontlab/engine/gdef.js';
 import { gdefWithMarks } from '../src/fontlab/engine/anchors.js';
-import { applyFea, parseFea, projectToFea } from '../src/fontlab/engine/fea.js';
+import { applyFea, fontToFea, parseFea, projectToFea } from '../src/fontlab/engine/fea.js';
 import { projectToUfo } from '../src/fontlab/engine/ufo.js';
 import { fixAllProblems } from '../src/fontlab/engine/batch.js';
 import { fixOutline, outlineProblems } from '../src/fontlab/engine/outlineChecks.js';
@@ -18,9 +20,15 @@ import { accentsToLook } from '../src/fontlab/engine/fixList.js';
 import { checkProject } from '../src/fontlab/engine/health.js';
 import { unicodeRangeWords } from '../src/fontlab/engine/unicodeRanges.js';
 import { putRule } from '../src/fontlab/engine/variants.js';
-import { readSfnt } from '../src/fontlab/engine/sfnt.js';
-import { buildFamilyZip } from '../src/fontlab/labExport.js';
+import { readSfnt, writeSfnt } from '../src/fontlab/engine/sfnt.js';
+import { autoFeatureRules } from '../src/fontlab/engine/autoFeatures.js';
+import { buildFamilyZip, buildFontFile } from '../src/fontlab/labExport.js';
+import AnchorsMode from '../src/fontlab/AnchorsMode.jsx';
+import CheckMode from '../src/fontlab/CheckMode.jsx';
+import RulesMode from '../src/fontlab/RulesMode.jsx';
+import FeaturesTab from '../src/studio/FeaturesTab.jsx';
 import { getHarfBuzz, layoutLine, subsetFont } from '../src/utils/hb.js';
+import { parseFontBuffer } from '../src/utils/utils.js';
 
 const parseCff = (b) => opentype.parse(b);
 const open = (b) => openProject(b, { parseCff });
@@ -148,5 +156,20 @@ describe('the rules as feature code for other font apps', () => {
     const GSUB = writeLayout('GSUB', ['DFLT', 'latn'], [{ tag: 'ccmp', lookups: [0] }], [{ type: 1, subtables: [singleSubtable(new Map([[1, 2]]))] }]); const code = featuresOf(await font([HALF, TRK], { raw: { GSUB } }));
     expect(systems(code)).toEqual(expect.arrayContaining(['dev2 dflt', 'latn TRK'])); ['script dev2;\n  language dflt;\n    lookup L0;', 'script latn;\n  language TRK exclude_dflt;\n    lookup L0;'].forEach(x => expect(code).toContain(x));
     expect(systems(featuresOf(await font([], { raw: { GSUB } })))).toEqual(['DFLT dflt', 'latn dflt']);
+  });
+});
+
+describe('a font whose own layout tables are damaged', () => {
+  // places of marks that lie past the end of the table: such a font opens, and the Studio says that its GPOS can't be read
+  const GPOS = new Uint8Array([...u16(1, 0, 10, 12, 14), ...u16(0), ...u16(0), ...u16(1, 4), ...u16(4, 0, 1, 9000)]);
+  const pages = (p) => { const props = { project: p, apply: () => {}, onShowGlyphs: () => {} }; [RulesMode, CheckMode, AnchorsMode].forEach(View => renderToString(React.createElement(View, props))); ['code', 'gdef'].forEach(page => renderToString(React.createElement(FeaturesTab, { ...props, compiled: {}, tab: { page }, setTab: () => {}, onEditGlyph: () => {}, fileBase: 'x' }))); };
+  it('opens every page of rules, and can be joined, and written without the glyphs that were deleted', async () => {
+    const { tables, flavor } = readSfnt(makeTestFontBuffer()); tables.set('GPOS', GPOS); const file = writeSfnt(tables, flavor); expect(parseFontBuffer(file).numGlyphs).toBeGreaterThan(5);
+    const p = await open(file); const q = { ...p, raw: { ...p.raw, GPOS: undefined, GSUB: GPOS }, damagedTables: ['GSUB'] }; expect(p.damagedTables).toEqual(['GPOS']); delete q.raw.GPOS; // (a project file can have a damaged GSUB)
+    for (const x of [p, q]) {
+      pages(x); expect(() => [fontToFea(x), autoFeatureRules(x)]).not.toThrow();
+      const { project } = await mergeFonts(x, file, { take: [0x41], parseCff, subsetFont }); expect(project.glyphs.filter(g => g.unicodes.includes(0x41))).toHaveLength(1); expect(project.damagedTables).toBeUndefined();
+      const cut = await open(await buildFontFile(clearGlyphs(x, [at(x, 'B')]), { compact: true })); expect(cut.glyphs).toHaveLength(p.glyphs.length - 1);
+    }
   });
 });

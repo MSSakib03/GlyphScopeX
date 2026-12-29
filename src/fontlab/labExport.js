@@ -1,7 +1,7 @@
 // Building the font file a project downloads as.
 
 import { inPieces } from './engine/pieces';
-import { compiling, openProject, familyName, styleName, hasInk, isVariable } from './engine/project';
+import { compiling, openProject, familyName, styleName, hasInk, isVariable, withoutDamaged } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
 import { withNastaliq } from './engine/nastaliq';
@@ -46,13 +46,14 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
     const { autohinting, smoothOnly } = await import('./engine/autohint');
     source = hinting === 'auto' ? (await inPieces(autohinting(source))).project : smoothOnly(source);
   }
-  dropHinting = hinting === 'none';
+  dropHinting = hinting === 'none'; const cut = compact && source.glyphs.some(g => g.removed);
+  if (cut) source = withoutDamaged(source); // (HarfBuzz takes no glyph out of a font with tables it can't read)
   let buffer;
   if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtfBy }, { shapes }] = await Promise.all([import('./engine/otf'), import('./engine/shapeWorker')]);
     buffer = await buildOtfBy(source, ask => shapes.run('cff', ask));
   } else buffer = await inPieces(compiling(source, { dropHinting }));
-  if (compact && source.glyphs.some(g => g.removed)) {
+  if (cut) {
     const { subsetFont } = await import('../utils/hb');
     const unicodes = new Set(source.glyphs.flatMap(g => g.unicodes));
     // every glyph that was not deleted stays, with or without a character or a rule; and no
