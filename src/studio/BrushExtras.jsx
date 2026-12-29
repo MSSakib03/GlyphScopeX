@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight, Dices, Download, Upload } from 'lucide-react
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
-import { profileNibs } from '../fontlab/engine/strokeEnds';
+import { graphNibs } from './strokeWidth';
 import { hullOf } from '../fontlab/engine/nib';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { END_NAMES, GRAPH_AT, MANY_POINTS, brushFile, brushFromFile, endOf, moveDepth, pointsOf, surprise, withDepth, withEnd } from './brushMore';
@@ -96,7 +96,7 @@ export const WidthGraph = ({ item, onChange }) => {
   const share = (e) => { const b = el.current.getBoundingClientRect(); return Math.max(0.1, Math.min(top, top * (1 - (e.clientY - b.top - 6) / (b.height - 12)))); };
   const down = (e) => { e.preventDefault(); el.current.setPointerCapture?.(e.pointerId); const b = el.current.getBoundingClientRect(); held.current = Math.max(0, Math.min(4, Math.round(((e.clientX - b.left - 8) / (b.width - 16)) * 4))); setNow(v.map((q, i) => (i === held.current ? share(e) : q))); };
   const move = (e) => { if (held.current >= 0) setNow(v.map((q, i) => (i === held.current ? share(e) : q))); };
-  const up = () => { if (held.current < 0) return; held.current = -1; if (now) onChange(profileNibs(GRAPH_AT.map((at, i) => [at, now[i]]), item.size)); setNow(null); };
+  const up = () => { if (held.current < 0) return; held.current = -1; if (now) onChange(graphNibs(item, GRAPH_AT.map((at, i) => [at, now[i]]))); setNow(null); };
   const X = (i) => 8 + ((W - 16) * i) / 4; const Y = (s) => 6 + (H - 12) * (1 - Math.min(top, s) / top);
   return (
     <div className="space-y-1"><span className={text}>{t('Width along the stroke')}</span>

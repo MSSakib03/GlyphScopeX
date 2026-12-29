@@ -203,7 +203,7 @@ export const harmonize = (contours, keys = null) => {
       // only smooth points: handles in line with the point
       if (lineDist(p, c1, c2) > 1.5 || dist(c1, c2) < 1 || (p.x - c1.x) * (c2.x - p.x) + (p.y - c1.y) * (c2.y - p.y) <= 0) return; // (and on either side of it: a tip whose handles go one way is a corner)
       const h1 = lineDist(c0, c1, c2); const h2 = lineDist(c3, c1, c2);
-      if (h1 < 1e-6 && h2 < 1e-6) return;
+      if (h1 < 0.5 || h2 < 0.5) return; // (the curve runs straight into the point on that side: no place would match, the nearest is the end of its handle)
       const k = Math.sqrt(h1) / (Math.sqrt(h1) + Math.sqrt(h2));
       const np = lerp(c1, c2, k);
       if (dist(np, p) >= 0.5) { out[i] = { ...p, x: r(np.x), y: r(np.y) }; moved++; }
@@ -232,7 +232,9 @@ export const balance = (contours, keys = null) => {
       if (d0 < 1e-6 || d3 < 1e-6) continue;
       // the handles must point towards the crossing
       if ((a.x - p0.x) * (x.x - p0.x) + (a.y - p0.y) * (x.y - p0.y) <= 0 || (b.x - p3.x) * (x.x - p3.x) + (b.y - p3.y) * (x.y - p3.y) <= 0) continue;
-      const t = (dist(p0, a) / d0 + dist(p3, b) / d3) / 2;
+      const t1 = dist(p0, a) / d0; const t2 = dist(p3, b) / d3; const t = (t1 + t2) / 2;
+      // a handle far past the crossing (nearly in line with its curve): the other one would be sent as far
+      if (Math.max(t1, t2) > 1.5) continue;
       const na = lerp(p0, x, t); const nb = lerp(p3, x, t);
       out[(i + 1) % n] = { ...a, x: r(na.x), y: r(na.y) };
       out[(i + 2) % n] = { ...b, x: r(nb.x), y: r(nb.y) };

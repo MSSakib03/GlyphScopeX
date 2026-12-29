@@ -73,5 +73,5 @@ export const pullCurl = (item, knots, k, side, x, y, { corner = false } = {}) =>
   });
   // the dots at both ends of what was laid stay dots, wherever the new curve would have them
   const ends = [k - 1, k, k + 1].flatMap((q) => { if (!knots[q]) return []; const p = item.line[knots[q].i]; const n = line.findIndex((z, m) => z[0] === p[0] && z[1] === p[1] && (q !== k || m === i)); return n >= 0 ? [n] : []; });
-  return { item: { ...item, raw: undefined, line, curled, bends: [...new Set([...bends, ...ends])].sort((a, b) => a - b) }, i };
+  return { item: { ...item, line, curled, bends: [...new Set([...bends, ...ends])].sort((a, b) => a - b) }, i };
 };
