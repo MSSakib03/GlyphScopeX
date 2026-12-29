@@ -237,6 +237,7 @@ export const svgToContours = (text) => {
     else if (el.name === 'circle') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.r, span), len(a.r, span))];
     else if (el.name === 'ellipse') cs = [ellipseContour(len(a.cx, across), len(a.cy, down), len(a.rx, across), len(a.ry, down))];
     else if (el.name === 'polygon' || el.name === 'polyline') { const v = nums(a.points || ''); const c = []; for (let k = 0; k + 1 < v.length; k += 2) c.push({ x: v[k], y: v[k + 1], on: true }); cs = [c]; }
+    else if (el.name === 'line' && now.stroke !== 'none') cs = [[{ x: len(a.x1, across), y: len(a.y1, down), on: true }, { x: len(a.x2, across), y: len(a.y2, down), on: true }]]; // (nothing but a line: it is counted)
     cs = cs.filter(c => c && c.length >= 2);
     if (cs.length && (now.visibility === 'hidden' || now.visibility === 'collapse')) cs = [];
     const { light, alpha } = shadeOf(now.fill, now['fill-opacity']);

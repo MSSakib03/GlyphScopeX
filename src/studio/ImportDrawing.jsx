@@ -21,7 +21,7 @@ const ImportDrawing = ({ project, apply, gid, onClose }) => {
   const addSvg = (svg) => {
     let found = []; let strokes = 0; let background = false; try { ({ contours: found, strokes = 0, background = false } = svgToContours(svg)); } catch { found = []; }
     if (!fitSvgToFont(project, found).length) { toast.error(strokes > 0 ? t('This drawing has only strokes. Turn them into outlines in your drawing program first.') : t('No filled shapes were found in that SVG.')); return; }
-    setSpan(0); setAsk({ found, background });
+    setSpan(0); setAsk({ found, background, strokes });
   };
   const read = async (f) => {
     if (!f) return; try {
@@ -34,7 +34,7 @@ const ImportDrawing = ({ project, apply, gid, onClose }) => {
   // which lines the drawing spans is asked: a drawing program knows nothing of a baseline. The likely one for this letter comes first
   const spans = useMemo(() => [...spansFor(project, g.unicodes[0]), { id: 'as', name: 'As it came' }], [project, g]); const chosen = spans[span] || spans[0];
   const fitted = useMemo(() => (!ask ? [] : chosen.id === 'as' ? fitSvgToFont(project, ask.found) : fitSvgToSpan(project, ask.found, chosen)), [ask, chosen, project]);
-  const bring = () => { if (apply(p => appendContours(p, gid, fitted), 'Imported a drawing')) toast.success(`${plural(fitted.length, 'contour')} added to ${wordOf(project, gid)}.${ask.background ? ' The background was left out.' : ''}`); onClose(); };
+  const bring = () => { if (apply(p => appendContours(p, gid, fitted), 'Imported a drawing')) toast.success(`${plural(fitted.length, 'contour')} added to ${wordOf(project, gid)}.${ask.background ? ' The background was left out.' : ''}${ask.strokes ? ' Its lines were left out: turn strokes into outlines in your drawing program first.' : ''}`); onClose(); };
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[8vh] max-sm:pt-0 max-sm:items-end px-3 max-sm:px-0" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <DialogPanel role="dialog" aria-modal="true" aria-label={t('Import SVG or PDF')} data-import-drawing className={cn(dialogFit, 'w-full max-w-md rounded-xl max-sm:rounded-b-none bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl')}>

@@ -11,6 +11,8 @@ import { addMaster, masterAsProject } from '../src/fontlab/engine/masters.js';
 import { fitMade, penMaster } from '../src/fontlab/engine/penWeight.js';
 import { openHeadlines, sidesState, sidesToCheck, withProposedSides } from '../src/fontlab/engine/sidesAfterStroke.js';
 import { setSource } from '../src/fontlab/engine/source.js';
+import { svgToContours } from '../src/fontlab/engine/svgImport.js';
+import { startFont, svgLeft } from '../src/studio/startFont.js';
 import { sameToasts, standing } from '../src/toasts.js';
 
 const parseCff = (b) => opentype.parse(b);
@@ -56,4 +58,16 @@ describe('messages after the Studio was left', () => {
     standing.set([one]); standing.set([{ ...one }]); expect(told).toBe(1); expect(sameToasts([one], [{ ...one, height: 30 }])).toBe(true);
     standing.set([{ ...one, visible: false }]); expect(told).toBe(2); standing.set([]); expect(told).toBe(3); off();
   });
+});
+
+describe('a font begun from SVG files', () => {
+  it('says which files, and which lines, did not come in', async () => {
+    const svg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${inner}</svg>`; const bar = '<rect y="10" width="100" height="12"/>'; const ring = '<circle cx="50" cy="60" r="30" fill="none" stroke="#000" stroke-width="10"/>';
+    const svgs = [{ name: 'a.svg', text: svg(bar) }, { name: 'b.svg', text: svg(bar + ring) }, { name: 'c.svg', text: svg(ring) }, { name: 'd.svg', text: '<svg><bad' }];
+    const { notes, left } = await startFont({ family: 'Set', metrics: METRIC_PRESETS.latin, picks: [], extra: 'abcd', svgs });
+    expect(notes).toContain('2 drawings placed'); expect(left).toBe('No filled shape was found in c.svg, d.svg. Lines were left out of b.svg. Turn strokes into outlines in your drawing program, and import those drawings again.');
+    expect((await startFont({ family: 'Set', metrics: METRIC_PRESETS.latin, picks: [], extra: 'a', svgs: svgs.slice(0, 1) })).left).toBe('');
+    expect(svgLeft({ skipped: ['1', '2', '3', '4', '5'], lines: [] })).toMatch(/in 1, 2, 3 and 2 more\./);
+  }, 30000);
+  it('counts a line element as a line', () => { const of = (x) => svgToContours(`<svg viewBox="0 0 10 10">${x}</svg>`).strokes; expect(of('<line x1="1" y1="1" x2="9" y2="9" stroke="black"/>')).toBe(1); expect(of('<line x1="1" y1="1" x2="9" y2="9"/>')).toBe(0); });
 });
