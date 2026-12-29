@@ -264,7 +264,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             return (
               <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} aria-label={`${tx}: ${how}`} title={how}
                 className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
-                {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/60' : 'text-gray-500 dark:text-gray-600')}>{tx}</span>}
+                {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/80' : 'text-gray-500 dark:text-gray-400')}>{tx}</span>}
                 <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
             );

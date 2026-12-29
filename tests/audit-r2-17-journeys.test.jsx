@@ -1,5 +1,7 @@
 // Faults found by going through the built app as a person does (audit round 2, area 17).
 import { readdirSync, readFileSync } from 'fs';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as opentype from 'opentype.js';
 import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
@@ -13,6 +15,7 @@ import { openHeadlines, sidesState, sidesToCheck, withProposedSides } from '../s
 import { setSource } from '../src/fontlab/engine/source.js';
 import { svgToContours } from '../src/fontlab/engine/svgImport.js';
 import { startFont, svgLeft } from '../src/studio/startFont.js';
+import { WeakSpots } from '../src/studio/PointAids.jsx';
 import { sameToasts, standing } from '../src/toasts.js';
 
 const parseCff = (b) => opentype.parse(b);
@@ -70,4 +73,18 @@ describe('a font begun from SVG files', () => {
     expect(svgLeft({ skipped: ['1', '2', '3', '4', '5'], lines: [] })).toMatch(/in 1, 2, 3 and 2 more\./);
   }, 30000);
   it('counts a line element as a line', () => { const of = (x) => svgToContours(`<svg viewBox="0 0 10 10">${x}</svg>`).strokes; expect(of('<line x1="1" y1="1" x2="9" y2="9" stroke="black"/>')).toBe(1); expect(of('<line x1="1" y1="1" x2="9" y2="9"/>')).toBe(0); });
+});
+
+describe('what a phone and small text need', () => {
+  it('the words at a weak spot end inside the window, and do not lie over each other', () => {
+    const spots = [{ ci: 0, i: 0, kind: 'handle', label: 'Handle too long (loop)', at: 0 }, { ci: 0, i: 1, kind: 'stem', label: 'Stem {n} thinner than the others', vars: { n: 4 }, at: 0 }];
+    const html = renderToString(<WeakSpots spots={spots} at={() => ({ x: 380, y: 300 })} size={{ w: 390, h: 500 }} onMend={() => {}} />);
+    const at = [...html.matchAll(/<button[^>]*style="left:(\d+)px;top:(\d+)px"/g)].map(m => [Number(m[1]), Number(m[2])]); expect(at.length).toBe(2);
+    expect(at[0][0]).toBeLessThanOrEqual(390 - 195); expect(at[1][0]).toBeLessThanOrEqual(390 - 240); expect(at[1][1] - at[0][1]).toBeGreaterThanOrEqual(34);
+  });
+  it('the gray of small text can be read on the pale grounds', async () => {
+    const { default: config } = await import('../tailwind.config.js'); const { gray } = config.theme.extend.colors;
+    const light = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    [gray[50], gray[100], '#ffffff', '#fef2f2'].forEach(on => expect((light(on) + 0.05) / (light(gray[500]) + 0.05), on).toBeGreaterThanOrEqual(4.5));
+  });
 });
