@@ -59,7 +59,7 @@ const plainMatch = (project, g, s) => {
 const wordMatch = (project, gid, w) => {
   const g = project.glyphs[gid];
   const meta = g.meta || {};
-  const [, k, said] = /^([^:]*):?(.*)$/s.exec(w.toLowerCase()); // a tag may have colons and, in quotes, spaces
+  const [, k = '', said = ''] = /^([^:]*):(.*)$/s.exec(w.toLowerCase()) || []; // (without the colon it is a word like any other: a glyph called "flag"); a tag may have colons and, in quotes, spaces
   const v = said.replace(/^"([^"]*)"?$/, '$1');
   if (k === 'is') {
     if (v === 'empty') return needsDrawing(g, project);

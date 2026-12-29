@@ -7,10 +7,12 @@ import { Check, ChevronDown, GraduationCap } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { TASKS, basicsNow, taskNow } from './basicsTasks';
+import { keyText } from './commands';
+import { useKeySet } from './keySet';
 
 /** `onOpenPage({ type, page })`: a page of the window, wherever its button stands on this screen. */
 const Basics = ({ project, onOpenLetter, onOpenPage, onEnd }) => {
-  const { done } = useMemo(() => basicsNow(project), [project]); const [open, setOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 640)); const [skipped, setSkipped] = useState(() => new Set());
+  useKeySet(); const { done } = useMemo(() => basicsNow(project), [project]); const [open, setOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 640)); const [skipped, setSkipped] = useState(() => new Set());
   const now = taskNow(done, skipped); const count = done.size;
   // a task that has just been done is said, once
   const was = useRef(done); useEffect(() => { const fresh = TASKS.filter(t => done.has(t.id) && !was.current.has(t.id)); was.current = done; if (fresh.length) { toast.success(done.size === TASKS.length ? 'That was the last one: you know the basics. The font is yours to go on with.' : `Done: ${fresh[0].title.toLowerCase()}.`, { id: 'basics', duration: 3500 }); } }, [done]);
@@ -20,7 +22,7 @@ const Basics = ({ project, onOpenLetter, onOpenPage, onEnd }) => {
       <div className="flex items-center gap-2"><GraduationCap size={16} className="text-brand-600 dark:text-brand-300" /><span className="flex-1 text-xs font-medium text-gray-600 dark:text-gray-300">The basics · {count} of {TASKS.length} done</span><button type="button" onClick={() => setOpen(false)} aria-label="Fold the card" className="inline-flex items-center justify-center w-8 h-8 max-sm:w-10 max-sm:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><ChevronDown size={16} /></button></div>
       <div className="flex gap-1" aria-hidden="true">{TASKS.map(t => <span key={t.id} className={cn('h-1 flex-1 rounded-full', done.has(t.id) ? 'bg-emerald-600' : t === now ? 'bg-brand-500' : 'bg-gray-200 dark:bg-gray-700')} />)}</div>
       {now ? <>
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{now.title}</h2><p className="text-sm leading-snug text-gray-700 dark:text-gray-200">{now.text}</p>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{now.title}</h2><p className="text-sm leading-snug text-gray-700 dark:text-gray-200">{keyText(now.text)}</p>
         <div className="flex flex-wrap gap-2 pt-1"><Button size="sm" className="min-h-10 sm:min-h-8 [@media(pointer:coarse)]:min-h-10" onClick={() => { if (now.where.letter) onOpenLetter(now.where.letter); else onOpenPage(now.where); if (window.innerWidth < 640) setOpen(false); }}>{now.where.letter ? `Open ${now.where.letter}` : `Go to ${now.where.name}`}</Button><Button size="sm" variant="ghost" className="min-h-10 sm:min-h-8 [@media(pointer:coarse)]:min-h-10" onClick={() => setSkipped(s => new Set([...s, now.id]))}>Skip</Button></div>
       </> : <>
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900 dark:text-white"><Check size={16} className="text-emerald-600" /> {count === TASKS.length ? 'You know the basics' : 'That was all of them'}</h2><p className="text-sm leading-snug text-gray-700 dark:text-gray-200">Go on with this font, or begin one of your own. The tasks are under Help whenever you want them again.</p>

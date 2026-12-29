@@ -1,6 +1,7 @@
 // The help as one list to search: every command by its own label and hint, every tool and page by what its help says.
 
 import { TOOLS, LINE_TOOLS, PAGE_HELP, EVERYWHERE } from './tools';
+import { pressKeyOf } from './keySet';
 
 const topic = (kind, where) => (x, id = x.id) => ({ kind, id: `${kind}-${id}`, title: x.label || x.name, text: x.about || '', how: x.how || [], where, keys: x.keys || '' });
 /**
@@ -33,5 +34,5 @@ export const takeExplain = () => { const was = wanted; wanted = false; return wa
 /** Opens the box of commands on the help, by the Studio's own button for it (or its key). */
 export const openHelpSearch = () => {
   askExplain(); const button = document.querySelector('button[aria-label="Commands and glyphs"]');
-  if (button) button.click(); else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+  if (button) button.click(); else pressKeyOf('palette', 'Ctrl+K');
 };

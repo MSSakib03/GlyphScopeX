@@ -213,7 +213,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       {phone ? (
         <div className="flex-1 min-w-0 flex items-center gap-1">
           <button type="button" onClick={() => onSheet('tools')} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('shrink-0 flex items-center justify-center gap-1.5 h-10 min-w-10 px-2.5 rounded-full text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} className="shrink-0" />{(!sheetItem || t(sheetItem.name).length <= 7) && t(sheetItem ? sheetItem.name : 'Tools') /* (a long name stands in the strip at the foot; here it would push the row) */}</button>
-          <button type="button" onClick={() => onSheet('pages')} aria-haspopup="dialog" aria-label={t('Pages: Kerning, Styles, Design, Features, Info…')} className="flex items-center gap-1 h-10 px-2 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 min-w-0"><Files size={17} className="shrink-0" /><span className="truncate">{t('Pages')}</span></button>
+          <button type="button" onClick={() => onSheet('pages')} aria-haspopup="dialog" aria-label={t('Pages: Space, Forms, Design, Styles, Info')} className="flex items-center gap-1 h-10 px-2 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 min-w-0"><Files size={17} className="shrink-0" /><span className="truncate">{t('Pages')}</span></button>
           <span id={WORDS_SLOT} className="shrink-0 flex" />
         </div>
       ) : (

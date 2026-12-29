@@ -20,6 +20,13 @@ export const keysNow = (id, usual) => {
   learn(id, usual); const own = ownKeys()[id]; if (own === undefined) return usual;
   const all = [own, ...listOf(usual).filter(heldKey)].filter(Boolean); return all.length > 1 ? all : all[0] || '';
 };
+/** Presses the key a command has now, for what reaches the window's commands only by their keys. False when it has none. */
+export const pressKeyOf = (id, usual) => {
+  const parts = (listOf(keysNow(id, usual))[0] || '').split(/\+(?=.)/); const key = parts.pop(); if (!key) return false; const held = (m) => parts.includes(m); const one = key.length === 1;
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { // (from the page, as a real key comes: sent to the window itself it passes by the Studio's listener, which is put on again at every key)
+     key: one ? key.toLowerCase() : key, code: /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : one ? '' : key, ctrlKey: held('Ctrl'), altKey: held('Alt'), shiftKey: held('Shift'), bubbles: true,
+  })); return true;
+};
 /** A command with the keys it has now; `usual` keeps the first ones. */
 export const withOwnKeys = (c) => { if (!c.id) return c; const usual = c.usual ?? c.keys; const keys = keysNow(c.id, usual); return keys === c.keys && !c.usual ? c : { ...c, keys, usual }; };
 /** A tool whose `keys` are always those of now. */
