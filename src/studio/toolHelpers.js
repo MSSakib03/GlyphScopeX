@@ -218,3 +218,5 @@ export const fitPasted = (p, gid, copied) => {
   const into = (lo, hi, a, z) => (hi < a + (hi - lo) * 0.1 || lo > z - (hi - lo) * 0.1 ? (a + z) / 2 - (lo + hi) / 2 : 0); // (only what lies outside, or nearly)
   const dx = scaled ? p.upm * 0.06 - b.xMin : into(b.xMin, b.xMax, 0, wide); const dy = scaled ? -b.yMin : into(b.yMin, b.yMax, low, top); if (dx || dy) cs = cs.map(c => c.map(q => ({ ...q, x: q.x + dx, y: q.y + dy }))); return as(!!(dx || dy), scaled);
 };
+/** The line of a stroke drawn in a cell, timed from its first touch. A tap, with the little the hand slides in it, is one place: a dot. */
+export const lineOfHand = (list, size) => { const [a] = list; return list.every(q => Math.hypot(q.x - a.x, q.y - a.y) < size * 0.15) ? [{ ...a, t: 0 }] : list.map(q => ({ ...q, t: q.t - a.t })); };

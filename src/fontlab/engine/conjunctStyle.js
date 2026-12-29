@@ -26,14 +26,22 @@ export const styledConjuncts = (p, style = 'usual') => {
     if ((c.live === false || c.auto === false) && !c.aside) hand.push(i); else can.push(i);
   }); return { can, hand };
 };
+/** For one shown with its sign: joined again in the arrangement it had. */
+export const AS_BEFORE = 'before';
 /** The arrangement a style gives a conjunct. */
 export const presetIn = (text, style) => (style === 'usual' ? presetFor(text) : style === 'shared' ? oneStem(text) || presetFor(text) : style);
+/** The rules that put a conjunct in the place of its letters. */
+const rulesOf = (p, name) => (p.rules || []).filter(x => x.kind === 'sub' && x.output === name);
+/** Why a conjunct can't be shown with its sign: 'none' (it is not in the font, or not by a rule made here), 'fixed' (a reph or a small ra or ya, which have one place each), or null when it can. */
+export const whyNoSign = (p, gid) => {
+  const g = p.glyphs[gid]; const c = g?.meta?.conjunct; if (c?.aside) return null; if (!g || g.removed || !c?.text || !rulesOf(p, g.name).length) return 'none'; return lettersOf(c.text).length < 2 || FIXED.has(presetFor(c.text)) ? 'fixed' : null;
+};
 /** Whether a conjunct is shown with its sign now. */
 export const showsSign = (g) => !!g?.meta?.conjunct?.aside;
 
 /**
  * Write conjuncts in a style.
- * @param {string} style  one of CONJUNCT_STYLES  @param {number[]|null} gids  only these (null: every one the style can change)
+ * @param {string} style  one of CONJUNCT_STYLES, or AS_BEFORE  @param {number[]|null} gids  only these (null: every one the style can change)
  * @returns {{ project, changed: number, left: number }}  left: drawn or placed by hand, and not touched
  */
 export const setConjunctStyle = (p, style, gids = null) => toolOnDrawings(p, (d) => {
@@ -41,12 +49,12 @@ export const setConjunctStyle = (p, style, gids = null) => toolOnDrawings(p, (d)
   can.filter(i => !only || only.has(i)).forEach((gid) => {
     const c = q.glyphs[gid].meta.conjunct; const name = q.glyphs[gid].name;
     if (style === 'visible') {
-      if (c.aside) return; const rules = (q.rules || []).filter(x => x.kind === 'sub' && x.output === name); if (!rules.length) return;
+      if (c.aside) return; const rules = rulesOf(q, name); if (!rules.length) return;
       q = setMeta({ ...q, rules: q.rules.filter(x => !rules.includes(x)) }, [gid], { conjunct: { ...c, aside: rules } }); changed++; return;
     }
     const { aside, ...rest } = c; let to = rest;
     if (aside) q = { ...q, rules: [...(q.rules || []), ...aside.filter(x => !(q.rules || []).some(y => y.kind === 'sub' && y.output === x.output && String(y.input) === String(x.input)))] };
-    const free = c.live !== false && c.auto !== false && !FIXED.has(presetFor(c.text)); const preset = presetIn(c.text, style);
+    const free = c.live !== false && c.auto !== false && !FIXED.has(presetFor(c.text)); const preset = style === AS_BEFORE ? c.preset : presetIn(c.text, style);
     if (free && c.preset !== preset) to = { ...rest, auto: true, preset }; else if (!aside) return;
     q = free ? buildConjunct(q, gid, to) : setMeta(q, [gid], { conjunct: to }); changed++;
   });

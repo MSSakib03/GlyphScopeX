@@ -218,23 +218,27 @@ const lettersBeside = (p, gid, letters) => {
  * And required ligatures of joined letters, which step over the marks between them.
  * A conjunct of theirs that is still its letters side by side, as it was made, gives null: it would
  * take the place of the letter and its below form, which are right.
+ * Where a letter has no below form, Khmer and Myanmar get the letters themselves in the rule.
  */
 export const asShaped = (p, rules) => {
   const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return asShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
   const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
   if (!viramas.size) return rules;
   const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
+  const late = new Set([...viramas].filter(n => p.glyphs.some(g => !g.removed && g.name === n && g.unicodes.some(cp => cp === 0x17D2 || cp === 0x1039)))); const ro = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(0x179A));
   const byName = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]]))); const waiting = (r) => { const gid = byName.get(r.output); return gid !== undefined && lettersBeside(p, gid, r.input.map(n => byName.get(n)).filter(i => i !== undefined && !/\p{Mn}/u.test(String.fromCodePoint(p.glyphs[i].unicodes[0] ?? 0x20)))); };
   return rules.map((r) => {
     if (r.kind !== 'sub' || r.feature !== 'akhn' || !r.input.some(n => viramas.has(n))) return r;
     const kinzi = r.input.length > 3 && forms.get(r.input.slice(0, 3).join(' ')); let rest = kinzi ? r.input.slice(3) : r.input;
-    const first = rest[0]; const front = []; const after = []; rest = rest.slice(1);
+    const first = rest[0]; const front = []; const after = []; let bare = false; rest = rest.slice(1);
     for (let i = 0; i < rest.length; i++) {
       if (!viramas.has(rest[i])) { after.push(rest[i]); continue; }
-      const f = forms.get(`${rest[i]} ${rest[i + 1]}`); if (!f) return r;
+      const f = forms.get(`${rest[i]} ${rest[i + 1]}`);
+      // no form for that letter: the shapers of Khmer and Myanmar have the two as they are typed (្រ moved to the front), and do not know this feature
+      if (!f) { if (!late.has(rest[i]) || rest[i + 1] === undefined) return r; (byName.get(rest[i + 1]) === ro ? front : after).push(rest[i], rest[i + 1]); i++; bare = true; continue; }
       (f[1] === 'pref' ? front : after).push(f[0]); i++;
     }
-    if (waiting(r)) return null;
+    if (!bare && waiting(r)) return null;
     return { ...r, feature: 'blws', input: [...front, first, ...after, ...(kinzi ? [kinzi[0]] : [])] };
   });
 };

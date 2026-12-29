@@ -29,7 +29,7 @@ import { replaceGlyphs } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
 import { mastersOf, masterGlyph, masterDrawnOut, sameShape, setMasterGlyph } from './masters';
 import { carry, distanceTo, pushed, strayFrom } from './carry';
-import { planLigatures, makeLigatures } from './ligature';
+import { placesIn, planLigatures, makeLigatures } from './ligature';
 import { conjunctGlyph, formState, makeConjunct, viramaOf } from './conjuncts';
 import { SCRIPTS, consonantsOf } from './scripts';
 import { markMove } from './anchors';
@@ -78,10 +78,12 @@ export const lettersOf = (text) => {
 // is written with one stem for both. Pairs that stand next to each other keep their own.
 const STEM_RIGHT = new Set('খগঘণথধনপবমযলশষস'); const STEM_LEFT = new Set('চছটঢদ');
 const BESIDE = new Set(['চচ', 'চছ', 'চঞ', 'জজ', 'ডড', 'কচ', 'কথ', 'কপ', 'বব', 'দগ', 'দঘ']);
+/** Whether a text begins with a reph, as shapers see it: ra + virama before a letter. A joiner after them keeps it off, except in Telugu, where only that asks for one; Tamil and Malayalam write none this way. */
+const beginsWithReph = ([ra, sign, next], v) => { const block = ra & ~0x7F; return isRa(ra) && sign === v && (block === 0x0C00 ? next === 0x200D : block !== 0x0B80 && block !== 0x0D00 && next !== 0x200C && next !== 0x200D); };
 /** The usual shape of a conjunct: reph for র্ first, small below for ্র, after for ্য, one stem for স্চ, else stacked. */
 export const presetFor = (text) => {
   const cps = lettersOf(text).map(ch => ch.codePointAt(0)); const typed = [...text].map(ch => ch.codePointAt(0)); const v = viramaOf(text);
-  if (cps.length > 1 && isRa(cps[0]) && typed[1] === v) return 'reph'; // (রু is ra with a sign, not a reph)
+  if (cps.length > 1 && beginsWithReph(typed, v)) return 'reph'; // (রু is ra with a sign, not a reph)
   const last = cps[cps.length - 1];
   if (isRa(last)) return 'below';
   if (last === 0x0980 + YA) return 'after';
@@ -330,9 +332,19 @@ const formsIn = (p, conj, names) => {
   if (isRa(code(to - 1)) && take(to - 1, 'below')) to--;
   return out;
 };
+/**
+ * A conjunct whose parts were placed by hand names the reph and the phalas it had then. Laid out by a shape again it is made
+ * of the letters: the forms would be taken for letters, and made small a second time.
+ */
+const lettersAgain = (p, conj, names) => {
+  if (conj.auto === false || !conj.parts.some(x => { const g = p.glyphs[names.get(x.glyph)]; return g && !g.unicodes.length; })) return conj;
+  const { byCp } = placesIn(p); const letterOf = new Map();
+  lettersOf(conj.text).forEach((ch) => { const g = p.glyphs[byCp.get(ch.codePointAt(0))]; if (g) Object.keys(FORM_RULE).forEach(s => [formRule(p.rules, s, g.name), `${g.name}.${s}`].forEach(n => { if (n && n !== g.name && !letterOf.has(n)) letterOf.set(n, g.name); })); });
+  return conj.parts.some(x => letterOf.has(x.glyph)) ? { ...conj, parts: conj.parts.map(x => (letterOf.has(x.glyph) ? newPart(letterOf.get(x.glyph)) : x)) } : conj;
+};
 /** Parts of a project made when ড় was still two parts, a letter and a dot: one again where the font has the letter. */
-const joinDots = (p, conj, names) => {
-  if (conj.auto === false || !conj.parts.some((x, i) => i && isNukta(codeOf(p.glyphs[names.get(x.glyph)])))) return conj;
+const joinDots = (p, asked, names) => {
+  const conj = lettersAgain(p, asked, names); if (conj.auto === false || !conj.parts.some((x, i) => i && isNukta(codeOf(p.glyphs[names.get(x.glyph)])))) return conj;
   const codes = codeMap(p); const parts = [];
   conj.parts.forEach((x) => {
     const cp = codeOf(p.glyphs[names.get(x.glyph)]); const before = parts[parts.length - 1];
