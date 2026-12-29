@@ -155,6 +155,11 @@ describe('the line and the round tops that pass through it', () => {
     const { p, lo, hi } = font(); const i = at(p, 'uni09AA'); const { contours } = setHeadline(p, { style: 'none' }).project.glyphs[i]; const mid = (lo + hi) / 2;
     const spans = (y) => inkSpans(contours, 'x', y); expect(spans(mid).pop()[1]).toBeCloseTo(470, -1); expect(inkSpans(contours, 'y', 200).some(([a, b]) => a < hi && b > hi)).toBe(true); expect(contours).toHaveLength(3);
   });
+  it('nothing thin is left of a line with an uneven edge', () => {
+    const p = whole(FONTS.Beng()); const { lo, hi } = headlineBand(p); const edge = (y, by, dir) => Array.from({ length: 13 }, (_, k) => ({ x: dir > 0 ? k * 50 : 600 - k * 50, y: y + (k % 2 ? by : 0), on: true }));
+    const rough = plain('uni09B2', 0x9B2, 600, [[...edge(hi, 7, 1), ...edge(lo, -7, -1)], box(400, 0, 480, hi - 20), box(100, hi + 10, 160, hi + 20)]); const q = { ...p, glyphs: [...p.glyphs, rough] }; const i = q.glyphs.length - 1;
+    for (const [style, amount] of [['none'], ['weight', 50]]) { const thin = setHeadline(q, { style, amount }).project.glyphs[i].contours.map(c => exactBounds([c])).filter(b => b.yMax - b.yMin < 11); expect(thin.map(b => [b.xMin, b.xMax]), style).toEqual([[100, 160]]); }
+  });
   it('a line with something hanging under it is still a line from end to end', () => {
     const { p } = font(); for (let i = 1; i <= 5; i++) expect(headlineIn(p.glyphs[i].contours, headlineBand(p)).free.length).toBeGreaterThan(0);
   });

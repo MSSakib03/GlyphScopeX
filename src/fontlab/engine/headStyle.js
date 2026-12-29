@@ -6,7 +6,7 @@
 import { breath, inOneGo } from './pieces';
 import { metaOf, sourceOf } from './source';
 import { combine, pathOpsReady } from './pathops';
-import { makeMatrix, transformContours } from './outline';
+import { exactBounds, makeMatrix, transformContours } from './outline';
 import { carry, distanceTo } from './carry';
 import { masterDrawnOut, mastersOf, sameShape } from './masters';
 import { resolveContours } from './project';
@@ -115,12 +115,14 @@ const acrossTo = (from, there, band) => {
   };
 };
 const turnedLean = (cs, deg, pivot) => (deg ? transformContours(cs, makeMatrix({ skewX: deg, ox: 0, oy: pivot })) : cs);
-const applied = (cs, { cuts, adds }) => { let out = cs; if (cuts.length) out = combine(out, cuts, 'difference'); if (adds.length) out = combine(out, adds, 'union'); return out; };
+/** Without the shavings a cut leaves of a line that is not quite level, or has an uneven edge: thin pieces right above or below where it ran. What was there before stays. */
+const swept = (out, was, { lo, hi, thick: t }) => out.filter((c) => { const b = exactBounds([c]); return !b || !((b.yMax <= lo + 1 && b.yMin > lo - t * 0.4) || (b.yMin >= hi - 1 && b.yMax < hi + t * 0.4)) || was.some((o) => { const w = exactBounds([o]); return w && ['xMin', 'xMax', 'yMin', 'yMax'].every(k => Math.abs(w[k] - b[k]) <= 1); }); });
+const applied = (cs, { cuts, adds }, line = null) => { let out = cs; if (cuts.length) out = combine(out, cuts, 'difference'); if (cuts.length && line) out = swept(out, cs, line); if (adds.length) out = combine(out, adds, 'union'); return out; };
 
 /** One drawing with its headline in another style, or null when it has none. Needs PathKit. `band` has the font's `upm`. */
 export const restyleHeadline = (contours, advance, band, style, amount) => {
   const d = decide(contours, advance, band, style); const shapes = d && shapesFor(d, advance, band, { style, amount }); if (!shapes) return null;
-  const out = applied(contours, shapes); return out?.length ? out : null;
+  const out = applied(contours, shapes, style === 'double' ? null : { lo: band.lo + d.lo, hi: band.hi + d.hi, thick: band.thick }); return out?.length ? out : null;
 };
 
 /** How the letters of a font lean, for a style that is worked out upright: [degrees, the height that stays in place]. */
