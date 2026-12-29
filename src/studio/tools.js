@@ -3,6 +3,7 @@
 
 import { useEffect, useRef } from 'react';
 import { focusStage } from './useDismiss';
+import { liveTool } from './keySet';
 import {
   MousePointer2, Spline, PenTool, Pencil, Scissors, Ruler, Square, Circle, Hand, ZoomIn, Eraser, Grid2x2, Waypoints, Brush, Hexagon,
   RotateCw, Scaling, Anchor, ImagePlus, MoveHorizontal, Columns2, UnfoldHorizontal, Tangent, DraftingCompass, Slash, Blocks, Pointer,
@@ -84,14 +85,14 @@ export const TOOLS = [
     how: [['Click', 'choose a picture; you can also drop or paste one'], ['Drag', 'move it'], ['Drag a corner', 'resize it'], ['Trace, at the top', 'make the outline']] },
   { id: 'hand', name: 'Hand', label: 'Move the view (or hold Space)', icon: Hand, keys: 'H', group: 'view', about: 'Move about without changing anything.', how: [['Drag', 'move the view'], ['Space + drag', 'the same, with any tool']] },
   { id: 'zoom', name: 'Zoom', label: 'Zoom (Alt to zoom out)', icon: ZoomIn, keys: 'Z', group: 'view', about: 'Look closer.', how: [['Click', 'zoom in'], ['Alt-click', 'zoom out'], ['Ctrl + wheel', 'zoom with any tool'], ['Ctrl+0', 'fit in the window']] },
-];
+].map(x => liveTool(x)); // (their keys are those of now, also when the user changed them)
 /** The two ways to work on the line of text. */
 export const LINE_TOOLS = [
   { id: 'space', name: 'Metrics', label: 'Metrics: side bearings and widths', icon: MoveHorizontal, keys: 'M', about: 'The white on each side of a letter. Even white is what makes a font read well.',
     how: [[';', 'let the Studio set both sides from the shape'], ['Drag the left or right of a letter', 'change that side'], ['Drag the middle', 'move the letter in its width'], ['← →', 'move by 1, Shift 10; Ctrl left side, Alt right side'], ['Tab', 'next letter in the line; Esc, then Tab, leaves the drawing'], ['Back', 'by the arrow at the top left; Alt+← is the right side here']] },
   { id: 'kern', name: 'Kern a pair', label: 'Kern a pair, on the letters themselves', icon: Columns2, keys: 'K', about: 'Mend single pairs that still look too open or too tight, after the side bearings are right.',
     how: [[';', 'let the Studio kern the pair'], ['Drag a letter', 'closer to or further from the one before'], ['← →', 'by 1, Shift 10, Ctrl 100'], ['Alt', 'only this pair, not its whole group'], ['Tab', 'next pair; Esc, then Tab, leaves the drawing'], ['Back', 'by the arrow at the top left; Alt+← kerns here']] },
-];
+].map(x => liveTool(x, `mode-${x.id}`));
 /** Help for the pages that have no tool. */
 export const PAGE_HELP = {
   font: { name: 'All glyphs', about: 'Every letter of the font. Pale letters are waiting to be drawn.', how: [['Double-click or Enter', 'open a letter'], ['Click a dashed cell', 'add that character'], ['Shift / Ctrl-click', 'select several, then use the Glyph menu on all'], ['Type a letter', 'jump to it'], [';', 'space the selected letters']] },

@@ -35,6 +35,7 @@ import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
 import { getPref, setPref } from '../fontlab/labPrefs';
+import { useKeySet, withOwnKeys } from './keySet';
 import { guideUrl } from '../utils/nav';
 import { clusterScriptsOf } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph } from '../fontlab/engine/conjunctBuilder';
@@ -584,7 +585,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Commands (one list for menus, palette and keys)
   // ---------------------------------------------------------------------------
   const ctx = useMemo(() => ({ project, current, pointSel, gridSel, tab: calmTab }), [project, current, pointSel, gridSel, calmTab]);
-  const commands = useMemo(() => {
+  const keySet = useKeySet(); const commands = useMemo(() => {
     const C = [];
     const add = (menu, list) => list.forEach(c => C.push(c === '-' ? { sep: true, menu } : { ...c, menu, menuLabel: MENUS.find(m => m.id === menu)?.label }));
     const last = () => C.find(c => c.id === lastId);
@@ -796,7 +797,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       })),
       { heading: 'Tools' },
       { id: 'tool-before', label: 'Previous tool', names: ['Last tool', 'Back to the tool before'], keys: '`', hint: 'The tool you had in hand before this one; again to change back', when: () => (ui.toolBefore ? true : 'No other tool was in hand yet'), run: () => pickTool(ui.toolBefore), noRepeat: true },
-      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.keys, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
+      ...TOOLS.map(t => ({ id: `tool-${t.id}`, label: t.label, names: [t.name], keys: t.usual, checked: ui.tool === t.id, run: () => pickTool(t.id), noRepeat: true })),
     ]);
     add('metrics', [
       { id: 'mode-draw', label: 'Draw mode', keys: '1', checked: tab.mode === 'draw', run: () => pickMode('draw'), noRepeat: true },
@@ -892,8 +893,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => setDialog('keys'), noRepeat: true },
       { id: 'guides', label: 'Guides: how to do things, step by step', hint: 'Opens in a new tab', run: () => window.open(guideUrl(), '_blank', 'noopener'), noRepeat: true },
     ]);
-    return C.filter(c => !c.id || commandOffered(project, c.id)); // a command made for one script is listed in fonts that have it
-  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, problemsOpen, darkMode, low, narrow]); // eslint-disable-line react-hooks/exhaustive-deps
+    return C.filter(c => !c.id || commandOffered(project, c.id)).map(withOwnKeys); // a command made for one script is listed in fonts that have it
+  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, problemsOpen, darkMode, low, narrow, keySet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runnable = commands.filter(c => !c.sep && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c.menu === m.id && !c.unlisted)])), [commands]);
@@ -1140,7 +1141,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
             </div>
           );
         })}
-        <IconBtn icon={Plus} label="New text tab" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
+        <IconBtn icon={Plus} label="New text tab" of="new-text" keys="Alt+T" onClick={() => newTextTab()} className="w-7 h-7 mb-0.5" size={14} />
       </div>}
 
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>

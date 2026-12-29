@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { cn } from '../utils/utils';
 import { backToButton, menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 import { MENUS, canRun, showKeys } from './commands';
+import { keysNow, useKeySet } from './keySet';
 import { useT } from '../fontlab/i18n';
 import { PANEL_OPEN, folded } from './folded';
 import { placeCard } from './toolbarFit';
@@ -13,8 +14,9 @@ import { placeCard } from './toolbarFit';
 
 /** A square icon button with a tooltip; `active` shows it pressed. `why`: it can't be used now, for this reason; a press says so. */
 /** `name`: a short name under the icon on a phone, where no pointer can ask what it is. */
-export const IconBtn = ({ icon, label: rawLabel, keys, active = false, disabled = false, why = null, onClick, className, size = 16, name = null, ...rest }) => {
-  const Icon = icon;
+/** `of`: the command the button stands for, so that a key the user changed is the one it names. */
+export const IconBtn = ({ icon, label: rawLabel, keys: usual, of = null, active = false, disabled = false, why = null, onClick, className, size = 16, name = null, ...rest }) => {
+  const Icon = icon; useKeySet(); const keys = of ? [].concat(keysNow(of, usual))[0] : usual;
   const t = useT();
   const label = t(rawLabel);
   return (
