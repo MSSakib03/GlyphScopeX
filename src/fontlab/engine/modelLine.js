@@ -95,7 +95,10 @@ const readRun = (pts, h0) => {
  */
 export const modelLine = (points, reach) => {
   const pts = points.filter((p, i) => i === 0 || dist(p, points[i - 1]) > 1e-6); if (pts.length < 3 || !(reach > 0)) return pts;
-  if (isRing(pts)) return modelRing(pts, reach);
+  return isRing(pts) ? modelRing(pts, reach) : modelOpen(pts, reach);
+};
+/** A line read from its one end to the other. */
+const modelOpen = (pts, reach) => {
   const line = filled(pts, Math.max(0.5, reach / 5)); const s = lengths(line); const h = reach * WIDE; const marked = []; for (let i = 1; i < line.length - 1; i++) if (line[i].corner === true) marked.push(i);
   const turns = cornersOf(line, s, reach).filter(q => !marked.some(m => Math.abs(s[m] - s[q.i]) < reach));
   // (such a corner stands where its two ways meet, not where one shaky sample was)
@@ -110,7 +113,8 @@ const modelRing = (pts, reach) => {
   const seam = { ...pts[0], seam: true }; const line = [...pts.slice(b, n - 1), seam, ...pts.slice(1, n - 1), { ...pts[n - 1], seam: true }, ...pts.slice(1, a + 1)].map((p, i, l) => (i && i < l.length - 1 ? p : { ...p, corner: undefined }));
   const step = Math.max(0.5, reach / 5); let k = 0; let at = 0; let len = 0; for (let i = 0; i < n - 1 - b; i++) len += dist(line[i], line[i + 1]);
   // (the shake is read on the open line of all of it; where the seam lies in what comes back is told by how far along it is)
-  const out = modelLine(line, reach); const t = lengths(out); const full = lengths(line); const share = t[t.length - 1] / (full[full.length - 1] || 1); const from = len * share; const to = (len + s[n - 1]) * share;
+  // (never as a ring once more, though of a small one with few places it may begin and end on the same place)
+  const out = modelOpen(line, reach); const t = lengths(out); const full = lengths(line); const share = t[t.length - 1] / (full[full.length - 1] || 1); const from = len * share; const to = (len + s[n - 1]) * share;
   while (k < out.length && t[k] < from) k++; at = k; while (at < out.length && t[at] < to) at++;
   const got = out.slice(k, at); if (got.length < 6) return pts; const z = got[got.length - 1]; const first = got[0]; const gap = dist(first, z); const last = { x: first.x, y: first.y };
   return gap < step * 0.5 ? [...got.slice(0, -1), last] : [...got, last];

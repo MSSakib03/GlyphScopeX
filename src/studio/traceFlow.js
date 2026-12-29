@@ -22,6 +22,8 @@ export const newestWins = ({ delay = 0, later = setTimeout, never = clearTimeout
   };
   return {
     ask: (job, done) => { if (dead) return; waiting = { job, done, n: ++last }; if (timer !== null) never(timer); if (delay > 0) timer = later(() => { timer = null; start(); }, delay); else start(); },
+    /** Let go of what was asked: nothing waits any more, and the answer of a job that runs is dropped. */
+    drop: () => { last++; waiting = null; if (timer !== null) { never(timer); timer = null; } },
     /** Whether something is running or waiting. */
     busy: () => busy || !!waiting,
     stop: () => { dead = true; waiting = null; if (timer !== null) never(timer); },
@@ -29,6 +31,9 @@ export const newestWins = ({ delay = 0, later = setTimeout, never = clearTimeout
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** The grey level the slider "Ink and paper" stands at when the ink was found by itself: the one that was used, less the ink weight, which is added to it again. */
+export const sliderLevel = (used, weight = 0) => clamp(Math.round(used - weight), 5, 250);
 
 /** The whole picture as a cut: shares of its width and height. */
 export const WHOLE = Object.freeze({ x0: 0, y0: 0, x1: 1, y1: 1 });

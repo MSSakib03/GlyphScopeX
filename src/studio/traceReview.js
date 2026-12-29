@@ -233,14 +233,6 @@ export const sheetVerdict = (review, sheet) => {
 };
 
 /**
- * The answer of the older way of cutting a sheet (imageTrace.js: columns read downwards, square characters in
- * parts) in the shape the review takes: the shapes get the letters in reading order, the ones left out get none.
- * `columns` says so: joins and cuts are laid over `seg` before (withColumnOps), not over the answer.
- * @param seg      what segmentSheet gives: { lines: [{ boxes, baseline, vertical }] }
- * @param letters  the letters typed, in order
- * @param out      the names (boxKey) of the shapes left out
- */
-/**
  * The writer's own joins and cuts laid over what the older way found, before the letters are given out: in columns and
  * squares every later letter moves up or down by them.
  * @param {{ join?: string[], cut?: string, at?: number, axis?: 'x'|'y' }[]} ops  names are boxKey of the boxes as they stand when the op is made
@@ -261,11 +253,19 @@ export const columnCut = (seg, box, axis, mask, w) => {
   for (let k = lo + Math.round(long * 0.2); k <= hi - Math.round(long * 0.2); k++) { let ink = 0; for (let j = a; j < b; j++) { const i = axis === 'y' ? k * w + j : j * w + k; if (mask[i] && (!own || own.has(seg.labels[i]))) ink++; } const cost = ink / (b - a) + (0.35 * Math.abs(k - (lo + hi) / 2)) / long; if (cost < least) { least = cost; best = k; } }
   return best;
 };
+/**
+ * The answer of the older way of cutting a sheet (imageTrace.js: columns read downwards, square characters in
+ * parts) in the shape the review takes: the shapes get the letters in reading order, the ones left out get none.
+ * `columns` says so: joins and cuts are laid over `seg` before (withColumnOps), not over the answer.
+ * @param seg      what segmentSheet gives: { lines: [{ boxes, baseline, vertical }] }
+ * @param letters  the letters typed, in order
+ * @param out      the names (boxKey) of the shapes left out
+ */
 export const columnSheet = (seg, letters, out = []) => {
   const gone = new Set(out); const boxes = []; let at = 0;
   seg.lines.forEach((line, row) => line.boxes.forEach((b) => {
     const left = gone.has(boxKey(b)); const letter = !left && at < letters.length ? letters[at] : null;
-    boxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, index: boxes.length, row, line, source: b, base: line.baseline ?? b.y1, letter, at: letter ? at : -1, confidence: letter ? 1 : 0, note: left ? 'left out' : letter ? null : 'extra', left: 0, right: 0, parts: 1 });
+    boxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, index: boxes.length, row, line, source: b, base: line.baseline ?? b.y1, letter, at: letter ? at : -1, confidence: letter ? 1 : 0, note: left || letter ? null : 'extra' /* (that it was left out by hand, and can be taken in again, the review says from the same list) */, left: 0, right: 0, parts: 1 });
     if (letter) at++;
   }));
   const missing = letters.slice(at).map((letter, i) => ({ letter, at: at + i, row: -1, before: -1 }));
@@ -347,7 +347,7 @@ export const splitItem = (edits, sheet, review, index, x = null) => {
     // the part read first takes what was said of the whole box
     const first = partKey(key, sheet.rtl ? 1 : 0);
     e = rename({ ...e, out: e.out.filter(k => k !== key) }, k => (k === key ? first : undefined));
-  } else e = rename({ ...e, out: e.out.filter(k => k !== atom.key) }, (k) => { if (boxOfKey(k) !== key || !k.includes('#')) return undefined; const n = Number(k.split('#')[1]); return n > atom.part ? partKey(key, n + 1) : k; });
+  } else e = rename({ ...e, out: e.out.filter(k => k !== atom.key) }, (k) => { if (boxOfKey(k) !== key || !k.includes('#')) return undefined; const n = Number(k.split('#')[1]); return n > atom.part || (sheet.rtl && n === atom.part) ? partKey(key, n + 1) : k; }); // (read from the right, the right one of the two is read first)
   return { ...e, splits: { ...e.splits, [key]: [...cuts, at].sort((p, q) => p - q) } };
 };
 
