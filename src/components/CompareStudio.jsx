@@ -8,7 +8,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, DialogPanel } from './UIComponents';
 import PaginationControls from './PaginationControls';
-import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, isDefaultCoords, coordsToKey, positionLabel, getVariedGlyph, plural, escapeXml, isStaleChunkError, withMinus, formatBytes } from '../utils/utils';
+import { cn, tabKeys, sanitizeFileName, pathToD, getNamedInstances, isVariableFont, getInstanceName, getDefaultCoords, isDefaultCoords, coordsToKey, positionLabel, drawnBy, wholeGlyph, plural, escapeXml, isStaleChunkError, withMinus, formatBytes } from '../utils/utils';
 import { featureLabel, plainText, safeCanvasScale } from '../utils/typeTester';
 import { isRtlParagraph } from '../utils/scriptRuns';
 import { getHarfBuzz, layoutLine, linePathData } from '../utils/hb';
@@ -71,6 +71,9 @@ const glyphD = (font, glyph, x, y, size) => {
   if (!glyph) return '';
   try { return pathToD(glyph.getPath(x, y, size), 1); } catch { return ''; }
 };
+
+/** A placed line with the colour layers in place of the glyphs that have no outline but those. */
+const inked = (f, layout) => (f.fontObj.tables?.colr ? { ...layout, glyphs: layout.glyphs.flatMap(g => drawnBy(f.fontObj, g.id).map(id => ({ ...g, id }))) } : layout);
 
 /** Tags A and B each have, as chips in three groups. */
 /** The place on the Summary a difference speaks of. */
@@ -222,7 +225,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       out.forEach(o => {
         // Right-to-left lines start at the right edge: of the font's own block, or of the shared one when overlaid
         const edge = layout === 'overlay' ? Math.max(...out.map(x => x.width)) : o.width;
-        o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, r.layout, { fontSize: o.fontSize, coords: o.coords, x: r.rtl ? edge - r.width : 0, baselineY: top + li * pitch })).join('') : '';
+        o.d = o.rows ? o.rows.map((r, li) => linePathData(hb, o.f.buffer, inked(o.f, r.layout), { fontSize: o.fontSize, coords: o.coords, x: r.rtl ? edge - r.width : 0, baselineY: top + li * pitch })).join('') : '';
       });
       const height = top + (lines.length - 1) * pitch + bottom;
       // Letters can reach out of their line (Ễ, the start of ি): shown whole, by the same room for every font
@@ -296,7 +299,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const pageCps = glyphList.slice((page - 1) * GLYPHS_PER_PAGE, page * GLYPHS_PER_PAGE);
   const pageDiffs = glyphFilter === 'different' ? widths : null;
   const glyphScales = useMemo(() => (a && b ? matchScales([a.fontObj, b.fontObj], match) : [1, 1]), [a, b, match]);
-  const glyphOf = (f, cp) => { const g = glyphForCodepoint(f.fontObj, cp); return g ? getVariedGlyph(f.fontObj, g, coordsOf(f)) : null; };
+  const glyphOf = (f, cp) => { const g = glyphForCodepoint(f.fontObj, cp); return g ? wholeGlyph(f.fontObj, g, coordsOf(f)) : null; };
 
   /** One character in both fonts, as SVG content in a box `box` units square (baseline at 72%). */
   const glyphPair = (cp, box, { side = glyphView === 'side' } = {}) => {

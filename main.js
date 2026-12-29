@@ -1,10 +1,15 @@
 const { app, BrowserWindow, shell, session } = require('electron');
-const { pathToFileURL } = require('url');
+const { fileURLToPath } = require('url');
 const path = require('path');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
 
-const APP_PAGE_URL = pathToFileURL(path.join(__dirname, 'dist', 'index.html')).href;
+const APP_PAGE = path.join(__dirname, 'dist', 'index.html');
+// Whether an address is the app's own page. Compared as paths: Node writes some characters of one (~ [ ] ^ |)
+// in another way than the window does, and the portable app often runs from a folder such as C:\Users\MYNAME~1
+const isAppPage = (url) => {
+  try { return path.relative(APP_PAGE, fileURLToPath(url.split(/[?#]/)[0])) === ''; } catch { return false; }
+};
 
 const sameOrigin = (a, b) => {
   try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
@@ -34,7 +39,7 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (event, url) => {
     // Only the app's own page: not any other file on the computer
-    const allowed = app.isPackaged ? url.split('#')[0] === APP_PAGE_URL : sameOrigin(url, DEV_SERVER_URL);
+    const allowed = app.isPackaged ? isAppPage(url) : sameOrigin(url, DEV_SERVER_URL);
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -42,7 +47,7 @@ function createWindow() {
   });
 
   if (app.isPackaged) {
-    win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+    win.loadFile(APP_PAGE);
   } else {
     win.loadURL(DEV_SERVER_URL);
   }

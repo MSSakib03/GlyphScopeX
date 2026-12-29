@@ -5,12 +5,12 @@ import { AlignLeft, AlignCenter, AlignRight, Layers, CheckSquare, Square, Slider
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, SliderControl, Segmented, Section, ClampedNumberInput } from './UIComponents';
-import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor, axisStep, axisValue, getVariedGlyph, readColorFont, splitHexAlpha } from '../utils/utils';
+import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, isVariableFont, isDefaultCoords, PANGRAMS, escapeXml, arrayBufferToBase64, fontFormatFromBuffer, sanitizeFileName, isHexColor, pathToD, isLightColor, axisStep, axisValue, getVariedGlyph, readColorFont, splitHexAlpha } from '../utils/utils';
 import { breath } from '../fontlab/engine/pieces';
 import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
 import { isRtlParagraph } from '../utils/scriptRuns';
-import { ownSample, sampleTexts } from '../utils/specimen';
+import { fontSample, startWith } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
@@ -209,8 +209,6 @@ const textToPath = (font, text, fontSize, x, baselineY, align, coords) => {
 // In a right-to-left line, start is the right edge
 const textAnchorFor = (align, rtl = false) => (align === 'center' ? 'middle' : (align === 'right') !== rtl ? 'end' : 'start');
 
-const fontSample = (f) => ownSample(f.fontObj, TESTER_DEFAULTS.text) || sampleTexts(f.fontObj)[0].text || TESTER_DEFAULTS.text;
-
 /**
  * Note: the parent re-mounts this component (via `key`) whenever the set of loaded
  * fonts changes, so per-font state can safely be initialised from props.
@@ -219,14 +217,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const [allFormat, setAllFormat] = useState('png');
   const [zipping, setZipping] = useState(false);
   const coordsOf = (f) => (f ? variations[f.id] || null : null);
-  const [initial] = useState(() => {
-    const kept = savedState || loadTesterPrefs(); const usual = TESTER_DEFAULTS.text;
-    if (!mainFont) return kept;
-    if (kept.pangramKey === 'font') return { ...kept, text: fontSample(mainFont) };
-    // Nothing typed yet, and the font can't write the usual text: a sample of its own script
-    const own = kept.pangramKey === 'english' && kept.text === usual && ownSample(mainFont.fontObj, usual);
-    return own ? { ...kept, text: own, pangramKey: 'font' } : kept;
-  });
+  const [initial] = useState(() => startWith(savedState || loadTesterPrefs(), mainFont));
   const [text, setWholeText] = useState(initial.text);
   const [textCut, setTextCut] = useState(false); // the text just typed or pasted was longer than is kept
   const setText = (v) => { setTextCut(v.length > MAX_TEXT); setWholeText(v.slice(0, MAX_TEXT)); };
@@ -345,12 +336,17 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   const resetSettings = () => {
     const before = { text, pangramKey, fontSize, lineHeight, align, padH, padV, fitMode, manualCanvasW, manualCanvasH, textColor, viewMode, exportTransparent, svgExportType, pngScale, letterSpacing, wordSpacing, language, bgColor, features, textCase, waterfallSizes, waterfallLabels, showGuides, fitPreview };
     const beforeFonts = { selected: selectedFonts, styles: fontStyles, order: layerOrder };
-    const moved = onVariationChange ? fontList.filter(f => variations[f.id]) : [];
-    applySettings(TESTER_DEFAULTS, {
+    const moved = onVariationChange ? fontList.filter(f => !isDefaultCoords(f.fontObj, variations[f.id])) : [];
+    const fresh = startWith(TESTER_DEFAULTS, mainFont);
+    const freshFonts = {
       selected: new Set(fontList.map((_, i) => i)),
       styles: Object.fromEntries(fontList.map((_, i) => [i, { color: getAutoColor(i), opacity: 0.7 }])),
       order: fontList.map((_, i) => i),
-    });
+    };
+    // Pressed twice: nothing is left to reset, and the Undo of the first press stays
+    const plain = (all, fonts) => JSON.stringify([Object.keys(before).map(k => all[k]), [...fonts.selected].sort(), fonts.styles, fonts.order]);
+    if (!moved.length && plain(before, beforeFonts) === plain(fresh, freshFonts)) return;
+    applySettings(fresh, freshFonts);
     moved.forEach(f => onVariationChange(f.id, getDefaultCoords(f.fontObj)));
     toast((t) => (
       <span className="flex items-center gap-3">
@@ -1204,8 +1200,8 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         <div className="flex items-center gap-2 flex-wrap px-3 py-2 border-t border-gray-100 dark:border-gray-800">
           <select
             aria-label="Sample text"
-            value={pangramKey}
-            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = k === 'font' ? fontSample(mainFont || fontList[0]) : PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
+            value={pangramKey === 'font' && !fontList.length ? 'custom' : pangramKey}
+            onChange={(e) => { const k = e.target.value; setPangramKey(k); const sample = k === 'font' ? fontSample((mainFont || fontList[0]).fontObj) : PANGRAMS[k] || SCRIPT_BY_ID[k.replace(/^script:/, '')]?.sample; if (sample) setText(sample); }}
             className="text-xs h-8 pl-2 pr-7 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 outline-none cursor-pointer"
           >
             <option value="custom" disabled>Your text</option>

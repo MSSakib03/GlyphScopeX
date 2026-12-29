@@ -1206,6 +1206,11 @@ const variatorOf = (font) => {
   }
   return variators.get(font);
 };
+/** The width HVAR gives a glyph at a position; undefined where the font has none that can be read. */
+const hvarWidth = (font, glyph, coords) => {
+  if (!font.tables.hvar) return undefined;
+  try { return Math.round(glyph.advanceWidth + font.variation.process.getVariableAdjustment(glyph.index, 'hvar', 'advanceWidth', coords)); } catch { return undefined; }
+};
 const transformGlyph = (font, glyph, coords) => {
   if (!font?.variation) return glyph; // a static font: nothing to vary
   const vary = variatorOf(font);
@@ -1216,8 +1221,7 @@ const transformGlyph = (font, glyph, coords) => {
       path.commands = commands;
       path.unitsPerEm = font.unitsPerEm;
       // Widths come from HVAR where the font has it, as browsers take them
-      let width = advanceWidth;
-      if (font.tables.hvar) try { width = Math.round(glyph.advanceWidth + font.variation.process.getVariableAdjustment(glyph.index, 'hvar', 'advanceWidth', coords)); } catch { /* unreadable: the width the outline gives */ }
+      const width = hvarWidth(font, glyph, coords) ?? advanceWidth;
       const varied = new opentype.Glyph({ index: glyph.index, name: glyph.name, advanceWidth: width, leftSideBearing, path });
       varied.unicode = glyph.unicode; // set afterwards: the constructor refuses U+0000
       varied.unicodes = [...(glyph.unicodes || [])];
@@ -1251,6 +1255,25 @@ const transformGlyph = (font, glyph, coords) => {
 
 /** The glyph of a variable font at the given axis coordinates. */
 export const getVariedGlyph = (font, glyph, coords) => (isVariableFont(font) && coords ? transformGlyph(font, glyph, coords) : glyph);
+/** Only its width there: most fonts give that without the outline, which for all the letters of a Chinese font takes seconds. */
+export const variedWidth = (font, glyph, coords) => (isVariableFont(font) && coords ? hvarWidth(font, glyph, coords) ?? transformGlyph(font, glyph, coords).advanceWidth : glyph.advanceWidth) || 0;
+
+const colourLayers = new WeakMap(); // font → glyph id → its colour layers
+/** The glyphs that draw this one (an id): itself, or its colour layers in a font that gives it no outline of its own. */
+export const drawnBy = (font, id) => {
+  if (!font?.tables?.colr) return [id];
+  if (!colourLayers.has(font)) colourLayers.set(font, readColorFont(font)?.layers || new Map());
+  const layers = colourLayers.get(font).get(id);
+  return layers && !font.glyphs.get(id).path?.commands?.length ? layers.map(l => l.glyph.index) : [id];
+};
+/** The glyph at the given axis coordinates with everything that draws it in one outline. */
+export const wholeGlyph = (font, glyph, coords) => {
+  const own = getVariedGlyph(font, glyph, coords); const ids = drawnBy(font, glyph.index);
+  if (ids[0] === glyph.index) return own;
+  const path = new opentype.Path(); path.unitsPerEm = font.unitsPerEm;
+  ids.forEach(id => path.extend(getVariedGlyph(font, font.glyphs.get(id), coords).path));
+  return new opentype.Glyph({ index: glyph.index, name: glyph.name, advanceWidth: own.advanceWidth, path });
+};
 
 /**
  * Wrap the app's glyph entries so that `entry.glyph` returns the outline at the
