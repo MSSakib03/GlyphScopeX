@@ -73,11 +73,14 @@ const glyphD = (font, glyph, x, y, size) => {
 };
 
 /** Tags A and B each have, as chips in three groups. */
-const TagDiff = ({ title, a, b, names, explain }) => {
+/** The place on the Summary a difference speaks of. */
+const placeId = (at) => `cmp-at-${at.toLowerCase().replace(/\W+/g, '-')}`;
+const placeCls = 'scroll-mt-24 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500/60';
+const TagDiff = ({ title, a, b, names, explain, at }) => {
   const parts = splitSets(a, b);
   const groups = [[`Only ${names[0]}`, parts.onlyA, tone(0).chip], [`Only ${names[1]}`, parts.onlyB, tone(1).chip], ['Both', parts.both, 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700']];
   return (
-    <div className={cn(panelCls, 'p-4 space-y-2.5')}>
+    <div id={placeId(at)} tabIndex={-1} role="group" aria-label={title} className={cn(panelCls, placeCls, 'p-4 space-y-2.5')}>
       <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
       {groups.map(([label, tags, cls]) => (
         <div key={label}>
@@ -590,7 +593,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   }) : [];
   // The cards above already give the character counts and the width change
   const notes = differences.filter(item => !['onlyA', 'onlyB', 'sameChars', 'width'].includes(item.id));
-  const goTo = (item) => { if (item.mode === 'glyphs') showGlyphs(item.filter || 'all'); else set({ mode: item.mode }); };
+  const goTo = (item) => { if (item.at) { const e = document.getElementById(placeId(item.at)); e?.focus({ preventScroll: true }); e?.scrollIntoView({ block: 'center' }); } else if (item.mode === 'glyphs') showGlyphs(item.filter || 'all'); else set({ mode: item.mode }); };
 
   const factRows = !data ? [] : [
     ['Family', ...data.facts.map(x => x.family)],
@@ -630,7 +633,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           <ul className="space-y-1">
             {notes.map(item => (
               <li key={item.id}>
-                <button type="button" onClick={() => goTo(item)} className="group w-full flex items-start gap-2 text-left text-xs text-gray-700 dark:text-gray-300 rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/60" title={`Open ${MODES.find(m => m.value === item.mode)?.label}`}>
+                <button type="button" onClick={() => goTo(item)} className="group w-full flex items-start gap-2 text-left text-xs text-gray-700 dark:text-gray-300 rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/60" title={item.at ? 'Show it further down this page' : `Open ${MODES.find(m => m.value === item.mode)?.label}`}>
                   <span className={cn('mt-1 w-2 h-2 rounded-full shrink-0', item.side === 0 ? 'bg-brand-600 dark:bg-brand-400' : item.side === 1 ? 'bg-amber-500' : 'bg-gray-400')} aria-hidden="true" />
                   <span className="flex-1 min-w-0">{item.text}</span>
                   <ArrowRight size={12} className="mt-0.5 shrink-0 opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60" aria-hidden="true" />
@@ -654,7 +657,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
             {factRows.map(([label, va, vb]) => {
               const differs = String(va) !== String(vb);
               return (
-                <tr key={label} className="border-t border-gray-100 dark:border-gray-800 align-top">
+                <tr key={label} id={placeId(label)} tabIndex={-1} className={cn('border-t border-gray-100 dark:border-gray-800 align-top', placeCls)}>
                   <td className="px-3 py-1.5 text-gray-500 dark:text-gray-400">{label}</td>
                   {[va, vb].map((v, i) => <td key={i} className={cn('px-3 py-1.5 tabular-nums break-words align-top', differs ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400')}>{label === 'Licence' && String(v || '').length > 120 ? <button type="button" onClick={() => setLicenceOpen(o => !o)} aria-expanded={licenceOpen} className="text-left w-full"><span className={cn('block font-normal', licenceOpen ? 'max-h-64 overflow-y-auto pr-1' : 'line-clamp-3')}>{fmt(v)}</span><span className="mt-0.5 block text-[11px] font-medium text-brand-700 dark:text-brand-300">{licenceOpen ? 'Show less' : 'Show all'}</span></button> : fmt(v)}</td>)}
                 </tr>
@@ -664,8 +667,8 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         </table>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <TagDiff title="OpenType features" a={data.features[0]} b={data.features[1]} names={names} explain={(t) => (featureLabel(t) !== t ? featureLabel(t) : undefined)} />
-        <TagDiff title="Scripts" a={data.scripts[0]} b={data.scripts[1]} names={names} />
+        <TagDiff at="features" title="OpenType features" a={data.features[0]} b={data.features[1]} names={names} explain={(t) => (featureLabel(t) !== t ? featureLabel(t) : undefined)} />
+        <TagDiff at="scripts" title="Scripts" a={data.scripts[0]} b={data.scripts[1]} names={names} />
       </div>
     </div>
   );

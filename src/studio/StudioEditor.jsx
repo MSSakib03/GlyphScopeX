@@ -804,7 +804,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'mode-space', label: 'Metrics: side bearings and widths', keys: ['M', '2'], checked: tab.mode === 'space', run: () => pickMode('space'), noRepeat: true },
       { id: 'mode-kern', label: 'Kerning: the space of a pair', keys: ['K', '3'], checked: tab.mode === 'kern', run: () => pickMode('kern'), noRepeat: true },
       '-',
-      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); applySeen((p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if ((!gl.contours.length && !gl.components?.length) || (ids.length > 1 && gl.advance <= 0)) return acc; /* a mark among them hangs on its letter */ const b = inkBounds(acc, i); /* the width stays as it is */ return b ? setSpacing(acc, i, { lsb: Math.round((gl.advance - (b.xMax - b.xMin)) / 2), advance: gl.advance }) : acc; }, p), 'Centred'); } },
+      { id: 'center', label: 'Centre in its width', keys: '=', when: () => (targets().length ? true : noGlyph), run: () => { const ids = targets(); const centred = (p) => partsFirst(p, ids).reduce((acc, i) => { const gl = acc.glyphs[i]; if ((!gl.contours.length && !gl.components?.length) || (ids.length > 1 && gl.advance <= 0)) return acc; /* a mark among them hangs on its letter */ const b = inkBounds(acc, i); /* the width stays as it is */ return b ? setSpacing(acc, i, { lsb: Math.round((gl.advance - (b.xMax - b.xMin)) / 2), advance: gl.advance }) : acc; }, p);
+        if (centred(seen) !== seen) { applySeen(centred, 'Centred'); return; } const inked = ids.filter(i => hasInk(seen, seen.glyphs[i]));
+        toast(!inked.length ? 'Draw the letter first.' : ids.length > 1 && inked.every(i => seen.glyphs[i].advance <= 0) ? 'These signs hang on their letters and have no width to stand in.' : inked.length > 1 ? 'They are centred already.' : 'It is centred already.', { id: 'space-ref' }); } },
       { id: 'autospace', label: 'Space automatically', keys: ';', hint: 'Side bearings worked out from the shapes; in Kerning, the pair', when: () => (targets().length ? true : noGlyph), run: () => {
         // Each glyph is spaced against a straight letter of its own script (n, н, ν, न, ক, ه…)
         const res = autoSides(seen, targets());
@@ -837,7 +839,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         const res = makeVerticalForms(project);
         if (!res.rules) { toast.error('No East Asian punctuation, brackets or small kana without a vertical form.'); return; }
         apply(() => res.project, `Made ${plural(res.rules, 'vertical form')}`);
-        toast.success(`${plural(res.rules, 'vertical form')}: ${plural(res.added, 'new glyph')} (turned or moved copies to redraw), the rest use the font’s presentation forms.`);
+        toast.success(`${plural(res.rules, 'vertical form')}: ${res.added ? `${plural(res.added, 'new glyph')} (turned or moved copies to redraw)${res.rules > res.added ? ', the rest use the font’s presentation forms' : ''}` : 'the font’s presentation forms are used'}.`);
       } },
     ]);
     add('font', [
@@ -1123,7 +1125,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         full={tab.type === 'text' ? full : null} onFull={steady.full} panels={panelsOn} why={noPanel} onPanel={steady.panel} />}
 
       {/* tabs */}
-      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} role="tablist" aria-label="Open views" onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
+      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
+        <span role="tablist" aria-label="Open views" aria-owns={ui.tabs.filter(t => !isPage(t)).map(t => `view-tab-${t.id}`).join(' ')} />{/* (the row holds other buttons too: the list has only the tabs) */}
         {ui.tabs.filter(t => !isPage(t)).map(t => {
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
@@ -1134,7 +1137,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
               onDrop={(e) => { const from = dragged.current; dragged.current = null; setDragOver(null); if (!from) return; e.preventDefault(); patchUi(u => ({ tabs: moveTab(u.tabs, from, t.id, FIXED_TABS.length) })); }} onDragEnd={() => { dragged.current = null; setDragOver(null); }}
               onAuxClick={(e) => { if (e.button === 1 && !fixedTab) { e.preventDefault(); closeTab(t.id); } }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); /* (no scrolling by the middle button) */ }}
               onContextMenu={(e) => { if (!isGlyphTab(t)) return; e.preventDefault(); setTabMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}>
-              <button type="button" role="tab" aria-selected={on} aria-controls="studio-view" tabIndex={on ? 0 : -1} onClick={(e) => { if (on && onlyClicked(e.currentTarget)) focusStage(); else showTab(t.id); }} onDoubleClick={() => { if (look) patchUi(u => pin(u, t.id)); }} title={look ? tr('Only a look: the next letter you open takes this tab. Draw in it, or double-click here, to keep it.') : undefined} className="flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 max-w-[11rem]">
+              <button type="button" role="tab" id={`view-tab-${t.id}`} aria-selected={on} aria-controls="studio-view" tabIndex={on ? 0 : -1} onClick={(e) => { if (on && onlyClicked(e.currentTarget)) focusStage(); else showTab(t.id); }} onDoubleClick={() => { if (look) patchUi(u => pin(u, t.id)); }} title={look ? tr('Only a look: the next letter you open takes this tab. Draw in it, or double-click here, to keep it.') : undefined} className="flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 max-w-[11rem]">
                 <Icon size={13} className="shrink-0" /><span className={cn('truncate', look && 'italic')}>{t.glyphWindow ? <Stand className="leading-none">{tabLabel(t)}</Stand> : tabLabel(t)}</span>
               </button>
               {!FIXED_TABS.some(f => f.id === t.id) && <button type="button" aria-label={`Close ${tabLabel(t)}`} onClick={() => closeTab(t.id)} className="mr-0.5 w-6 h-6 shrink-0 flex items-center justify-center rounded opacity-50 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-800"><X size={12} /></button>}

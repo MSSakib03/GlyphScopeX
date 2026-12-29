@@ -160,7 +160,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   if (oneCut.length) {
     issues.push({
       id: 'lh1-clip', severity: 'info',
-      title: `${n(oneCut.length)} glyph${oneCut.length === 1 ? '' : 's'} get cut with line-height: 1`,
+      title: `${n(oneCut.length)} ${oneCut.length === 1 ? 'glyph gets' : 'glyphs get'} cut with line-height: 1`,
       detail: `Many sites set line-height: 1 on buttons, badges and headings. The line is then one em tall, from ${Math.round(one.top)} to ${Math.round(one.bottom)} here, and a box that hides overflow cuts anything beyond it.`,
       glyphs: listOf(oneCut),
     });

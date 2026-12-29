@@ -30,6 +30,7 @@ import { inkSpans } from './stems';
 import { scriptOf } from './scripts';
 import { profileOf } from './scriptProfiles';
 import { inOneGo } from './pieces';
+import { formsFrom } from './ownForms';
 
 const r = Math.round; const under = (v) => (v > 0 ? -v : 0);
 const letterish = (cp) => cp !== undefined && /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp));
@@ -114,9 +115,9 @@ const measureEnds = (p, gid) => {
  * The sides on which a form joins its neighbour: a first form on the side the line goes on to, a last form on the side it comes from,
  * a middle form on both. { left, right }, or null for a glyph that is no such form.
  */
-export const joinedSides = (p, g) => {
-  const form = /\.(init|medi|med2|fina|fin2|fin3)$/.exec(g?.name || '')?.[1]; if (!form) return null;
-  const on = form !== 'fina' && form !== 'fin2' && form !== 'fin3'; const back = form !== 'init'; const rtl = scriptOfGlyph(p, g).dir === 'rtl';
+export const joinedSides = (p, g, gid = -1) => {
+  const form = /\.(init|medi|med2|fina|fin2|fin3)$/.exec(g?.name || '')?.[1]; const own = form || gid < 0 ? [] : formsFrom(p, gid); if (!form && !own.length) return null;
+  const on = form ? form !== 'fina' && form !== 'fin2' && form !== 'fin3' : own.some(x => x.form !== 'fina'); const back = form ? form !== 'init' : own.some(x => x.form !== 'init'); const rtl = scriptOfGlyph(p, own.length ? p.glyphs[own[0].letter] : g).dir === 'rtl';
   return rtl ? { left: on, right: back } : { left: back, right: on };
 };
 /**
@@ -167,7 +168,7 @@ export const proposeSides = (p, gid) => {
   // (a form that stands before its letter and reaches under it, the Khmer r, keeps the width it was drawn in)
   const g = p.glyphs[gid]; if (!g || g.removed || sidesSetByHand(g) || keepsSquare(g) || /\.pre$/.test(g.name)) return null;
   const b = inkBounds(p, gid); if (!b) return null;
-  const cp = g.unicodes?.[0]; const joined = joinedSides(p, g); const arch = archedSides(p, gid);
+  const cp = g.unicodes?.[0]; const joined = joinedSides(p, g, gid); const arch = archedSides(p, gid);
   if (joined?.left && joined.right) { const lsb = joinReach(p, gid, 'left'); const rsb = joinReach(p, gid, 'right'); return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: 'joins', right: 'joins' }, ref: -1, settled: true }; }
   // by the shape, where there is a letter to measure against (marks and the like are not spaced: nothing is proposed for them)
   const { ref } = spacingRef(p, gid); let shape = null;
@@ -275,7 +276,7 @@ export const sidesState = (p, gid) => {
   const by = metaOf(g).sidesBy; const state = linked(g) ? 'linked' : by === 'hand' ? 'hand' : by === 'proposal' ? 'proposed' : keepsSquare(g) ? 'square' : 'model';
   // under a headline a side goes below 0 by as much as the bar's end is cut or the letter reaches past it: that is how it joins
   const ends = headlineEnds(p, gid); const low = (v, e) => v < 0 && !(e?.joins && -v <= e.in + (e.in ? Math.max(3, p.upm * 0.006) : 1));
-  const joined = joinedSides(p, g); const negative = (!joined?.left && low(lsb, ends?.left)) || (!joined?.right && low(rsb, ends?.right));
+  const joined = joinedSides(p, g, gid); const negative = (!joined?.left && low(lsb, ends?.left)) || (!joined?.right && low(rsb, ends?.right));
   // the bars of two letters do not meet: a slit, or a side that is open though the headline nearly reaches it
   const slit = (v, e) => !!e && (e.joins ? v > -e.in + Math.max(3, p.upm * 0.006) : e.unsure); const open = ends && state !== 'linked' ? ['left', 'right'].filter((k, i) => slit(i ? rsb : lsb, ends[k])) : [];
   const note = state === 'model' ? `Sides not set yet (${lsb} · ${rsb}): they are what the pale letter left${negative ? ', and the ink reaches out of its width' : ''}`

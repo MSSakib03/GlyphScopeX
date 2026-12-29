@@ -98,11 +98,12 @@ const Siblings = ({ tool, onTool, but = null, brief = false }) => {
   );
 };
 
-const OriginPicker = ({ value, onChange }) => {
+/** Nine points in a square. A button is larger than the dot it shows, without a gap to miss it in; `big` where there is room. */
+const OriginPicker = ({ value, onChange, big = false }) => {
   const t = useT();
   return (
-    <div className="grid grid-cols-3 gap-px p-0.5 rounded bg-gray-200 dark:bg-gray-700 shrink-0" role="radiogroup" aria-label={t('Reference point')} title={t('Reference point for place, size and turning')} onKeyDown={originKeys}>
-      {ORIGINS.map(([o, name]) => <button key={o} type="button" role="radio" aria-checked={value === o} aria-label={t(name)} tabIndex={value === o ? 0 : -1} onClick={() => onChange(o)} className={cn('w-[7px] h-[7px] rounded-[1px]', value === o ? 'bg-brand-600' : 'bg-white dark:bg-gray-500 hover:bg-brand-200')} />)}
+    <div className="grid grid-cols-3 rounded bg-gray-200 dark:bg-gray-700 shrink-0" role="radiogroup" aria-label={t('Reference point')} title={t('Reference point for place, size and turning')} onKeyDown={originKeys}>
+      {ORIGINS.map(([o, name]) => <button key={o} type="button" role="radio" aria-checked={value === o} aria-label={t(name)} tabIndex={value === o ? 0 : -1} onClick={() => onChange(o)} className={cn('group/dot flex items-center justify-center', big ? 'w-5 h-5' : 'w-2.5 h-2.5')}><span className={cn('rounded-[1px]', big ? 'w-3 h-3' : 'w-[7px] h-[7px]', value === o ? 'bg-brand-600' : 'bg-white dark:bg-gray-500 group-hover/dot:bg-brand-200')} /></button>)}
     </div>
   );
 };
@@ -236,7 +237,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const check = (on, onChange, label, title, data = {}) => <Tick {...data} on={on} onChange={onChange} label={label} title={title} />;
   const evenNeat = aids && <>{check(!!aids.even, even => onAids({ even }), t('Keep curves even'), t('After each change by hand the curve bends alike on both sides of a smooth point'), { 'data-aid-even': '' })}{check(!!aids.neat, neat => onAids({ neat }), t('Keep the outline tidy'), t('After each change by hand needless points and tiny stretches go, and extremes get points; one Undo takes back both'), { 'data-aid-neat': '' })}</>;
   // the settings of the smaller tools (ToolMore.jsx): some in the row, the rest in the Tool tab, or in the sheet of a phone
-  const extra = toolMore({ tool, tab, set, t, more: extras, narrow: oneRow, sheet: all, fat: fat || oneRow, chosen: !!box, where: <div className="flex items-center gap-3"><OriginPicker value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The place marked on the canvas stays where it is.')}</span></div> });
+  const extra = toolMore({ tool, tab, set, t, more: extras, narrow: oneRow, sheet: all, fat: fat || oneRow, chosen: !!box, where: <div className="flex items-center gap-3"><OriginPicker big value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The place marked on the canvas stays where it is.')}</span></div> });
   const extraGroups = extra?.groups.length ? <MoreGroups list={extra.groups} panels={docked} wrap={docked ? wrap : null} /> : null; const under = !docked && extraGroups;
   if (['select', 'points', 'rotate', 'scale'].includes(tool) && onePoint && onePoint.p.on) {
     left = (
@@ -302,7 +303,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} /></>}
       </>;
     if (show) groups = <>
-      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
+      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker big value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
         {tight && <div className="mt-2">{wrap(<><IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-8 h-8" size={15} /><IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-8 h-8" size={15} /></>)}</div>}</Panel>
       <Panel id="tool-align" title="Align">{wrap(<>
         <IconBtn icon={AlignHorizontalJustifyStart} label="Align left" onClick={() => align('left')} className="w-7 h-7" size={15} />

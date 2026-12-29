@@ -3,6 +3,7 @@
 
 import { sideProfile, spacingZone } from '../fontlab/engine/spacing';
 import { joiningType } from '../fontlab/engine/joining';
+import { formsFrom } from '../fontlab/engine/ownForms';
 import { headlineEnds } from '../fontlab/engine/sidesAfterStroke';
 import { kernFor } from '../fontlab/engine/kerning';
 import { pairRtl } from './kernPairs';
@@ -10,7 +11,7 @@ import { sidesOf, setSideValue } from './sideLinks';
 import { glyphOf, lettersOf } from './wordBank';
 
 const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-const joins = (g) => /\.(init|medi|fina)$/.test(g.name) || (g.unicodes || []).some(c => 'DRC'.includes(joiningType(c)));
+const joins = (p, i) => { const g = p.glyphs[i]; return formsFrom(p, i).length > 0 || /\.(init|medi|fina)$/.test(g.name) || (g.unicodes || []).some(c => 'DRC'.includes(joiningType(c))); };
 /** Which of the two sides of a white can be changed: not one that joins its neighbour (0 beside the ink) and not one that follows another letter. */
 const freeSide = (p, gid, f) => { const s = sidesOf(p, gid); return !s.links[f] && !s.links.w && (f === 'l' ? s.lsb : s.rsb) !== 0 && !headlineEnds(p, gid)?.[f === 'l' ? 'left' : 'right'].joins; };
 /** Where the ink of a letter ends in the band where letters meet (a headline above it reaches further). */
@@ -21,7 +22,7 @@ const edge = (prof, f) => { const l = prof.rows.map(q => q[f]).filter(v => v !==
  */
 export const whitesOfLine = (p, line) => {
   const none = { items: [], width: 0, whites: [], why: '' }; const ids = lettersOf(line).map(c => (/^\s+$/.test(c) ? -1 : glyphOf(p, c))); const real = ids.filter(i => i >= 0 && (p.glyphs[i].contours?.length || p.glyphs[i].components?.length)); if (real.length < 2) return none;
-  if (real.some(i => joins(p.glyphs[i]))) return { ...none, why: 'These letters join each other, so there is no white between them to even out. Look at the joins on the Design page instead.' };
+  if (real.some(i => joins(p, i))) return { ...none, why: 'These letters join each other, so there is no white between them to even out. Look at the joins on the Design page instead.' };
   const rtl = pairRtl(p, real[0], real[1]); const seq = rtl ? ids.slice().reverse() : ids; const z = spacingZone(p); const cap = p.upm * 0.12; const cache = new Map(); const prof = (g) => { if (!cache.has(g)) cache.set(g, sideProfile(p, g, z.bottom, z.top, 18)); return cache.get(g); };
   const items = []; const whites = []; let x = 0; let last = null;
   seq.forEach((gid) => {

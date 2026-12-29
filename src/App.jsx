@@ -2280,7 +2280,7 @@ ${samples}
       const isTyping = (tag === 'INPUT' && !NON_TEXT_INPUTS.includes((e.target.type || '').toLowerCase()))
         || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
       // On sliders, checkboxes and the like, arrows, Space, Enter and Delete belong to the control itself
-      const onControl = (tag === 'INPUT' && !isTyping) || !!e.target.closest?.('[role="tablist"], [role="separator"], [role="menu"]');
+      const onControl = (tag === 'INPUT' && !isTyping) || !!e.target.closest?.('[role="tablist"], [role="tab"], [role="separator"], [role="menu"]');
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || '').toLowerCase();
 
