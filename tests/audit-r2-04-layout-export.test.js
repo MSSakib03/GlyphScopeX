@@ -1,0 +1,110 @@
+import { describe, it, expect } from 'vitest';
+import * as opentype from 'opentype.js';
+import JSZip from 'jszip';
+import { makeTestFontBuffer } from './fixture.js';
+import { openProject, compileProject } from '../src/fontlab/engine/project.js';
+import { addGlyph } from '../src/fontlab/engine/edits.js';
+import { setMeta } from '../src/fontlab/engine/source.js';
+import { mergeFonts } from '../src/fontlab/engine/merge.js';
+import { chainSubtable, layoutReads, mergeLayout, readGdef, readKernPairs, readLayout, singleSubtable, writeGdef, writeLayout } from '../src/fontlab/engine/layoutMerge.js';
+import { readCoverage } from '../src/fontlab/engine/layout.js';
+import { gdefWithDesign, readCarets } from '../src/fontlab/engine/gdef.js';
+import { gdefWithMarks } from '../src/fontlab/engine/anchors.js';
+import { applyFea, parseFea } from '../src/fontlab/engine/fea.js';
+import { fixAllProblems } from '../src/fontlab/engine/batch.js';
+import { accentsToLook } from '../src/fontlab/engine/fixList.js';
+import { checkProject } from '../src/fontlab/engine/health.js';
+import { unicodeRangeWords } from '../src/fontlab/engine/unicodeRanges.js';
+import { putRule } from '../src/fontlab/engine/variants.js';
+import { readSfnt } from '../src/fontlab/engine/sfnt.js';
+import { buildFamilyZip } from '../src/fontlab/labExport.js';
+import { getHarfBuzz, layoutLine, subsetFont } from '../src/utils/hb.js';
+
+const parseCff = (b) => opentype.parse(b);
+const open = (b) => openProject(b, { parseCff });
+const at = (p, name) => p.glyphs.findIndex(g => !g.removed && g.name === name);
+const box = (x, y, w, h) => [[[x, y], [x, y + h], [x + w, y + h], [x + w, y]].map(([a, b]) => ({ x: a, y: b, on: true }))];
+/** The test font with thousands of Chinese characters in it. */
+const large = async (n) => { const p = await open(makeTestFontBuffer()); return { ...p, glyphs: [...p.glyphs, ...Array.from({ length: n }, (_, i) => ({ ...p.glyphs[at(p, 'B')], name: `han${i}`, unicodes: [0x4E00 + i], edited: true }))] }; };
+const shaped = async (p, text) => { const line = layoutLine(await getHarfBuzz(), compileProject(p), text, { fontSize: p.upm }); return line.glyphs.map(g => p.glyphs[g.id].name); };
+const u16 = (...l) => l.flatMap(x => [(x >> 8) & 0xFF, x & 0xFF]);
+
+describe('rules in a font with very many glyphs', () => {
+  it('uses the forms of a letter in turn, with one or two of the other glyphs between them', async () => {
+    let p = await large(20000); p = addGlyph(p, { name: 'A.var1', advance: 500, contours: box(0, 0, 300, 300) });
+    p = putRule(p, () => false, { kind: 'cycle', feature: 'calt', sets: [['A', 'A.var1']], input: ['A'], output: '' });
+    expect(layoutReads(readSfnt(compileProject(p)).tables.get('GSUB'), 'GSUB')).toBe(true);
+    expect(await shaped(p, 'AVBAVA')).toEqual(['A', 'V', 'B', 'A.var1', 'V', 'A']);
+  });
+  it('writes thousands of rules that take a glyph apart, or give a choice', async () => {
+    const p = await large(12000); const lines = (f) => Array.from({ length: 11500 }, (_, i) => f(`han${i}`, `han${i + 1}`, `han${i + 2}`)).join('\n');
+    const q = applyFea(p, parseFea(`feature ccmp {\n${lines((a, b, c) => `sub ${a} by ${b} ${c} A;`)}\n} ccmp;\nfeature salt {\n${lines((a, b, c) => `sub ${a} from [${b} ${c}];`)}\n} salt;`, p));
+    expect(await shaped(q, String.fromCodePoint(0x4E00, 0x4E00 + 11499))).toEqual(['han1', 'han2', 'A', 'han11500', 'han11501', 'A']);
+  });
+  it('keeps the glyphs of a rule in context, listed or in runs', () => {
+    const v = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+    [[[3, 4, 5, 6, 7, 8, 9], [40], [2, 4, 6, 8]], [[1], [5, 3, 5, 4], [70, 10, 11, 12, 13, 14, 15, 16, 17, 18]]].forEach(([before, input, after]) => {
+      const b = chainSubtable({ backtrack: [before], input: [input], lookahead: [after, before], records: [] });
+      expect([4, 8, 12, 14].map(o => readCoverage(b, v(b).getUint16(o)))).toEqual([before, input, after, before].map(l => [...new Set(l)].sort((x, y) => x - y)));
+    });
+  });
+  it('tells at once that a rule has too many combinations', async () => {
+    const p = await large(300); const list = Array.from({ length: 300 }, (_, i) => `han${i}`).join(' '); const from = performance.now();
+    const { rules, problems } = parseFea(`@h = [${list}];\nfeature liga {\n  sub @h @h @h @h by A;\n} liga;`, p);
+    expect(rules).toEqual([]); expect(problems.map(x => x.line)).toEqual([3]); expect(performance.now() - from).toBeLessThan(2000);
+  });
+});
+
+describe('glyph classes of a font whose GDEF is large', () => {
+  // (a variable font keeps the data of its kerning and marks there)
+  const heavy = () => { const small = writeGdef({ glyphClasses: new Map([[3, 1]]), markAttach: new Map([[3, 2]]), markSets: [[3]], carets: new Map([[3, [{ at: 77 }]]]) }); const w = new Uint8Array(small.length + 4 + 70000); w.set(small.subarray(0, 14)); w.set(small.subarray(14), 18); const v = new DataView(w.buffer); v.setUint16(2, 3); [4, 6, 8, 10, 12].forEach(o => v.getUint16(o) && v.setUint16(o, v.getUint16(o) + 4)); v.setUint32(14, small.length + 4); w[w.length - 1] = 9; w[small.length + 4] = 7; return w; };
+  const store = (b) => { const o = new DataView(b.buffer).getUint32(14); return [b[o], b[b.length - 1], b.length - o]; };
+  it('takes the classes and carets set in the Studio, and those of the mark groups', async () => {
+    const p = await open(makeTestFontBuffer()); const gdef = heavy(); expect(readGdef(gdef)).toMatchObject({ markSets: [[3]] });
+    const own = gdefWithDesign(setMeta(setMeta(p, [2], { gdef: 'mark' }), [4], { carets: [120] }), gdef);
+    expect([...readGdef(own).glyphClasses]).toEqual([[2, 3], [3, 1], [4, 2]]); expect([...readCarets(own)]).toEqual([[3, [77]], [4, [120]]]); expect(readGdef(own).markAttach.get(3)).toBe(2); expect(readGdef(own).markSets).toEqual([[3]]); expect(store(own)).toEqual(store(gdef));
+    const marks = gdefWithMarks(p, gdef, new Set([5]), new Set([1])); expect([...readGdef(marks).glyphClasses]).toEqual([[1, 1], [3, 1], [5, 3]]); expect([...readCarets(marks)]).toEqual([[3, [77]]]); expect(store(marks)).toEqual(store(gdef));
+  });
+});
+
+describe('joining two fonts', () => {
+  const apple = (A, V, B) => { // a kern table of Apple's kind: a list of pairs, and values by class
+    const list = u16(1, 0, 0, 0, A, V, -90); const byClass = u16(4, 16, 22, 28, V, 1, 32, B, 1, 2, 0, 0, 0, -40);
+    return new Uint8Array([...u16(1, 0, 0, 3), ...u16(0, 8 + list.length, 0, 0), ...list, ...u16(0, 8 + byClass.length, 2, 0), ...byClass, ...u16(0, 8 + list.length, 0x8000, 0), ...list]);
+  };
+  it('keeps the kerning of a font from a Mac, whose kern table has another header', async () => {
+    const p = await open(makeTestFontBuffer()); const [A, V, B] = ['A', 'V', 'B'].map(n => at(p, n)); const kern = apple(A, V, B);
+    expect([...readKernPairs(kern)]).toEqual([[(A << 16) | V, -90], [(V << 16) | B, -40]]);
+    const a = { ...p, raw: { ...p.raw, kern, GPOS: undefined } }; delete a.raw.GPOS;
+    const { project } = await mergeFonts(a, makeTestFontBuffer(), { take: [0x66], parseCff, subsetFont });
+    const line = layoutLine(await getHarfBuzz(), compileProject(project), 'AV', { fontSize: p.upm }); expect(line.glyphs[1].x).toBe(p.glyphs[A].advance - 90);
+  });
+  it('keeps the newest tag of an Indic script with the font that shapes it', () => {
+    const table = (tags, out) => writeLayout('GSUB', tags, [{ tag: 'akhn', lookups: [0] }], [{ type: 1, subtables: [singleSubtable(new Map([[1, out]]))] }]);
+    const tags = (a, b, owners) => readLayout(mergeLayout('GSUB', table(a, 2), table(b, 3), { glyphOffset: 10, owners }), 'GSUB').scripts.map(s => s.tag);
+    expect(tags(['DFLT', 'beng', 'bng2'], ['DFLT', 'bng2', 'bng3'], {})).toEqual(['DFLT', 'beng', 'bng2']);
+    expect(tags(['DFLT', 'beng', 'bng2'], ['DFLT', 'bng2', 'bng3'], { Bengali: 'b' })).toEqual(['DFLT', 'bng2', 'bng3']);
+  });
+});
+
+describe('problems', () => {
+  it('Fix all also fixes what the fixes bring up', async () => {
+    // Khmer and Thai letters alone: the characters that are added want a Unicode range the font does not tell of
+    const p = await open(makeTestFontBuffer()); const cps = Array.from({ length: 50 }, (_, i) => (i < 25 ? 0x1780 : 0x0E01 - 25) + i); const letters = cps.map(cp => ({ ...p.glyphs[at(p, 'B')], name: `l${cp}`, unicodes: [cp], edited: true }));
+    const q = compileProject({ ...p, glyphs: [...p.glyphs.slice(0, 1), ...letters], raw: {}, os2: { ...p.os2, ulUnicodeRange: unicodeRangeWords(new Set(cps)) }, rules: [] });
+    const done = fixAllProblems(await open(q)); expect(checkProject(done).filter(i => i.severity !== 'info' && i.fixes?.length).map(i => i.id)).toEqual([]);
+  });
+  it('sees an accent that is a scaled part where it stands', async () => {
+    let p = await open(makeTestFontBuffer()); p = addGlyph(p, { name: 'dot', advance: 300, contours: box(0, 500, 100, 100) }); p = addGlyph(p, { name: 'base', advance: 500, contours: box(0, 0, 400, 500) });
+    const part = (glyph, o = {}) => ({ glyph, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0, ...o });
+    const made = (accent) => { const q = addGlyph(p, { name: 'aacute', unicodes: [0xE1], advance: 500, components: [part(at(p, 'base')), part(at(p, 'dot'), accent)] }); return accentsToLook(q).map(x => x.why); };
+    expect(made({ dx: 100, dy: 60 })).toEqual([]); expect(made({ a: 0.5, d: 0.5, dx: 100, dy: 310 })).toEqual([]); expect(made({ a: 0.5, d: 0.5, dx: 100, dy: 60 })).toEqual(['touch']);
+  });
+});
+
+describe('a family in one ZIP', () => {
+  it('has a file for each style, also when two names give one file name', async () => {
+    const p = await open(makeTestFontBuffer()); const { blob } = await buildFamilyZip([{ project: p, name: 'Semi Bold' }, { project: p, name: 'SemiBold' }, { project: p, name: 'Semibold' }], { family: 'T', format: 'ttf', hinting: 'keep' });
+    expect(Object.keys((await JSZip.loadAsync(await blob.arrayBuffer())).files).sort()).toEqual(['T-SemiBold-2.ttf', 'T-SemiBold.ttf', 'T-Semibold-3.ttf']);
+  });
+});

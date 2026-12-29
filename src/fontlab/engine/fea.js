@@ -270,8 +270,8 @@ export const parseFea = (text, p) => {
       if (rhs.length === 1 && rhs[0].names.length === 1) {
         // ligature; classes in the input give one rule per combination (up to 500)
         let combos = [[]];
+        if (lhs.reduce((n, s) => n * s.names.length, 1) > 500) { problems.push({ line: at, message: 'Too many combinations in one ligature rule (over 500).' }); return; }
         lhs.forEach(s => { combos = combos.flatMap(c => s.names.map(n => [...c, n])); });
-        if (combos.length > 500) { problems.push({ line: at, message: 'Too many combinations in one ligature rule (over 500).' }); return; }
         combos.forEach(c => sink.push({ kind: 'sub', feature, input: c, output: rhs[0].names[0], line: at }));
         return;
       }

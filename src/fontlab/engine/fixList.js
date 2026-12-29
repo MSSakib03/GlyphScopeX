@@ -2,7 +2,7 @@
 // first, and how many are solved since the list was first looked at.
 
 import { scriptOf } from './scripts';
-import { exactBounds } from './outline';
+import { exactBounds, transformContours } from './outline';
 import { resolveContours } from './project';
 
 const RANK = { error: 0, warning: 1, info: 2 };
@@ -34,7 +34,7 @@ export const accentsToLook = (p) => {
   const top = Math.max(p.hhea.ascender, p.os2.sTypoAscender || 0); const low = Math.min(p.hhea.descender, p.os2.sTypoDescender || 0);
   return p.glyphs.flatMap((g, gid) => {
     const ch = g.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : ''; if (g.removed || !(g.components?.length > 1) || !ch || ch.normalize('NFD').length < 2 || !/\p{L}/u.test(ch)) return [];
-    const at = (c) => { const b = exactBounds(resolveContours(p, c.glyph)); return b && { x0: b.xMin + c.dx, x1: b.xMax + c.dx, y0: b.yMin + c.dy, y1: b.yMax + c.dy }; }; const [base, ...marks] = g.components.map(at); if (!base) return [];
+    const at = (c) => { const b = exactBounds(transformContours(resolveContours(p, c.glyph), [c.a, c.b, c.c, c.d, c.dx, c.dy])); return b && { x0: b.xMin, x1: b.xMax, y0: b.yMin, y1: b.yMax }; }; const [base, ...marks] = g.components.map(at); if (!base) return [];
     for (const m of marks) { if (!m) continue; const gap = m.y0 >= (base.y0 + base.y1) / 2 ? m.y0 - base.y1 : base.y0 - m.y1; const joined = /[\u0327\u0328\u031B\u0321\u0322\u0335-\u0338]/.test(ch.normalize('NFD')); if (!joined && gap < p.upm * 0.008 && m.x1 > base.x0 && m.x0 < base.x1) return [{ gid, why: 'touch' }]; if (gap > p.upm * 0.16) return [{ gid, why: 'far' }]; if (m.y1 > top || m.y0 < low) return [{ gid, why: 'line' }]; }
     return [];
   });

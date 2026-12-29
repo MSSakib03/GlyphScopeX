@@ -12,7 +12,7 @@ import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
 import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptOf, scriptOfName } from './scripts';
-import { charClasses } from './gdef';
+import { charClasses, classDefBytes, gdefWithLists } from './gdef';
 import { addNamed, joinsPastMarks } from './joining';
 import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
@@ -623,19 +623,10 @@ export const buildAnchorLookups = (p, classes = p.anchors || [], lookupStart = 0
 
 const isMarkChar = (cp) => /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp));
 
-const classDefBytes = (map) => {
-  const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);
-  const ranges = [];
-  gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
-  const w = new Writer(8 + ranges.length * 6);
-  w.u16(2).u16(ranges.length); ranges.forEach(r => w.u16(r.start).u16(r.end).u16(r.c));
-  return w.toBytes();
-};
-
 /**
  * GDEF with the anchor groups' marks classed as marks and their bases as bases (glyphs the font
  * already classes keep their class, except a glyph used as a mark). Everything else in the table
- * is kept: the new class list goes at its end. With no GDEF, one is made with every glyph classed
+ * is kept. With no GDEF, one is made with every glyph classed
  * from its character, as shapers do for a font without one.
  * @returns {Uint8Array|null} the new table, or null to keep the old one
  */
@@ -656,13 +647,7 @@ export const gdefWithMarks = (p, gdef, marks, bases) => {
   marks.forEach(g => { if (classes.get(g) !== 3) { classes.set(g, 3); changed = true; } });
   bases.forEach(g => { if (!classes.has(g)) { classes.set(g, 1); changed = true; } });
   if (!changed) return null;
-  const cd = classDefBytes(classes);
-  const start = gdef.length + (gdef.length % 2);
-  if (start > 0xFFFF) return null; // the class list must be within a 16-bit offset
-  const out = new Uint8Array(start + cd.length);
-  out.set(gdef); out.set(cd, start);
-  new DataView(out.buffer).setUint16(4, start);
-  return out;
+  return gdefWithLists(gdef, { 4: classDefBytes(classes) });
 };
 
 /** Glyph ids the font classes as marks (GDEF), or by their characters when it has no GDEF. */

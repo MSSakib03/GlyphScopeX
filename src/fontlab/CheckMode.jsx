@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { checkProject } from './engine/health';
+import { fixAllProblems } from './engine/batch';
 import { accentsToLook, inOrder, progressOf, scriptsWithLetters } from './engine/fixList';
 import { familyName, styleName } from './engine/project';
 import { bankOf } from '../studio/wordBank';
@@ -36,11 +37,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
   const [, again] = useState(0); const progress = useMemo(() => { const k = fontKey(seen); const next = progressOf(looked.get(k), issues); looked.set(k, next); return next; }, [issues, seen]);
   const [showInfo, setShowInfo] = useState(true);
   const recommended = issues.filter(i => i.severity !== 'info' && i.fixes?.length);
-  const fixAll = () => apply((p) => recommended.reduce((acc, issue) => {
-    // run the check again on the changed font: an earlier fix may have solved this one
-    const now = checkProject(acc, { madeHere }).find(x => x.id === issue.id);
-    return now?.fixes?.[0] ? now.fixes[0].apply(acc) : acc;
-  }, p), `Fixed ${plural(recommended.length, 'problem')}`);
+  const fixAll = () => apply(p => fixAllProblems(p, { madeHere }), `Fixed ${plural(recommended.length, 'problem')}`);
   const counts = { error: 0, warning: 0, info: 0 };
   issues.forEach(i => { counts[i.severity]++; });
   const shown = showInfo ? issues : issues.filter(i => i.severity !== 'info');
