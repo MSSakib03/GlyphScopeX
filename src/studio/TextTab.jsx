@@ -19,7 +19,7 @@ import { cn } from '../utils/utils';
 import { resolveContours, inkBounds } from '../fontlab/engine/project';
 import { setOutline, setSpacing } from '../fontlab/engine/edits';
 import { contoursToPath, reverseContour, exactBounds, makeMatrix } from '../fontlab/engine/outline';
-import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, keepSmooth, transformPoints } from '../fontlab/editorOps';
+import { allKeys, boundsOfKeys, keyOf, parseKey, movingSet, movePoints, nearestSegment, insertPoint, explicitImplied, toggleCurves, keepSmooth, mirroredKeys, transformPoints, transformShapes } from '../fontlab/editorOps';
 import { snapTo, rapidContour, keysAfterWarp, meshWarp, meshNodes, meshStands } from '../fontlab/engine/drawTools';
 import { lineHits, setStartPoint } from '../fontlab/engine/contourOps';
 import { kernFor, setKern } from '../fontlab/engine/kerning';
@@ -771,7 +771,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const leaning = mode === 'draw' && display.metrics !== false && !!leanAt(project, 1e4); // an italic: its room leans with it
   const gaugeModel = useMemo(() => (mode === 'draw' && display.stems !== false && current !== null ? modelStem(project, current) : null), [mode, display.stems, project, current]);
   const mend = (spot) => { const next = spot.ci === 'odd' ? mendOdd(g.contours, spot) : mendSpot(g.contours, spot); if (!next) { toast(tr('This place is as good as whole units allow.'), { id: 'mend' }); return; } setPointSel(new Set()); commitOutline(next, `Mended: ${tr(spot.label, spot.vars).toLowerCase()}`); };
-  const flipChosen = (axis) => { const b = boundsOfKeys(g.contours, pointSel); if (!b || refuse()) return; const m = makeMatrix(axis === 'x' ? { sx: -1, ox: (b.xMin + b.xMax) / 2, oy: 0 } : { sy: -1, ox: 0, oy: (b.yMin + b.yMax) / 2 }); const keys = movingSet(g.contours, pointSel); const next = transformPoints(g.contours, keys, m).map((c, ci) => (c.every((_, pi) => keys.has(keyOf(ci, pi))) ? reverseContour(c) : c)); setPointSel(pickAgain(g.contours, next, pointSel)); commitOutline(next, axis === 'x' ? 'Flipped across' : 'Flipped up and down'); };
+  const flipChosen = (axis) => { const b = boundsOfKeys(g.contours, pointSel); if (!b || refuse()) return; const m = makeMatrix(axis === 'x' ? { sx: -1, ox: (b.xMin + b.xMax) / 2, oy: 0 } : { sy: -1, ox: 0, oy: (b.yMin + b.yMax) / 2 }); const next = transformShapes(g.contours, movingSet(g.contours, pointSel), m); setPointSel(mirroredKeys(g.contours, pointSel, m)); commitOutline(next, axis === 'x' ? 'Flipped across' : 'Flipped up and down'); };
   const deleteChosen = () => { const whole = wholeChosen(g.contours, pointSel); if (!whole) { onCommand?.('delete'); return; } setPointSel(new Set()); commitOutline(g.contours.filter((_, i) => !whole.has(i)), whole.size > 1 ? 'Deleted shapes' : 'Deleted a shape'); };
   const pillBox = useMemo(() => (pillOn(display) && mode === 'draw' && ['select', 'points'].includes(tool) && pointSel.size > 1 && g && !g.components?.length ? selectionBox(g.contours, pointSel) : null), [display, mode, tool, pointSel, g]);
   /** Where the point in hand is now, for the tag beside it; several at once: how far they went. */

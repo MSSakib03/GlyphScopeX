@@ -26,7 +26,7 @@ const Field = ({ label, value, onChange, step = 1, min = -Infinity, max = Infini
   const [typed, setTyped] = useState(false); // something is written here that is not applied yet
   const [was, setWas] = useState(shown);
   if (was !== shown && !(focused && typed)) { setWas(shown); setText(shown); }
-  const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : v));
+  const clamp = (v) => Math.max(min, Math.min(max, round ? Math.round(v) : +v.toFixed(4))); // (tenths added up make 15.299999999999999)
   const cancelled = useRef(false);
   const commit = () => {
     const t = text.trim(); const skip = cancelled.current || !typed;

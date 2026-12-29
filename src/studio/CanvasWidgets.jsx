@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, Shapes, X, Undo2, Redo2, Trash2, Maximize, MoreHorizontal } from 'lucide-react';
+import { Copy, PenTool, Brush, ImagePlus, Combine, LayoutGrid, SlidersHorizontal, ArrowRight, Eraser, X, Undo2, Redo2, Trash2, Maximize, MoreHorizontal } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { contoursToPath } from '../fontlab/engine/outline';
@@ -67,7 +67,7 @@ export const SelectionPill = ({ box: b, size, top, foot = 8, touch = false, acti
 };
 /** A guide's place typed at the guide itself. */
 export const GuidePlace = ({ x, y, size, label, value, onChange, onClose }) => {
-  const card = useRef(null); useEffect(() => { const f = card.current?.querySelector('input'); f?.focus(); f?.select(); const away = (e) => { if (!card.current?.contains(e.target)) onClose(); }; window.addEventListener('pointerdown', away, true); return () => window.removeEventListener('pointerdown', away, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const card = useRef(null); useEffect(() => { const f = card.current?.querySelector('input'); f?.focus(); f?.select(); const away = (e) => { if (card.current?.contains(e.target)) return; f?.blur(); /* (leaving the field applies what is typed: once the card is gone nobody would hear of it) */ onClose(); }; window.addEventListener('pointerdown', away, true); return () => window.removeEventListener('pointerdown', away, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={card} data-guide-place style={{ left: Math.max(28, Math.min(size.w - 190, x)), top: Math.max(4, Math.min(size.h - 60, y)) }} className={cn(box, 'touch-40 absolute z-30 px-2.5 py-1.5')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } else if (e.key === 'Enter') setTimeout(onClose); }}><NumberField label={label} value={value} onChange={onChange} {...num} /></div>;
 };
 

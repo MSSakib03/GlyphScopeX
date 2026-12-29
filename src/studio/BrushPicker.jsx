@@ -9,7 +9,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { PATTERNS, listOwnBrushes, removeOwnBrush, saveOwnBrush } from '../fontlab/engine/brushes';
 import { PANEL_OPEN } from './folded';
-import { answersPressure, askSample, brushGroups, brushKey, brushesOf, noteRecent, paintSample, recentKeys, sameBrush, sampleKept, searchBrushes, starredKeys, toggleStar } from './brushList';
+import { OWN_BRUSHES, answersPressure, askSample, brushGroups, brushKey, brushesOf, noteRecent, paintSample, recentKeys, sameBrush, sampleKept, searchBrushes, starredKeys, toggleStar } from './brushList';
 
 const ofGlyph = (b) => typeof b?.motif === 'string' && b.motif.startsWith('glyph:');
 /**
@@ -53,6 +53,8 @@ const nextTile = (root, from, key) => {
 const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, panel = false }) => {
   const t = useT(); const box = useRef(null); const field = useRef(null);
   const [query, setQuery] = useState(''); const [own, setOwn] = useState(() => listOwnBrushes()); const [stars, setStars] = useState(() => starredKeys());
+  // (one kept or replaced under “Your own brush”, which stands beside this in the Tool tab, is here at once)
+  useEffect(() => { const on = () => setOwn(listOwnBrushes()); window.addEventListener(OWN_BRUSHES, on); return () => window.removeEventListener(OWN_BRUSHES, on); }, []);
   const [recent] = useState(() => recentKeys()); const [own1, setOwn1] = useState(''); const known = glyphNames.includes(own1.trim());
   const groups = useMemo(() => searchBrushes([...(own.length ? [{ id: 'own', title: 'Your brushes', brushes: own }] : []), ...brushGroups(script)], query), [own, query, script]);
   const all = useMemo(() => [...own, ...brushGroups(script).flatMap(g => g.brushes)], [own, script]);

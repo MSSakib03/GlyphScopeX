@@ -1,7 +1,7 @@
 // The drawing aids in the options at the top: tidy shapes, straight steps, the mirror and the rulers
 // for the painting tools, and what can be done with a ruler while the Rulers tool is in hand.
 
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Copy, DraftingCompass, Eye, EyeOff, Lock, Rows3, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -20,7 +20,7 @@ export const Choice = ({ label, value, options, onChange, wide = false, wraps = 
   const t = useT();
   return (
     <div className={cn('flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-md text-[11px]', wraps ? 'flex-wrap max-w-full' : 'shrink-0', wide && 'w-full')} role="radiogroup" aria-label={t(label)} onKeyDown={keys}>
-      {options.map(([id, text, about]) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} title={about ? t(about) : undefined} className={cn('h-6 px-2 rounded whitespace-nowrap', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
+      {options.map(([id, text, about], i) => <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id || (!i && !options.some(o => o[0] === value)) ? 0 : -1 /* (with none taken the first one has the keys) */} onClick={() => onChange(id)} title={about ? t(about) : undefined} className={cn('h-6 px-2 rounded whitespace-nowrap', wide && 'flex-1', value === id ? 'bg-white dark:bg-gray-950 shadow-sm font-semibold text-brand-700 dark:text-brand-300' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white')}>{t(text)}</button>)}
     </div>
   );
 };
@@ -112,6 +112,7 @@ export const AidsPanel = ({ onClose, ...parts }) => {
 
 const pickCls = 'h-7 max-w-[9rem] rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] text-gray-700 dark:text-gray-200 py-0 pl-2 pr-6 shrink-0';
 const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
+const OWN_RULERS = 'gsx:own-rulers'; // (the bar stands in two parts on a desk: a ruler kept in the one is offered in the other)
 /**
  * The options of the Rulers tool. `onChange(list, label, merge)` puts the font's rulers in place of those there are.
  * @param {{ list: object[], pick: string|null, onPick: Function, onChange: Function, place: {x:number,y:number}, upm: number, taken: Function|null }} o
@@ -119,9 +120,11 @@ const num = { className: 'flex items-center gap-1 shrink-0', inputClassName: '!m
 export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm, taken, aids, onAids, lay = [], onLay = null, phone = false, brief = false, rest = false }) => {
   const t = useT(); const [own, setOwn] = useState(listOwnRulers); const [name, setName] = useState(null); const [full, setFull] = useState(false);
   const it = list.find(r => r.id === pick) || null;
+  useEffect(() => { const on = () => setOwn(listOwnRulers()); window.addEventListener(OWN_RULERS, on); return () => window.removeEventListener(OWN_RULERS, on); }, []);
+  const tellOwn = () => window.dispatchEvent(new Event(OWN_RULERS));
   const put = (r, label) => { if (!r) return; onChange([...list, r], label); onPick(r.id); if (!aids.rulers) onAids({ rulers: true }); };
   const edit = (next, label, merge = true) => onChange(list.map(r => (r.id === it.id ? next : r)), label, merge);
-  const keep = (e) => { e.preventDefault(); if (!name.trim()) return; if (saveOwnRuler(name, { ...it, of: undefined } /* (kept for every font: it belongs to no letter) */, upm)) { setOwn(listOwnRulers()); setName(null); setFull(false); } else setFull(true); };
+  const keep = (e) => { e.preventDefault(); if (!name.trim()) return; if (saveOwnRuler(name, { ...it, of: undefined } /* (kept for every font: it belongs to no letter) */, upm)) { tellOwn(); setName(null); setFull(false); } else setFull(true); };
   const mine = own.find(o => o.name === it?.name);
   const placeOf = (r) => <>
     <NumberField label="X" value={r.x} disabled={!!r.lock} onChange={(x) => edit({ ...r, x }, t('Moved a ruler'))} {...num} />
@@ -155,7 +158,7 @@ export const RulerBar = ({ letter = '', list, pick, onPick, onChange, place, upm
           {!brief && letter && <label data-ruler-every className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={t('A ruler lies in the letter it was laid in. Ticked, it lies in every letter of the font, at the same place.')}><input type="checkbox" checked={!it.of} onChange={(e) => edit({ ...it, of: e.target.checked ? undefined : letter }, t(e.target.checked ? 'Laid a ruler in every letter' : 'Kept a ruler to one letter'), false)} className="accent-brand-600" />{t('In every letter')}</label>}
           {brief ? null : name === null ? <button type="button" onClick={() => setName(it.name || '')} title={t('Keep it on this device, for every font')} className={cn(btn, plain)}><Save size={13} />{t('Keep')}</button>
             : <form onSubmit={keep} className="flex items-center gap-1 shrink-0"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setName(null); } }} placeholder={t('Name')} aria-label={t('Name of the ruler')} maxLength={40} className="w-24 h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-[11px]" /><button type="submit" disabled={!name.trim()} className={cn(btn, plain)}>{t('Keep')}</button>{full && <span role="alert" className="text-[11px] text-red-600 dark:text-red-400">{t('No room to keep it')}</span>}</form>}
-          {!brief && mine && <button type="button" onClick={() => setOwn(removeOwnRuler(mine.id))} title={t('It stays in this font')} className={cn(btn, plain)}>{t('Forget “{n}”', { n: mine.name })}</button>}
+          {!brief && mine && <button type="button" onClick={() => { removeOwnRuler(mine.id); tellOwn(); }} title={t('It stays in this font')} className={cn(btn, plain)}>{t('Forget “{n}”', { n: mine.name })}</button>}
           {!rest && <IconBtn icon={Trash2} label="Remove the ruler" keys="Delete" onClick={() => { onChange(list.filter(r => r.id !== it.id), t('Removed a ruler')); onPick(null); }} className="w-7 h-7" size={14} />}
         </>
       )}

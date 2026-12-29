@@ -9,7 +9,7 @@ import {
   GraduationCap,
   FlipHorizontal2, FlipVertical2, SquaresUnite, SquaresSubtract, SquaresIntersect, SquaresExclude,
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Cloud, Rainbow, Type, MoveLeft, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal, Layers,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Spline, ImagePlus, ScanLine, Lock, Unlock, Eye, EyeOff, Trash2, Link2, Link2Off, MoveHorizontal, Undo2, Check, X, Pencil, Shapes, SlidersHorizontal, Layers,
 } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
@@ -36,7 +36,7 @@ import { steadyWord, widthRange } from './sliderScale';
 import ViewList from './ViewList';
 import { aidOn, stripAids, stripFit } from './viewAids';
 import { TurnButton, TurnCard } from './TurnControl';
-import { boundsOfKeys, transformPoints, movingSet, parseKey } from '../fontlab/editorOps';
+import { boundsOfKeys, mirroredKeys, transformPoints, transformShapes, movingSet, parseKey } from '../fontlab/editorOps';
 import { makeMatrix } from '../fontlab/engine/outline';
 import { setPointType } from '../fontlab/engine/drawTools';
 import { combineContours, removeOverlaps } from '../fontlab/engine/pathops';
@@ -205,14 +205,8 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const flip = (axis) => {
     if (!box) return;
     const o = originOf(box, origin);
-    onEdit(cs => {
-      const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
-      const moving = movingSet(cs, keys); const out = transformPoints(cs, moving, m);
-      // whole contours that were mirrored run the other way now: turn them back
-      const whole = picked.filter(ci => cs[ci].every((_, pi) => moving.has(`${ci}:${pi}`)));
-      const set2 = new Set(whole);
-      return out.map((c, i) => (set2.has(i) ? [c[0], ...c.slice(1).reverse()] : c));
-    }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
+    const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
+    onEdit((cs) => { setPointSel(mirroredKeys(cs, keys, m)); return transformShapes(cs, movingSet(cs, keys), m); }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
   };
   const pathfinder = (op, label) => {
     onEdit((cs) => {

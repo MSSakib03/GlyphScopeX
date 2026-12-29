@@ -98,4 +98,4 @@ export const placeForLetter = async (file, project, cp, { invert = false } = {})
  */
 export const pictureShown = (im, empty) => (im.opacity === undefined || im.opacity === 0.5 ? (empty ? 1 : 0.35) : im.opacity);
 /** A strength chosen with the slider: the middle one is a choice too. */
-export const chosenOpacity = (v) => (v === 0.5 ? 0.51 : v);
+export const chosenOpacity = (v) => (v === 0.5 ? 0.501 : v); // (it still reads 50%)
