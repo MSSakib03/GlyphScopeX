@@ -42,7 +42,7 @@ import { EXTRA, ExtraCanvas } from './extraLazy';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
 import { pictureShown } from './imageLayer';
 import { aboutOf, bendBox, bendKeys, bendShape, copiesRound, crossedBy, cutLines, evenStems, heldWay, knifeMore, roundedCorners } from '../fontlab/engine/toolMore';
-import { caughtAlong, drawnSides, hardlyMoved, keysOf, sidesThere, wholeChosen } from './canvasRules';
+import { caughtAlong, drawnSides, hardlyMoved, keysOf, sidesOf, sidesThere, wholeChosen } from './canvasRules';
 import { FORMS, SHAPE_BOOLS, aliveRecipes, boolPick, changeShape, contourOf, formOf, liveShapesOf, plainShape, recipeFromDrag, roundSide, shapeUnder, withShape } from './shapeLive';
 import { moveShapeHandle, shapeContours, shapeHandles } from '../fontlab/engine/liveShapes';
 import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor } from './pencilLine';
@@ -940,7 +940,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       const a = d.pts[0]; const b = d.pts[d.pts.length - 1]; const meets = d.pts.length > 12 && !d.held && Math.hypot(a.x - b.x, a.y - b.y) * s < 10 && d.pts.some(p => Math.hypot(p.x - a.x, p.y - a.y) * s > 30);
       closing.set(meets ? { x: Math.round(SX(act.ox + a.x)), y: Math.round(SY(act.by + a.y)) } : null);
     }
-    const lines = own ? null : mirrorLine(got.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: axis ? l.pts : d.held ? got.pts : d.pts }));
+    const lines = own ? null : sidesOf(got.pts, d.pts, axis, 10 / s).map(l => (d.held && l.pts.length > 2 ? { pts: l.pts, raw: l.pts } : l));
     if (d.led) return;
     const nib = d.kind === 'eraser' && !!rubTip; ink.set({ stroke: { id: d, kind: nib ? 'brush' : d.kind, rub: nib, pts: d.pts, ahead: own ? d.ahead : null, lines, grow: own, size: brush ? brushWidth : rubWide, brush: nib ? rubTip : brushTip, steadyBy: brush && got.pts.length > 2 && !exact ? steadyOf(d, false) : 0, shapeOf: shapesOf(project) } });
   };
@@ -1080,14 +1080,14 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     const thin = Number(brushTip.thinJoins) > 0 && around.length > 0; const adding = !!tab.brushAdd && !sketch && own.length > 0;
     const steady = steadyOf(d); const tolerance = Math.max(1, Math.min(1.2 / s, brushWidth * 0.05));
-    const make = (pts, straight, exact) => mirrorLine(pts, axis, { reach: 10 / s }).map(l => strokePiece({ line: l.pts, raw: axis ? l.pts : d.pts, size: brushWidth, brush: brushTip, steadyBy: straight ? 0 : steady, tolerance: exact ? 1 : tolerance, exact }));
+    const make = (pts, straight, exact) => sidesOf(pts, d.pts, axis, 10 / s).map(l => strokePiece({ line: l.pts, raw: l.raw, size: brushWidth, brush: brushTip, steadyBy: straight ? 0 : steady, tolerance: exact ? 1 : tolerance, exact }));
     // in the place of a stroke that is there: the one gone on with from its end, or the one drawn again
     const old = d.redo || (d.goOn && d.pts.length > 1 ? d.goOn.item : null);
     if (old && !sketch) {
       const turn = lifts.begin(current); const straight = got.straight || !!got.tidy; const back = d.redo && d.pts.length < 2;
       loadPathOps().then(() => turn.land(() => {
         draftGoes(); if (back) return;
-        const made = d.redo ? (it) => drawnAgain(it, got.pts, { reach: (d.touch ? 24 : 14) / s, steadyBy: straight ? 0 : steady, tolerance }) : it => goOn(it, d.goOn.end, got.pts, { steadyBy: straight ? 0 : steady });
+        const made = d.redo ? (it) => drawnAgain(it, got.pts, { reach: (d.touch ? 24 : 14) / s, steadyBy: straight ? 0 : steady, tolerance, raw: d.pts }) : it => goOn(it, d.goOn.end, got.pts, { steadyBy: straight ? 0 : steady, raw: d.pts });
         apply(p => changePieces(p, [current], it => (it.id === old.id ? made(it) : it)), d.redo ? 'Drew a stroke again' : 'Went on with a stroke');
         if (d.redo && stillHere()) { setRedoing(null); setStrokePick(old.id); onTool?.('stroke'); }
       }), err => turn.land(() => { draftGoes(); tellFault(err); }));

@@ -90,8 +90,8 @@ export const downGate = (ty) => smooth(clamp((-ty - 0.05) / 0.75));
 /** How quick a hand was at each of its places, in units a ms; null for a line without times. */
 const pacesOf = (raw) => (raw.length > 3 && raw[raw.length - 1].t > raw[0].t ? raw.map((q, i) => { const o = raw[Math.max(0, i - 1)]; const p = raw[Math.max(1, i)]; const dt = i ? q.t - o.t : p.t - q.t; return Math.hypot((i ? q : p).x - (i ? o : q).x, (i ? q : p).y - (i ? o : q).y) / Math.max(1, dt); }) : null);
 const middle = (v) => (v && [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)]) || 0;
-/** The usual pace of a hand along a whole line, which its quick and slow parts are measured by (0: not known). */
-export const usualPace = (raw) => middle(pacesOf(raw));
+/** The usual pace of a hand along a whole line, which its quick and slow parts are measured by (0: not known). A piece of a longer line says on its first place (`pace`) what that was along all of it. */
+export const usualPace = (raw) => raw?.[0]?.pace || middle(pacesOf(raw));
 /**
  * The moves of a brush read along a stroke.
  * @param moves  clean moves
@@ -108,7 +108,7 @@ export const movesAlong = (moves, size, st, raw = [], usual = 0) => {
   const paceAt = () => {
     if (pace !== null) return pace;
     pace = false; const v = pacesOf(raw);
-    if (v) { const by = usual || middle(v) || 1; const m = new Map(raw.map((q, i) => [q, v[i] / by])); pace = readAlong(raw, q => m.get(q)); }
+    if (v) { const by = usual || usualPace(raw) || 1; const m = new Map(raw.map((q, i) => [q, v[i] / by])); pace = readAlong(raw, q => m.get(q)); }
     return pace;
   };
   // an edge is the same after half a turn: no jumps from 179° to −179°
