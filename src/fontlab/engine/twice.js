@@ -5,7 +5,7 @@
 import { addGlyph, setOutline } from './edits';
 import { metaOf, setMeta } from './source';
 import { resolveContours } from './project';
-import { drawPiece, livePieces, strokePiece, strokesOf } from './live';
+import { drawPiece, livePieces, placedPiece, strokePiece, strokesOf } from './live';
 import { matchContours } from './matchmaker';
 import { handVary, rng, seedOf } from './warps';
 import { cycleRule, drawnSince, putRule, shapeKey, summary } from './variants';
@@ -25,13 +25,13 @@ const pairUp = (A, B) => {
 };
 /**
  * A drawing between two: `t` 0 is the first, 1 the second. Strokes are blended as strokes, and stay live; outlines point by point.
- * @returns {{ contours, live?: object[] }|null}  null: the two have nothing in common to blend (other strokes, other pieces)
+ * @returns {{ contours, items?: object[], live?: object[] }|null}  `live`: the strokes as they are kept beside the outline. null: the two have nothing in common to blend (other strokes, other pieces)
  */
 export const between = (p, a, b, t) => {
   const [g, h] = [p.glyphs[a], p.glyphs[b]]; const A = allStrokes(g); const B = allStrokes(h);
   if (A && B && A.length === B.length) {
     const items = pairUp(A, B).map((s, i) => { const [m, n] = [even(A[i].line), even(s.line)]; const back = Math.hypot(m[0].x - n[N - 1].x, m[0].y - n[N - 1].y) + Math.hypot(m[N - 1].x - n[0].x, m[N - 1].y - n[0].y) < Math.hypot(m[0].x - n[0].x, m[0].y - n[0].y) + Math.hypot(m[N - 1].x - n[N - 1].x, m[N - 1].y - n[N - 1].y); const o = back ? n.slice().reverse().map((q, k) => ({ ...q, t: n[k].t })) : n; return strokePiece({ line: m.map((q, k) => ({ x: lerp(q.x, o[k].x, t), y: lerp(q.y, o[k].y, t), t: lerp(q.t, o[k].t, t), ...(q.p !== null && o[k].p !== null ? { p: lerp(q.p, o[k].p, t) } : {}) })), size: lerp(A[i].size, s.size, t), brush: A[i].brush, steadyBy: A[i].steady || 0 }); });
-    const made = items.map(it => drawPiece(p, it)); if (made.every(c => c.length)) return { contours: made.flat(), items };
+    const made = items.map(it => drawPiece(p, it)); if (made.every(c => c.length)) return { contours: made.flat(), items, live: items.map((it, i) => placedPiece(it, made[i])) };
   }
   const [x, y] = [resolveContours(p, a), resolveContours(p, b)]; if (!x.length || x.length !== y.length) return null; const same = (l) => l.every((c, i) => c.length === x[i].length && c.every((q, k) => !!q.on === !!x[i][k].on)); const o = matchContours(x, y)?.contours || y; if (!o || !same(o)) return null;
   return { contours: x.map((c, i) => c.map((q, k) => ({ ...q, x: Math.round(lerp(q.x, o[i][k].x, t)), y: Math.round(lerp(q.y, o[i][k].y, t)) }))) };
@@ -53,8 +53,8 @@ export const fiveFromTwo = (p, gids, { count = 3 } = {}) => {
     for (let k = 0; k < count; k++) {
       const t = PLACES[k % PLACES.length] + (rand() - 0.5) * 0.16; const got = between(q, gid, two, t); if (!got) { apart.push(g.name); return; } const advance = Math.round(lerp(g.advance, q.glyphs[two].advance, t)); const name = `${g.name}.var${k + 2}`; const id = q.glyphs.findIndex(x => !x.removed && x.name === name);
       names.push(name); if (id >= 0 && q.glyphs[id].contours?.length && drawnSince(q.glyphs[id])) continue; // changed by hand: it stays
-      const cs = got.items ? got.contours : handVary(got.contours, advance, { amount: 9, seed: seedOf(g.name, k + 2), still }); let i = id; if (id < 0) { q = addGlyph(q, { name, advance, contours: cs }); i = q.glyphs.length - 1; } else { q = setOutline(q, id, { contours: cs }); q = { ...q, glyphs: q.glyphs.map((x, j) => (j === id ? { ...x, advance } : x)) }; }
-      q = setMeta(q, [i], { tags: ['another form'], madeAs: shapeKey(cs) }); made++;
+      const cs = got.live ? got.contours : handVary(got.contours, advance, { amount: 9, seed: seedOf(g.name, k + 2), still }); let i = id; if (id < 0) { q = addGlyph(q, { name, advance, contours: cs }); i = q.glyphs.length - 1; } else { q = setOutline(q, id, { contours: cs }); q = { ...q, glyphs: q.glyphs.map((x, j) => (j === id ? { ...x, advance } : x)) }; }
+      q = setMeta(q, [i], { tags: ['another form'], madeAs: shapeKey(cs), live: got.live }); made++;
     }
     letters.push(g.name); const [a, b, ...more] = names; sets.set(g.name, [g.name, a, secondName(g), b, ...more].filter(Boolean)); // (the two that were drawn stand apart in the turn)
   });

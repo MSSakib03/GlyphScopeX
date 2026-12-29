@@ -5,6 +5,7 @@
 // an empty selection means the whole glyph.
 
 import { explicitImplied, segmentsOf, keyOf, parseKey } from '../editorOps';
+import { signedArea } from './outline';
 
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -319,6 +320,18 @@ export const offsetContours = (contours, d) => contours.map((c) => {
  * place count once, except with `every` (for counting how the ink winds).
  */
 export const lineHits = (contours, a, b, steps = 32, every = false) => hitsIn(contours.map(toSegments), a, b, steps, every);
+/** Whether a place lies in a contour. */
+export const holds = (c, x, y) => c.length > 2 && lineHits([c], { x, y }, { x: x + 1e5, y: y + 0.013 }).length % 2 === 1;
+/** The picked contours by shape: a hole goes with the contour it is cut out of, when that one is picked too. */
+export const wholeShapes = (contours, given) => {
+  const picked = given.filter(ci => contours[ci]?.length);
+  const area = new Map(picked.map(ci => [ci, signedArea(contours[ci])])); const size = (ci) => Math.abs(area.get(ci));
+  const ofHole = (i) => picked.filter(o => area.get(o) * area.get(i) < 0 && size(i) < size(o) && holds(contours[o], contours[i][0].x, contours[i][0].y)).sort((a, b) => size(a) - size(b))[0];
+  // (outer contours run the way the largest one does)
+  const way = picked.length ? Math.sign(area.get(picked.reduce((a, b) => (size(b) > size(a) ? b : a)))) : 0; const by = new Map();
+  picked.forEach((ci) => { const at = Math.sign(area.get(ci)) === -way ? ofHole(ci) ?? ci : ci; if (!by.has(at)) by.set(at, []); by.get(at).push(ci); });
+  return [...by.values()];
+};
 /** The same for an outline that is already in stretches (`contours.map(toSegments)`): for many lines over one letter. */
 export const hitsIn = (lists, a, b, steps = 32, every = false) => {
   const hits = [];

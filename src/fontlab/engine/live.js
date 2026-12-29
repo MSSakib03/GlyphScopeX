@@ -21,7 +21,7 @@ import { pathOpsReady, removeOverlaps } from './pathops';
 import { simplifyLine, simplifyLoop } from './drawTools';
 import { correctDirections, exactBounds } from './outline';
 import { inkSpans } from './stems';
-import { ENDS, putEnds } from './stemEnds';
+import { putEnds } from './stemEnds';
 import { chorded, squared } from './capEnds';
 import { joinNibs } from './strokeWidths';
 import { openTurns } from './openTurns';
@@ -56,7 +56,6 @@ export const livePieces = (g) => {
   });
   return out;
 };
-export const hasLive = (p) => p.glyphs.some(g => !g.removed && g.meta?.live?.length);
 
 const shift = (c, dx, dy) => (dx || dy ? c.map(p => ({ ...p, x: p.x + dx, y: p.y + dy })) : c);
 const shiftLine = (l, dx, dy) => (dx || dy ? l.map(([x, y, ...more]) => [x + dx, y + dy, ...more]) : l);
@@ -308,9 +307,6 @@ export const setEnds = (p, gid, spots, { end, size = 100, flip = false, corner =
   });
   return any ? setMeta(setOutline(p, gid, { contours }), [gid], { live: items }) : p;
 };
-export const endsById = (id) => ENDS.find(e => e.id === id) || null;
-/** Glyphs that have live pieces of a kind. */
-export const glyphsWithPieces = (p, kind) => p.glyphs.flatMap((g, i) => (!g.removed && g.meta?.live?.some(it => it.kind === kind) ? [i] : []));
 
 /** When a glyph others are made from changes, they follow. Goes after every change to the project. */
 export const followLive = (prev, next) => {
@@ -326,7 +322,7 @@ export const followLive = (prev, next) => {
   const byHand = new Set(changed); let q = next;
   order.filter(i => !byHand.has(next.glyphs[i].name)).forEach((i) => {
     const before = q.glyphs[i];
-    q = changePieces(q, [i], it => (madeFrom(it).some(n => changed.has(n)) && (it.kind !== 'stroke' || pathOpsReady()) ? { ...it } : it));
+    q = changePieces(q, [i], it => (madeFrom(it).some(n => changed.has(n)) && ((it.kind !== 'stroke' && it.kind !== 'join') || pathOpsReady()) ? { ...it } : it));
     if (q.glyphs[i].contours !== before.contours) changed.add(before.name);
   });
   return q;

@@ -69,10 +69,12 @@ export const penClose = (cs, pen, pull = null) => {
   if (c.length < 2) return cs;
   const into = pull ? mirror(first, pull) : first.smooth && c[1] && !c[1].on ? mirror(first, c[1]) : null;
   if (!pen.handle && !into) return same(first, last) && c.length > 2 ? put(cs, pen.ci, c.slice(0, -1)) : cs;
-  const f = pull && c[1] && !c[1].on ? { ...first, smooth: true } : first;
+  // (a smooth first point stays one: the handle on its other side turns with the one that is pulled, as long as it was)
+  const l = pull && first.smooth && c[1] && !c[1].on ? Math.hypot(pull.x - first.x, pull.y - first.y) : 0; const long = l && Math.hypot(c[1].x - first.x, c[1].y - first.y);
+  const rest = l ? [{ ...c[1], ...off({ x: first.x + ((pull.x - first.x) / l) * long, y: first.y + ((pull.y - first.y) / l) * long }) }, ...c.slice(2)] : c.slice(1);
   // a last point set on the first: they become one, and its handle stays
-  if (same(first, last) && c.length > 3 && !c[c.length - 2].on) return put(cs, pen.ci, [f, ...c.slice(1, -1)]);
-  return put(cs, pen.ci, [f, ...c.slice(1), off(pen.handle || last), off(into || first)]);
+  if (same(first, last) && c.length > 3 && !c[c.length - 2].on) return put(cs, pen.ci, [first, ...rest.slice(0, -2), pull ? off(into) : c[c.length - 2]]);
+  return put(cs, pen.ci, [first, ...rest, off(pen.handle || last), off(into || first)]);
 };
 /** A handle that is nearly level or upright is made so. */
 export const levelHandle = (node, to, degrees = 4) => {

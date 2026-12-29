@@ -754,8 +754,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const shapeBool = (op, label, preview = false, of = null) => {
     boolHover.current = preview ? op : null; if (!op) { setDraft(null); return; }
     const it = of || pickedShape; if (!it) return;
-    const idx = boolPick(g.contours, it.ci, grown ? null : drawSet);
-    if (idx.length < 2) { if (!preview) toast(tr('Nothing else is drawn here to combine the shape with.'), { id: 'shape-bool' }); return; }
+    const hole = it.hole ?? null; const idx = boolPick(g.contours, it.ci, grown ? null : drawSet, hole);
+    if (idx.length < (hole === null ? 2 : 3)) { if (!preview) toast(tr('Nothing else is drawn here to combine the shape with.'), { id: 'shape-bool' }); return; }
     loadPathOps().then(() => {
       const next = combineContours(g.contours, idx, op); if (!next) return;
       if (preview) { if (boolHover.current === op) setDraft(next); return; }
@@ -920,7 +920,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const strokeLine = (d, lifted = false) => {
     const brush = d.kind === 'brush'; const width = brush ? brushWidth : d.kind === 'eraser' ? rubWide : 0;
     return lineFor(d.pts, {
-      hold: holdOf(d), aids: brush ? aids : { ...aids, steps: false, ...(d.kind === 'eraser' ? { tidy: 'off' } : {}) }, rulers: d.kind === 'eraser' ? NO_RULERS : rulers, reach: (d.touch ? 14 : 8) / s, width, caught: lifted ? { ...caught(), cap: brush ? capOf() : 0 } : {}, angles: usedAngles, shift: brush && !!d.shift, lifted, lean: -(project.post?.italicAngle || 0),
+      hold: holdOf(d), aids: brush ? aids : { ...aids, steps: false, ...(d.kind === 'eraser' ? { tidy: 'off', square: 'off' } : {}) }, rulers: d.kind === 'eraser' ? NO_RULERS : rulers, reach: (d.touch ? 14 : 8) / s, width, caught: lifted ? { ...caught(), cap: brush ? capOf() : 0 } : {}, angles: usedAngles, shift: brush && !!d.shift, lifted, lean: -(project.post?.italicAngle || 0),
       plain: (pts, shift, straighten) => (brush && (shift || lifted) ? plainLine(pts, shift, straighten) : { straight: false, pts: [...pts] }),
     });
   };

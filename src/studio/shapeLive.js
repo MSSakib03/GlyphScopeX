@@ -104,10 +104,11 @@ const boxOf = (c) => c.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min
 /**
  * The contours a shape is joined with, cut from or crossed with: those of `set` (null: all) whose box reaches into the
  * shape's own (what lies elsewhere in the letter takes no part and stays as it is), the shape's own last (pathops' `combineContours`).
+ * `hole`: the contour that is the hole of the shape, when it is a ring.
  */
-export const boolPick = (contours, ci, set = null) => {
+export const boolPick = (contours, ci, set = null, hole = null) => {
   const me = boxOf(contours[ci] || []);
-  return [...contours.map((_, i) => i).filter((i) => { if (i === ci || (set && !set.has(i)) || !contours[i].length) return false; const b = boxOf(contours[i]); return b.x0 < me.x1 && b.x1 > me.x0 && b.y0 < me.y1 && b.y1 > me.y0; }), ci];
+  return [...contours.map((_, i) => i).filter((i) => { if (i === ci || i === hole || (set && !set.has(i)) || !contours[i].length) return false; const b = boxOf(contours[i]); return b.x0 < me.x1 && b.x1 > me.x0 && b.y0 < me.y1 && b.y1 > me.y0; }), ...(hole === null ? [] : [hole]), ci];
 };
 /** The names of what a shape and the drawing make together: [op, label, what it does]. */
 export const SHAPE_BOOLS = [
