@@ -5,6 +5,7 @@ import { cn, getVariedGlyph, pathToD, plural, toHex, sanitizeFileName } from '..
 import StyleChip from './StyleChip';
 import { findingKerningPairs, MAX_PAIRS } from '../utils/kerning';
 import { mainCode } from '../utils/codepoints';
+import { csvBlob, toCsv } from '../utils/csv';
 import { scriptOf } from '../utils/scriptRuns';
 import { useWorked } from '../studio/useWorked';
 
@@ -108,8 +109,7 @@ const KerningView = ({ fontEntry, coords = null, styleLabel = '' }) => {
       const code = (g) => { const u = mainCode(g, font); return u === undefined ? '' : `U+${toHex(u)}`; };
       rows.push([p.aName ? '' : p.a, p.bName ? '' : p.b, code(gl), code(gr), gl.name || p.left, gr.name || p.right, p.value]);
     });
-    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    saveAs(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
+    saveAs(csvBlob(toCsv(rows, { always: true, end: '\r\n' })), `${sanitizeFileName(fontEntry.name || 'font')} kerning.csv`);
   };
 
   return (

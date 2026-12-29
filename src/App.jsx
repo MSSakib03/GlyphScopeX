@@ -18,6 +18,7 @@ import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
+import { toCsv } from './utils/csv';
 import GlyphInspector from './components/GlyphInspector';
 import { colorNote } from './utils/typeTester';
 import { watchPacking } from './utils/woff2';
@@ -1799,13 +1800,9 @@ export default function GlyphScopeX() {
           instance: isVariable ? { name: activeInstanceName, coordinates: activeCoords } : null,
           exportedAt: new Date().toISOString(), count: manifest.length, glyphs: manifest,
         }, null, 2));
-        // A leading = + - @ would make a spreadsheet run the cell as a formula (a lone sign is harmless)
-        const csvCell = (v) => {
-          const text = String(v ?? '');
-          return `"${(/^[=+\-@\t\r]./su.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
-        };
+
         const csv = ['file,index,codepoint,character,unicode_name,glyph_name,block']
-          .concat(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block].map(csvCell).join(',')))
+          .concat(toCsv(manifest.map(m => [m.files.join(' | '), m.index, m.codepoint, m.character, m.unicodeName, m.glyphName, m.block]), { always: true, end: '\r\n' }))
           .join('\r\n');
         root.file('manifest.csv', '\uFEFF' + csv); // BOM so Excel reads UTF-8 (Bengali etc.)
       }
