@@ -157,7 +157,6 @@ const groupsOf = keptWhile([g => g.unicodes, g => !!g.removed, hasDrawnIt, needs
   return shown;
 });
 
-/** The next letter to draw after `gid`: the rest of its group first, then the first unfinished group. */
 /** A group's name as it is shown: "More kana · 2 of 6" where several groups share a name. */
 export const groupTitle = (q) => (q.part ? `${q.title} · ${q.part[0]} of ${q.part[1]}` : q.title);
 /** What to call the things a font of these scripts is made of: Chinese characters are not letters. */
@@ -172,6 +171,7 @@ export const laterNote = (groups) => {
   return `${n} more ${what} in ${l.groups.toLocaleString('en-GB')} more ${l.groups === 1 ? 'group' : 'groups'} come after these${l.toDraw < l.glyphs ? ` (${(l.glyphs - l.toDraw).toLocaleString('en-GB')} of them drawn)` : ''}. The list shows the first ${groups.length} groups; when these are drawn, the next group takes its place at the end. Every one of them is in “All glyphs” at any time.`;
 };
 
+/** The next letter to draw after `gid`: the rest of its group first, then the first unfinished group. */
 export const nextToDraw = (groups, gid = null) => {
   const own = groups.find(q => q.glyphs.some(x => x.gid === gid));
   const at = own ? own.glyphs.findIndex(x => x.gid === gid) : -1;

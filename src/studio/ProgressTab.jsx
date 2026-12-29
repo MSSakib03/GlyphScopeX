@@ -190,7 +190,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const [langQuery, setLangQuery] = useState('');
   const langHits = useMemo(() => {
     const q = langQuery.trim().toLowerCase();
-    return q ? LANGUAGES.filter(l => l.name.toLowerCase().includes(q) || languageName(l.code, l.code).toLowerCase().includes(q) || l.code === q).slice(0, 8) : [];
+    return q ? LANGUAGES.filter(l => l.name.toLowerCase().includes(q) || languageName(l.code, l.code).toLowerCase().includes(q) || l.code.toLowerCase() === q).slice(0, 8) : [];
   }, [langQuery]);
 
   const aimed = (id) => !!targets?.sets?.includes(id);

@@ -143,12 +143,6 @@ const asGlyph = new Map(); const glyphFor = (text) => { if (!asGlyph.has(text)) 
 export const paleText = (p, text) => (text?.trim() ? make(p, glyphFor(text)) : null);
 /** The same for a line that is only read: the font and its state, without measuring. */
 export const paleLine = (p, text) => (text?.trim() ? make(p, { name: 'line', line: true, meta: { conjunct: { text } } }) : null);
-/** Font size, in font units, that sets the ghost of `text` to the project's proportions. */
-export const ghostSize = (p, text) => paleText(p, text)?.size || sizeIn(p, scriptFor(p, text), GHOST_FONT, text);
-/** The ghost's width and reach in font units: { advance, xMin, xMax, yMin, yMax } from its origin; null while its font is coming. */
-export const ghostBox = (p, text) => paleText(p, text)?.box || null;
-/** The font it is set in. */
-export const ghostFont = (p, text) => paleText(p, text)?.family || GHOST_FONT;
 
 /** Whether a glyph still has the width every new glyph starts with: then it takes the ghost's. */
 export const hasStartWidth = (p, g) => !g.meta?.widthSet && [0.5, 0.55].some(k => g.advance === Math.round(p.upm * k));

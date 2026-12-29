@@ -16,7 +16,7 @@ export const navOf = (view) => {
   return { overview: 'overview', kerning: 'overview', specimen: 'overview', tester: 'tester', compare: 'compare' }[view] || 'glyphs';
 };
 
-/** The guide pages of the website; the desktop app opens them in the browser. */
+/** A page of the website (the guides, a licence); the desktop app opens it in the browser, as it opens no window of its own. */
 export const guideUrl = (path = '/guides') => (typeof window !== 'undefined' && window.location.protocol === 'file:' ? `https://glyphscopex.vercel.app${path}` : path);
 
 export const navItem = (id) => NAV_ITEMS.find(n => n.id === id) || NAV_ITEMS[0];

@@ -1,5 +1,5 @@
 // Arithmetic typed into number fields, as in FontLab: "300*1.2", "(n)+10" is not a number,
-// "50%" of a base, "+20" or "-20" relative to the current value.
+// "50%" of the current value, "+=20" or "-=20" added to or taken from it.
 
 /** Evaluate + - * / ( ) and numbers. Returns NaN when the text is not plain arithmetic. */
 export const evalMath = (text) => {
@@ -25,8 +25,8 @@ export const evalMath = (text) => {
 };
 
 /**
- * The value a person meant: plain arithmetic, a change of the current value when the text starts
- * with an operator after a space or "+=", or a percentage of the current value ("120%").
+ * The value a person meant: plain arithmetic ("-20" is minus twenty), a change of the current value when the
+ * text starts with an operator and "=" ("+=20", "*=2"), or a percentage of the current value ("120%").
  */
 export const readNumber = (text, current = 0) => {
   const t = String(text).trim();
