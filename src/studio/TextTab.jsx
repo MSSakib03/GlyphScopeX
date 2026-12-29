@@ -2334,7 +2334,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const strokesInFont = useMemo(() => { if (!picked) return null; let n = 0; let letters = 0; project.glyphs.forEach((x) => { const k = x.removed ? 0 : (x.meta?.live || []).reduce((m, it) => m + (it.kind === 'stroke' ? 1 : it.kind === 'join' ? it.items.length : 0), 0); if (k) { n += k; letters++; } }); return { strokes: n, letters }; }, [!picked, project.glyphs]); // eslint-disable-line react-hooks/exhaustive-deps
   const spreadStroke = (where) => {
     const like = picked; if (!like) return;
-    const gids = where === 'font' ? project.glyphs.flatMap((x, i) => (x.meta?.live?.some(it => it.kind === 'stroke' || it.kind === 'join') ? [i] : [])) : [current];
+    const gids = where === 'font' ? project.glyphs.flatMap((x, i) => (!x.removed && x.meta?.live?.some(it => it.kind === 'stroke' || it.kind === 'join') ? [i] : [])) : [current];
     restroke(it => (it.kind === 'stroke' ? { ...it, size: like.size, brush: like.brush } : it), 'Changed every stroke', gids).then(() => toast.success(where === 'font' ? `Strokes of ${gids.length} ${gids.length === 1 ? 'glyph' : 'glyphs'} changed` : 'Every stroke of this letter changed', { id: 'strokes' }));
   };
   const [leftOff, setLeftOff] = useState(null); // the shape the pen stopped at without closing it
