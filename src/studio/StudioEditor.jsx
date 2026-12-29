@@ -27,7 +27,7 @@ import { strokesOf } from '../fontlab/engine/live';
 import { contoursOfSelection, parseKey, getCopied, setCopied } from '../fontlab/editorOps';
 import { joinShapes, removePoints, roundness, setKindOf, smoothCurves, splitBetween, tidyOutline } from './pointEdits';
 import { hasMasters, mastersOf, masterAsProject, masterProjects } from '../fontlab/engine/masters';
-import { buildableCharacters, buildFromRecipe, detectComposites, toComponents, waitingAccents } from '../fontlab/engine/recipes';
+import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
 import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
@@ -93,6 +93,7 @@ import RefCard from './RefCard';
 import { openRefCard } from './refPicture';
 import LikeHint from './LikeHint';
 import FollowNote from './FollowNote';
+import PartsNote from './PartsNote';
 import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
 import { MastersPanel } from './ElementsPanel';
 import LayersPanel from './LayersPanel';
@@ -436,6 +437,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     patchUi((u) => { const { closed, ...patch } = openIn(u, gid, { fresh, stay: how?.stay === true, id: `glyph${++tabSeq}${Date.now().toString(36)}`, stock, fixed: FIXED_TABS.length }); shut = closed; return patch; });
     setTimeout(() => { const g0 = shut !== null && shut !== undefined ? docRef?.current?.project.glyphs[shut] : null; if (g0) toast(tr('{n} letters are open at most: the tab of {g} was closed.', { n: MOST, g: shownName(g0) }), { id: 'tabs-most' }); });
   };
+  const [partsNote, setPartsNote] = useState(null); // what the last "Add accented letters from parts" built and left
   const openGlyph = (gid, how = null) => { setGridSelState(new Set([gid])); showGlyph(gid, how); };
   const openConjunct = (text) => patchUi(u => {
     const has = u.tabs.find(t => t.type === 'conjunct');
@@ -677,8 +679,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         toast.success(`${plural(res.built, 'syllable')} built from jamo${res.skipped ? `; ${res.skipped} drawn by hand were left alone` : ''}. Redraw a jamo and every syllable with it follows.`);
       } },
       { id: 'build-accents', label: 'Add accented letters from parts…', hint: 'À Á Â … built from the letters and accents the font has', when: () => (capsScript ? true : 'For Latin, Greek and Cyrillic fonts'), run: () => {
-        const list = buildableCharacters(project); const wait = waitingAccents(project, list).map(cp => String.fromCodePoint(cp)); const waits = wait.length ? `${plural(wait.length, 'accented letter')} of the font still ${wait.length === 1 ? 'waits' : 'wait'} for a letter or an accent to be drawn: ${wait.slice(0, 8).join(' ')}${wait.length > 8 ? ' …' : ''}` : '';
+        const list = buildableCharacters(project); const waiting = waitingAccents(project, list); const wait = waiting.map(cp => String.fromCodePoint(cp)); const waits = wait.length ? `${plural(wait.length, 'accented letter')} of the font still ${wait.length === 1 ? 'waits' : 'wait'} for a letter or an accent to be drawn: ${wait.slice(0, 8).join(' ')}${wait.length > 8 ? ' …' : ''}` : '';
+        const note = (made, failed = []) => { const waits = [...lacksOfAccents(project, waiting).map(w => (w.lacks.length ? w : { ...w, why: 'its parts could not be put together' })), ...failed]; setPartsNote(made.length || waits.length ? { id: project.id, made, waits } : null); };
         if (!list.length) {
+          note([]);
           const has = (cps) => project.glyphs.filter(x => !x.removed && x.unicodes.some(cps));
           const accents = has(cp => ACCENTS.includes(cp) || (cp >= 0x300 && cp <= 0x36F));
           if (!has(cp => cp < 0x80 && /[a-z]/i.test(String.fromCodePoint(cp))).length || accents.some(isDone)) { toast(waits ? `Nothing more can be built yet. ${waits}` : 'Every accented letter the font could build is there already.', { duration: 6000 }); return; }
@@ -686,10 +690,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           toast((tt) => <span className="flex items-center gap-3">The font has no accents yet. Add ´ ˆ ¨ ˜ and the others, draw one, and the letters with it can be built.<button type="button" className="shrink-0 font-semibold text-brand-600 dark:text-brand-400 hover:underline" onClick={() => { toast.dismiss(tt.id); addChars(ACCENTS); }}>Add them</button></span>, { id: 'no-accents', duration: 10000 });
           return;
         }
-        const make = (p) => list.reduce((acc, { cp, recipe, gid: at }) => { const { project: q, gid } = at === undefined ? putGlyph(acc.p, { unicodes: [cp] }) : { project: acc.p, gid: at }; const res = buildFromRecipe(setMeta(q, [gid], { recipe }), gid, recipe, { linked: true }); return res.error ? { ...acc, failed: [...acc.failed, String.fromCodePoint(cp)] } : { ...acc, p: res.project }; }, { p, failed: [] });
-        const { p: next, failed } = make(project); const n = list.length - failed.length;
-        if (n) { apply(() => next, `Added ${plural(n, 'accented letter')}`); const was = list.filter(x => x.gid !== undefined).length; toast.success(`${plural(n, 'accented letter')} built from parts${was && was < n ? `; ${was} of them ${was === 1 ? 'was' : 'were'} in the font and empty` : ''}.${waits ? ` ${waits}` : ''}`, waits ? { duration: 8000 } : undefined); }
-        if (failed.length) toast.error(`Could not be built: ${failed.join(' ')}`);
+        const make = (p) => list.reduce((acc, { cp, recipe, gid: at }) => { const { project: q, gid } = at === undefined ? putGlyph(acc.p, { unicodes: [cp] }) : { project: acc.p, gid: at }; const res = buildFromRecipe(setMeta(q, [gid], { recipe }), gid, recipe, { linked: true }); return res.error ? { ...acc, failed: [...acc.failed, { cp, ...(at === undefined ? {} : { gid: at }), lacks: [], why: res.error }] } : { ...acc, p: res.project, made: [...acc.made, { cp, gid }] }; }, { p, failed: [], made: [] });
+        const { p: next, failed, made } = make(project); const n = made.length; note(made, failed);
+        if (n) { apply(() => next, `Added ${plural(n, 'accented letter')}`); const was = list.filter(x => x.gid !== undefined).length; toast.success(`${plural(n, 'accented letter')} built from parts${was && was < n ? `; ${was} of them ${was === 1 ? 'was' : 'were'} in the font and empty` : ''}.`); }
+        if (failed.length) toast.error(`Could not be built: ${failed.map(x => String.fromCodePoint(x.cp)).join(' ')}`);
       } },
       { id: 'build-recipes', label: 'Rebuild from recipes', hint: 'The selected glyphs that have a recipe', when: () => (targets().some(i => project.glyphs[i].meta?.recipe) ? true : 'No selected glyph has a recipe'), run: () => {
         const all = targets().filter(i => project.glyphs[i].meta?.recipe);
@@ -1043,7 +1047,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </Suspense>
     );
   } else if (tab.type === 'forms') {
-    body = <Suspense fallback={<Loading />}><FormsTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} gridNames={gridSelNames} onOpenGlyph={openGlyph} onConjuncts={(text) => openConjunct(text)} onAnchors={() => { patchUi({ tool: 'anchor' }); openGlyph(current ?? Math.max(1, project.glyphs.findIndex(x => x.contours?.length))); }} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><FormsTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} gridNames={gridSelNames} onOpenGlyph={openGlyph} onConjuncts={(text) => openConjunct(text)} onKashida={() => openTab('design', { page: 'kashida' })} onAnchors={() => { patchUi({ tool: 'anchor' }); openGlyph(current ?? Math.max(1, project.glyphs.findIndex(x => x.contours?.length))); }} /></Suspense>;
   } else if (tab.type === 'design') {
     body = <Suspense fallback={<Loading />}><DesignTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} name={familyName(project)} gridNames={gridSelNames} onOpenGlyph={openGlyph} onShowGlyphs={showGlyphs} onOpenMasters={() => openTab('info', { page: 'masters' })} /></Suspense>;
   } else if (tab.type === 'styles') {
@@ -1152,6 +1156,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? <Held live={live}>{body}</Held> : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
             head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}><Held live={live}>{body}</Held></AreaShell>}</div></main>
+          {partsNote && partsNote.id === project.id && ['font', 'text'].includes(tab.type) && !full && <PartsNote note={partsNote} project={project} small={phone && tab.type === 'text'} onOpen={openGlyph} onClose={() => setPartsNote(null)} />}
           {tab.type === 'text' && <FollowNote project={project} current={current} />}
           {tab.type === 'text' && <LikeHint project={shown} apply={applyShown} current={current} />}
           {tab.type === 'text' && <RefCard project={project} apply={apply} current={current} />}

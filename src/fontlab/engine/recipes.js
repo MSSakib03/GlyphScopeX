@@ -232,6 +232,23 @@ export const buildableCharacters = (p) => {
 /** Letters with accents that are in the font and still not drawn, once those that can be built are: a letter or mark of theirs is missing. */
 export const waitingAccents = (p, list = buildableCharacters(p)) => { const { codes } = mapsOf(p); const can = new Set(list.map(x => x.cp)); return buildable().filter(cp => codes.has(cp) && !can.has(cp) && !hasInk(p, p.glyphs[codes.get(cp)]) && [...String.fromCodePoint(cp).normalize('NFD')].length > 1); };
 
+/**
+ * What such letters wait for: the letters and marks they are made of that are not drawn or not in the font.
+ * @returns {{ cp: number, gid: number, lacks: { cp: number, gid?: number }[] }[]} `lacks` is empty when every part is there
+ */
+export const lacksOfAccents = (p, cps) => {
+  const { codes, names } = mapsOf(p); const drawn = (gid) => gid !== undefined && hasInk(p, p.glyphs[gid]);
+  return cps.map((cp) => {
+    const [base, ...marks] = [...String.fromCodePoint(cp).normalize('NFD')].map(c => c.codePointAt(0)); const lacks = [];
+    if (!drawn(codes.get(base))) lacks.push({ cp: base, gid: codes.get(base) });
+    marks.map(m => drawnMark(cp, m)).forEach((m) => { // the first there is, as the recipe takes it: the mark itself, else the accent that stands alone
+      const has = [codes.get(m), names.get(`${MARK_NAMES[m]}comb`), codes.get(SPACING[m]), names.get(MARK_NAMES[m])].filter(i => i !== undefined);
+      if (!drawn(has[0]) && !lacks.some(l => l.cp === m)) lacks.push({ cp: has.length && codes.get(m) === undefined && codes.get(SPACING[m]) === has[0] ? SPACING[m] : m, gid: has[0] });
+    });
+    return { cp, gid: codes.get(cp), lacks: lacks.map(l => (l.gid === undefined ? { cp: l.cp } : l)) };
+  });
+};
+
 // ---------------------------------------------------------------------------
 // Detect composites: glyphs whose contours are exact copies of other glyphs
 // ---------------------------------------------------------------------------

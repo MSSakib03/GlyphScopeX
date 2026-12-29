@@ -141,7 +141,7 @@ describe('the table of designs', () => {
     expect(idsFor('Taml').own).toEqual(['knots', 'loop-size', 'round']); expect(idsFor('Telu').own).toEqual(['knots', 'top-height', 'loop-size', 'tick', 'round']); expect(idsFor('Orya').own).toEqual(['knots', 'top-height', 'loop-size', 'round']);
     expect(idsFor('Arab').own).toEqual(['hand', 'bowl-depth', 'tooth-height', 'sin-teeth', 'kashida-link', 'cascade-link', 'tail-link', 'arab-forms', 'pen', 'round', 'dots']);
     expect(idsFor('Cyrl').own).toEqual(['serifs', 'x-height', 'extenders', 'cyrl-forms', 'slant']); expect(idsFor('Grek').own).toEqual(['serifs', 'x-height', 'extenders', 'tonos', 'slant']);
-    expect(idsFor('Hebr').own).toEqual(['contrast', 'pen', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
+    expect(idsFor('Hebr').own).toEqual(['crowns', 'contrast', 'pen', 'dots']); expect(idsFor('Thai').own).toEqual(['loop-size', 'loops']); expect(idsFor('Laoo').own).toEqual(['loop-size', 'loops']);
     expect(idsFor('Khmr').own).toEqual(['stack-gap', 'round']); expect(idsFor('Mymr').own).toEqual(['loop-size', 'stack-gap', 'round']); expect(idsFor('Tibt').own).toEqual(['stack-gap']);
     expect(idsFor('Ethi').own).toEqual(['feet', 'contrast']); expect(idsFor('Hani').own).toEqual(['brush-ends', 'gravity', 'face']); expect(idsFor('Kana').own).toEqual(['brush-ends', 'gravity', 'face']); expect(idsFor('Hang').own).toEqual(['brush-ends', 'gravity', 'face', 'blocks']);
   });
