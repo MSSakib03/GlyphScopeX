@@ -3,7 +3,7 @@
 // joining form: redraw the bowl or the dot and every letter follows. Where the marks sit is worked
 // out from the ink, and can be moved by hand (meta.built keeps how a letter is made).
 
-import { replaceGlyphs } from './edits';
+import { decompose, replaceGlyphs } from './edits';
 import { resolveContours, inkBounds, hasInk, uniName } from './project';
 import { metaOf, sourceOf, setSource } from './source';
 import { lineHits } from './contourOps';
@@ -13,10 +13,10 @@ import { addNamed, formsOf, joiningType, madeFrom, makeJoiningForms } from './jo
 import { scriptOf } from './scripts';
 import { NUKTA, SPACING, drawnMark, letterOf, markStyle, placeOf, spotFor } from './accentSpots';
 import { strokeWeight } from './stems';
+import { GLYPH_NAME_RULE, validGlyphName } from './kerning';
 import { masterDrawnOut, masterProjects, mastersOf, setMasterGlyph } from './masters';
 
 const r = Math.round;
-const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
 
 /** Arabic, Persian, Urdu, Pashto and Sindhi: the shapes that letters share, each a character of its own. */
 const SHAPES = {
@@ -231,6 +231,8 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   // over the head of the letter, or the middle of a bowl
   let cx = (bb.xMin + bb.xMax) / 2;
   if (built.over === 'head') { const line = bb.yMax - (bb.yMax - bb.yMin) * 0.25; const xs = lineHits(cs, { x: -1e4, y: line + 0.17 }, { x: 1e4, y: line + 0.17 }).map(q => q.x); if (xs.length) cx = (Math.min(...xs) + Math.max(...xs)) / 2; }
+  // the dot of ظ stands beside the upright stroke, over the loop at its right
+  if (built.over === 'loop') { const xs = across(bb.yMax - (bb.yMax - bb.yMin) * 0.25); const from = xs.length ? Math.max(...xs) : bb.xMin; if (bb.xMax - from > w) cx = Math.max((from + bb.xMax) / 2, from + clear * 0.6 + half); }
   const ys = !old ? [] : [-1, -0.5, 0, 0.5, 1].map(k => crossings(cs, cx + k * half * 0.98)).filter(l => l.length);
   let cy;
   if (built.at === 'above') cy = (ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax) + clear + tall;
@@ -288,9 +290,11 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
       if (own(q, q.glyphs[gid]) && !(redo === true || (redo && redo.has(q.glyphs[gid].name)))) { kept.push(q.glyphs[gid].name); return; }
       const mark = use.n ? findMark(at, use) : undefined; const was = q.glyphs[gid].meta?.built;
       const second = use.also && { ...use.also, mark: MARKS[use.also.mark].name };
-      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
+      const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: h.shape === 'tah' ? 'loop' : 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
       if (!inked(q, at.name.get(plan.base))) { waits.add(String.fromCodePoint(shape)); return; }
       if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; }
+      // a shape that is drawn with this letter (a font often has ى as a copy of ی) takes the drawing over first, or the two would be made of each other
+      [at.name.get(plan.base), mark].forEach((i) => { if (i !== undefined && madeFrom(q, i, gid)) q = decompose(q, i); });
       const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = g; built++; } // at once, for the letters made from this one
     });
   });
@@ -303,7 +307,7 @@ export const ONE_MARK = ['side', 'corner', 'on'];
 export const buildOwn = (p, { to, base, mark, n = 1, at: where = 'above', redo = false }) => {
   let q = p; let at = index(q); const find = (t) => at.name.get(t) ?? ([...t].length === 1 ? at.cp.get(t.codePointAt(0)) : undefined);
   const b = find(base); const m = find(mark); if (b === undefined || m === undefined) return { project: p, error: `Not in the font: ${b === undefined ? base : mark}` };
-  if (find(to) === undefined) { const made = addNamed(q, [...to].length === 1 ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to.replace(/[^A-Za-z0-9._]/g, '') || 'letter' }); q = made.project; at = index(q); at.name.set(to, made.gid); }
+  if (find(to) === undefined) { const one = [...to].length === 1; if (!one && !validGlyphName(to)) return { project: p, error: GLYPH_NAME_RULE }; const made = addNamed(q, one ? { name: uniName(to.codePointAt(0)), unicodes: [to.codePointAt(0)] } : { name: to }); q = made.project; at = index(q); at.name.set(to, made.gid); }
   const gid = find(to); if (madeFrom(q, b, gid) || madeFrom(q, m, gid)) return { project: p, error: 'A letter can’t be built from itself.' };
   if (own(q, q.glyphs[gid]) && !redo) return { project: p, drawn: true, error: `${to} is drawn by hand.` };
   const g = putBuilt(q, gid, { base: q.glyphs[b].name, mark: q.glyphs[m].name, n: ONE_MARK.includes(where) ? 1 : n, at: where, ink: true }, at);
@@ -483,6 +487,3 @@ export const shapeFromLetter = (p, cp) => {
   }
   return { project: q, done: true };
 };
-
-/** Name of a shape for the page: its character, or U+ when a system font may not have it. */
-export const shapeName = (cp) => `${String.fromCodePoint(cp)} U+${hex(cp)}`;

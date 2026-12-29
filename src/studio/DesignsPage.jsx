@@ -108,7 +108,7 @@ const DesignCard = ({ design, script, project, bare, ready, settings, setSetting
 
 /** What the tool knows of a script: its usual pen, its lines by name (which can be laid as guides) and the letters to draw first. */
 const ScriptLine = ({ project, id, apply }) => {
-  const t = useT(); const profile = profileOf(id, kindOf(project, id)); const lines = linesOf(profile, id === mainScriptOf(project) ? metricsIn(project) : null, project.upm); const laid = hasScriptGuides(project, id);
+  const t = useT(); const profile = profileOf(id, kindOf(project, id)); const lines = linesOf(profile, metricsIn(project, null, id), project.upm); const laid = hasScriptGuides(project, id);
   const toggle = () => runTool(apply, p => ({ project: laid ? withoutScriptGuides(p) : withScriptGuides(p, id) }), laid ? 'Removed the script’s lines' : 'Laid the script’s lines as guides', () => toast.success(laid ? t('Guides removed.') : `${plural(lines.length - 1, 'guide')} laid`, { id: 'design' }));
   return <p className="flex-1 min-w-0 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400" data-script-line={id}>{t('Usual pen:')} {usualPenText(profile.pen)}. {t('Lines:')} {lines.map(l => `${l.name}${l.approx ? ' ≈' : ''}`).join(', ')}. {t('Draw first:')} <span className="text-gray-800 dark:text-gray-200" lang={id}>{controlLetters(id).slice(0, 6).join(' ')}</span>. <button type="button" onClick={toggle} className={cn('underline text-brand-700 dark:text-brand-300 hover:no-underline', tall)}>{laid ? t('Remove the guides') : t('Lay these lines as guides')}</button></p>;
 };

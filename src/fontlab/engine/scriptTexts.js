@@ -3,6 +3,7 @@
 
 import data from '../../data/scriptTexts.json';
 import { langOf, typeScript } from './fontTypes';
+import { SCRIPT_BY_ID } from './scripts';
 
 const keysFor = (script, lang) => { const k = [`${script}:${lang}`, script]; return script === 'Hani' && /^zh-Han[t]/.test(lang || '') ? ['Hani:zh-Hant'] : script === 'Hira' ? ['Hira', 'Kana'] : k; };
 /** Everyday words of a script, those of the language first: { words: string[] }. */
@@ -14,14 +15,16 @@ export const familiesOfLetters = (script) => (data.families[script] || []).map(x
 
 // --- spacing ---------------------------------------------------------------------------------------------
 const TOUCH = 'The letters hang from one line and touch: give them no white at the headline. Pairs are hardly ever kerned; only after a letter that ends its headline early.';
+const SPINE = 'The letters join along the spine: nothing is kerned.';
 const SQUARE = 'The signs usually have one width, so the lines stand in columns: this script is spaced, not kerned. Even out the white inside each square instead.';
 const ROUND = 'Set the sides by the round and the upright letters. Few pairs need kerning: look at letters with a long arm or tail beside a round one.';
 /** How a script is spaced: { how: 'kern' | 'sides' | 'square' | 'touch' | 'join', text }. */
 export const spacingRule = (script) => {
   const s = typeScript(script); if (['Beng', 'Deva', 'Guru', 'Tibt'].includes(s)) return { how: s === 'Tibt' ? 'sides' : 'touch', text: s === 'Tibt' ? 'A small dot (tsheg) parts the syllables: set its white first, then the sides of the letters. Pairs are hardly ever kerned.' : TOUCH };
-  if (['Hani', 'Kana', 'Hang'].includes(s)) return { how: 'square', text: SQUARE }; if (s === 'Arab') return { how: 'join', text: 'Joined letters have no white between them. Only the letters that do not join onwards (ا د ذ ر ز و) leave a gap: kern those with what follows.' }; if (s === 'Mong') return { how: 'join', text: 'The letters join along the spine: nothing is kerned.' };
+  if (['Hani', 'Kana', 'Hang'].includes(s)) return { how: 'square', text: SQUARE }; if (s === 'Arab') return { how: 'join', text: 'Joined letters have no white between them. Only the letters that do not join onwards (ا د ذ ر ز و) leave a gap: kern those with what follows.' }; if (s === 'Mong') return { how: 'join', text: SPINE };
   if (['Latn', 'Cyrl', 'Grek', 'Armn', 'Hebr'].includes(s)) return { how: 'kern', text: 'First the sides, by n and o and their like; then the pairs with slanted or open letters.' };
   if (['Thai', 'Laoo'].includes(s)) return { how: 'sides', text: 'Set the sides by บ and อ (ບ and ອ). There are no spaces between words, so uneven sides show at once. Marks have no width; pairs are hardly ever kerned.' };
+  const model = SCRIPT_BY_ID[script]?.model; if (model === 'arabic') return { how: 'join', text: 'Joined letters have no white between them. Only the letters that do not join onwards leave a gap: kern those with what follows.' }; if (model === 'mongolian') return { how: 'join', text: SPINE }; if (model === 'cjk') return { how: 'square', text: SQUARE };
   return { how: 'sides', text: ROUND };
 };
 

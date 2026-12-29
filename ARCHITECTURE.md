@@ -599,7 +599,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   back into groups to change them.
   Where an accent goes on a Latin, Greek or Cyrillic letter is worked out in one place,
   `engine/accentSpots.js`, for the letters built from parts (`families.js`, `recipes.js`) and for these groups
-  alike; an ogonek, a cedilla and a horn have groups of their own.
+  alike; an ogonek, a cedilla and a horn have groups of their own. Which side a mark is on is told there too, for every script;
+  a stroke over a letter (o̸) or a ring round it goes in the group of the dagesh, *inside*, and a tie between two letters (t͡s) in none.
   In Bangla the reph, the ra-phala and the chandrabindu after ি have automatic groups of their own
   (`auto.place`, `engine/signSpots.js`), with ী and ৗ carrying the reph after their arch as glyphs of parts.
   Places that follow the outlines are worked out again on the drawings of each master (`placesThere`); one moved by hand is as far from its place in each.

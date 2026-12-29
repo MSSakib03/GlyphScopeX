@@ -88,7 +88,7 @@ export const COMMAND_SCRIPTS = { 'build-hangul': ['Hang'], 'vert-forms': ['Hani'
 /** Whether a command is for this font: one made for Hangul or for Chinese characters is not listed in a Latin or Bangla font. */
 export const commandOffered = (p, id) => { const only = COMMAND_SCRIPTS[id]; if (!only) return true; const has = scriptsInFont(p); return only.some(s => has.includes(s)); };
 /** The example a hint gives for naming picture files, in the font's own script: "ক.jpg" in a Bangla font, "a.jpg" in a Latin one. */
-export const pictureNameFor = (p) => `${profileOf(mainScriptOf(p)).first?.[0] || [...(SCRIPT_BY_ID[mainScriptOf(p)]?.space || ['a'])][0]}.jpg`;
+export const pictureNameFor = (p) => `${[...profileOf(mainScriptOf(p)).first][0] || 'a'}.jpg`;
 
 /**
  * What the rules of a font of these scripts do, for the step of Progress and its page: conjuncts only

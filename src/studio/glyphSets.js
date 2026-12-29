@@ -267,16 +267,6 @@ export const largerSet = (id) => {
   return { id: all.id, more, words: !digits ? plural(more, 'less common letter') : digits === more ? `${digits} digits of its own` : `${plural(more - digits, 'less common letter')} and ${digits} digits of its own` };
 };
 
-/** The target set id of a Unicode block ('block:Bengali'). */
-export const blockSetId = (name) => `block:${name}`;
-
-/** A friendly label for a set id in the interface language. */
-export const targetLabel = (id, ui = 'en') => {
-  const m = /^(lang\+?):(.+)$/.exec(id || '');
-  if (m) return languageName(m[2], ui);
-  return targetSet(id)?.label || id;
-};
-
 /** Every character the font aims for (its target sets plus extra characters). */
 export const targetChars = (targets) => {
   if (!targets) return [];

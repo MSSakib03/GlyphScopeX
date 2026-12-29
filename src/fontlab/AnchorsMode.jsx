@@ -170,7 +170,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
   // Quick starts: a group of the above or below marks of each script the font has, with its letters
   const starts = useMemo(() => {
     const ids = [...new Set(project.glyphs.filter(g => !g.removed && g.unicodes.length).map(g => scriptOf(g.unicodes[0])))].filter(id => SCRIPT_BY_ID[id] && id !== 'Zsym');
-    return ids.map(id => ({ id, name: SCRIPT_BY_ID[id].name, ...scriptMarksAndBases(project, id, scriptOf) })).filter(x => x.bases.length && (x.above.length || x.below.length));
+    return ids.map(id => ({ id, name: SCRIPT_BY_ID[id].name, ...scriptMarksAndBases(project, id) })).filter(x => x.bases.length && (x.above.length || x.below.length));
   }, [project]);
   const startScript = (st, where) => newGroup(`${where === 'above' ? 'Above' : 'Below'} ${st.name} letters`, 'base', st[where], st.bases);
   const importFont = () => {
@@ -276,7 +276,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
       {cls && (
         <div className={cn(panelCls, 'p-4 space-y-3')}>
           <div className="flex items-center gap-2">
-            <input key={cls.id} defaultValue={cls.name} aria-label="Group name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== cls.name) apply(p => renameAnchorClass(p, cls.id, v), 'Renamed a group'); }} className={cn(fieldCls, 'text-sm font-medium max-w-xs')} />
+            <input key={`${cls.id} ${cls.name}`} defaultValue={cls.name} aria-label="Group name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== cls.name) apply(p => renameAnchorClass(p, cls.id, v), 'Renamed a group'); }} className={cn(fieldCls, 'text-sm font-medium max-w-xs')} />
             <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1 min-w-0 truncate max-sm:hidden">{cls.kind === 'mark' ? 'Marks on other marks' : 'Marks on letters'}</span><span className="flex-1 sm:hidden" />
             <Button variant="ghost" size="sm" onClick={() => { apply(p => removeAnchorClass(p, cls.id), `Removed the group “${cls.name}”`); setClassId(null); }}><Trash2 size={14} /> Remove group</Button>
           </div>
@@ -327,7 +327,7 @@ const AnchorsBody = ({ project, apply, family, start = null }) => {
                   <div className="grid grid-cols-2 gap-1.5 mt-0.5">
                     {['X', 'Y'].map((ax, i) => (
                       <label key={ax} className="flex items-center gap-1"><span className="text-gray-500 dark:text-gray-400 w-3">{ax}</span>
-                        <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => setPoint(role, name, i, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
+                        <input key={`${role}${name}${cls[role][name]?.[i]}${role === 'bases' ? live?.at[i] ?? '' : ''}`} type="number" defaultValue={role === 'bases' && live ? live.at[i] : cls[role][name][i]} onBlur={(e) => { if (e.target.value.trim()) setPoint(role, name, i, e.target.value); else e.target.value = cls[role][name][i]; /* (emptied: the point stays) */ }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={fieldCls} aria-label={`${title}, ${ax}`} />
                       </label>
                     ))}
                   </div>

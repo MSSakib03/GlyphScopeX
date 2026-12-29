@@ -83,9 +83,6 @@ const wordFormsMade = (p, gids, where) => {
 };
 export const dropForms = (p, kind, where) => putRule(p, r => r.kind === kind && (kind !== 'edge' || r.where === where), null);
 
-/** Every name a rule of these kinds speaks of. */
-export const formNames = (r) => (r.kind === 'cycle' ? r.sets.flat() : r.kind === 'edge' ? r.pairs.flat() : []);
-
 // --- for rules.js ------------------------------------------------------------------------------------
 
 /** Letters (with their other forms, conjuncts and ligatures) and marks, for telling where a word begins. */

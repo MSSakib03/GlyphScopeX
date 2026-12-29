@@ -8,7 +8,8 @@ import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { buildFromRecipe, layoutRecipe } from '../fontlab/engine/recipes';
-import { resolveContours, hasInk } from '../fontlab/engine/project';
+import { resolveContours, hasInk, uniName } from '../fontlab/engine/project';
+import { GLYPH_NAME_RULE, validGlyphName } from '../fontlab/engine/kerning';
 import { addGlyph } from '../fontlab/engine/edits';
 import { Card } from './pageBits';
 import GlyphThumb from './GlyphThumb';
@@ -26,8 +27,9 @@ const MakeFrom = ({ project, apply, onOpen }) => {
   const seen = useMemo(() => (lay && !lay.error ? lay.components.flatMap(c => resolveContours(project, c.glyph).map(k => k.map(q => ({ ...q, x: q.x * (c.a ?? 1) + c.dx, y: q.y * (c.d ?? 1) + c.dy })))) : null), [project, lay]);
   const name = to.trim(); const gid = name ? project.glyphs.findIndex(g => !g.removed && (g.name === name || ([...name].length === 1 && g.unicodes.includes(name.codePointAt(0))))) : -1; const drawn = gid >= 0 && hasInk(project, project.glyphs[gid]);
   const make = () => {
+    if (gid < 0 && [...name].length > 1 && !validGlyphName(name)) { toast.error(GLYPH_NAME_RULE, { id: 'forms' }); return; }
     let err = null; let at = gid;
-    apply((p) => { let q = p; if (at < 0) { const one = [...name].length === 1 ? name.codePointAt(0) : null; q = addGlyph(p, { name: one === null ? name.replace(/[^\p{L}\p{N}._-]+/gu, '_') : `uni${one.toString(16).toUpperCase().padStart(4, '0')}`, unicodes: one === null ? [] : [one], advance: 600, contours: [] }); at = q.glyphs.length - 1; } const res = buildFromRecipe(q, at, text, { linked }); err = res.error; return res.error ? p : res.project; }, `Built ${name}`);
+    apply((p) => { let q = p; if (at < 0) { const one = [...name].length === 1 ? name.codePointAt(0) : null; q = addGlyph(p, { name: one === null ? name : uniName(one), unicodes: one === null ? [] : [one], advance: 600, contours: [] }); at = q.glyphs.length - 1; } const res = buildFromRecipe(q, at, text, { linked }); err = res.error; return res.error ? p : res.project; }, `Built ${name}`);
     setSure(false); setTimeout(() => { if (err) toast.error(err, { id: 'forms' }); else toast.success(tt => <span className="flex items-center gap-3">{linked ? t('{n} is made. It follows its pieces.', { n: name }) : t('{n} is made.', { n: name })}<button type="button" className="min-h-10 font-semibold text-brand-600 dark:text-brand-300 hover:underline" onClick={() => { toast.dismiss(tt.id); onOpen(at); }}>{t('Open it')}</button></span>, { id: 'forms' }); }, 0);
   };
   return (
