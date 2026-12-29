@@ -203,7 +203,7 @@ export const keptProposal = (p) => {
   const list = k.pairs.flatMap((row, i) => {
     if (!Array.isArray(row) || typeof row[2] !== 'number') return [];
     const left = at.get(row[0]); const right = at.get(row[1]); if (left === undefined || right === undefined) return [];
-    const now = kernFor(p, row[0], row[1]).value;
+    const hit = kernFor(p, row[0], row[1]); const now = hit.value; if (row[2] === now || (!k.replace && (hit.key !== null || now))) return []; // (kerned meanwhile, by hand or with its class: taking it would change nothing)
     return [{ left, right, value: row[2], now, change: Math.abs(row[2] - now), ...(k.ranked && { rank: i + 1 }) }]; // (the pairs learned from one's own come in the order of their worth: kernWorth.js)
   });
   if (!list.length) return null; // (nothing left of it: every pair was looked at, or its glyphs are gone)

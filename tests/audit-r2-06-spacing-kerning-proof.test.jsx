@@ -8,10 +8,12 @@ import { clearGlyphs, renameGlyph, setOS2, setOutline, setSpacing } from '../src
 import { addNamed } from '../src/fontlab/engine/joining.js';
 import { setKernGroup, setMeta, setSource } from '../src/fontlab/engine/source.js';
 import { flattenKerning, kernFor, setKern } from '../src/fontlab/engine/kerning.js';
+import { ownPairs } from '../src/fontlab/engine/kernLearn.js';
+import { applyAutoKern } from '../src/fontlab/engine/autoKern.js';
 import { compileProject, openProject } from '../src/fontlab/engine/project.js';
 import { whitesOf } from '../src/fontlab/engine/rhythm.js';
 import { brokenLinks, followersOf, linkedTo, setSideLink, sideRows } from '../src/studio/sideLinks.js';
-import { classesBySide, gapOfLetter, groupEdge, layoutWord, pairSideOf, rowNames } from '../src/studio/kernPairs.js';
+import { classesBySide, gapOfLetter, groupEdge, keepProposal, keptProposal, layoutWord, pairSideOf, rowNames } from '../src/studio/kernPairs.js';
 import { readOwn } from '../src/studio/ownKerning.js';
 import KerningTab from '../src/studio/KerningTab.jsx';
 
@@ -39,6 +41,15 @@ describe('kerning', () => {
     const q = setSource(p, { groups, kerning: { [`@kern1.A|${V}`]: -80, [`${A}|${V}`]: 10 } }); const has = () => true;
     expect(rowNames(q, { key: `@kern1.A|${V}`, left: '@kern1.A', right: V }, groups, has)).toEqual([B, V]); expect(rowNames(q, { key: `${A}|${V}`, left: A, right: V }, groups, has)).toEqual([A, V]);
     expect(rowNames(q, { key: `@kern1.gone|${V}`, left: '@kern1.gone', right: V }, groups, has)).toBe(null);
+  });
+  it('a proposed pair that got its value meanwhile, with its class, is no longer proposed', async () => {
+    let p = await make('AÁV'); const [A, B, V] = ['A', 'Á', 'V'].map(c => at(p, c)); p = setSource(p, { groups: { '@kern1.A': [p.glyphs[A].name, p.glyphs[B].name] } });
+    const item = (left, value) => ({ left, right: V, value, now: 0, change: Math.abs(value) }); p = keepProposal(p, { list: [item(A, -80), item(B, -75)], total: 2, replace: false }); expect(keptProposal(p).list.length).toBe(2);
+    const taken = keepProposal(applyAutoKern(p, [item(A, -80)]), { ...keptProposal(p), list: [item(B, -75)] }); expect(kernFor(taken, p.glyphs[B].name, p.glyphs[V].name).value).toBe(-80); expect(keptProposal(taken)).toBe(null);
+  });
+  it('a class teaches nothing by a letter that has an exception to it', async () => {
+    const p = await make('AÁV'); const [A, B, V] = ['A', 'Á', 'V'].map(c => nm(p, c)); const q = setSource(p, { groups: { '@kern1.A': [A, B] }, kerning: { [`@kern1.A|${V}`]: -80, [`${A}|${V}`]: 10 } });
+    expect(ownPairs(q).map(x => [q.glyphs[x.left].name, x.value])).toEqual([[B, -80], [A, 10]]);
   });
   it('a letter without a width that is dragged changes its own gap', async () => {
     let p = await make('nov'); const [n, o, v] = ['n', 'o', 'v'].map(c => at(p, c)); p = { ...p, glyphs: p.glyphs.map((g, i) => (i === o ? { ...g, advance: 0 } : g)) };
