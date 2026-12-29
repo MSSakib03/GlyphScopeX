@@ -14,6 +14,7 @@ import { followingLayers } from './color';
 import { keepLean, keepLinks } from './conjunctBuilder';
 import { shippedContours } from './layerOps';
 import { inOneLayer } from './layers';
+import { holesIn, turnInMasters, wrongWay } from './tidyMasters';
 
 const r = Math.round;
 
@@ -215,6 +216,9 @@ export const runAction = (p, action, settings, gids) => {
       const res = joinInMasters(live.reduce((q, gid) => (q.glyphs[gid].components?.length ? decompose(q, gid) : q), p), live);
       res.changed.forEach(gid => changes.set(gid, res.project.glyphs[gid])); failed.push(...res.left);
     } catch { failed.push(...live); }
+  } else if (action.id === 'directions') { // in every master too, and only where the letter goes on showing the same
+    const ready = live.reduce((q, gid) => { if (!q.glyphs[gid].components?.length) return q; const flat = decompose(q, gid); return wrongWay(flat.glyphs[gid], undefined, holesIn(p, p.glyphs[gid])).length ? flat : q; }, p);
+    const q = turnInMasters(ready, live); live.forEach((gid) => { if (q.glyphs[gid] !== p.glyphs[gid]) changes.set(gid, q.glyphs[gid]); });
   } else if (action.kind === 'glyph') {
     const made = new Map(live.map(gid => [gid, glyphAction(p, gid, action.id, s)]).filter(([, m]) => m));
     made.forEach(({ g, m }, gid) => {

@@ -6,7 +6,7 @@ import { samePoints } from './matchmaker';
 import { fixOutline } from './outlineChecks';
 import { explicitImplied } from '../editorOps';
 import { ptAt, toSegments } from './contourOps';
-import { reverseContour, wrongDirection } from './outline';
+import { reverseContour, wrongToTurn } from './outline';
 import { distanceTo } from './carry';
 import { setOutline } from './edits';
 import { keepLinks } from './conjunctBuilder';
@@ -62,13 +62,15 @@ const linked = (p, q, gids) => keepLinks(p, q, gids.filter(i => q.glyphs[i] !== 
 export const fixInMasters = (p, gids, kind) => onDrawings(p, d => linked(d, inEachMaster(d, gids, (cs, others) => fixAcross(cs, others, kind, p.upm)), gids));
 
 const turned = (cs, wrong) => cs.map((c, i) => (wrong.has(i) ? reverseContour(c) : c));
-/** The contours of a glyph that run the wrong way round (a shape that is cut out of it stands in it like a hole, and is none). */
-export const wrongWay = (g, contours = g.contours) => { const n = plainContours(g); return wrongDirection(n < g.contours.length ? contours.slice(0, n) : contours); };
-/** Turn the contours that run the wrong way round. `shown`: the master that is looked at, when it is not the main one. */
-export const turnInMasters = (all, gids, shown = null) => onDrawings(all, (p) => {
+/** The contours of a glyph that run the wrong way round and can be turned (a shape that is cut out of it stands in it like a hole, and is none). `holes`: see wrongToTurn. */
+export const wrongWay = (g, contours = g.contours, holes = true) => { const n = plainContours(g); return wrongToTurn(n < g.contours.length ? contours.slice(0, n) : contours, { holes }); };
+/** Whether a shape inside another can be a hole that was drawn the wrong way: not in a letter of an opened font, which is as its maker meant it until it is changed here. */
+export const holesIn = (p, g) => !(p.opened && !g.edited);
+/** Turn the contours that run the wrong way round. `shown`: the master that is looked at, when it is not the main one; `asked`: for these glyphs by name, so also holes in a letter that came with the font. */
+export const turnInMasters = (all, gids, { shown = null, asked = false } = {}) => onDrawings(all, (p) => {
   const alone = shown ? gids.filter(i => glyphMasterStatus(p, i)[shown] === 'differs') : []; // (drawn with other points there: the others have nothing to do with it)
-  const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongWay(p.glyphs[i], m.contours)); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
+  const there = alone.reduce((q, i) => { const m = p.glyphs[i].meta.masters[shown]; const wrong = new Set(wrongWay(p.glyphs[i], m.contours, asked || holesIn(p, p.glyphs[i]))); return wrong.size ? setMasterGlyph(q, i, shown, { contours: turned(m.contours, wrong), advance: m.advance }) : q; }, p);
   return linked(p, inEachMaster(there, gids.filter(i => !alone.includes(i)), (cs, others, gid) => {
-    const wrong = new Set(wrongWay(p.glyphs[gid], (shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs)); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
+    const wrong = new Set(wrongWay(p.glyphs[gid], (shown && p.glyphs[gid].meta?.masters?.[shown]?.contours) || cs, asked || holesIn(p, p.glyphs[gid]))); return wrong.size ? { contours: turned(cs, wrong), others: others.map(l => turned(l, wrong)) } : null;
   }), gids);
 });

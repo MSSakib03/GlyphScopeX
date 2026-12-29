@@ -17,7 +17,7 @@ import { kernsByTable, validGlyphName, GLYPH_NAME_RULE } from './kerning';
 import { FS } from './tables/os2';
 import { OUTLINE_CHECKS, glyphOutlineProblems } from './outlineChecks';
 import { shippedContours } from './layerOps';
-import { fixInMasters, turnInMasters, wrongWay } from './tidyMasters';
+import { fixInMasters, holesIn, turnInMasters, wrongWay } from './tidyMasters';
 import { masterAsProject, mastersOf } from './masters';
 import { styleExtent } from './styleExtent';
 import { sourceOf, setSource } from './source';
@@ -30,7 +30,7 @@ import { closeHeadlines, findOpenHeadlines, headlineEnds } from './sidesAfterStr
 // kept for each outline, so that after an edit only what changed is measured again
 const boundsOf = new WeakMap(); const directions = new WeakMap();
 const kept = (store, contours, fn) => { if (!store.has(contours)) store.set(contours, fn(contours)); return store.get(contours); };
-const turnedWrong = (g) => (g.meta?.layers ? wrongWay(g) : kept(directions, g.contours, wrongDirection));
+const turnedWrong = (p, g) => (g.meta?.layers || !holesIn(p, g) ? wrongWay(g, g.contours, holesIn(p, g)) : kept(directions, g.contours, () => wrongWay(g)));
 /**
  * Measure the glyphs of a font in short stretches before its first check, so that a font of many
  * thousand glyphs does not stop the page. Gives the glyph to go on from, or -1 when all are done.
@@ -39,7 +39,7 @@ export const measureAhead = (p, from = 0, ms = 12) => {
   const end = performance.now() + ms;
   for (let i = from; i < p.glyphs.length; i++) {
     const g = p.glyphs[i]; if (g.components?.length || !g.contours?.length) continue;
-    kept(boundsOf, g.contours, exactBounds); if (!p.raw.fvar) { turnedWrong(g); glyphOutlineProblems(g); }
+    kept(boundsOf, g.contours, exactBounds); if (!p.raw.fvar) { turnedWrong(p, g); glyphOutlineProblems(g); }
     if (performance.now() > end) return i + 1 < p.glyphs.length ? i + 1 : -1;
   }
   return -1;
@@ -295,7 +295,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
   yield; // 10. Contour direction
   if (!variable) {
     const wrong = [];
-    for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (!g.removed && !g.components?.length && g.contours.length) { if (turnedWrong(g).length) wrong.push(i); yield; } }
+    for (let i = 0; i < p.glyphs.length; i++) { const g = p.glyphs[i]; if (!g.removed && !g.components?.length && g.contours.length) { if (turnedWrong(p, g).length) wrong.push(i); yield; } }
     if (wrong.length) {
       issues.push({
         id: 'direction', severity: 'info', title: `${n(wrong.length)} glyph${wrong.length === 1 ? ' has' : 's have'} contours drawn the wrong way round`,

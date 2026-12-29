@@ -47,8 +47,21 @@ describe('fixes of Problems in a font with masters', () => {
     expect(glyphMasterStatus(q, a).Bold).toBe('same');
   });
   it('turns only the master that is looked at when it has other points', async () => {
-    const { p, a } = await withA([box(50, 0, 500, 700)], ring); const q = turnInMasters(p, [a], 'Bold');
+    const { p, a } = await withA([box(50, 0, 500, 700)], ring); const q = turnInMasters(p, [a], { shown: 'Bold' });
     expect(q.glyphs[a].contours).toBe(p.glyphs[a].contours); expect(q.glyphs[a].meta.masters.Bold.contours[1]).toEqual(reverseContour(ring[1]));
+  });
+  it('leaves a counter that reaches a little out of its letter, and a stroke that lies in another in the font as it came', async () => {
+    const outer = box(0, 0, 500, 700); const past = reverseContour(box(100, 100, 420, 300)); const p = await open(); const a = at(p, 'A');
+    expect(issue(setOutline(p, a, { contours: [outer, past] }), 'direction')?.glyphs || []).not.toContain(a); // turned, the counter would be ink
+    const came = { ...p, opened: true, glyphs: p.glyphs.map((g, i) => (i === a ? { ...g, contours: ring } : g)) }; expect(issue(came, 'direction')?.glyphs || []).not.toContain(a);
+    const run = (q) => runAction(q, actionById('directions'), {}, [a]).project.glyphs[a].contours; expect(run(came)).toEqual(ring); expect(run(setOutline(p, a, { contours: [outer, past] }))).toEqual([outer, past]);
+    const out = reverseContour(box(700, 0, 100, 100)); const q = setOutline(p, a, { contours: [outer, past, out] }); // a shape beside it that runs the wrong way is still turned
+    expect(issue(q, 'direction').fixes[0].apply(q).glyphs[a].contours).toEqual([outer, past, reverseContour(out)]);
+  });
+  it('the action "Fix contour directions" turns every master', async () => {
+    const { p, a } = await withA(ring); const q = runAction(p, actionById('directions'), {}, [a]).project;
+    [q.glyphs[a].contours, q.glyphs[a].meta.masters.Bold.contours].forEach(([o, h]) => expect(Math.sign(signedArea(o))).toBe(-Math.sign(signedArea(h))));
+    expect(q.glyphs[a].meta.masters.Bold.contours[1]).toEqual(reverseContour(p.glyphs[a].meta.masters.Bold.contours[1]));
   });
   it.each([
     ['outline-extrema', pts([[0, 0], [0, 400], [150, 700, false], [300, 400], [300, 0]])],
