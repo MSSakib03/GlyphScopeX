@@ -17,7 +17,7 @@ import AxisLine from './AxisLine';
 import { makeStyle, penFor } from '../fontlab/engine/family';
 import { fitMade, penMaster, penShare } from '../fontlab/engine/penWeight';
 import { AXIS_NAMES } from '../fontlab/engine/variable';
-import { openProject, familyName } from '../fontlab/engine/project';
+import { openProject, familyName, styleName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
@@ -61,7 +61,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const asking = ask?.at === project ? ask.gids : null; // after a change they are others
   const [left, setLeft] = useState(null); // { m, why: { reason: gids } }: what “Match points” could not match
   const fresh = !info.axes.some(a => a.tag === tag); // nobody uses this axis yet: say where the main master stands on it
-  const [mainAt, setMainAt] = useState({}); const main = mainAt[tag] ?? mainPlace(project, tag);
+  const [mainAt, setMainAt] = useState({}); const main = info.axes.find(a => a.tag === tag)?.default ?? mainAt[tag] ?? mainPlace(project, tag);
   /** A change that can be refused (a name or place that is taken): the reason is said, and nothing changes. */
   const change = (fn, label) => { try { fn(project); } catch (err) { toast.error(err.message); return false; } return apply(fn, label) !== false; };
 
@@ -100,7 +100,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   };
   const pickFile = async (file) => {
     if (!file) return;
-    try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? (p.names.find(n => n.nameID === 2)?.value || name) : name); }
+    try { const [face] = await decodeFontFile(await file.arrayBuffer()); const p = await openProject(face.buffer, { parseCff, fileName: file.name }); setSource({ project: p, file: file.name }); if (name === 'Bold') setName(familyName(p) === familyName(project) ? styleName(p) : name); }
     catch (err) { toast.error(`Could not open ${file.name}: ${err.message}`); }
   };
   /** Match the glyphs that differ in a master, or only `gids`, then built from their letters whatever stands there. */

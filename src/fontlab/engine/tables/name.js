@@ -46,7 +46,8 @@ export const readName = (bytes) => {
 /** The longest text a name record can hold: its length is written in 16 bits, two bytes a letter. */
 export const MAX_NAME = 32767;
 export const writeName = (records) => {
-  const sorted = [...records].sort((a, b) => a.platformID - b.platformID || a.encodingID - b.encodingID || a.languageID - b.languageID || a.nameID - b.nameID);
+  // (languages told by a tag of their own, 0x8000 and up, need a list that this format of the table has not)
+  const sorted = records.filter(r => r.languageID < 0x8000).sort((a, b) => a.platformID - b.platformID || a.encodingID - b.encodingID || a.languageID - b.languageID || a.nameID - b.nameID);
   const blobs = sorted.map(rec => {
     if (rec.value instanceof Uint8Array) return rec.value.subarray(0, 0xFFFF);
     if (isUtf16(rec.platformID, rec.encodingID)) return encodeUtf16(rec.value.slice(0, MAX_NAME));

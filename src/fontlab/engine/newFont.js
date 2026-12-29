@@ -152,9 +152,6 @@ export const metricsOf = (src) => {
   };
 };
 
-/** The characters a font has (without controls and the spaces every new font gets anyway). */
-export const charactersOf = (src) => [...new Set(src.glyphs.flatMap(g => g.unicodes))].filter(cp => cp >= 0x20 && !(cp >= 0x7F && cp < 0xA0)).sort((a, b) => a - b);
-
 /**
  * Copy another font's drawings and widths into a new font, character by character
  * (scaled to the new font's units per em). Glyphs the other font lacks stay empty.

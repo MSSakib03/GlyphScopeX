@@ -369,8 +369,10 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
   const fam = family || familyName(base);
   let id = nextNameID(names);
   const named = new Map();
+  // an italic font is the italic of its family, beside the upright one
+  const usual = base.os2.fsSelection & 1 && !tags.some(t => t === 'ital' || t === 'slnt') ? 'Italic' : 'Regular';
   const nameFor = (text) => {
-    if (text === 'Regular') return 2;
+    if (text === usual) return 2;
     if (!named.has(text)) { names = setName(names, id, text); named.set(text, id++); }
     return named.get(text);
   };
@@ -384,16 +386,17 @@ export const buildVariable = (masters, { axes, locations, defaultIndex, instance
         const text = a.tag === 'wght' ? weightName(v) || String(v) : a.tag === 'wdth' ? widthName(v) || String(v) : String(v);
         // apps leave an elidable name out, so of weights and widths only the normal one is
         const elidable = v === a.default && (!['wght', 'wdth'].includes(a.tag) || text === 'Regular' || text === 'Normal');
-        return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? 2 : nameFor(text === 'Normal' ? 'Normal' : text), elidable };
+        return { value: v, nameID: elidable && (text === 'Regular' || text === 'Normal') ? nameFor('Regular') : nameFor(text), elidable };
       }),
     };
   });
   const defStyle = styleName(base);
-  names = setName(names, 1, fam); names = setName(names, 2, 'Regular');
+  names = setName(names, 1, fam); names = setName(names, 2, usual);
   names = setName(names, 16, ''); names = setName(names, 17, '');
   names = setName(names, 4, defStyle === 'Regular' ? fam : `${fam} ${defStyle}`);
   names = setName(names, 6, psName(fam, defStyle));
   names = setName(names, 25, psName(fam));
+  names = setName(names, 3, uniqueName(base, psName(fam, defStyle))); // (that of the default font belongs to that font)
 
   const raw = { ...base.raw };
   ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'MVAR', 'cvar', 'hdmx', 'LTSH', 'VDMX', 'DSIG', ...HINTS].forEach(t => delete raw[t]);

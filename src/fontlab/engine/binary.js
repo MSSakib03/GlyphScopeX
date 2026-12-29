@@ -70,6 +70,5 @@ export class Writer {
 }
 
 export const clampInt16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
-export const clampUint16 = (v) => Math.max(0, Math.min(65535, Math.round(v)));
 
 export const tagOf = (bytes, at) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);

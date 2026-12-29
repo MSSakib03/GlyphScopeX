@@ -102,8 +102,6 @@ export const exactBounds = (contours) => {
   return Number.isFinite(xMin) ? { xMin, yMin, xMax, yMax } : null;
 };
 
-export const hasCubic = (contours) => contours.some(c => c.some(p => p.cubic));
-
 /** Replace cubic segments with quadratic splines (TrueType can only store quadratics). */
 export const toQuadratic = (contours, tolerance = 1) => contours.map(c => {
   if (!c.some(p => p.cubic)) return c;

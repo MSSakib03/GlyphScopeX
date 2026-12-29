@@ -6,6 +6,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { contoursToPath } from '../fontlab/engine/outline';
+import { wordLine } from './masterTools';
 import { interpolateGlyph, mastersOf } from '../fontlab/engine/masters';
 import { sourceOf } from '../fontlab/engine/source';
 import { mainScriptOf } from '../fontlab/engine/scripts';
@@ -14,12 +15,13 @@ import { verticalFrame } from '../fontlab/labUtils';
 import { strokeGroups, strokesThere, tuneStroke } from '../fontlab/engine/strokeTune';
 import { bankOf, glyphOf, lacksIn, lettersOf } from './wordBank';
 import { glyphWord } from './glyphWords';
+import { glyphsRtl } from './kernPairs';
 import { fieldCls, labelCls } from './styles';
 
 const finger = 'max-md:h-10 [@media(pointer:coarse)]:h-10';
 const Axis = ({ axis, value, marks, onChange }) => {
   const box = useRef(null); const span = axis.max - axis.min || 1; const at = (v) => `${((v - axis.min) / span) * 100}%`; const read = (e) => { const r = box.current.getBoundingClientRect(); const v = axis.min + Math.max(0, Math.min(1, (e.clientX - r.x) / r.width)) * span; const near = marks.find(m => Math.abs(m.value - v) < span * 0.015); onChange(near ? near.value : Math.round(v * (span < 5 ? 100 : 1)) / (span < 5 ? 100 : 1)); };
-  const key = (e) => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d) return; e.preventDefault(); onChange(Math.max(axis.min, Math.min(axis.max, value + d * (e.shiftKey ? 10 : 1) * (span < 5 ? 0.01 : 1)))); };
+  const key = (e) => { const end = { Home: axis.min, End: axis.max }[e.key]; if (end !== undefined) { e.preventDefault(); onChange(end); return; } const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d) return; e.preventDefault(); onChange(Math.max(axis.min, Math.min(axis.max, value + d * (e.shiftKey ? 10 : 1) * (span < 5 ? 0.01 : 1)))); };
   return (
     <div className="px-3 pt-1" data-axis={axis.tag}>
       <div className="flex justify-between text-xs"><span className="font-medium text-gray-800 dark:text-gray-100">{axis.name || axis.tag}</span><span className="tabular-nums text-gray-600 dark:text-gray-300">{Math.round(value * 100) / 100}</span></div>
@@ -33,11 +35,18 @@ const Axis = ({ axis, value, marks, onChange }) => {
   );
 };
 
+/** A place on the axes as they are now: one that was moved or shortened since does not leave the handle outside it. */
+const within = (axes, loc) => Object.fromEntries(axes.flatMap(a => (a.tag in loc ? [[a.tag, Math.max(a.min, Math.min(a.max, loc[a.tag]))]] : [])));
+
 const AxisLine = ({ project, apply }) => {
-  const info = useMemo(() => mastersOf(project), [project]); const [loc, setLoc] = useState({}); const frame = useMemo(() => verticalFrame(project), [project]);
+  const info = useMemo(() => mastersOf(project), [project]); const [set, setLoc] = useState({}); const loc = useMemo(() => within(info.axes, set), [info, set]); const frame = useMemo(() => verticalFrame(project), [project]);
   const words = useMemo(() => bankOf(mainScriptOf(project)).filter(w => !lacksIn(project, w)), [project]); const first = useMemo(() => project.glyphs.findIndex(g => hasInk(project, g) && g.unicodes.some(c => /\p{L}/u.test(String.fromCodePoint(c)))), [project]);
   const start = words.find(w => lettersOf(w).every(c => [...c].length === 1)) || words[0] || (first >= 0 ? String.fromCodePoint(project.glyphs[first].unicodes[0]) : ''); const [text, setText] = useState(null); const word = text ?? start;
-  const line = useMemo(() => { let x = 0; let missing = 0; const items = lettersOf(word).slice(0, 24).flatMap((c) => { const i = glyphOf(project, c); return project.glyphs[i]?.meta?.conjunct?.text === c ? [c] : [...c]; }).flatMap((c) => { if (/^\s+$/.test(c)) { x += project.upm * 0.25; return []; } const gid = glyphOf(project, c); const m = gid >= 0 ? interpolateGlyph(project, gid, loc) : null; if (!m) { missing++; return []; } const it = { x, d: contoursToPath(m.contours, 1) }; x += m.advance; return [it]; }); return { items, width: Math.max(x, project.upm * 0.5), missing }; }, [word, loc, project]);
+  const line = useMemo(() => {
+    let missing = 0; const gids = [];
+    const letters = lettersOf(word).slice(0, 24).flatMap((c) => { const i = glyphOf(project, c); return project.glyphs[i]?.meta?.conjunct?.text === c ? [c] : [...c]; }).flatMap((c) => { if (/^\s+$/.test(c)) return [{ advance: project.upm * 0.25 }]; const gid = glyphOf(project, c); const m = gid >= 0 ? interpolateGlyph(project, gid, loc) : null; if (!m) { missing++; return []; } gids.push(gid); return [m]; });
+    const { items, width } = wordLine(letters, glyphsRtl(project, gids)); return { items, width: Math.max(width, project.upm * 0.5), missing };
+  }, [word, loc, project]);
   const styles = sourceOf(project).styles || []; const marksOf = (a) => [...info.all.map(m => ({ kind: 'master', name: m.name, adjust: m.adjust, value: m.location[a.tag] ?? a.default })), ...styles.map(s => ({ kind: 'style', name: s.name, value: s.location?.[a.tag] ?? a.default }))].filter(m => m.value >= a.min && m.value <= a.max);
   const letter = [...word].find(c => { const i = glyphOf(project, c); return i >= 0 && project.glyphs[i].contours?.length; }); const [one, setOne] = useState(null); const ch = one || letter || ''; const gid = ch ? glyphOf(project, ch) : -1; const g = gid >= 0 && project.glyphs[gid].contours?.length ? project.glyphs[gid] : null;
   const groups = useMemo(() => (g ? strokeGroups(g) : []), [g]); const there = useMemo(() => (g ? strokesThere(project, gid) : []), [g, gid, project]); const [pick, setPick] = useState(null); const now = pick && pick.gid === gid && groups[pick.k] ? pick : null; const at = now && there.find(m => m.name === now.master);
