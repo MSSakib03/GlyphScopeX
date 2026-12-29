@@ -43,6 +43,13 @@ export const uniqueNames = (keyOf = (name) => name) => {
   };
 };
 
+/** The file name of the font a project began with, for the list of open fonts: where a newer version has its name (`taken`), "Foo (original).ttf". */
+export const originalFileName = (name, taken) => {
+  let out = name;
+  for (let n = 1; taken(out); n++) out = name.replace(/(\.[^.]*)?$/, (end) => ` (original${n > 1 ? ` ${n}` : ''})${end}`);
+  return out;
+};
+
 /** Glyph numbers as they are in a newer version of the font (`to`: old number → new one); those it no longer has are left out. */
 export const renumbered = (indices, to) => new Set([...indices].filter(i => to.has(i)).map(i => to.get(i)));
 

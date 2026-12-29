@@ -18,7 +18,7 @@ import BlockSection from './components/BlockSection';
 import PaginationControls from './components/PaginationControls';
 import { faceId, forgetClosedFonts } from './utils/testerFaces';
 import { searchGlyphs } from './utils/glyphSearch';
-import { isStep, overlayMap, overlayOf, renumbered, shortcutKey, uniqueNames, withoutFont } from './utils/viewer';
+import { isStep, originalFileName, overlayMap, overlayOf, renumbered, shortcutKey, uniqueNames, withoutFont } from './utils/viewer';
 import { mappedCodes } from './utils/codepoints';
 import { toCsv } from './utils/csv';
 import GlyphInspector from './components/GlyphInspector';
@@ -1244,11 +1244,15 @@ export default function GlyphScopeX() {
   };
   /** Compare a Lab font with the font it came from (opened again from the project if it was closed). */
   const compareLabFont = async ({ editedId, originalBuffer, originalName, sourceKey }) => {
-    let original = fontListRef.current.find(f => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}` === sourceKey && !f.projectId);
+    // (by its bytes: the open font of that name can be a newer version, which is not what the project began with)
+    let original = fontListRef.current.find(f => !f.projectId && sameBytes(f.buffer, originalBuffer));
     if (!original && originalBuffer) {
       // The size and format of the file it was opened from, so that file counts as open and its kept edits match
       const [, size, format] = /\|(\d+)\|([^|]*)$/.exec(sourceKey || '') || [];
-      original = await parseFontFile({ buffer: originalBuffer.slice(0), fileName: originalName || 'original.ttf', fileSize: Number(size) || originalBuffer.byteLength, sourceFormat: format || 'ttf' }, nextFontIdRef.current++, unicodeData.names);
+      const file = { fileName: originalName || 'original.ttf', fileSize: Number(size) || originalBuffer.byteLength, sourceFormat: format || 'ttf' };
+      const fileName = originalFileName(file.fileName, name => openIndexOf({ ...file, fileName: name }) >= 0);
+      original = await parseFontFile({ ...file, fileName, buffer: originalBuffer.slice(0) }, nextFontIdRef.current++, unicodeData.names);
+      if (fileName !== file.fileName) original.name += ' (original)'; // the newer one has the same name
       closedEditKeysRef.current.delete(fontEditsKey(original));
       if (rememberFonts) applyStoredEdits([original], loadFontEdits());
       fontListRef.current = [...fontListRef.current, original];
@@ -1444,6 +1448,7 @@ export default function GlyphScopeX() {
     if (!left) return;
     const { fonts: remaining, index, active } = left;
     closedEditKeysRef.current.add(fontEditsKey(open[index]));
+    if (lastRemovalRef.current?.fontId === id) toast.dismiss('glyphs-removed');
     overridesByFontRef.current.delete(id);
     fontListRef.current = remaining;
     setFontList(remaining);
@@ -1594,6 +1599,7 @@ export default function GlyphScopeX() {
     setFontList(prev => prev.map((f, i) => (i === activeFontIndex
       ? { ...f, glyphs: [...f.glyphs, ...(f.removed || [])].sort((a, b) => a.index - b.index), removed: [] }
       : f)));
+    toast.dismiss('glyphs-removed'); // its Undo has nothing left to put back
     toast.success(`Put back ${plural(count, 'glyph')}.`);
   };
 
