@@ -5,13 +5,15 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { helpRows } from './traceFlow';
-import { keyText } from './commands';
+import { fingerOnly, helpRows } from './traceFlow';
+import { keyText, showKeys } from './commands';
+import { keysNow, useKeySet } from './keySet';
 import { PAGE_HELP } from './tools';
 
 /** @param {{ page: string, side?: 'left'|'right', className?: string }} props  `side`: the edge of the button the card lines up with */
 const PageWhat = ({ page, side = 'left', className }) => {
-  const t = useT(); const it = PAGE_HELP[page]; const [open, setOpen] = useState(null); const box = useRef(null); const id = useId(); // open: where the card goes, or null
+  const t = useT(); const it = PAGE_HELP[page]; useKeySet(); const helpKey = fingerOnly() ? '' : showKeys([].concat(keysNow('help', 'F1'))[0]); // (no key is named where there is none)
+  const [open, setOpen] = useState(null); const box = useRef(null); const id = useId(); // open: where the card goes, or null
   const toggle = () => setOpen((o) => { if (o) return null; const r = box.current.getBoundingClientRect(); const w = Math.min(352, window.innerWidth - 16); const left = Math.max(8, Math.min(side === 'right' ? r.right - w : r.left, window.innerWidth - w - 8)); return window.innerHeight - r.bottom > 220 || r.top < 220 ? { left, top: r.bottom + 4, width: w, maxHeight: window.innerHeight - r.bottom - 12 } : { left, bottom: window.innerHeight - r.top + 4, width: w, maxHeight: r.top - 12 }; });
   useEffect(() => {
     if (!open) return undefined;
@@ -32,7 +34,7 @@ const PageWhat = ({ page, side = 'left', className }) => {
           <span className="block text-sm font-semibold text-gray-900 dark:text-white">{t(it.name)}</span>
           <span className="block mt-1 text-sm leading-snug text-gray-700 dark:text-gray-200">{keyText(t(it.about))}</span>
           {it.how.length > 0 && <span className="block mt-2 space-y-1.5">{helpRows(it.how).map(([act, does]) => <span key={act} className="block text-xs leading-snug"><span className="font-medium text-gray-900 dark:text-white">{keyText(t(act))}</span><span className="text-gray-600 dark:text-gray-300">: {keyText(t(does))}</span></span>)}</span>}
-          <span className="block mt-2 text-[11px] text-gray-500 dark:text-gray-400">{t('F1 keeps this open beside the page.')}</span>
+          {helpKey && <span className="block mt-2 text-[11px] text-gray-500 dark:text-gray-400">{t('{k} keeps this open beside the page.', { k: helpKey })}</span>}
         </span>
       )}
     </span>

@@ -53,7 +53,7 @@ const plainMatch = (project, g, s) => {
   // (and a word that names characters the font does not have finds none: "acute" is not a, c, e, t and u)
   if (isNameQuery(s) && !isName(project, s)) { const found = byName(project, s); if (found.size || (s.length > 3 && namesAnything(s))) return found.has(g); } // (three letters are as likely letters: "the" is also a syllable of Cherokee)
   if ([...s].length > 1 && !/[*?]/.test(s) && !isName(project, s) && (/\p{M}/u.test(s) ? [...codesIn(project, s)].some(cp => g.unicodes.includes(cp)) : g.unicodes.some(cp => s.includes(String.fromCodePoint(cp))))) return true;
-  if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
+  if (/[*?]/.test(s)) return new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, 'i').test(g.name);
   return (isNameQuery(s) ? ownName(s.toLowerCase())(g.name) : g.name.toLowerCase()).includes(s.toLowerCase());
 };
 const wordMatch = (project, gid, w) => {

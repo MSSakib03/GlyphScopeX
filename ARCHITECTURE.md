@@ -57,6 +57,8 @@ and grid-only shortcuts.
 | `public/theme-init.js` | Applies the saved dark theme and dark favicon before first paint |
 | `public/` icons, `manifest.webmanifest` | Tab and home-screen icons, and what makes the web app installable |
 | `public/guide-img/` | Pictures and style of the guide pages |
+| `tools/` | Scripts that make the data files (languages, character names, model fonts, type cards, words of the scripts), and `indexnow.mjs` for search engines |
+| `docs/screenshots/` | Pictures of the README |
 | `site/` | Search and guide pages: `pages.json` (addresses, titles, descriptions), `guides/*.html`, `build.js` (see §13) |
 | `src/main.jsx` | Creates the React root inside the top-level `ErrorBoundary` |
 | `src/App.jsx` | The hub: all app-wide state, font loading, exports, routing, shortcuts, layout |
@@ -77,6 +79,7 @@ and grid-only shortcuts.
 | `eslint.config.mjs` | Lint rules for browser and Node files |
 | `.github/workflows/ci.yml` | Lint, test and build on push and pull request |
 | `.github/workflows/release.yml` | Builds the Windows app and adds it to a published release |
+| `.github/workflows/indexnow.yml` | Tells search engines when a new version of the site is live |
 
 ### Key source files
 
@@ -88,7 +91,7 @@ and grid-only shortcuts.
 | `components/Sidebar.jsx` | Side panel with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
 | `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
 | `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |
-| `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, data URI or React component, single download |
+| `components/GlyphInspector.jsx` | Details, metrics preview with points, copy as SVG, PNG, data URI or React component, single download |
 | `components/ExportDialogs.jsx` | `SubsetDialog` and `SpriteDialog` |
 | `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
 | `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
@@ -167,7 +170,7 @@ flowchart LR
 
 Loads run one after another (`loadQueueRef`) behind a busy overlay; files dropped before the
 Unicode data arrives are queued. Duplicates are detected by name, size and source format (per
-face for collections). Parsing yields every 500 glyphs; damaged files get a readable toast.
+face for collections). Parsing goes on a few milliseconds at a time; damaged files get a readable toast.
 
 ### Persistence
 
@@ -353,10 +356,11 @@ minute and more; where no worker starts it runs on the page. `watchPacking` feed
   `globalThis.__glyphscopexHarfBuzz` instead of fetching `harfbuzz.wasm`; the build fails loudly
   if the patched line changes upstream. `harfbuzzjs` is excluded from dependency pre-bundling.
 - `content-security-policy`: injects a CSP `<meta>` into the built page (self only, with
-  `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules).
+  `unsafe-eval` and `wasm-unsafe-eval` for the WASM modules, and the site's own `/models/` for the East Asian model fonts,
+  which the desktop app does not carry).
 - `theme-init`: adds `public/theme-init.js` to the page head.
-- `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and of
-  `public/`, the guide pages, and a cache name from a hash of their names and contents. The worker keeps them
+- `service-worker`: writes `sw.js` from `src/sw-template.js` with every file of the build and those that lie in
+  `public/` itself, the guide pages with their pictures, and a cache name from a hash of their names and contents. The worker keeps them
   all on install, answers pages network first and other files from the cache, and drops older caches when it
   takes over. A page that has not come after 2.5 s (a network that takes the request and never answers) or
   can't be had at all is answered from the cache: a guide with its own page, any other address with the app. `src/pwa.js` registers it (built site over https or
@@ -390,7 +394,7 @@ The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeW
 (`geometryKey`), a debounced scan (400 ms) checks every glyph with `isGlyphClipping`. It works
 analytically: `glyphOverflow` transforms the glyph's bounding box (move, positioning, rotation,
 flips, stroke reach) and reports overflow per side; more than 1.5 px counts as clipped. Large
-fonts are scanned in batches of 2,000 with a progress indicator, and a newer scan cancels an
+fonts are scanned a few milliseconds at a time, from 2,000 glyphs on with a progress indicator, and a newer scan cancels an
 older one. A dragged glyph is re-checked immediately.
 
 **Fixing.** In the Clipping view, "Move inside" (`moveInside`) and "Shrink to fit" (`fitScale`)
@@ -455,9 +459,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   into GSUB and GPOS.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
-  palette from one command list (`commands.js`), tabs (Progress, Font, Conjuncts, Forms, Features, Kerning,
-  Design, Styles, Info and text tabs where glyphs are drawn, `TextTab.jsx`, `drawTools.js`), the inspector and the status
-  bar. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
+  palette from one command list (`commands.js`), the work areas (`areas.js`, `AreaShell.jsx`), the inspector and the status
+  bar. Draw has tabs: Progress, Font and the text tabs where glyphs are drawn (`TextTab.jsx`, `drawTools.js`). The other areas
+  show pages with a list of their parts at the left: Space (`KerningTab.jsx`), Forms (`FormsTab.jsx`, `ConjunctTab.jsx`,
+  `FeaturesTab.jsx`), Design, Styles and Info. A page is kept in the window's state as a tab is, so it opens as it was left. Masters are drawn through `masterAsProject` and written back with `setMasterGlyph`. The
   builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`) and `VariableBuilder`
   (`engine/variable.js`) still make new projects. The interface is English only;
   `useT` (`fontlab/i18n.js`) just fills `{name}` places in a string. The rest of the app opens them through a request
@@ -699,13 +704,13 @@ plugin in `vite.config.js`, gives it one HTML file for each address people may s
   names it with `alternate`, which writes `hreflang` both ways.
 - **Structured data** (JSON-LD): `WebSite` and `WebApplication` on the app's pages, `TechArticle`
   and `BreadcrumbList` on the guides.
-- **`sitemap.xml`, `robots.txt`, `404.html`** and the IndexNow key file are written as well.
+- **`sitemap.xml`, `robots.txt`, `llms.txt`, `404.html`** and the IndexNow key file are written as well.
   Overview, Kerning and Specimen show the open font, so they are not listed and their canonical
   address is `/`.
 - **`vercel.json`** leads addresses to files, sends old and doubled addresses (`/lab`,
   `/studio.html`) to the one that counts, and lets browsers keep `/assets/` for a year, since those
   names change with their content.
-- Of these files the service worker keeps only the guides: offline, every other address opens the app.
+- Of these files the service worker keeps only the guides and their pictures: offline, every other address opens the app.
 
 To add a guide: write `site/guides/name.html`, add it to `guides` in `pages.json`, and add its
 address in `vercel.json` (rewrite and `.html` redirect). `tests/sitePages.test.js` fails if one is
@@ -719,7 +724,7 @@ missing, a title is doubled or too long, or a link leads nowhere.
   layout, Type Tester and compare helpers, routes, sidebar width, favicon and Unicode names, the
   Studio's engine (outlines, conjuncts, joining, merging, variable fonts, UFO, hinting, colour) and
   the search pages.
-  Files named `round6` … `round24`, `audit` and `fixes` hold regression tests.
+  Files named `round…`, `bugs-round…`, `audit…` and `fixes` hold regression tests.
 - `tests/fixture.js` generates a tiny font with opentype.js (`.notdef`, space, A, V, B, f, i and
   an unencoded "fi" ligature), so no third-party font files are needed.
 - **ESLint 9** (`npm run lint`, flat config): `@eslint/js` recommended, `eslint-plugin-react-hooks`

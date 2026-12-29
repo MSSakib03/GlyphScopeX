@@ -2292,7 +2292,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const removeKept = (sel) => {
     const res = removePoints(g.contours, sel); setPointSel(new Set());
     if (res.contours === g.contours) { toast(tr('This point holds the shape: a shape keeps two points, one of straight lines three.'), { id: 'point-stays' }); return; }
-    commitOutline(res.contours, res.removed === 1 ? 'Removed a point' : 'Removed points');
+    commitOutline(res.contours, !res.removed ? 'Drew handles in' : res.removed === 1 ? 'Removed a point' : 'Removed points');
   };
   /** Corner ↔ smooth for the point at `key`: a smooth one gets its handles in one line. */
   const turnPoint = (key) => { const res = togglePointAt(g.contours, key); if (res.contours === g.contours) return; setPointSel(new Set([res.key])); commitOutline(res.contours, res.smooth ? 'Made a smooth point' : 'Made a corner'); };

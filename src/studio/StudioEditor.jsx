@@ -466,7 +466,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   };
   useEffect(() => { if (tab.type === 'text' && ui.lastText !== tab.id) patchUi({ lastText: tab.id }); }, [tab.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // the rest of the app asked for a glyph ("Edit in Studio" in the glyph viewer)
-  useEffect(() => { if (openAt && project.glyphs[openAt.gid]) openGlyph(openAt.gid); }, [openAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // … or for a page (the card of the Basics)
+  useEffect(() => { if (openAt?.type) openTab(openAt.type, openAt.page ? { page: openAt.page } : {}); else if (openAt && project.glyphs[openAt.gid]) openGlyph(openAt.gid); }, [openAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Editing helpers for commands

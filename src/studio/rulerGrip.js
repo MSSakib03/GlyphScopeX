@@ -1,7 +1,7 @@
 // How firmly a ruler holds the pen (Light, Firm, Locked), what of its edge lights up while a line
-// lies on it, and the rulers that are laid in one action: on a line of the font, upright, along a stroke.
+// lies on it, and the rulers that are laid in one action: on a line of the font, or upright.
 
-import { RULER_HOLD, edgesOf, newRuler, placeAt, rulerFromLine } from '../fontlab/engine/rulers';
+import { RULER_HOLD, edgesOf, newRuler, placeAt } from '../fontlab/engine/rulers';
 
 /** The grips: [id, name, what it does]. */
 export const GRIPS = [
@@ -66,9 +66,6 @@ export const laidRuler = (where, box, upm = 1000) => {
   const length = Math.max(Math.round(upm * 0.3), Math.round((hi - lo) * 1.3)); const mid = Math.round((lo + hi) / 2);
   return newRuler('straight', { x: level ? mid : where.x, y: level ? where.y : mid, upm, length, turn: level ? 0 : 90 });
 };
-/** A ruler along the line of a stroke ([[x, y, …]] or [{ x, y }]). */
-export const rulerAlong = (line) => rulerFromLine((line || []).map(p => (Array.isArray(p) ? { x: p[0], y: p[1] } : { x: p.x, y: p.y })));
-
 /**
  * The rulers the brush's Aids offer to lay at once: [id, label, hint].
  * @param o  { headline, xHeight, capHeight, stroke: whether a last stroke is there, own: the lines of a script without x-height and capitals, [{ y, name }] }

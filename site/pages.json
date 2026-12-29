@@ -50,7 +50,7 @@
       "short": "Make a Bangla font",
       "summary": "From the first letter to conjuncts and a font file you can install.",
       "alternate": "/bangla-font-toiri",
-      "updated": "2026-12-24"
+      "updated": "2026-12-29"
     },
     {
       "path": "/handwriting-to-font",
@@ -97,7 +97,7 @@
       "description": "ব্রাউজারেই নিজের বাংলা ফন্ট বানান। অক্ষর আঁকা বা খাতার ছবি থেকে নেওয়া, যুক্তাক্ষর তৈরি, পরীক্ষা ও TTF ফাইল নামানো, ধাপে ধাপে।",
       "short": "বাংলা ফন্ট তৈরি করার নিয়ম",
       "summary": "প্রথম অক্ষর থেকে যুক্তাক্ষর ও ফন্ট ফাইল পর্যন্ত।",
-      "updated": "2026-12-24"
+      "updated": "2026-12-29"
     }
   ],
   "index": {
