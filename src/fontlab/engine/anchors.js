@@ -18,7 +18,7 @@ import { inkBounds, resolveContours } from './project';
 import { exactBounds } from './outline';
 import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
-import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
+import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -215,7 +215,7 @@ export const spreadAnchor = (p, id, refName, names, inked) => {
 };
 
 /** How far the letters of a font lean, across for each unit up. */
-export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0; };
+export const leanOf = (p) => { const deg = sourceOf(p).settings?.slant ?? -(p.post?.italicAngle || 0); return (Math.abs(deg) >= 1 ? Math.tan((deg * Math.PI) / 180) : 0) + designLean(p); };
 const stood = new WeakMap(); // outline → stood upright
 const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); if (had?.tan === tan) return had.made; const made = cs.map(c => c.map(q => ({ ...q, x: q.x - tan * q.y }))); stood.set(cs, { tan, made }); return made; };
 /**
@@ -408,7 +408,7 @@ export const scriptsWithMarks = (p) => {
 
 /** After a change: the points of groups that follow the outlines move with the glyphs that changed. */
 export const followMarks = (prev, next, others = {}) => {
-  const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && !!autos.length && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
+  const autos = (next.anchors || []).filter(c => c.auto); const wider = !!prev && autos.some(c => c.auto.scripts.some(id => EUROPE.includes(id))) && markStyle(prev).gap !== markStyle(next).gap; // (how far marks stand off the letters: typed accents go with those built into letters)
   if (!prev || !autos.length || (prev.glyphs === next.glyphs && !wider)) return next;
   const changed = new Set(); const names = new Set(); let more = wider || prev.glyphs.length !== next.glyphs.length;
   next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (was === g) return; if (!was || was.name !== g.name || was.removed !== g.removed || was.unicodes !== g.unicodes) more = true; if (!was || was.contours !== g.contours || was.components !== g.components || was.advance !== g.advance) { changed.add(i); names.add(g.name); } });

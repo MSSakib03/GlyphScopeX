@@ -17,6 +17,7 @@ import { DAGESH, LEFT_SIGNS, NUKTA, SPACING, drawnMark, letterOf, placeOf, spotF
 import { layoutBuilt } from './families';
 import { scriptOf } from './scripts';
 import { masterAsProject, masterGlyph, masterProjects, mastersOf } from './masters';
+import { designsOn, drawnBefore, partsPlaced, withDesigns } from './designs';
 
 /** Names of combining marks, for glyphs without a character. */
 const MARK_NAMES = { 0x300: 'grave', 0x301: 'acute', 0x302: 'circumflex', 0x303: 'tilde', 0x304: 'macron', 0x306: 'breve', 0x307: 'dotaccent', 0x308: 'dieresis', 0x30A: 'ring', 0x30B: 'hungarumlaut', 0x30C: 'caron', 0x327: 'cedilla', 0x328: 'ogonek', 0x326: 'commaaccent', 0x323: 'dotbelow', 0x312: 'commaturnedabove', 0x31B: 'horn' };
@@ -164,17 +165,19 @@ const placesInMasters = (p, recipe, lay) => {
  * its drawings ask for; a drawing the glyph had there goes with the main one.
  */
 export const buildFromRecipe = (p, gid, recipe, { linked = true } = {}) => {
-  const lay = layoutRecipe(p, recipe);
+  // with designs on it is put together of the drawings, and goes with the designs like its letters, there and back
+  const bare = drawnBefore(p); const lay = layoutRecipe(bare, recipe);
   if (lay.error) return { project: p, error: lay.error };
   if (lay.components.some(c => c.glyph === gid)) return { project: p, error: 'A glyph can’t be built from itself.' };
   const round = lay.components.find(c => madeOf(p, c.glyph, gid));
   if (round) return { project: p, error: `${p.glyphs[round.glyph].name} is itself built from this glyph.` };
   const g = p.glyphs[gid];
   const components = lay.components.map(c => ({ glyph: c.glyph, dx: c.dx, dy: c.dy, a: c.a ?? 1, b: 0, c: 0, d: c.d ?? 1, flags: 0x0004, match: null }));
-  const drawn = g.contours?.length ? [] : Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length); const masters = { ...placesInMasters(p, recipe, lay), ...Object.fromEntries(drawn) };
-  const { masters: _, ...rest } = g.meta || {}; const meta = { ...rest, recipe: typeof recipe === 'string' ? recipe.trim() : undefined, ...(Object.keys(masters).length && { masters }) };
+  const drawn = g.contours?.length ? [] : Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length); const masters = { ...placesInMasters(bare, recipe, lay), ...Object.fromEntries(drawn) };
+  const { masters: _, designed: _was, ...rest } = g.meta || {}; const meta = { ...rest, recipe: typeof recipe === 'string' ? recipe.trim() : undefined, ...(Object.keys(masters).length && { masters }) };
   let next = replaceGlyphs(p, new Map([[gid, { ...g, contours: [], components, advance: lay.width, edited: true, instructions: null, vars: null, meta }]]));
-  if (!linked) next = decompose(next, gid);
+  if (bare === p) { if (!linked) next = decompose(next, gid); } else if (linked) next = partsPlaced(next, designsOn(p), [gid]);
+  else next = withDesigns(replaceGlyphs(next, new Map([[gid, decompose(drawnBefore(next), gid).glyphs[gid]]])), [gid]).project;
   return { project: next, placed: lay.placed };
 };
 

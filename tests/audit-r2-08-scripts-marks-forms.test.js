@@ -14,6 +14,7 @@ import { addAnchorClass, newAnchorClass, placeMarks, setAnchors, spreadAnchor } 
 import { buildLetters, setMarkStyle, shapeFromLetter } from '../src/fontlab/engine/families.js';
 import { proposeStemMarks } from '../src/fontlab/engine/scriptHelp.js';
 import { beginLetter } from '../src/fontlab/engine/beginFrom.js';
+import { dropDesign, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
 import { stayingGlyphs } from '../src/studio/masterTools.js';
 import { runTool } from '../src/studio/scriptTools.js';
 
@@ -99,6 +100,34 @@ describe('places for marks', () => {
     const q = proposeStemMarks(wider(renameGlyph(p, gidOf(p, 'น'), 'nonu')), 'Thai').project; expect(places(q).nonu[0]).toBe(640);
     const moved = setAnchors(p, 'auto-Thai-above-base', 'bases', [[n, [500, 530]]]); const r = proposeStemMarks(wider(moved), 'Thai').project; expect(places(r)[n]).toEqual([500, 530]); expect(places(r)[nameOf(r, 'บ')][0]).toBe(640);
   });
+});
+
+describe('with a design on', () => {
+  const on = (p, id, s) => followAll(p, putDesign(p, id, s).project); const off = (p, id) => followAll(p, dropDesign(p, id).project);
+  it('marks lean with the letters: typed ones, built ones and the dot of shin stay over the letter', async () => {
+    const tan = Math.tan((12 * Math.PI) / 180);
+    for (const [script, letter, mark, whole] of [['Latn', 'a', '\u0301', 'á'], ['Beng', 'ক', '\u0981', null], ['Hebr', 'ש', '\u05C1', '\uFB2A']]) {
+      let p = placeMarks(await font({ [letter]: A, [mark]: ACUTE, ...(whole && { [whole]: EMPTY }) }, [script]), [script]).project; if (whole) p = followAll(p, buildLetters(p, [whole.codePointAt(0)]).project);
+      const typed = (q) => { const [c] = q.anchors; const [n, m] = [nameOf(q, letter), nameOf(q, mark)]; return [0, 1].map(i => c.bases[n][i] - c.marks[m][i]); }; const built = (q) => { const { dx, dy } = q.glyphs[gidOf(q, whole)].components[1]; return [dx, dy]; };
+      const q = on(p, 'slant', { angle: 12 }); [typed, ...(whole ? [built] : [])].forEach((at) => { const [x, y] = at(p); const [lx, ly] = at(q); expect(ly, script).toBe(y); expect(Math.abs(lx - (x + y * tan)), script).toBeLessThanOrEqual(1); expect(at(off(q, 'slant'))).toEqual([x, y]); });
+    }
+  });
+  it('a letter built from a recipe goes with its letters, there and back, whichever came first', async () => {
+    const p = withBold(await font({ a: A, H: { advance: 700, contours: [box(60, 0, 640, 700)] }, '\u0301': ACUTE, á: EMPTY }), { a: A_BOLD, '\u0301': ACUTE_BOLD }); const gid = gidOf(p, 'á');
+    [true, false].forEach((linked) => {
+      const build = (q) => followAll(q, buildFromRecipe(q, gid, '= a + \u0301', { linked }).project); const seen = (q) => [q, inBold(q)].map(x => [x.glyphs[gid].advance, resolveContours(x, gid).map(c => c.map(pt => [pt.x, pt.y]))]);
+      [['weight', { amount: 15 }], ['slant', { angle: 12 }]].forEach(([id, s]) => {
+        const first = on(build(p), id, s); const then = build(on(p, id, s)); expect(first.glyphs[gid].advance, id).toBe(first.glyphs[gidOf(p, 'a')].advance); expect(seen(first), id).not.toEqual(seen(build(p)));
+        expect(seen(then), id).toEqual(seen(first)); [first, then].forEach(q => expect(seen(off(q, id)), id).toEqual(seen(build(p))));
+      });
+    });
+  });
+});
+
+it('the dots of shin and sin stand over the right and the left arm of their letter, built as typed', async () => {
+  const p = await font({ ש: { advance: 700, contours: [box(50, 0, 650, 550)] }, '\u05C1': { advance: 0, contours: [box(-40, 600, 40, 680)] }, '\u05C2': { advance: 0, contours: [box(-40, 600, 40, 680)] }, '\uFB2A': EMPTY, '\uFB2B': EMPTY }, ['Hebr']);
+  const q = buildLetters(p, [0xFB2A, 0xFB2B]).project; expect(['\uFB2A', '\uFB2B'].map(c => q.glyphs[gidOf(q, c)].components[1].dx)).toEqual([610, 90]);
+  const c = placeMarks(p, ['Hebr']).project.anchors.find(x => x.id === 'auto-Hebrew-above-base'); expect(['\u05C1', '\u05C2'].map(m => c.bases[nameOf(p, 'ש')][0] - c.marks[nameOf(p, m)][0])).toEqual([610, 90]);
 });
 
 it('a vowel sign that is written before its letter stands there in a recipe', async () => {
