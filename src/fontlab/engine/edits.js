@@ -60,6 +60,9 @@ const nextVars = (p, before, after, matrix = null, advanceScale = 1) => {
   return encodeGlyphVariations(out);
 };
 
+/** The mark of a glyph whose width or place changed: an empty one that came so in an opened font goes on being meant empty (needsDrawing). */
+export const editedWidth = (g) => (g.edited !== true && !g.contours?.length && !g.components?.length ? 'width' : true);
+
 /** Replace a glyph's outline (contours or components). */
 export const setOutline = (p, gid, { contours, components }, { matrix = null } = {}) => {
   const g = p.glyphs[gid];
@@ -165,7 +168,7 @@ export const setSpacing = (p, gid, { advance, lsb, rsb }) => {
     next.advance = Math.max(0, Math.round(rsb) + Math.ceil(b.xMax + dx - 0.5));
   }
   if (!dx && next.advance === g.advance) return p; // as it stands already
-  next.edited = true;
+  next.edited = editedWidth(g);
   const changes = new Map([[gid, next]]);
   const still = new Set(Object.entries(g.meta?.masters || {}).filter(([, m]) => m.contours.length || m.parts).map(([name]) => name));
   carryParts(p, gid, dx, g.advance, next.advance, changes, still);

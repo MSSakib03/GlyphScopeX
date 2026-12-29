@@ -7,7 +7,7 @@ import { boundsOfContours, exactBounds, correctDirections, transformContours, ma
 import { offsetOutline, strokeContours, combine, removeOverlaps, joinedOutline, pathOpsReady } from './pathops';
 import { addExtrema, cleanUp, harmonize, roundPoints, lineHits, toSegments, splitAny } from './contourOps';
 import { fixOutline, OUTLINE_CHECK_IDS } from './outlineChecks';
-import { setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
+import { editedWidth, setOutline, replaceGlyphs, decompose, transformGlyphs, setSpacing } from './edits';
 import { inkBounds, resolveContours } from './project';
 import { hasMasters, joinInMasters } from './masters';
 import { followingLayers } from './color';
@@ -287,7 +287,7 @@ const glyphAction = (p, gid, id, s) => {
   }
   if (id === 'width') {
     const w = Math.max(0, r(s.width));
-    if (!b || !s.centre) return { g: { ...g, advance: w, edited: true }, m: IDENTITY };
+    if (!b || !s.centre) return { g: { ...g, advance: w, edited: editedWidth(g) }, m: IDENTITY };
     return spaced({ lsb: r((w - (b.xMax - b.xMin)) / 2), advance: w });
   }
   return !b || (s.lsb === undefined && s.rsb === undefined) ? null : spaced({ lsb: s.lsb, rsb: s.rsb });

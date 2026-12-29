@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as opentype from 'opentype.js';
 import { makeTestFontBuffer } from './fixture.js';
-import { openProject } from '../src/fontlab/engine/project.js';
-import { addGlyph, setOutline } from '../src/fontlab/engine/edits.js';
+import { compileProject, openProject } from '../src/fontlab/engine/project.js';
+import { addGlyph, setOutline, setSpacing } from '../src/fontlab/engine/edits.js';
 import { addMaster, glyphMasterStatus, setMasterGlyph } from '../src/fontlab/engine/masters.js';
 import { checkProject, inkReach } from '../src/fontlab/engine/health.js';
 import { fixAllProblems } from '../src/fontlab/engine/batch.js';
@@ -20,6 +20,7 @@ import { addPiece, formOf, strokePiece, strokesOf } from '../src/fontlab/engine/
 import { brushById } from '../src/fontlab/engine/brushes.js';
 import { drawnOf, setHeadline } from '../src/fontlab/engine/headStyle.js';
 import { masterFont } from '../src/studio/masterTools.js';
+import { emptySlots } from '../src/studio/exportTools.js';
 
 const open = () => openProject(makeTestFontBuffer(), { parseCff: (b) => opentype.parse(b) });
 const at = (p, name) => p.glyphs.findIndex(g => !g.removed && g.name === name);
@@ -30,6 +31,18 @@ const wider = (cs, k = 1.2) => cs.map(c => c.map(q => ({ ...q, x: Math.round(q.x
 const issue = (p, id) => checkProject(p).find(i => i.id === id);
 /** The test font with one drawing in A, and a wider one in Bold. */
 const withA = async (contours, there = wider(contours)) => { let p = bold(await open()); const a = at(p, 'A'); p = setMasterGlyph(setOutline(p, a, { contours }), a, 'Bold', { contours: there, advance: 700 }); return { p, a }; };
+
+describe('a glyph that came empty in an opened font', () => {
+  it('stays in the file when only its width was changed, also after saving', async () => {
+    let p = addGlyph(await open(), { name: 'null.alt', advance: 0 }); const i = at(p, 'null.alt'); const a = at(p, 'A'); // (a font's rules can put it in place of a letter that goes away)
+    p = { ...p, opened: true, glyphs: p.glyphs.map(({ edited: _, ...g }) => g) }; expect(emptySlots(p)).toEqual([]);
+    for (const q of [runAction(p, actionById('width'), { width: 600 }, [i]).project, setSpacing(p, i, { advance: 600 })]) {
+      expect(q.glyphs[i].advance).toBe(600); expect(emptySlots(q)).toEqual([]);
+      const again = await openProject(compileProject(q, { forStorage: true }), { parseCff: (b) => opentype.parse(b) }); expect(again.glyphs[i]).toMatchObject({ advance: 600, edited: 'width' }); expect(emptySlots(again)).toEqual([]);
+    }
+    expect(emptySlots(setOutline(setOutline(p, a, { contours: [] }), i, { contours: [] }))).toEqual([i]); // (rubbed out here: a place to draw in)
+  });
+});
 
 describe('fixes of Problems in a font with masters', () => {
   const ring = [box(50, 0, 500, 700), box(150, 100, 300, 500)];
