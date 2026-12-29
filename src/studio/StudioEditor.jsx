@@ -96,8 +96,8 @@ import FollowNote from './FollowNote';
 import { beginForms, formsText, lettersWithoutForms } from './formsOffer';
 import { MastersPanel } from './ElementsPanel';
 import LayersPanel from './LayersPanel';
-import { layersOf, addLayer, removeLayer, setContoursOfLayer, onGlyph } from '../fontlab/engine/layers';
-import { editLayer, keysIn, layerInHand, oneLayer, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
+import { layersOf, addLayer, removeLayer, onGlyph } from '../fontlab/engine/layers';
+import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
 import HelpPanel from './HelpPanel';
@@ -739,7 +739,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (wrong.length > fixed.length) toast(`${plural(wrong.length - fixed.length, 'glyph')} left as drawn: in a glyph that varies the points must keep their order.`, { id: 'directions' });
         else if (!wrong.length) toast('The directions are right already.', { id: 'directions' });
       } },
-      { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (g ? true : noGlyph), run: () => apply((p) => { const cs = resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current); return onGlyph(p, current, (x) => { const sk = layersOf(x).find(l => l.kind === 'sketch'); return sk ? setContoursOfLayer(x, sk.id, cs, { open: [] }) : addLayer(x, { kind: 'sketch', contours: cs }); }); }, 'Copied to the background') }, // (the first sketch layer is the background)
+      { id: 'to-background', label: 'Copy outline to the background', hint: 'A layer to trace or compare against', when: () => (!g ? noGlyph : g.contours.length || g.components?.length ? true : 'This glyph is empty'), run: () => {
+        let res = null; apply((p) => onGlyph(p, current, (x) => { res = outlineBehind(x, resolveContours(master && tab.type === 'text' ? masterAsProject(p, master) : p, current)); return res.glyph; }), 'Copied to the background');
+        if (res?.name) toast(tr(res.had ? 'This outline is in the layer {n} already.' : 'Copied to the layer {n}.', { n: res.name }), { id: 'to-background' });
+      } }, // (a sketch that holds a drawing stays: layerEdit.js)
       { id: 'show-layers', label: 'Layers of this glyph', when: () => (g && tab.type === 'text' ? true : noGlyph), run: () => { showSide('layers'); patchUi({ inspector: true, full: false }); }, noRepeat: true },
       { id: 'sketch-hand', label: hand?.kind === 'sketch' ? 'Draw in the font again' : 'Draw into a sketch', names: ['Sketch pencil'], hint: 'What you draw then stays a sketch, never in the font', checked: hand?.kind === 'sketch', when: () => (g && drawing ? true : noGlyph), run: () => {
         if (hand?.kind === 'sketch') { const ink = layersOf(inView).filter(l => l.kind === 'ink' && !l.hide && !l.lock).pop(); if (ink) pickLayer(current, { ink: ink.id }); setPointSel(new Set()); return; }

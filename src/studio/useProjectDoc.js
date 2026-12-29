@@ -4,6 +4,7 @@
 
 import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
+import { keepLocked, lockedWords } from '../fontlab/engine/lockedLayers';
 import { followSelections } from './savedPoints';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -362,12 +363,14 @@ export default function useProjectDoc() {
   /** Change the project; `fn(project)` returns the new project (or the same one: no step). */
   // { record: false } keeps a change out of the undo history (remembered texts and the like): it is
   // made in the kept steps too, so Undo does not take it away. Returns whether anything changed.
-  const apply = useCallback((fn, label = 'Change', { record = true, merge = false } = {}) => {
+  const apply = useCallback((fn, label = 'Change', { record = true, merge = false, over = false } = {}) => { // (`over`: a locked layer goes too, for another font in its place)
     const d = docRef.current;
     if (!d) return false;
-    let next; let lost = [];
+    let next; let lost = []; let kept = [];
     // conjuncts built from letters and glyphs whose spacing is linked follow them, in the same undo step
-    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); next = followSelections(d.project, followAll(d.project, next)); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    try { next = fn(d.project); if (next && next !== d.project) lost = layersLost(d.project, next); next = followAll(d.project, next); if (!over) ({ project: next, kept } = keepLocked(d.project, next)); next = followSelections(d.project, next); } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`); return false; }
+    // said last, after what the command itself has to say
+    if (kept.length) { const gid = selectionRef.current?.current; const only = !next || next === d.project; const words = lockedWords(kept, d.project, only && kept[0].gid === gid); setTimeout(() => toast(words, { id: 'layer-closed', duration: 6000 }), 60); lost = lost.filter(i => !kept.some(k => k.gid === i)); }
     if (!next || next === d.project) return false;
     put(withStep(d, next, fn, label, { record, merge, sel: selectionRef.current }));
     // an outline that was replaced as a whole (traced again, pasted over, an action) has nothing left of the layers it had
@@ -385,7 +388,7 @@ export default function useProjectDoc() {
     try {
       const [original] = sound(await openProject(d.original, { parseCff, pause: breather() }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
-      apply(() => asOpened(original, d.original), 'Back to the original font');
+      apply(() => asOpened(original, d.original), 'Back to the original font', { over: true });
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 
