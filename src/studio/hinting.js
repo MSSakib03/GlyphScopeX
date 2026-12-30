@@ -10,6 +10,12 @@ export const HINTING = {
   none: { label: 'None: smallest file', help: 'No hinting at all. Macs, phones and most design apps ignore hinting anyway.' },
 };
 
+/** The two ways of a PostScript font (.otf): its hints are of another kind, and nobody has any to keep. */
+export const HINTING_OTF = {
+  auto: { label: 'Automatic: PostScript hints', help: 'Tells where the headline, the baseline and the level strokes are, so that small text on Windows and Linux screens gets sharper. The drawing stays as it is; Macs and phones take no notice.' },
+  none: { label: 'None: smallest file', help: 'Apps smooth the letters by themselves.' },
+};
+
 /** What to choose when the person hasn't. */
 export const defaultHinting = (project) => (hasHinting(project) ? 'keep' : isVariable(project) ? 'none' : 'smooth');
 
