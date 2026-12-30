@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { fileWriter } from '../utils/fileWriter';
 import { ask } from './ask';
+import { hearTied } from './lastWritten';
 import { ownFileOf, saveToOwnFile } from './ownFile';
 
 const ID = 'own-file';
@@ -27,7 +28,7 @@ const saveTold = async (doc, { other = false, made = null, onSaved }) => {
 /** @returns {{ can: boolean, file: { name, at }|null, save: (docRef's doc, other?: boolean) => Promise<void> }} */
 export const useOwnFile = (id) => {
   const can = fileWriter().can(); const [file, setFile] = useState(null); // { id, name, at }
-  useEffect(() => { let off = false; if (can) ownFileOf(id).then((f) => { if (!off) setFile(f && { id, ...f }); }); return () => { off = true; }; }, [id, can]);
+  useEffect(() => { let off = false; const look = () => ownFileOf(id).then((f) => { if (!off) setFile(f && { id, ...f }); }); if (can) look(); const deaf = hearTied(`file:${id}`, look); return () => { off = true; deaf(); }; }, [id, can]);
   const save = useCallback((doc, other = false) => saveTold(doc, { other, onSaved: setFile }), []);
   return { can, file: file?.id === id ? file : null, save };
 };

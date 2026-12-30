@@ -31,6 +31,19 @@ const faultOf = (err) => ({ name: FAULTS[err?.code] || 'Error', message: String(
 /** The project files among what the app was started with (a double click on a .gsx gives its path). */
 const projectsAmong = (argv, folder) => argv.slice(1).filter(a => typeof a === 'string' && !a.startsWith('-') && /\.gsx$/i.test(a)).map(a => path.resolve(folder || '.', a)).filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
 
+/**
+ * Whether a font may go on trial into the other programs. Asked by Windows' own box, which the page can't press, before the first one since the app was started; a yes holds
+ * until it is closed. The name comes out of the font: letters that can't be seen or turn the line round are left out, and it is cut.
+ */
+const askTrial = ({ dialog, getWindow }) => {
+  let yes = false;
+  return async (name) => {
+    if (yes) return true; const shown = [...name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '')].slice(0, 80).join('');
+    const { response } = await dialog.showMessageBox(getWindow(), { type: 'question', title: 'GlyphScopeX', message: `Put the font “${shown}” into the other programs of this computer?`, detail: 'Word and the others can use it until you take it away again: Export › Try on this computer. GlyphScopeX asks this once, until it is closed.', buttons: ['Put it in', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+    yes = response === 0; return yes;
+  };
+};
+
 /** Where things are on this Windows. (Another place, and other registry keys, when it is only tried out.) */
 const realPlaces = (app) => {
   const local = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'); const own = path.join(local, 'Microsoft', 'Windows', 'Fonts');
@@ -48,7 +61,7 @@ const startBridge = ({ app, ipcMain, dialog, shell, trusted, getWindow, places =
   const files = makePlaces({ store, writer, dialog, documents }); const folders = makeFolders({ store, places: files, dialog, documents }); const backup = makeBackup({ store, writer, dialog, shell, documents });
   const onWindows = platform === 'win32';
   const installed = makeInstalledFonts({ folders: () => places.fontFolders, known: async () => { const { own, machine } = await places.windows.list({ machine: true }); return [...machine, ...own].map(v => v.file); } });
-  const trial = makeTrialFonts({ folder: () => places.trialFolder, windows: places.windows, installed });
+  const trial = makeTrialFonts({ folder: () => places.trialFolder, windows: places.windows, installed, allow: askTrial({ dialog, getWindow }) });
   const forWindows = (fn) => (...a) => { if (!onWindows) throw new Error('this is for Windows only'); return fn(...a); };
   const waiting = []; // paths of projects to open
 

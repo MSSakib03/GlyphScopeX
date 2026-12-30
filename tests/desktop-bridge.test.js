@@ -19,17 +19,17 @@ const require = createRequire(import.meta.url); const root = path.resolve(__dirn
 const { startBridge, projectsAmong } = require('../desktop/bridge.js'); const { tooOld } = require('../desktop/backup.js');
 const open = (b) => openProject(b, { parseCff: x => opentype.parse(x) });
 
-let dir; let ids; let win; let dialogs; let trusted; let registry; let sent;
+let dir; let ids; let win; let dialogs; let trusted; let registry; let sent; let boxes; let answer;
 const windows = { list: async ({ machine } = {}) => ({ own: Object.entries(registry).map(([name, file]) => ({ name, file })), machine: machine ? [] : [] }), change: async ({ take = [], put }) => { if (put && registry[put.name] && !take.some(t => t.name === put.name)) throw new Error('taken'); take.forEach((t) => { if (registry[t.name] === t.file) delete registry[t.name]; }); if (put) registry[put.name] = put.file; return { told: true, ...(await windows.list()) }; } };
 const start = () => {
   ids = {}; const app = { getPath: (n) => path.join(dir, n), getVersion: () => '9.9.9' };
-  return startBridge({ app, ipcMain: { handle: (n, fn) => { ids[n] = fn; } }, dialog: { showSaveDialog: async (_w, o) => { dialogs.push(o); return win; }, showOpenDialog: async () => win }, shell: { openPath: async () => '' }, trusted: () => trusted, getWindow: () => ({ webContents: { send: (n) => sent.push(n) } }), platform: 'win32',
+  return startBridge({ app, ipcMain: { handle: (n, fn) => { ids[n] = fn; } }, dialog: { showSaveDialog: async (_w, o) => { dialogs.push(o); return win; }, showOpenDialog: async () => win, showMessageBox: async (_w, o) => { boxes.push(o); return { response: answer }; } }, shell: { openPath: async () => '' }, trusted: () => trusted, getWindow: () => ({ webContents: { send: (n) => sent.push(n) } }), platform: 'win32',
     places: { trialFolder: path.join(dir, 'fonts-own'), fontFolders: [path.join(dir, 'fonts-all'), path.join(dir, 'fonts-own')], windows } });
 };
 const call = async (name, ...a) => { const { value, error } = await ids[`desktop:${name}`]({}, ...a); if (error) throw Object.assign(new Error(error.message), { name: error.name }); return value; };
 const bytes = (s) => new Uint8Array(Buffer.from(s));
 const into = async (token, text, about = { whole: true }) => { await call('write:piece', token, bytes(text)); return call('write:end', token, text.length, about); };
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-desk-')); for (const d of ['documents', 'userData', 'fonts-all', 'fonts-own', 'out']) fs.mkdirSync(path.join(dir, d)); win = { canceled: true }; dialogs = []; sent = []; trusted = true; registry = {}; start(); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-desk-')); for (const d of ['documents', 'userData', 'fonts-all', 'fonts-own', 'out']) fs.mkdirSync(path.join(dir, d)); win = { canceled: true }; dialogs = []; sent = []; trusted = true; registry = {}; boxes = []; answer = 0; start(); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('the calls', () => {
@@ -130,6 +130,14 @@ describe('a font on trial', () => {
     const two = await call('trial:put', (await trialOf('Kolmi')).bytes); expect(two.again).toBe(true); expect(two.fonts).toHaveLength(1); expect(two.id).not.toBe(one.id); expect(own()).toHaveLength(1);
     const bold = await call('trial:put', (await trialOf('Kolmi', 'Bold')).bytes); expect(bold.fonts.map(f => f.style).sort()).toEqual(['Bold', 'Regular']); await call('trial:put', (await trialOf('কলমি')).bytes); expect((await call('trial:list')).fonts).toHaveLength(3);
     expect((await call('trial:take', [bold.id])).fonts).toHaveLength(2); expect((await call('trial:take', null)).fonts).toEqual([]); expect(own()).toEqual([]); expect(registry).toEqual({});
+  });
+  it('goes in only when the person says so in Windows’ own box, asked once until the app is closed', async () => {
+    const a = await trialOf('Kolmi', 'Bold'); answer = 1; expect(await call('trial:put', a.bytes)).toBeNull(); expect(own()).toEqual([]); expect(registry).toEqual({}); expect(boxes).toHaveLength(1);
+    expect(boxes[0].message).toContain('“Kolmi Trial Bold”'); expect(boxes[0].buttons[boxes[0].cancelId]).toBe('Cancel'); expect(boxes[0].defaultId).toBe(boxes[0].cancelId);
+    answer = 0; const both = await Promise.all([call('trial:put', a.bytes), call('trial:put', (await trialOf('Shapla')).bytes)]); expect(both.map(x => !!x)).toEqual([true, true]); expect(boxes).toHaveLength(2); await call('trial:put', a.bytes); expect(boxes).toHaveLength(2);
+    answer = 1; expect((await call('trial:take', null)).fonts).toEqual([]); expect(boxes).toHaveLength(2); start(); expect(await call('trial:put', a.bytes)).toBeNull(); expect(boxes).toHaveLength(3);
+    await expect(call('trial:put', await font('Arial'))).rejects.toThrow(/on trial/); expect(boxes).toHaveLength(3); // (what is refused anyway is not asked about)
+    const sly = new Uint8Array(await buildFontFile(asTrial(renameFamily(await open(makeTestFontBuffer()), 'K', 'Regular'), `A\u202Eb${'x'.repeat(40)} Trial`))); await call('trial:put', sly); expect(boxes).toHaveLength(4); expect(boxes[3].message).toContain('“Abxx'); // (nothing in the name can turn the question round)
   });
   it('never takes the name of a font that is installed', async () => {
     fs.writeFileSync(path.join(dir, 'fonts-all/k.ttf'), await font('Kolmi Trial')); const { name, bytes: b } = await trialOf('Kolmi'); expect(name).toBe('Kolmi Trial 2'); await call('trial:put', b);

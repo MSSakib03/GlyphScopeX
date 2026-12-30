@@ -33,12 +33,12 @@ export const useTrials = (fresh = false) => {
 /** For tests. */
 export const forgetTrials = () => { now = undefined; };
 
-/** Put the font into the other programs: { family, told, again }. `out`: the project as it would be exported. */
+/** Put the font into the other programs: { family, told, again }, or null when the person said no to Windows' question. `out`: the project as it would be exported. */
 export const putOnTrial = async (out, { hinting = 'keep', removeOverlaps = false } = {}) => {
   const { buildFontFile } = await import('../fontlab/labExport'); const { trial } = desktop();
   const family = await trial.name(familyName(out), roomOf(styleName(out)));
   const buf = await buildFontFile(asTrial(out, family), { format: 'ttf', hinting, compact: true, removeOverlaps });
-  const { fonts, held, told, again } = await trial.put(new Uint8Array(buf)); tell({ fonts, held }); return { family, told, again };
+  const put = await trial.put(new Uint8Array(buf)); if (!put) return null; const { fonts, held, told, again } = put; tell({ fonts, held }); return { family, told, again };
 };
 /** Take fonts away by their numbers, or all of them (null). Gives how many files a program still holds. */
 export const takeAway = async (ids) => { const next = await desktop().trial.take(ids); tell(next); return next.held; };

@@ -19,7 +19,7 @@ let dir; let ids; let win; let registry; let bridge; let trialFolder;
 const listed = () => ({ own: Object.entries(registry).map(([name, file]) => ({ name, file })), machine: [] });
 const windows = { list: async () => listed(), change: async ({ take = [], put }) => { take.forEach((t) => { if (registry[t.name] === t.file) delete registry[t.name]; }); if (put) registry[put.name] = put.file; return { told: true, ...listed() }; } };
 const start = () => {
-  ids = {}; bridge = startBridge({ app: { getPath: (n) => path.join(dir, n), getVersion: () => '9' }, ipcMain: { handle: (n, fn) => { ids[n] = fn; } }, dialog: { showSaveDialog: async () => win, showOpenDialog: async () => win }, shell: {}, trusted: () => true, getWindow: () => null, platform: 'win32', places: { trialFolder, fontFolders: [path.join(dir, 'fonts-all'), trialFolder], windows } });
+  ids = {}; bridge = startBridge({ app: { getPath: (n) => path.join(dir, n), getVersion: () => '9' }, ipcMain: { handle: (n, fn) => { ids[n] = fn; } }, dialog: { showSaveDialog: async () => win, showOpenDialog: async () => win, showMessageBox: async () => ({ response: 0 }) }, shell: {}, trusted: () => true, getWindow: () => null, platform: 'win32', places: { trialFolder, fontFolders: [path.join(dir, 'fonts-all'), trialFolder], windows } });
 };
 const call = async (name, ...a) => { const { value, error } = await ids[`desktop:${name}`]({}, ...a); if (error) throw Object.assign(new Error(error.message), { name: error.name }); return value; };
 const bytes = (s) => new Uint8Array(Buffer.from(s));

@@ -124,7 +124,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
       const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
       if (here) {
-        const { putOnTrial } = await import('../desktop/trialFont'); const { family, told, again } = await putOnTrial(out, { hinting: hints, removeOverlaps: overlaps && !joined && !variable });
+        const { putOnTrial } = await import('../desktop/trialFont'); const put = await putOnTrial(out, { hinting: hints, removeOverlaps: overlaps && !joined && !variable }); if (!put) return; const { family, told, again } = put;
         toast.success(told ? `“${family}” is in the other programs of this computer now: choose it in Word.${again ? ' If a program still shows the earlier one, close and open it.' : ''}` : `“${family}” is put in. The other programs have it once you sign in to Windows again.`, { id: 'trial-font', duration: 9000 }); if (left) toast(left, { duration: 12000 }); return;
       }
       let made;

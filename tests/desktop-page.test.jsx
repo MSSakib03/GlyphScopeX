@@ -60,6 +60,7 @@ describe('the font on trial', () => {
   it('goes to the app as a TTF, and comes away', async () => {
     let got; setDesktop({ trial: { name: async (f, room) => { expect([f, room]).toEqual(['Kolmi', 6]); return 'Kolmi Trial'; }, put: async (b) => { got = b; return { fonts: [{ id: '1', family: 'Kolmi Trial', style: 'Light', at: 1 }], held: 0, told: true, again: false }; }, take: async (ids) => { expect(ids).toEqual(['1']); return { fonts: [], held: 1 }; } } });
     expect(await putOnTrial(renameFamily(await open(), 'Kolmi', 'Light'))).toEqual({ family: 'Kolmi Trial', told: true, again: false }); expect(getName((await open(got.slice().buffer)).names, 1)).toBe('Kolmi Trial Light'); expect(await takeAway(['1'])).toBe(1);
+    setDesktop({ trial: { name: async () => 'Kolmi Trial', put: async () => null } }); expect(await putOnTrial(renameFamily(await open(), 'Kolmi', 'Light'))).toBeNull(); // (the person said no)
     const page = await exportOf(); expect(page).toContain('Try on this computer');
   });
 });

@@ -809,13 +809,13 @@ file by a number that main gave it when the person chose the file in a dialog or
 | `desktop/places.js` | The files and folders the person chose, by number |
 | `desktop/folders.js` | The UFO as files in a chosen folder: a path inside it is checked again here (no way out, nothing of Git's own, only the kinds of files a UFO has and the app's own list, no JSON of other programs, no link to a file elsewhere) |
 | `desktop/backup.js` | The automatic backup: names, the newest ones and the last of each of seven days kept; only files that it wrote and nobody changed are removed, and none while a project can't be read |
-| `desktop/trialFonts.js`, `windowsFonts.js`, `fontNames.js` | A font on trial in the other programs: per person, in the font folder and the `Fonts` key of HKCU, by one fixed PowerShell script that gets its data as JSON on stdin. Refused unless every name says "Trial" and no installed font has it. What a crash left is known by its file name |
+| `desktop/trialFonts.js`, `windowsFonts.js`, `fontNames.js` | A font on trial in the other programs: per person, in the font folder and the `Fonts` key of HKCU, by one fixed PowerShell script that gets its data as JSON on stdin. Refused unless every name says "Trial" and no installed font has it. What a crash left is known by its file name. Before the first one since the start main asks in a box of Windows' own (`askTrial` in `bridge.js`): the page alone can put none in. Taking away asks nothing |
 | `desktop/installedFonts.js` | The fonts of the computer, read by name; the page asks for one by number |
 
 In the page `src/desktop/desktop.js` says whether the app is there (`desktop()` is null in a browser; `setDesktop` stands in for tests). Beside it:
 `trialFont.js` / `TrialFonts.jsx` (Export › Try on this computer), `autoBackup.js` / `BackupPanel.jsx` (first page of the Studio), `installedFonts.js` /
 `FontsHere.jsx` (in Chrome and Edge by `queryLocalFonts`), `writers.js` (stands in `fileWriter.js` and `folderWriter.js` for *Save to a file* and the UFO folder; a `.gsx`
-opened by a double click is saved back into itself, unless a part of it could not be read: `src/studio/tieToFile.js`) and `DesktopHint.jsx`, the line that leads
+opened by a double click is saved back into itself, unless a part of it could not be read: `src/studio/tieToFile.js`, which also tells `lastWritten.js` how the file stands now) and `DesktopHint.jsx`, the line that leads
 from a browser to the app. `release.js` holds the version that can do all this (`DESKTOP_SINCE`): the hints show once `version` in `package.json` is
 that or later, so raising it for the release brings them out.
 

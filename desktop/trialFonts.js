@@ -14,7 +14,8 @@ const same = (s) => s.normalize('NFC').trim().toLowerCase();
 /** A folder as Windows itself writes it: it may be reached by a short name (MYNAME~1) or through a link, another time by another. */
 const realDir = (dir) => { let d = path.resolve(dir); try { d = fs.realpathSync.native(d); } catch { /* not there: as it is written */ } return d.toLowerCase(); };
 
-const makeTrialFonts = ({ folder, windows, installed }) => {
+/** @param allow  (the font's name) => Promise<boolean>: the person's word that it may be put in, asked before anything is done */
+const makeTrialFonts = ({ folder, windows, installed, allow }) => {
   let line = Promise.resolve(); const inLine = (task) => { const next = line.then(task); line = next.catch(() => {}); return next; };
   const oursAt = (file) => { const m = OURS.exec(path.basename(file)); return m && realDir(path.dirname(file)) === realDir(folder()) ? m[1] : null; };
 
@@ -53,6 +54,7 @@ const makeTrialFonts = ({ folder, windows, installed }) => {
       }
       throw new Error('no free name was found');
     },
+    /** null: the person did not want it, and nothing was done. */
     put: (bytes) => inLine(async () => {
       if (bytes.length > MOST) throw new Error('the font is too large');
       const faces = await namesInBytes(bytes).catch(() => null); const f = faces?.length === 1 ? faces[0] : null; if (!f || !f.family) throw new Error('this is not a font');
@@ -60,6 +62,7 @@ const makeTrialFonts = ({ folder, windows, installed }) => {
       const plain = f.records.filter(r => [1, 4, 16, 18, 21].includes(r.id)); const names = await others();
       if (!TRIAL.test(f.family) || !plain.every(r => r.value === f.family || r.value.startsWith(`${f.family} `)) || !f.records.filter(r => [3, 6, 20, 25].includes(r.id)).every(r => /Trial/.test(r.value))) throw new Error('its names do not say that it is on trial');
       if (!free(names, f.family) || f.records.some(r => [4, 6].includes(r.id) && names.has(same(r.value)))) throw new Error('a font of this name is installed already');
+      if (!(await allow(f.style && f.style !== 'Regular' ? `${f.family} ${f.style}` : f.family))) return null;
       const before = await swept(); const old = before.fonts.filter(x => same(x.family) === same(f.family) && same(x.style) === same(f.style));
       const id = crypto.randomBytes(8).toString('hex'); const file = path.join(folder(), `GlyphScopeX-trial-${id}.${bytes[0] === 0x4F ? 'otf' : 'ttf'}`);
       await fs.promises.mkdir(folder(), { recursive: true });
