@@ -359,10 +359,13 @@ const asLetter = (p, g) => {
 };
 const applies = (d, g, script) => fits(d, script) && !notFor(d, script) && (!d.only || d.only(g));
 
+/** A font without the conjuncts that follow their letters: those show the designs that are on, and would be measured with them. */
+const ownLetters = (p) => { const glyphs = p.glyphs.filter((g, i) => !i || !g.meta?.conjunct || g.meta.conjunct.live === false); return glyphs.length === p.glyphs.length || glyphs.length < 2 ? p : { ...p, glyphs }; };
+
 /** What a design needs to know about a font. `band`: its headline, read from the drawings. */
 const fontContext = (p, bare) => {
   const band = headlineBand(bare); const m = metricsIn(p, band ? band.hi : null); const main = mainScriptOf(p);
-  let weight = null; const weigh = () => { weight = weight || { stems: fontStems(bare), top: topOf(bare) }; return weight; }; // (asked by few designs: measured once, when it is)
+  let weight = null; const weigh = () => { weight = weight || { stems: fontStems(ownLetters(bare)), top: topOf(bare) }; return weight; }; // (asked by few designs: measured once, when it is)
   return { upm: p.upm, k: p.upm / 1000, m, band, main, weigh };
 };
 const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, lower: lower(g), accent: accent(g), seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
