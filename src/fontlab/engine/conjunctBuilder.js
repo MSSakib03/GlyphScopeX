@@ -848,7 +848,7 @@ export const keepLinks = (prev, next, gids, { tidy = false, slant = 0, sx = 1, s
     if (tidy) { const same = { ...conj }; tidied.add(same); changes.set(gid, { ...g, meta: { ...g.meta, conjunct: same } }); return; }
     if (!conj.parts.every(x => among.has(names.get(x.glyph)))) return;
     const { pivot: _, ...rest } = conj; const scale = sx !== 1 || sy !== 1; const moved = slant || scale;
-    changes.set(gid, { ...g, meta: { ...g.meta, conjunct: { ...(moved ? rest : conj), ...(slant ? { slant: slantSum(conj.slant, slant) } : {}), ...(scale ? { parts: conj.parts.map(x => ({ ...x, x: r(x.x * sx), y: r(x.y * sy) })), ...(conj.lsb != null ? { lsb: r(conj.lsb * Math.abs(sx)) } : {}), ...(conj.rsb != null ? { rsb: r(conj.rsb * Math.abs(sx)) } : {}) } : {}) } } });
+    changes.set(gid, { ...g, meta: { ...g.meta, conjunct: { ...(moved ? rest : conj), ...(slant ? { slant: slantSum(conj.slant, slant) } : {}), ...(scale ? { parts: conj.parts.map(x => ({ ...x, x: r(x.x * sx), y: r(x.y * sy) })), ...(conj.lsb != null ? { lsb: r(conj.lsb * Math.abs(sx)) } : {}), ...(conj.rsb != null ? { rsb: r(conj.rsb * Math.abs(sx)) } : {}), ...(conj.masters ? { masters: Object.fromEntries(Object.entries(conj.masters).map(([n, m]) => [n, { ...m, ...(m.lsb != null ? { lsb: r(m.lsb * Math.abs(sx)) } : {}), ...(m.rsb != null ? { rsb: r(m.rsb * Math.abs(sx)) } : {}) }])) } : {}) } : {}) } } });
   });
   return changes.size ? replaceGlyphs(next, changes) : next;
 };
@@ -981,7 +981,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
       yield* lastAhead(q, gid, main ? withCuts(prev, pass ? conj : withSlant(prev, gid, conj)) : conj, names); yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
-      if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null }]])), gid);
+      if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null, ...(was.meta.masters && { meta: { ...was.meta, masters: Object.fromEntries(Object.entries(was.meta.masters).filter(([n]) => conj.masters?.[n]?.hand)) } }) }]])), gid);
       if (!done) continue;
       // (built as it was: the same drawing stays)
       if (main && was.contours.length && was.advance === done.glyphs[gid].advance && equal(was.contours, done.glyphs[gid].contours) && was.meta.conjunct === done.glyphs[gid].meta.conjunct) { done = q; main = false; }
