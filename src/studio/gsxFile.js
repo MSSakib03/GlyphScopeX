@@ -65,19 +65,40 @@ export const downloadGsx = async (doc) => {
   saveAs(new Blob([...parts, '}'], { type: 'application/json' }), `${stem}.gsx`);
 };
 
+const VERSIONS = ',"versions":['; const FONT = ',"font":"'; const LOOK = 0x100000;
+/** Where a word of plain letters begins in a file, from a byte on; -1 when it is not there. */
+const findIn = async (file, word, from, pause) => {
+  for (let at = from; at < file.size; at += LOOK) { const i = new TextDecoder('latin1').decode(await file.slice(at, at + LOOK + word.length - 1).arrayBuffer()).indexOf(word); if (i >= 0) return at + i; await pause?.(); }
+  return -1;
+};
+/** The kept versions at the end of such a file, one after another from byte `at`, so that they need not fit in one text: { list: [{ …about, font }], torn: the file ends before they do, or is written in another way }. */
+const versionsIn = async (file, at, pause) => {
+  const list = [];
+  for (let from = at; ;) {
+    const a = await findIn(file, FONT, from, pause); const z = a < 0 ? -1 : await findIn(file, '"', a + FONT.length, pause); if (z < 0) return { list, torn: true };
+    try { list.push({ ...JSON.parse(`${await file.slice(from, a).text()}}`), font: await fromBase64(await file.slice(a + FONT.length, z).text(), pause) }); } catch { list.push({}); }
+    const next = await file.slice(z + 1, z + 3).text(); if (next === '}]') return { list, torn: false }; if (next !== '},') return { list, torn: true };
+    from = z + 3;
+  }
+};
+
 /** Read a .gsx file: { project, name, sourceName, original, lostOriginal, bytes (the font data as it stands in the file), savedAt, createdAt, versions: [{ name, at, auto, glyphs, bytes }], lostVersions: how many can't be read }. */
 export const readGsxFile = async (file, { parseCff, pause = breather() }) => {
   const broken = () => new Error('the file is damaged or was not copied to its end. Download it or copy it again');
-  let data = null; const text = await file.text();
-  try { data = JSON.parse(text); } catch { if (/^\s*\{\s*"format"\s*:\s*"gsx"/.test(text)) throw broken(); /* else not JSON: said below */ }
+  // (the versions are read by themselves: with many of a large font the whole would be longer than a text can be, and one that was cut off among them still has its project)
+  const cut = await findIn(file, VERSIONS, 0, pause); let kept = cut < 0 ? null : await versionsIn(file, cut + VERSIONS.length, pause);
+  let data = null; let text = '';
+  if (kept?.torn) { try { data = JSON.parse(await file.text()); kept = null; } catch { /* cut off, or too long: what was found of it counts */ } }
+  if (!data) text = kept ? `${await file.slice(0, cut).text()}}` : await file.text();
+  try { data ||= JSON.parse(text); } catch { if (/^\s*\{\s*"format"\s*:\s*"gsx"/.test(text)) throw broken(); /* else not JSON: said below */ }
   if (data?.format !== 'gsx') throw new Error('this is not a GlyphScopeX Studio project');
   if (data.version > VERSION) throw new Error('it was made by a newer version of the Studio. Reload the page to get the newest one, then open it again');
   let project; let bytes; try { bytes = await fromBase64(data.font || '', pause); project = await openProject(bytes, { parseCff, pause }); } catch (err) { console.error(err); throw broken(); }
   // the drawings are worth more than the font they began from: without that they still open
   let original = null; let lostOriginal = false;
   try { original = data.original ? await fromBase64(data.original, pause) : null; } catch { lostOriginal = true; }
-  const versions = []; let lostVersions = 0;
-  for (const v of Array.isArray(data.versions) ? data.versions : []) { try { const own = await fromBase64(v.font, pause); readSfnt(own); versions.push({ name: String(v.name || ''), at: +v.at || 0, auto: !!v.auto, glyphs: +v.glyphs || 0, bytes: own }); } catch { lostVersions++; } }
+  const versions = []; let lostVersions = kept?.torn ? 1 : 0;
+  for (const v of kept?.list || (Array.isArray(data.versions) ? data.versions : [])) { try { const own = kept ? v.font : await fromBase64(v.font, pause); readSfnt(own); versions.push({ name: String(v.name || ''), at: +v.at || 0, auto: !!v.auto, glyphs: +v.glyphs || 0, bytes: own }); } catch { lostVersions++; } }
   return { project, versions, lostVersions, name: data.name || '', sourceName: data.sourceName || '', original, lostOriginal, bytes, savedAt: Date.parse(data.savedAt) || 0, createdAt: +data.createdAt || 0 };
 };
 /** Just the project of a .gsx file. */
