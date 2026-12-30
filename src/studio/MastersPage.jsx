@@ -8,7 +8,8 @@ import * as opentype from 'opentype.js';
 import { Plus, Trash2, Wand2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters } from '../fontlab/engine/masters';
+import { mastersOf, addMaster, removeMaster, glyphMasterStatus, buildFromMasters, layoutLeftOut } from '../fontlab/engine/masters';
+import { leftOutSay } from '../fontlab/leftOut';
 import { masterWithDesigns } from '../fontlab/engine/designs';
 import { loadPathOps, pathOpsReady } from '../fontlab/engine/pathops';
 import { PLACES, addPenMaster, mainPlace, matchGlyph, moveMaster, plainFont, renameMaster, stayingGlyphs } from './masterTools';
@@ -21,7 +22,7 @@ import { openProject, familyName, styleName } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
-import { breath } from '../fontlab/engine/pieces';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { staying } from './scriptTools';
 
 const parseCff = (b) => opentype.parse(b);
@@ -62,6 +63,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   const [ask, setAsk] = useState(null); // { at, gids }: glyphs that would stay the same, while the person decides
   const asking = ask?.at === project ? ask.gids : null; // after a change they are others
   const [left, setLeft] = useState(null); // { m, why: { reason: gids } }: what “Match points” could not match
+  const [fixed, setFixed] = useState(null); // { m, say }: what of the master that came does not change with the style in a variable font
   const fresh = !info.axes.some(a => a.tag === tag); // nobody uses this axis yet: say where the main master stands on it
   const [mainAt, setMainAt] = useState({}); const main = info.axes.find(a => a.tag === tag)?.default ?? mainAt[tag] ?? mainPlace(project, tag);
   /** A change that can be refused (a name or place that is taken): the reason is said, and nothing changes. */
@@ -99,6 +101,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
         toast.success(adjust ? `${name} is there. It is what the masters around it give, until you change a letter in it.` : byPen ? `${name} is written with a ${typed > main ? 'thicker' : 'thinner'} pen on your own strokes. Change a stroke in ${info.mainName} and it is written again there.` : start ? `${name.trim()} is made from your letters, ${typed > main ? 'heavier' : 'lighter'}: ${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}. Open a letter and correct what you do not like.` : source ? `${plural(res.matched, 'glyph')} match${res.differs.length ? `, ${res.differs.length} ${res.differs.length === 1 ? 'needs' : 'need'} matching` : ''}${res.missing.length ? `, ${res.missing.length} not in ${source.file}` : ''}.` : `${name} starts as a copy of the main master: draw its glyphs heavier or wider.`);
       }, 0);
       if (res) setSource(null); // after an error (a name in use, say) the chosen file is still there to try again
+      if (res && source) { const now = res.project; setFixed(null); breath().then(() => inPieces(layoutLeftOut(now), { stop: () => !live.current })).then((skipped) => { const say = leftOutSay(skipped, mastersOf(now).mainName); if (say && live.current) setFixed({ m: name.trim(), say }); }).catch(err => console.error(err)); }
     } catch (err) { toast.error(err.message); }
   };
   const pickFile = async (file) => {
@@ -130,9 +133,9 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
       await readyForFont(project);
       const stay = stayingGlyphs(project);
       if (stay.length && !anyway) { setAsk({ at: project, gids: stay }); return; }
-      const { project: vf } = buildFromMasters(project);
+      const { project: vf, report } = buildFromMasters(project); const left = leftOutSay(report.layout.skipped, info.mainName);
       if (!(await onOpenProject(vf, { name: `${familyName(project)} Variable` }))) return;
-      toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}. To change a master, draw it here and make the font again.`, { duration: 8000 });
+      toast.success(`The variable font is open as a new project${stay.length ? `; ${plural(stay.length, 'glyph')} ${stay.length === 1 ? 'stays' : 'stay'} as in ${info.mainName} in every style` : ''}.${left ? ` ${left}` : ''} To change a master, draw it here and make the font again.`, { duration: left ? 14000 : 8000 });
     } catch (err) { toast.error(err.message); }
     finally { setBusy(false); setBuilding(false); }
   };
@@ -151,6 +154,12 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
           <div role="alert" className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
             <p>{plural(asking.length, 'glyph')} will stay as in {info.mainName} in every style, because {asking.length === 1 ? 'its' : 'their'} points or parts differ between the masters or no other master has {asking.length === 1 ? 'it' : 'them'}: {asking.slice(0, 12).map(labelOf).join(' ')}{asking.length > 12 ? '…' : ''} The other letters change beside {asking.length === 1 ? 'it' : 'them'}.</p>
             <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onShowGlyphs(asking)}>Show {asking.length === 1 ? 'it' : 'them'}</Button><Button size="sm" onClick={() => build(true)}>Make it anyway</Button><Button size="sm" variant="ghost" onClick={() => setAsk(null)}>Not now</Button></div>
+          </div>
+        )}
+        {fixed && info.masters.some(m => m.name === fixed.m) && (
+          <div role="status" className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+            <p>{fixed.say} {fixed.m} as a font of its own has them as they came.</p>
+            <Button size="sm" variant="ghost" onClick={() => setFixed(null)}>Close</Button>
           </div>
         )}
         {unmatched.length > 0 && (

@@ -89,11 +89,10 @@ describe('Variable fonts: adjustments that vary beside kerning and marks', () =>
     const table = (y) => (g) => gpos([{ tag: 'curs', lookups: [0] }], [cursive([[g('A'), null, [600, y]], [g('B'), [0, 0], null]])]);
     const made = await build([table(40), table(140)]); expect(made.report.adjustments).toBe(1); await agrees(made, ['AB']);
   });
-  it('says so where the masters do not match, and keeps the default one’s', async () => {
+  it('masters whose rules are not the same have each its own', async () => {
     const table = (adv, next) => (g) => gpos([{ tag: 'kern', lookups: [0] }], [{ type: 8, subtables: [chain3([], [[g('A')]], [[g(next)]], [[0, 1]])] }, single([[g('A'), 0, adv]])]);
     const made = await build([table(-20, 'V'), table(-90, 'T')]);
-    expect(made.report).toMatchObject({ adjustments: 0, skipped: ['position adjustments that the default font does not have', 'position lookup 2'] });
-    expect((await shape(made.font, 'AV', 700))[0][0] - (await shape(made.font, 'AB', 700))[0][0]).toBe(-20);
+    expect(made.report).toMatchObject({ adjustments: 2, skipped: [] }); await agrees(made, ['AV', 'AT', 'AB']);
   });
   it('masters that say the same leave the table as it is', async () => {
     const table = (g) => gpos([{ tag: 'kern', lookups: [0] }], [{ type: 8, subtables: [chain3([], [[g('A')]], [[g('V')]], [[0, 1]])] }, single([[g('A'), 0, -20]])]);

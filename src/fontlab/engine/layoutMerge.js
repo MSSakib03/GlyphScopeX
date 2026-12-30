@@ -346,13 +346,15 @@ const lacksFeature = (L, ls, tag) => !ls?.features.some(i => L.features[i]?.tag 
  * @param {'GSUB'|'GPOS'} tag
  * @param {{ glyphOffset: number, scale?: number, markClassOffset?: number, markSetOffset?: number, fill?: string }} opts
  *        `more`: lookups that come last, for rules to call: { type, flag, markSet, subtables: their bytes }
+ *        `look`: a lookup of `b` → what it says otherwise ({ flag, markSet }); `keep`: which lookups of `b` its features go on naming
  *        `fill`: a feature tag; `b` then goes only to the languages in which `a` lacks that feature (see kernAsGpos)
  */
-export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null, more = [], fill = '' }) => {
+export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset = 0, markSetOffset = 0, owners = {}, expand = null, more = [], fill = '', look = null, keep = null }) => {
   if (!b) return a || null;
   const A = readLayout(a, tag);
   const bCopy = b.slice();
   const B0 = readLayout(bCopy, tag);
+  if (keep) B0.features.forEach((f) => { f.lookups = f.lookups.filter(keep); });
   const patcher = new Patcher(bCopy, { glyphOffset, lookupOffset: A.lookups.length, scale: tag === 'GPOS' ? scale : 1 });
   B0.lookups.forEach(l => l.subtables.forEach(p => (tag === 'GSUB' ? patcher.gsub(l.type, p) : patcher.gpos(l.type, p))));
 
@@ -363,7 +365,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
       ...l, blob: 1,
       ...(expand && { subtables: l.subtables.flatMap((p, k) => expand(l.type, p, li, k) || [p]) }), // new ones come as their bytes
       flag: (l.flag & 0xFF00) && markClassOffset ? ((((l.flag >> 8) + markClassOffset) & 0xFF) << 8) | (l.flag & 0xFF) : l.flag,
-      markSet: l.markSet === null ? null : l.markSet + markSetOffset,
+      markSet: l.markSet === null ? null : l.markSet + markSetOffset, ...look?.(l),
     })),
     ...more.map(l => ({ ...l, blob: 1 })),
   ];
@@ -381,7 +383,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
     if (!featureKey.has(key)) { featureKey.set(key, features.length); features.push({ tag: ftag, lookups: sorted, params: required ? null : parts.find(f => f.L === (a ? A : B0))?.params || null, parts }); }
     return featureKey.get(key);
   };
-  const featureAt = (L, i, offset) => (L.features[i] ? [{ ...L.features[i], L, index: i, lookups: L.features[i].lookups.map(x => x + offset) }] : []);
+  const featureAt = (L, i, offset) => (L.features[i] && !(keep && L === B0 && !L.features[i].lookups.length) ? [{ ...L.features[i], L, index: i, lookups: L.features[i].lookups.map(x => x + offset) }] : []);
   const featuresOf = (L, ls, offset) => (ls ? ls.features.flatMap(i => featureAt(L, i, offset)) : []);
   const joinLangSys = (la, other) => {
     const lb = fill && !lacksFeature(A, la, fill) ? null : other;
@@ -468,7 +470,7 @@ export const mergeLayout = (tag, a, b, { glyphOffset, scale = 1, markClassOffset
   if (a) w.bytes(a);
   w.pad(4);
   blobAt[1] = w.pos;
-  w.bytes(bCopy);
+  if (extFixups.some(f => f.blob && typeof f.pos === 'number')) w.bytes(bCopy); // (not when all of it was written anew)
   extFixups.forEach((f) => {
     if (typeof f.pos === 'number') { w.setU32(f.at, blobAt[f.blob] + f.pos - f.ext); return; }
     w.pad(2); w.setU32(f.at, w.pos - f.ext); w.bytes(f.pos);
@@ -608,14 +610,14 @@ export const readGdef = (bytes) => {
   return out;
 };
 
-const writeClassDef = (w, map) => {
+export const writeClassDef = (w, map) => {
   const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);
   const ranges = [];
   gids.forEach(g => { const c = map.get(g); const r = ranges[ranges.length - 1]; if (r && r.end === g - 1 && r.c === c) r.end = g; else ranges.push({ start: g, end: g, c }); });
   w.u16(2).u16(ranges.length); ranges.forEach(r => w.u16(r.start).u16(r.end).u16(r.c));
 };
 /** A set of glyphs, as a list or as runs, whichever is shorter. */
-const writeCoverage = (w, gids) => {
+export const writeCoverage = (w, gids) => {
   const s = [...new Set(gids)].sort((x, y) => x - y); const runs = [];
   s.forEach((g, i) => { const r = runs[runs.length - 1]; if (r && r.end === g - 1) r.end = g; else runs.push({ start: g, end: g, i }); });
   if (runs.length * 3 < s.length) { w.u16(2).u16(runs.length); runs.forEach(r => w.u16(r.start).u16(r.end).u16(r.i)); } else { w.u16(1).u16(s.length); s.forEach(g => w.u16(g)); }
