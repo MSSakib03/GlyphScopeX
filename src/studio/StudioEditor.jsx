@@ -124,7 +124,8 @@ import { askExplain } from './helpList';
 import { startTour } from './tour';
 const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
 const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
-const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' }); const SinceExportDialog = lazyPart(() => import('./SinceExport'), { kind: 'window' });
+const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' });
+const SinceExportDialog = lazyPart(() => import('./SinceExport'), { kind: 'window' });
 const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
 const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
 const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
@@ -637,6 +638,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Commands (one list for menus, palette and keys)
   // ---------------------------------------------------------------------------
   const ctx = useMemo(() => ({ project, current, pointSel, gridSel, tab: calmTab }), [project, current, pointSel, gridSel, calmTab]);
+  const whole = () => docApi.latest?.() || doc; // (Ctrl+S is pressed in a field too, before what was typed there is in the project)
   const ownFile = useOwnFile(doc.id); const ufoFolder = useUfoFolder(doc.id);
   const keySet = useKeySet(); const commands = useMemo(() => {
     const C = [];
@@ -648,10 +650,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
       ...(ownFile.can ? [
-        { id: 'save-file', label: ownFile.file ? `Save to ${ownFile.file.name}` : 'Save to a file…', names: ['Save', 'Save as', 'Save to a file'], keys: 'Ctrl+S', hint: ownFile.file ? `The project goes into the same file again. Last saved there: ${new Date(ownFile.file.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Choose a .gsx file once; from then on the project is saved into it, with no new copy each time', run: () => ownFile.save(doc), noRepeat: true },
-        ...(ownFile.file ? [{ id: 'save-file-other', label: 'Save to another file…', hint: 'From then on the project is saved there', run: () => ownFile.save(doc, true), noRepeat: true }] : []),
+        { id: 'save-file', label: ownFile.file ? `Save to ${ownFile.file.name}` : 'Save to a file…', names: ['Save', 'Save as', 'Save to a file'], keys: 'Ctrl+S', hint: ownFile.file ? `The project goes into the same file again. Last saved there: ${new Date(ownFile.file.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Choose a .gsx file once; from then on the project is saved into it, with no new copy each time', run: () => ownFile.save(whole()), noRepeat: true },
+        ...(ownFile.file ? [{ id: 'save-file-other', label: 'Save to another file…', hint: 'From then on the project is saved there', run: () => ownFile.save(whole(), true), noRepeat: true }] : []),
       ] : []),
-      ...(ufoFolder.can ? [{ id: 'ufo-folder', label: ufoFolder.folder ? `Update the UFO folder “${ufoFolder.folder.name}”` : 'Write as a UFO folder…', names: ['Git', 'GitHub', 'UFO', 'Source files'], hint: 'One file for each letter, only what changed is written: for Git', run: () => ufoFolder.write(doc), noRepeat: true }] : []),
+      ...(ufoFolder.can ? [{ id: 'ufo-folder', label: ufoFolder.folder ? `Update the UFO folder “${ufoFolder.folder.name}”` : 'Write as a UFO folder…', names: ['Git', 'GitHub', 'UFO', 'Source files'], hint: 'One file for each letter, only what changed is written: for Git', run: () => ufoFolder.write(whole()), noRepeat: true }] : []),
       ...(canShareFile('project.gsx', 'application/json') ? [{ id: 'share-gsx', label: 'Share the project (.gsx)…', names: ['Send', 'WhatsApp', 'Drive'], hint: 'Send it to another app or person from this device', run: () => import('./gsxFile').then(m => m.gsxOf(doc)).then(made => shareOut(made)).catch(e => toast.error(`The project could not be shared: ${e?.message || e}`)) }] : []),
       { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },

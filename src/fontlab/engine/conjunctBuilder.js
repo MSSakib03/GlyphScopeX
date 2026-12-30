@@ -38,6 +38,7 @@ import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops'
 import { refit } from './curveFit';
 import { bandIn, headlineBand, reachesLine, keepBands } from './headline';
 import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
+import { lateDesigns } from './lateDesigns';
 import { inOneGo } from './pieces';
 import { forFontAt } from './layerOps';
 import { widthGrid } from './newFont';
@@ -294,6 +295,10 @@ const drawnFrom = new WeakMap(); // a glyph of parts → master → its outline,
 const letterIn = (p, gid, master = null) => {
   const g = p.glyphs[gid];
   if (!g) return { contours: [], advance: 0 };
+  p = lateDesigns(p)?.project(gid) || p; const before = p.glyphs[gid]; if (before !== g) return letterOf(p, gid, before, master); // (a letter that shows a design that hollows it: as it was before that)
+  return letterOf(p, gid, g, master);
+};
+const letterOf = (p, gid, g, master) => {
   if (!g.components?.length) return masterGlyph(forFontAt(p, gid), gid, master);
   const had = drawnFrom.get(g) || drawnFrom.set(g, new Map()).get(g); const uses = usedBy(p, gid); const last = had.get(master);
   if (last && last.uses.length === uses.length && uses.every((x, i) => x === last.uses[i])) return last.made;
@@ -603,6 +608,22 @@ export const composing = function* (whole, list, items = []) {
   }
 };
 const compose = (p, conj, opts = {}) => {
+  const made = composeRaw(p, conj, opts); const last = made && lastDesigns(p, conj); return last ? { ...made, contours: last(made.contours, made.advance) } : made;
+};
+/** The designs that hollow a letter (lateDesigns.js), for a conjunct whose letters show one: what they make of its outline; null otherwise. `main`: as lateDesigns.js has it, for another master. */
+const lastDesigns = (p, conj) => {
+  const late = lateDesigns(p); if (!late) return null; const names = nameMap(p); if (!conj.parts.some(x => late.shows(names.get(x.glyph)))) return null;
+  const g = { name: '', unicodes: [], meta: { conjunct: conj } }; return (contours, advance, main = null) => late.put(contours, advance, g, main);
+};
+/** Before a conjunct `gid` is built, in the masters `names` too: what those designs make of it is made by the worker (pieces.js `asks`). */
+const lastAhead = function* (p, gid, conj, names) {
+  const late = lateDesigns(p); if (!late) return; const at = nameMap(p); for (const x of conj.parts) yield* late.ahead(at.get(x.glyph)); if (!lastDesigns(p, conj)) return;
+  yield; const one = composeRaw(p, conj); if (!one) return; const others = [];
+  for (const n of names) { if (conj.masters?.[n]?.hand) continue; yield; const got = carriedRaw(p, gid, conj, n, one); if (got) others.push({ name: n, contours: got.contours, advance: got.advance }); }
+  const job = late.ask(one.contours, one.advance, { name: '', unicodes: [], meta: { conjunct: conj } }, others); if (job) job.keep(yield job);
+};
+/** A conjunct without the designs that hollow a letter. */
+export const composeRaw = (p, conj, opts = {}) => {
   const { items, missing, slant, pivot } = resolved(p, conj, opts);
   if (missing.length || !items.length) return null;
   const head = conj.weight ? { band: bandIn(p, opts.master), upm: p.upm, auto: conj.auto !== false } : null;
@@ -637,6 +658,12 @@ const waysOf = new WeakMap(); // main outline → the way it was made
  * a letter there does not have the points of the main one (or is not drawn), so that nothing can be taken over.
  */
 const carriedTo = (p, gid, conj, master) => {
+  const last = lastDesigns(p, conj); if (!last) return carriedIn(p, gid, conj, master); const main = p.glyphs[gid]; if (!main.contours.length) return null;
+  const one = composeRaw(p, conj); const made = one && carriedRaw(p, gid, conj, master, one); return made && { ...made, contours: last(made.contours, made.advance, { from: one, out: main.contours }) };
+};
+/** The same where `one` is the main outline: the conjunct before the designs that hollow a letter. */
+export const carriedRaw = (p, gid, conj, master, one) => { waysOf.set(one.contours, WAYS[0]); return carriedIn(redrawn(p, replaceGlyphs(p, new Map([[gid, { ...p.glyphs[gid], contours: one.contours, advance: one.advance }]])), gid), gid, conj, master); };
+const carriedIn = (p, gid, conj, master) => {
   const main = p.glyphs[gid]; if (!main.contours.length) return null;
   const box = exactBounds(main.contours); const auto = conj.auto !== false; let from = null;
   // an outline saved by an older version was made in another way: which one is seen from how near its points lie
@@ -939,7 +966,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
   let wave = changed;
   if (hold) {
     const held = q.glyphs.flatMap((g, gid) => { const conj = g.meta?.conjunct; return !g.removed && conj && conj.live !== false && conj.parts.some(x => pins.has(x.glyph) || [...changed.values()].some(set => set.has(x.glyph))) ? [gid] : []; });
-    if (held.length * (1 + names.length) >= MANY) { hold.held = held; return q; }
+    if (held.length * (1 + names.length) >= MANY || (held.length && lateDesigns(q))) { hold.held = held; return q; } // (one under a design that hollows letters takes long by itself)
   }
   for (let pass = 0; pass < 4 && ([...wave.values()].some(set => set.size) || (!pass && pins.size)); pass++) {
     const more = new Map(['', ...names].map(n => [n, new Set()]));
@@ -952,7 +979,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
+      yield* lastAhead(q, gid, main ? withCuts(prev, pass ? conj : withSlant(prev, gid, conj)) : conj, names); yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
       if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null }]])), gid);
       if (!done) continue;

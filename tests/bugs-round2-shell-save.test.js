@@ -57,6 +57,9 @@ describe('saving', () => {
   it('a shape the pen is in the middle of ends before the project is closed', async () => {
     await begin(); const api = render(); api.endDrawing.current = () => api.apply(p => ({ ...p, text: 'ended' }), 'Ended'); await api.close(); expect(store.recs.get('one').bytes.text).toBe('ended');
   });
+  it('what goes into a file has what still stands in a field that is typed in (Ctrl+S)', async () => {
+    await begin(); const api = render(); const field = { tagName: 'INPUT', isConnected: false, blur: () => api.apply(p => ({ ...p, text: 'typed' }), 'Typed') }; document.activeElement = field; expect(api.latest().project.text).toBe('typed');
+  });
   it('two saves at once after another tab wrote make one copy', async () => {
     await begin(); store.recs.set('one', { ...store.recs.get('one'), other: true }); write('mine');
     window.fire('pagehide'); document.visibilityState = 'hidden'; document.fire('visibilitychange'); await tick();

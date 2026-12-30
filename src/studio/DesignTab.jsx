@@ -11,10 +11,12 @@ import { loadPathOps } from '../fontlab/engine/pathops';
 import { verticalFrame } from '../fontlab/labUtils';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, styleName } from '../fontlab/engine/project';
+import StopsNote from './StopsNote';
+import { useHeadlineStops } from './stopsVarying';
 import { HEADLINE_STYLES, LINED, headlineBand, headlineNow, makeSignWidths, setHeadline, signScripts } from '../fontlab/engine/headline';
 import { drawnOf, headlineMaker, headlineTrial } from '../fontlab/engine/headStyle';
 import HeadlineBars from './HeadlineBars';
-import { breath, growing } from '../fontlab/engine/pieces';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { useWorked } from './useWorked';
 import PracticePage from './PracticePage';
 import DrawTwice from './DrawTwice';
@@ -56,12 +58,15 @@ const styled = (g, make, id, a) => {
   if (id === 'plain') return null; const by = styledOf.get(g) || new Map(); styledOf.set(g, by); const key = JSON.stringify([id, a, make.key]);
   if (!by.has(key)) { if (by.size > 40) by.clear(); let cs = null; try { cs = make(g, { style: id, amount: a }); } catch { /* shown as drawn */ } by.set(key, cs); } return by.get(key);
 };
+const ahead = function* (put, ids) { for (const i of ids) yield* put.ahead(i); };
+/** The letters of the tiles, one after another; what takes long is made by the worker (pieces.js `asks`). */
+const trying = function* (trial, list) { let out = []; for (const [g, style, amount] of list) { yield* trial.ahead(g, { style, amount }); out = [...out, styled(g, trial, style, amount)]; yield out; } return out; };
 const Headline = ({ project, apply, ready, sample, family }) => {
   const t = useT(); const now = useMemo(() => headlineNow(project), [project]); const [style, setStyle] = useState(now); const it = HEADLINE_STYLES.find(s => s.id === style); const [amounts, setAmounts] = useState({}); const amount = amounts[style] ?? it.amount?.[1];
   const drawn = useMemo(() => drawnOf(project), [project]); const band = useMemo(() => headlineBand(drawn), [drawn]); const some = useMemo(() => [cp => /[কমলनमਕ]/.test(String.fromCodePoint(cp)), cp => LINED.has(scriptOf(cp)) && isConsonant(scriptOf(cp), cp)].map(ok => drawn.glyphs.filter(g => !g.removed && g.contours?.length && g.unicodes.some(ok)).slice(0, 3)).find(l => l.length) || [], [drawn]);
   // the letters as they are drawn at once, then each style on them, a letter at a time
   const trial = useMemo(() => headlineTrial(drawn), [drawn]);
-  const [made] = useWorked(() => (ready && band ? growing(HEADLINE_STYLES.flatMap(s => some.map(g => [s, g])), ([s, g]) => styled(g, trial, s.id, amounts[s.id] ?? s.amount?.[1])) : null), [ready, band, some, amounts, trial], { part: true });
+  const [made] = useWorked(() => (ready && band ? trying(trial, HEADLINE_STYLES.flatMap(s => some.map(g => [g, s.id, amounts[s.id] ?? s.amount?.[1]]))) : null), [ready, band, some, amounts, trial], { part: true });
   const tiles = band ? HEADLINE_STYLES.map((s, k) => ({ ...s, items: some.map((g, i) => ({ advance: g.advance, contours: made?.[k * some.length + i] || g.contours })) })) : [];
   const [busy, setBusy] = useState(null); const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const go = async () => { // a few letters at a time, so that the page never stops
@@ -69,6 +74,7 @@ const Headline = ({ project, apply, ready, sample, family }) => {
     try {
       const ids = project.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])); const put = headlineMaker(project, { style, amount }); const glyphs = project.glyphs.slice(); const done = new Set();
       for (let i = 0, step = 4; i < ids.length;) {
+        await inPieces(ahead(put, ids.slice(i, i + step)), { run: shapes.run }); if (!live.current) return;
         const from = Date.now(); const part = ids.slice(i, i + step); const got = put(part); got.forEach(([k, g]) => { glyphs[k] = g; done.add(k); }); i += part.length; placesAhead({ ...project, glyphs }, got.map(x => x[0]));
         const took = Date.now() - from; step = Math.max(1, Math.min(200, Math.round(step * (took < 6 ? 2 : took > 16 ? 0.5 : 1))));
         setBusy(i / ids.length); await breath(); if (!live.current) return;
@@ -80,11 +86,13 @@ const Headline = ({ project, apply, ready, sample, family }) => {
       runTool(apply, made, `Headline: ${it.name}`, r => toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }));
     } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id: 'design' }); } finally { if (live.current) setBusy(null); }
   };
+  const stops = useHeadlineStops(project, band && style !== 'plain' && (style !== now || amounts[style] != null) ? { style, amount } : null, { ready, busy: busy !== null });
   if (!band) return <Card title={t('Headline')} text={t('Draw a few letters with a headline first.')} />;
   return (
     <Card title={t('Headline')} text={t('The line letters hang from, in another style across the font. Your drawing is kept: “As drawn” brings it back, and another style starts from it again.')}>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{tiles.map(s => <button key={s.id} type="button" aria-pressed={style === s.id} onClick={() => setStyle(s.id)} className={cn('text-left rounded-lg border p-2', style === s.id ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-800 hover:border-gray-400')}><Row items={s.items} upm={project.upm} className="w-full h-20 text-gray-900 dark:text-gray-100" /><span className="block text-xs font-medium text-gray-800 dark:text-gray-100">{t(s.name)}{now === s.id ? ` · ${t('now')}` : ''}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(s.about)}</span></button>)}</div>
       {it.amount && <Range label={t(it.amount[0])} value={amount} min={it.amount[2]} max={it.amount[3]} onChange={v => setAmounts(a => ({ ...a, [style]: v }))} />}
+      <StopsNote got={stops} main={mastersOf(project).mainName} />
       <Button size="sm" className="[@media(pointer:coarse)]:min-h-10" disabled={!ready || busy !== null} onClick={go}>{busy !== null ? `${t('Working…')} ${Math.round(busy * 100)}%` : t('Use it in the whole font')}</Button>
       <Sample project={project} family={family} start={sample} />
     </Card>

@@ -200,6 +200,8 @@ export default function useProjectDoc() {
       return false;
     } finally { S.saving = null; S.rush = null; done(); }
   }, [S, docRef, isDirty, calm, change, showList, rest]);
+  /** The document as a file is to hold it: with what still stands in a field that is typed in, and all that follows the last change. */
+  const latest = useCallback(() => { endTyping(); rest.finish(); return docRef.current; }, [docRef, rest]);
   const retrySave = useCallback(() => save(docRef.current), [save, docRef]);
   /** Before another project takes its place: true when nothing would be lost, or the person lets it go. */
   const endDrawing = useRef(null); // set by the drawing: ends a shape the pen is in the middle of
@@ -431,5 +433,5 @@ export default function useProjectDoc() {
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 
-  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, addToList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
+  return { doc, docRef, latest, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, addToList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
 }

@@ -47,7 +47,7 @@ describe('Ready scripts', () => {
   it('plain names for numbered glyphs, and no others', async () => { const i = at(k, 'ক'); const { project: p } = await run('Plain names for glyphs called glyph12', renameGlyph(k, i, 'glyph12')); expect(p.glyphs[i].name).toBe('uni0995'); expect(p.glyphs.filter((g, j) => g.name !== k.glyphs[j].name && j !== i)).toEqual([]); }, 60000);
   it('the three that only tell change nothing', async () => {
     const lacks = await run('What a text needs that the font lacks', without('ক')); expect(lacks.changed).toBe(false); const none = await run('What a text needs that the font lacks'); expect(none.output[0]).toBe('Not in the font: none'); const gone = without('ব'); expect((await run('What a text needs that the font lacks', gone)).output[0]).toContain('ব');
-    const wide = await run('Accented letters wider than their letter'); expect(wide.changed).toBe(false); expect(wide.output.at(-1)).toMatch(/^\d+ letters$/); const table = await run('Spacing as a table', k, [at(k, 'A')]); expect(table.output).toHaveLength(2); expect(table.output[1].split('\t')[2]).toBe(String(width(k, 'A')));
+    const wide = await run('Accented letters not as wide as their letter'); expect(wide.changed).toBe(false); expect(wide.output.at(-1)).toMatch(/^\d+ letters$/); const table = await run('Spacing as a table', k, [at(k, 'A')]); expect(table.output).toHaveLength(2); expect(table.output[1].split('\t')[2]).toBe(String(width(k, 'A')));
   }, 60000);
 });
 

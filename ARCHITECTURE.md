@@ -484,15 +484,15 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Export window and under File, and can go on top of the font log.
 - **Share** (`utils/shareFile.js`, `components/shareOut.jsx`): where the browser hands files to other apps (`navigator.canShare`, not in the desktop app), the Export window, the Poster
   page and File have *Share* beside the download. A file that took long to build asks for one more press; a kind the browser refuses is downloaded and not offered again on that device.
-- **Checks for Google Fonts** (`engine/googleChecks.js`, `fontlab/GoogleChecks.jsx`): a list of its own under the problems, off until switched on (kept on the device). Each check reads only the
+- **Checks for Google Fonts** (`engine/googleChecks.js`, `fontlab/GoogleChecks.jsx`): a list of its own under the problems, off until switched on (kept on the device). The rules are those of the published guide and of the open checks (fontspector), and no others. Each check reads only the
   font, gives an issue as `checkProject` does (`IssueCard.jsx` draws both) and has a fix where one of the edits does it. *Report* writes all that Problems tells into one HTML page (`fontlab/checkReport.js`).
 - **UFO as a folder** (`studio/folderSync.js`, `studio/useUfoFolder.jsx`, `utils/folderWriter.js`; `ufoFiles` in `labExport.js`): the UFO, or all masters with their `.designspace`, in a folder of
   the person's own, for Git. `glyphscopex-files.json` in the folder lists what was written with a print of each file: only what differs is written, and only a listed file that is still as it was
-  written is changed or taken away without a question. What stands in the way and is not listed stops it before anything is written. The JSON in `lib.plist` has a line for each letter, so that a diff reads.
+  written is changed or taken away without a question. What stands in the way and is not listed stops it before anything is written. A path listed with other capitals is taken as the same file (it is, on Windows and a Mac). The JSON in `lib.plist` has a line for each letter, so that a diff reads.
 - **Ready scripts and sets of steps** (`studio/readyScripts.js`): ten scripts and five sets of actions, first in the lists of the Script and the Actions windows. `tests/ready-scripts.test.js` runs each on Kolmi.
 - **Save to a file** (`studio/ownFile.js`, `studio/useOwnFile.jsx`, `utils/fileWriter.js`): in browsers with the File System Access API the project is saved into one `.gsx` of the
   person's own, the same each time (Ctrl+S). `fileWriter.js` is the only place that touches the disk, with six calls that another writer can take over (`setFileWriter`). A write is all or nothing, a
-  file that something else changed since is asked about, and the browser's store stays the main place. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.
+  file that something else changed since is asked about, and the browser's store stays the main place. `studio/lastWritten.js` holds what this tab knows of the file (and of the UFO folder), so a tab that is behind asks too. A save pressed while one runs is done after it. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
@@ -576,7 +576,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
   (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
-  (`engine/layersKept.js`, for headline styles too).
+  (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
+  Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
+  keeps what designs made of an outline, so that the same is not made twice).
+  A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
+  other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
+  cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
+  and the Headline page say so before a design or a style is put on (`studio/StopsNote.jsx`).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. The letters are taken as the font has them, without a layer that is
   cut out or left out (`inkChanged` in `engine/layerOps.js` tells when that changed). `buildConjunct` makes the
@@ -740,7 +746,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Long work in pieces** (`engine/pieces.js`): a generator yields after each letter and the page draws and answers in
   between; the same generator run in one go gives the same result. `useWorked.js` is the hook for a figure on a page, `Held.jsx`
   shows a new page once it is ready, `perFont.js` keeps an answer about a whole font as long as its glyphs are the same,
-  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms.
+  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms. A generator may also hand
+  a job to the worker (it yields `{ ask }` and is given the answer); run all at once it does the job itself.
 - **After a change** (`afterChange.js`): the changed letter is on the page at once; conjuncts, headline styles and marks that hang on
   it follow in pieces and belong to the same undo step. `engine/lockedLayers.js` runs there too and gives a locked layer its drawing
   back, whatever changed it, and `engine/equal.js` lets a change that changes nothing be no step.

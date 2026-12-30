@@ -15,8 +15,8 @@ const num = (v) => String(Math.round(v * 1000) / 1000);
 /** A master's font without what it knows of the other masters: those are files of their own. */
 const alone = (p) => setSource(mastersOf(p).masters.reduce((q, m) => removeMaster(q, m.name), p), { axes: [], masters: [], mainMaster: undefined, styles: undefined });
 
-/** A file name from the family's. */
-const fileStem = (family) => plainLetters(family).replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, '-') || 'font';
+/** A file name from the family's, and none that Windows keeps for itself (Con.designspace). */
+const fileStem = (family) => (plainLetters(family).replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, '-') || 'font').replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1-font');
 /** Folder names apart from each other, also where a and A are the same. */
 const freeFolder = (folder, taken) => { const stem = folder.replace(/\.ufo$/, ''); let name = folder; for (let k = 2; taken.has(name.toLowerCase()); k++) name = `${stem}-${k}.ufo`; taken.add(name.toLowerCase()); return name; };
 

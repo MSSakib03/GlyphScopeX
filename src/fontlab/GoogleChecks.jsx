@@ -1,18 +1,15 @@
 // The checks for Google Fonts in Problems: a switch, and their list while it is on (engine/googleChecks.js).
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useWorked } from '../studio/useWorked';
 import { googleChecking } from './engine/googleChecks';
-import { loadPathOps, pathOpsReady } from './engine/pathops';
 import { panelCls } from './labUtils';
 import IssueCard from './IssueCard';
 
 const List = ({ project, use, family, onShowGlyphs }) => {
-  // (overlaps are looked for once the shape tools have come; without them the rest is still told)
-  const [tools, setTools] = useState(pathOpsReady); useEffect(() => { let off = false; if (!tools) loadPathOps().then(() => { if (!off) setTools(true); }).catch(() => {}); return () => { off = true; }; }, [tools]);
-  const [found] = useWorked(() => googleChecking(project), [project, tools]);
+  const [found] = useWorked(() => googleChecking(project), [project]);
   if (!found) return <p role="status" className="text-xs text-gray-600 dark:text-gray-400">Checking…</p>;
   const { issues, passed } = found;
   return (
