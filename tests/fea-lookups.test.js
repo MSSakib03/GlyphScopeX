@@ -111,6 +111,7 @@ describe('what cannot be read is named with its line', () => {
   it('tells the pairs that never act: a table of classes above has their first glyph', () => {
     const pair = (left, right, more) => ({ k: 'pair', left, right, value: [0, 0, 1, 0], classes: true, ...more }); const x = pair(['A', 'a'], ['d']);
     expect([...pairsShadowed([pair(['A', 'B'], ['V']), x])]).toEqual([x]); expect([...pairsShadowed([pair(['A', 'B'], ['V']), pair(['a'], ['d'])])]).toEqual([]);
-    expect([...pairsShadowed([pair(['A', 'B'], ['V']), pair(['A'], ['d'], { sure: true })])]).toEqual([]); const after = pair(['A'], ['d'], { sure: true }); expect([...pairsShadowed([pair(['A', 'B'], ['V']), { k: 'break' }, after])]).toEqual([after]);
+    expect([...pairsShadowed([pair(['A', 'B'], ['V']), pair(['A'], ['d'], { sure: true })])]).toEqual([]); const after = pair(['A'], ['d']); const behind = (x) => [...pairsShadowed([pair(['A', 'B'], ['V']), { k: 'break' }, x])]; expect(behind(after)).toEqual([after]);
+    expect(behind({ ...after, sure: true })).toEqual([]); // (a break parts the classes only: fontTools puts single pairs before all of them, and HarfBuzz shows -44 for such a pair, see audit-r5-04)
   });
 });
