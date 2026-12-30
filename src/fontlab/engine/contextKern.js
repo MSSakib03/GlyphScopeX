@@ -27,11 +27,17 @@ const inOrder = (keys, forms) => {
   return keys.sort((a, b) => rankOf(a) - rankOf(b) || own(b) - own(a) || (a < b ? -1 : 1));
 };
 
+const known = new WeakMap(); // a project never changes: its rooms are read once, for lists and long words
+/** The rooms in the order they decide: { key, sets: what each part stands for }[]. */
+const read = (p) => {
+  if (!known.has(p)) { const forms = formsOf(p); const side = new Map(); const of = (n) => { if (!side.has(n)) side.set(n, new Set([n, ...sideOf(p, n, forms)])); return side.get(n); }; known.set(p, inOrder(Object.keys(contextsOf(p)), forms).map(key => ({ key, sets: key.split('|').map(of) }))); }
+  return known.get(p);
+};
+
 /** What three glyphs have on top of their kerning, and the key it comes from: { value: [before, after], key: string|null }. */
 export const kernInFor = (p, l, m, r) => {
-  const all = contextsOf(p); const keys = Object.keys(all); if (!keys.length) return { value: [0, 0], key: null };
-  const forms = formsOf(p); const fits = (k) => k.split('|').every((n, i) => n === [l, m, r][i] || sideOf(p, n, forms).includes([l, m, r][i])); const key = inOrder(keys.filter(fits), forms)[0];
-  return key ? { value: all[key], key } : { value: [0, 0], key: null };
+  const key = hasContexts(p) && read(p).find(({ sets }) => sets[0].has(l) && sets[1].has(m) && sets[2].has(r))?.key;
+  return key ? { value: contextsOf(p)[key], key } : { value: [0, 0], key: null };
 };
 const put = (p, kernIn) => { const { kernIn: _, ...design } = sourceOf(p); void _; return { ...p, design: { ...design, ...(Object.keys(kernIn).length && { kernIn }) } }; };
 /** Set a room by its key. [0, 0] takes it away, or stays where a wider one would show through (`names`: the three glyphs it is about). */
@@ -54,8 +60,9 @@ export const contextsAdrift = (p) => {
 };
 
 const idsOf = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; };
+const marking = new WeakMap();
 /** Whether a glyph between two others is a mark that kerning looks past: it has no room of its own, so the two letters meet. */
-export const markBetween = (p, name) => { const { any, isMark } = kernFlags(p); const at = idsOf(p).get(name); return any && at !== undefined && isMark(at); };
+export const markBetween = (p, name) => { if (!marking.has(p)) marking.set(p, { ...kernFlags(p), ids: idsOf(p) }); const { any, isMark, ids } = marking.get(p); const at = ids.get(name); return any && at !== undefined && isMark(at); };
 
 /**
  * The rooms as lookups of code. The room before the glyph between and the room after it are a lookup each, for a place in a
@@ -118,9 +125,9 @@ export const takeContexts = (p, kept = {}, before = {}) => {
   const forms = formsOf(p); const by = new Map(); Object.keys(sourceOf(p).groups || {}).forEach((n) => { const k = `${/^@kern[12]\./.exec(n)?.[0] || '@'}${key(sideOf(p, n, forms))}`; if (!by.has(k)) by.set(k, n); });
   // a set is a glyph (with the forms that stand in for it), or a class: a kerning group of its side for the letters
   const nameOf = (s, side) => s.find(n => key(sideOf(p, n, forms)) === key(s)) || by.get(`${side}${key(s)}`) || by.get(`@${key(s)}`); const kernIn = {};
-  const known = new Map(Object.keys(before).map(k => [k.split('|').map(n => key(sideOf(p, n, forms))).join('|'), k]));
+  const named = new Map(Object.keys(before).map(k => [k.split('|').map(n => key(sideOf(p, n, forms))).join('|'), k]));
   for (const i of mine.flatMap(l => l.items)) {
-    const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = known.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return back();
+    const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = named.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return back();
     const to = (kernIn[contextKey(...names)] ||= [0, 0]); if (!i.ignore) to[gap] = i.do[0][0].value[2];
   }
   const { lookups: _, ...design } = p.design; void _; const left = all.filter(l => !mine.includes(l)); const q = put({ ...p, design: { ...design, ...(left.length && { lookups: left }) } }, kernIn);
