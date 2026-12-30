@@ -45,3 +45,9 @@ it('a pair that moves its second glyph leaves the kerning of the others beside i
   const p = fonts.latn; const bare = shaperOf(hb, compileProject(p))('AVA').map(g => g[1]); const q = read(p, 'feature dist { pos A V -40; pos V A -30; pos T <-10 0 -10 0> a <5 0 5 0>; } dist;');
   expect(shaperOf(hb, compileProject(q))('AVA').map((g, i) => g[1] - bare[i])).toEqual([-40, -30, 0]);
 });
+
+it('a pair of single glyphs behind a break of the classes still acts', () => {
+  const p = fonts.latn; const bare = shaperOf(hb, compileProject(p))('Tb')[0][1]; const code = (tag) => `feature ${tag} { pos [T] [period] 60; subtable; enum pos [T] [b c] -44; } ${tag};`;
+  ['dist', 'kern'].forEach(tag => expect([tag, shaperOf(hb, compileProject(read(p, code(tag))))('Tb')[0][1] - bare]).toEqual([tag, -44]));
+  expect(parseFea(code('kern'), p).problems).toEqual([]);
+});

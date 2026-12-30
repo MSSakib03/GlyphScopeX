@@ -70,20 +70,22 @@ const reverseSub = (back, map, look) => {
 
 // --- compiling --------------------------------------------------------------------------------------------
 
+/** A pair of single glyphs, which stands before every table of classes. */
+const alone = (i) => i.sure || (i.left.length === 1 && i.right.length === 1 && !i.classes);
 /** The pairs of a lookup up to a break, as compilers share them out: the single ones, then tables of classes. */
 const pairTables = (list) => {
   const single = new Map(); const tables = []; const key = (s) => [...s].sort().join();
   const side = () => ({ sets: [], keys: new Map(), all: new Set() }); const fits = (have, s) => have.keys.has(key(s)) || !s.some(g => have.all.has(g));
   const at = (have, s) => { const k = key(s); if (!have.keys.has(k)) { have.keys.set(k, have.sets.length); have.sets.push(s); s.forEach(g => have.all.add(g)); } return have.keys.get(k); };
   list.forEach((i) => {
-    if (i.sure || (i.left.length === 1 && i.right.length === 1 && !i.classes)) { i.left.forEach(l => i.right.forEach((r) => { const m = single.get(l) || single.set(l, new Map()).get(l); if (!m.has(r)) m.set(r, [i.value, i.second, i]); })); return; }
+    if (alone(i)) { i.left.forEach(l => i.right.forEach((r) => { const m = single.get(l) || single.set(l, new Map()).get(l); if (!m.has(r)) m.set(r, [i.value, i.second, i]); })); return; }
     // a pair of classes goes with those before it as long as none of its classes shares a glyph with another one there
     let t = tables[tables.length - 1]; if (!t || !fits(t.left, i.left) || !fits(t.right, i.right)) tables.push(t = { left: side(), right: side(), cells: new Map() });
     const cell = `${at(t.left, i.left)},${at(t.right, i.right)}`; if (!t.cells.has(cell)) t.cells.set(cell, [i.value, i.second, i]);
   });
   return { single, tables: tables.map(t => ({ lefts: t.left.sets, rights: t.right.sets, cells: t.cells })) };
 };
-const partsOf = (items) => { const out = [[]]; items.forEach(i => (i.k === 'break' ? out.push([]) : out[out.length - 1].push(i))); return out; };
+const partsOf = (items) => { const out = [items.filter(i => i.k !== 'break' && alone(i))]; items.forEach(i => (i.k === 'break' ? out.push([]) : !alone(i) && out[out.length - 1].push(i))); return out; }; // (a break is for the classes)
 /** The pairs that (partly) never act: a table of classes before theirs has their first glyph, and a text program looks no further then. */
 export const pairsShadowed = (items) => {
   const out = new Set(); const before = []; // the tables of classes so far: first glyphs, and what each has a value with
