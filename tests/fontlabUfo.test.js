@@ -132,7 +132,9 @@ describe('Font Lab: UFO', () => {
     expect(p.design.groups).toEqual({ '@kern1.round': ['O'] });
     expect(p.design.kerning).toEqual({ 'A|V': -160, '@kern1.round|V': -100 });
     expect(p.anchors).toEqual([{ id: 'u0', name: 'top', kind: 'base', marks: { acute: [0, 1400] }, bases: { A: [600, 1400] } }]);
-    expect(notes.join(' ')).toMatch(/feature code was left out \(line 5: rsub/);
+    // (a reverse rule is no rule of the project: it is kept as a lookup of code, and none of the code is left out)
+    expect(notes.join(' ')).not.toMatch(/feature code was left out/);
+    expect(p.design.lookups.filter(l => l.items)).toEqual([{ name: 'liga_1', table: 'GSUB', uses: [{ feature: 'liga' }], items: [{ k: 'rev', back: [['f']], input: ['i'], look: [], to: ['f'] }] }]);
     const font = new Uint8Array(compileProject(p));
     const out = await shapeText(font, 'AV OV fi A\u0301');
     const id = (n) => p.glyphs.findIndex(g => g.name === n);

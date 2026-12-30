@@ -13,6 +13,13 @@ export const breath = () => new Promise((go) => {
 /** For work that is not a generator (openProject): called often, lets the page breathe when it has worked for a while. */
 export const breather = (piece = 12) => { let from = now(); return () => (now() - from < piece ? undefined : breath().then(() => { from = now(); })); };
 
+/**
+ * A generator may hand a job to the worker: it yields { ask: (run) => a promise of the answer } and is given the answer, or undefined
+ * where nobody asked (all at once, or without a worker): then it does the job itself. `run`: shapes.run (shapeWorker.js).
+ */
+export const asks = (x) => typeof x?.ask === 'function';
+export const answerTo = (x, run) => x.ask(run).catch(() => undefined);
+
 /** A generator's result, all at once. */
 export const inOneGo = (gen) => { for (;;) { const r = gen.next(); if (r.done) return r.value; } };
 
@@ -21,15 +28,16 @@ export const inOneGo = (gen) => { for (;;) { const r = gen.next(); if (r.done) r
  * @param stop  () => true: it is not wanted any more; the promise then gives undefined
  * @param step  (what the generator yielded) => void, at the end of each piece
  * @param between  what is waited for between two pieces: `breath`, or gesture.js `calmBreath` for work that must keep out of the hand's way
+ * @param run  who does the jobs it asks for (`asks`); null: it does them itself
  * @param rush  an object that gets `finish`: calling it does the rest at once (the page is being closed)
  */
-export const inPieces = async (gen, { piece = 10, stop = () => false, step = null, between = breath, rush = null } = {}) => {
-  let whole = null; let early = null;
+export const inPieces = async (gen, { piece = 10, stop = () => false, step = null, between = breath, rush = null, run = null } = {}) => {
+  let whole = null; let early = null; let given;
   if (rush) early = new Promise((ok) => { rush.finish = () => { if (whole) return; try { whole = { value: inOneGo(gen) }; } catch (error) { whole = { error }; } ok(); }; });
   for (;;) {
     const end = now() + piece; let r;
-    do { r = gen.next(); if (r.done) { whole = { value: r.value }; return r.value; } } while (now() < end);
-    step?.(r.value); await (early ? Promise.race([between(), early]) : between());
+    do { r = gen.next(given); given = undefined; if (r.done) { whole = { value: r.value }; return r.value; } } while (now() < end && !(run && asks(r.value)));
+    const asked = asks(r.value); if (!asked) step?.(r.value); const wait = asked && run ? answerTo(r.value, run).then((got) => { given = got; }) : between(); await (early ? Promise.race([wait, early]) : wait);
     if (whole) { if (whole.error) throw whole.error; return whole.value; }
     if (stop()) { gen.return?.(); return undefined; }
   }

@@ -207,7 +207,7 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
                 </div>
               ); })}
             </div>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">Ligatures, alternates, kerning and mark positions of the taken characters come with them. Joiners, the dotted circle and dandas go with the font that shapes Bangla or another Indic script.</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">Ligatures, alternates, kerning and mark positions of the taken characters come with them. Joiners, the dotted circle and dandas go with the font that shapes Bengali or another Indic script.</p>
           </div>
 
           {shared.length > 0 && (

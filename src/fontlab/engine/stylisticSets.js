@@ -2,6 +2,7 @@
 // OpenType feature, ss01 to ss20: whoever uses the font switches it on. The other shape is a glyph a.ss01 with a rule of its
 // own; the set's name goes into the font, so that programs show "Single-storey a" and not "Set 1".
 
+import { codeLookups } from './codeLookups';
 import { setMeta, setSource, sourceOf } from './source';
 import { replaceGlyphs, clearGlyphs, duplicateGlyphs } from './edits';
 import { hasDrawing } from './drawn';
@@ -18,7 +19,7 @@ export const setsOf = (p) => {
 };
 const ownTags = (p) => { try { return readLayoutSummary(p.raw?.GSUB).features.map(f => f.tag); } catch { return []; } }; // (damaged: the rules take its place)
 /** The first set that neither the rules nor the font's own table use: another shape in a set the font has would switch on with that one, and take its name. */
-export const freeSet = (p) => { const used = new Set([...setsOf(p).map(s => s.tag), ...(p.rules || []).map(r => r.feature), ...ownTags(p)]); return SET_TAGS.find(t => !used.has(t)) || null; };
+export const freeSet = (p) => { const used = new Set([...setsOf(p).map(s => s.tag), ...(p.rules || []).map(r => r.feature), ...codeLookups(p).flatMap(l => l.uses.map(u => u.feature)), ...ownTags(p)]); return SET_TAGS.find(t => !used.has(t)) || null; };
 /** Give a set a name (an empty one keeps the set without a name, null takes the empty set away). */
 export const nameSet = (p, tag, name) => { const s = sourceOf(p).settings || {}; const names = { ...(s.setNames || {}) }; if (name === null) delete names[tag]; else names[tag] = String(name).slice(0, 80); return setSource(p, { settings: { ...s, setNames: Object.keys(names).length ? names : undefined } }); };
 

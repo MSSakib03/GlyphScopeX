@@ -20,7 +20,7 @@ import { joinFor } from '../fontlab/engine/joins';
 import { formOf, formsFrom } from '../fontlab/engine/ownForms';
 import { makeConjuncts, makingConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { inPieces } from '../fontlab/engine/pieces';
-import { everydayClusters, formState, formsInFont, leavesHalves, makeClusterForms, missingJoiners } from '../fontlab/engine/conjuncts';
+import { everydayClusters, formState, formsInFont, leavesHalves } from '../fontlab/engine/conjuncts';
 import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
@@ -36,7 +36,7 @@ import BeginLetters from './BeginLetters';
 import { parentOf } from './drawingOrder';
 import { beginningOf } from '../fontlab/engine/beginFrom';
 import { hasDrawing } from '../fontlab/engine/drawn';
-import { LIGATURES, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
+import { LIGATURES, clusterForms, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
@@ -226,7 +226,7 @@ const Clusters = ({ project, apply, script, family, buffer, onOpen, onConjuncts,
   // an opened font may have forms of its own: they are tried out, so that no second ones are made
   const [inFont, setInFont] = useState(null); const opened = !!project.raw?.GSUB && !!buffer;
   useEffect(() => { let on = true; setInFont(null); if (opened && kind !== 'visible') import('../utils/hb').then(m => m.getHarfBuzz()).then((hb) => { if (on) setInFont(formsInFont(hb, buffer, project, script)); }).catch(() => { /* none are left out */ }); return () => { on = false; }; }, [buffer, script]); // eslint-disable-line react-hooks/exhaustive-deps
-  const forms = (p, essential) => makeClusterForms(missingJoiners(p, script).reduce((q, cp) => putGlyph(q, { unicodes: [cp], advance: 0 }).project, p), script, { essential, inFont });
+  const forms = (p, essential) => clusterForms(p, script, { essential, inFont });
   const more = kind === 'half' && leavesHalves(script); const count = useMemo(() => (kind === 'visible' ? [0, 0] : [forms(project, true).added, more ? forms(project, false).added : 0]), [project, script, inFont]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (essential) => runTool(apply, p => forms(p, essential), 'Made conjunct forms', r => say(r.added ? `${plural(r.added, 'form')} added with their rules${inFont?.size ? '; those the font makes itself were left out' : ''}` : 'Every form is there already'));
   const common = async () => {

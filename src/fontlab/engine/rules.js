@@ -8,10 +8,10 @@ import { heightKernLookups, heightKernOf } from './heightKern';
 import { formSubtables } from './variants';
 import { fitSubtables } from './headline';
 import { nearSubtables } from './nastaliq';
-import { writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
+import { readGdef, writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 import { Writer } from './binary';
-import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
-import { gdefWithDesign, hasGdefEdits } from './gdef';
+import { buildAnchorLookups, gdefWithMarks } from './anchors';
+import { gdefWithDesign, gdefWithSets, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning, laneKey, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
 import { IGNORE_MARKS, joinsPastMarks } from './joining';
@@ -21,6 +21,10 @@ import { exactBounds } from './outline';
 import { hasDrawing, needsDrawing } from './drawn';
 import { readSaved } from './savedData';
 import { inOneGo } from './pieces';
+import { actsIn, hasCodeLookups, languagesOf, tableOf } from './codeLookups';
+import { compileLookups } from './compileLookups';
+import { hasContexts, lookupsOf } from './contextKern';
+import { kernFlags } from './kernFlags';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
@@ -127,18 +131,19 @@ const placeRule = (list, r) => {
 
 // (text marked only as Malayalam looks for MAL, then for MLR: without a MAL of its own it would get the reformed letters)
 const BESIDE = { 'MLR ': 'MAL ' };
-/** Put languages into a table from writeLayout: a feature with `lang` acts only in that language, one with `not` in every other (`features` in the table's order). */
+/** Put languages into a table from writeLayout: a feature with `lang` acts only in that language, one with `not` in every other, one with `use` where that says (`features` in the table's order). */
 const withLanguages = (table, scriptTags, features) => {
-  if (!features.some(f => f.lang || f.not)) return table;
+  if (!features.some(f => f.lang || f.not || f.use)) return table;
   const v = new DataView(table.buffer, table.byteOffset, table.byteLength);
   const w = new Writer(1024); const tags = [...new Set(scriptTags)].sort();
-  const langSys = (lang) => { const at = w.pos; const idx = features.flatMap((f, i) => ((!f.lang || f.lang === lang) && !(lang && f.not === lang) ? [i] : [])); w.u16(0).u16(0xFFFF).u16(idx.length); idx.forEach(i => w.u16(i)); return at; };
+  const langSys = (lang, script) => { const at = w.pos; const idx = features.flatMap((f, i) => ((!f.lang || f.lang === lang) && !(lang && f.not === lang) && (!f.use || actsIn(f.use, script, lang)) ? [i] : [])); w.u16(0).u16(0xFFFF).u16(idx.length); idx.forEach(i => w.u16(i)); return at; };
   w.u16(tags.length); const rec = tags.map((t) => { w.tag(t); const at = w.pos; w.u16(0); return at; });
   tags.forEach((t, i) => {
     const s = w.pos; w.setU16(rec[i], s);
-    const langs = t === 'DFLT' ? [] : [...new Set(features.filter(f => (f.lang || f.not) && f.scripts.has(t)).flatMap(f => (f.lang ? [f.lang] : BESIDE[f.not] ? [f.not, BESIDE[f.not]] : [f.not])))].sort();
+    const named = features.flatMap(f => (f.use ? languagesOf(f.use).flatMap(([s, l]) => (s === t.trim() ? [l.padEnd(4)] : [])) : []));
+    const langs = [...new Set([...named, ...(t === 'DFLT' ? [] : features.filter(f => (f.lang || f.not) && f.scripts.has(t)).flatMap(f => (f.lang ? [f.lang] : BESIDE[f.not] ? [f.not, BESIDE[f.not]] : [f.not])))])].sort();
     w.u16(0).u16(langs.length); const at = langs.map((l) => { w.tag(l); const q = w.pos; w.u16(0); return q; });
-    w.setU16(s, langSys(null) - s); langs.forEach((l, k) => w.setU16(at[k], langSys(l) - s));
+    w.setU16(s, langSys(null, t) - s); langs.forEach((l, k) => w.setU16(at[k], langSys(l, t) - s));
   });
   w.pad(4);
   // the list stands right after the header: the feature and lookup lists move along behind it
@@ -149,6 +154,20 @@ const withLanguages = (table, scriptTags, features) => {
   return out;
 };
 
+/**
+ * The lookups of the project's own code (codeLookups.js) between those made of its rules: each stands where the code has
+ * it, and what the code does not name goes by its rank, as ever. `own`: [{ rank, tag }], in order.
+ * @returns {({ own } | { code: number, not? })[]}  `code`: which of `entries` it is
+ */
+export const inCodeOrder = (own, entries, rankOf) => {
+  const left = new Set(own); const out = []; let code = 0; let last = 0;
+  entries.forEach((e) => {
+    if (e.plain) own.filter(o => left.has(o) && o.tag === e.plain).forEach((o) => { left.delete(o); out.push({ own: o, rank: o.rank, ...(e.not && { use: { not: e.not } }) }); });
+    else { if (e.uses?.length) last = Math.min(...e.uses.map(u => rankOf(u.feature))); out.push({ code: code++, rank: last }); }
+  });
+  left.forEach((o) => { const at = out.findIndex(x => x.rank > o.rank); out.splice(at < 0 ? out.length : at, 0, { own: o, rank: o.rank }); });
+  return out;
+};
 /**
  * What a rule puts in the place of drawn letters, without the glyphs that have no drawing yet.
  * @returns {(r) => { rule: object|null, waits: string[] }}  the rule as it can act now (null: not at all), and the glyphs it waits for
@@ -234,9 +253,10 @@ const signsSet = (p, rules) => {
     const set = asSet(cps, cp => nameOf.has(cp), { move: r.feature !== 'akhn' || SCRIPT_BY_ID[scriptOf(first ?? 0)]?.model === 'indic' }); return set === cps ? r : { ...r, input: set.map((cp, i) => (cp === cps[i] ? r.input[i] : typeof cp === 'number' ? nameOf.get(cp) : cp)) };
   });
 };
+const VIRAMAS_BELOW = new Set([...JOINS_BELOW].map(id => SCRIPT_BY_ID[id].virama));
 const belowShaped = (p, rules) => {
   const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return belowShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
-  const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
+  const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => VIRAMAS_BELOW.has(cp) && JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
   if (!viramas.size) return rules;
   const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
   const late = new Set([...viramas].filter(n => p.glyphs.some(g => !g.removed && g.name === n && g.unicodes.some(cp => cp === 0x17D2 || cp === 0x1039)))); const ro = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(0x179A)); const asat = p.glyphs.find(g => !g.removed && g.unicodes.includes(0x103A))?.name;
@@ -315,8 +335,8 @@ export const contextHere = (r, has) => {
  * @returns {{ GSUB: Uint8Array|null, GPOS: Uint8Array|null, problems: { index: number, message: string }[] }}
  */
 export const buildRuleTables = (p, rules) => inOneGo(buildingRuleTables(p, rules));
-/** The same as a generator, for pieces.js. */
-export const buildingRuleTables = function* (p, rules = p.rules || []) {
+/** The same as a generator, for pieces.js. `had`: how many mark sets the font's GDEF has. */
+export const buildingRuleTables = function* (p, rules = p.rules || [], had = readGdef(p.raw?.GDEF).markSets.length) {
   const problems = [];
   const sub = new Map(); // feature|language → { runs: [], list: lookups in order, seen: what is replaced already }
   const byName = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !byName.has(g.name)) byName.set(g.name, i); });
@@ -379,16 +399,24 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
   const past = pastSigns(p, active.map(x => x.r), byName); if (past.length) slot({ feature: 'blws', input: [] }).runs.push({ rank: 3, flag: 0, subs: past });
 
   yield;
+  const entries = lookupsOf(p); const ofTable = (t) => entries.filter(e => tableOf(e) === t);
+  const coded = Object.fromEntries(['GSUB', 'GPOS'].map(t => [t, compileLookups(p, ofTable(t).filter(e => e.items), { sets: had })])); const shift = coded.GSUB.sets.length;
+  coded.GPOS.made.forEach((l) => { if (l && l.markSet !== null) l.markSet += shift; }); const markSets = [...coded.GSUB.sets, ...coded.GPOS.sets];
+  // what the code lookups come to once every lookup has its number: their bytes, and the features that ask for them
+  const nested = []; const codeUses = (table, k) => (coded[table].made[k] ? ofTable(table).filter(e => e.items)[k].uses || [] : []);
+  const build = (table, lookups, nest) => { const at = new Map(); lookups.forEach((l, i) => { if (l.build) at.set(ofTable(table).filter(e => e.items)[l.code].name, i); }); lookups.forEach((l) => { if (l.build) l.subtables = l.build(n => at.get(n), nest); }); };
   let GSUB = null;
-  if (sub.size) {
-    const lookups = []; const features = []; const nested = [];
+  if (sub.size || coded.GSUB.made.some(Boolean)) {
+    const lookups = []; const features = [];
     const WRITE = { ligs: [4, ligatureSubtable], singles: [1, l => singleSubtable(new Map(l))], multi: [2, l => multipleSubtable(new Map(l))], alts: [3, l => alternateSubtable(new Map(l))] };
     // within a feature the rules of one language come before the ones for all
-    [...sub.values()].sort((a, b) => featureRank(a.tag) - featureRank(b.tag) || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0) || !a.lang - !b.lang).forEach((f) => {
+    const slots = [...sub.values()].sort((a, b) => featureRank(a.tag) - featureRank(b.tag) || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0) || !a.lang - !b.lang).map(f => Object.assign(f, { rank: featureRank(f.tag) }));
+    inCodeOrder(slots, ofTable('GSUB'), featureRank).forEach(({ own: f, code, use }) => {
+      if (!f) { const l = coded.GSUB.made[code]; if (l) { codeUses('GSUB', code).forEach(u => features.push({ tag: u.feature, use: u, scripts: new Set(), lookups: [lookups.length] })); lookups.push({ ...l, code }); } return; }
       const idx = []; const add = (l) => { idx.push(lookups.length); lookups.push(l); };
       f.runs.sort((a, b) => a.rank - b.rank).forEach(c => add({ type: 6, flag: c.flag, runs: c.subs }));
       f.list.forEach((l) => { if (l.kind === 'ctx') add({ type: 6, flag: l.flag, ctx: l.rules[0] }); else add({ type: WRITE[l.kind][0], flag: l.flag, subtables: [WRITE[l.kind][1](l.rules)] }); });
-      if (idx.length) features.push({ tag: f.tag, lang: f.lang, not: f.not, scripts: f.scripts, lookups: idx });
+      if (idx.length) features.push({ tag: f.tag, lang: f.lang, not: f.not, use, scripts: f.scripts, lookups: idx });
     });
     // the single substitutions that rules in context call go after every feature's lookups
     const placed = new Map(); // (cases that put the same glyphs in place share one)
@@ -402,9 +430,10 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
       l.subtables = [chainSubtable({ backtrack: l.ctx.backtrack, input: l.ctx.input, lookahead: l.ctx.lookahead, records: [{ seq: 0, lookup: at }] })];
       delete l.ctx;
     });
+    build('GSUB', lookups, (l, key) => { if (!placed.has(key)) { nested.push(l); placed.set(key, lookups.length + nested.length - 1); } return placed.get(key); });
     lookups.push(...nested);
     features.sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
-    const scripts = [...new Set([...ruleScriptsOf(p), ...features.flatMap(f => [...f.scripts])])];
+    const scripts = [...new Set([...ruleScriptsOf(p), ...features.flatMap(f => [...f.scripts, ...scriptsNamed(f.use)])])];
     if (features.length) GSUB = withLanguages(writeLayout('GSUB', scripts, features, lookups), scripts, features);
   }
   yield; // GPOS: kerning, then the mark anchors (each anchor group is a lookup)
@@ -419,9 +448,27 @@ export const buildingRuleTables = function* (p, rules = p.rules || []) {
   if (curs) { posFeatures.push({ tag: 'curs', lookups: [posLookups.length] }); posLookups.push(curs); }
   const byHeight = heightKernLookups(p, posLookups.length); // kerning by how high the next group stands
   if (byHeight) { const kern = posFeatures.find(f => f.tag === 'kern'); if (kern) kern.lookups.push(posLookups.length); else posFeatures.push({ tag: 'kern', lookups: [posLookups.length] }); posLookups.push(...byHeight); }
-  const GPOS = posLookups.length ? writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups) : null;
-  return { GSUB, GPOS, kerns: posFeatures.some(f => f.tag === 'kern'), problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
+  yield; // the positions of the code go where it has them: before or after the kerning and the marks
+  let GPOS = null;
+  if (ofTable('GPOS').length) {
+    const kerns = new Set(posFeatures.filter(f => f.tag === 'kern').flatMap(f => f.lookups)); const own = posLookups.map((l, i) => ({ l, i, tag: kerns.has(i) ? 'kern' : 'mark', rank: 0 }));
+    const all = []; const to = new Map(); const features = []; let not = null;
+    inCodeOrder(own, ofTable('GPOS'), () => 1).forEach(({ own: o, code, use }) => {
+      if (o) { to.set(o.i, all.length); all.push(o.l); if (use && o.tag === 'kern') not = use; return; }
+      const l = coded.GPOS.made[code]; if (l) { codeUses('GPOS', code).forEach(u => features.push({ tag: u.feature, use: u, scripts: new Set(), lookups: [all.length] })); all.push({ ...l, code }); }
+    });
+    const more = []; const placed = new Map();
+    build('GPOS', all, (l, key) => { if (!placed.has(key)) { more.push(l); placed.set(key, all.length + more.length - 1); } return placed.get(key); });
+    features.unshift(...posFeatures.map(f => ({ ...f, lookups: f.lookups.map(i => to.get(i)), scripts: new Set(), ...(not && f.tag === 'kern' && { use: not }) })));
+    features.sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)); const scripts = [...new Set([...ruleScriptsOf(p), ...features.flatMap(f => scriptsNamed(f.use))])];
+    if (features.length) GPOS = withLanguages(writeLayout('GPOS', scripts, features, [...all, ...more]), scripts, features);
+  } else if (posLookups.length) GPOS = writeLayout('GPOS', ruleScriptsOf(p), posFeatures, posLookups);
+  coded.GPOS.marks.forEach(g => anchors.marks.add(g)); coded.GPOS.bases.forEach(g => anchors.bases.add(g));
+  return { markSets, GSUB, GPOS, kerns: posFeatures.some(f => f.tag === 'kern'), problems, anchorProblems: anchors.problems, marks: anchors.marks, bases: anchors.bases };
 };
+
+/** The scripts a use names, as a table spells them. */
+const scriptsNamed = (use) => (use ? [...(use.in || []), ...(use.not || [])].map(x => x.split(' ')[0].padEnd(4)) : []);
 
 /** The OpenType scripts some glyphs are written in (none for glyphs without a character). */
 const ruleScripts = (p, glyphs) => [...new Set(glyphs.flatMap(g => (g?.unicodes || []).flatMap(cp => SCRIPT_BY_ID[scriptOf(cp)]?.ot || [])))].filter(t => t !== 'DFLT');
@@ -433,14 +480,12 @@ const ruleScripts = (p, glyphs) => [...new Set(glyphs.flatMap(g => (g?.unicodes 
  */
 const kernLookups = (p, pairs, own) => {
   if (!pairs.size) return [];
-  const marks = markGlyphs(p); (p.anchors || []).forEach(c => Object.keys(c.marks || {}).forEach(n => marks.add(n)));
-  const isMark = (gid) => { const g = p.glyphs[gid]; return g.meta?.gdef ? g.meta.gdef === 'mark' : marks.has(gid) || marks.has(g.name); };
-  const over = !p.glyphs.some((g, i) => !g.removed && g.advance > 0 && isMark(i));
+  const flags = kernFlags(p);
   const lanes = new Map([8, 0].map(flag => [laneKey({ flag }), { flag, pairs: new Map() }])); // (a pair goes where the font has it: some fonts look past some marks only)
   pairs.forEach((list, l) => list.forEach(([rt, value]) => {
     const [had, skips, own1] = own ? own(l, rt) : [0, false];
     if (value === had) return;
-    const lane = (had && own1) || { flag: (had ? skips : over && !isMark(l) && !isMark(rt)) ? 8 : 0 }; const key = laneKey(lane); const { pairs: to } = lanes.get(key) || lanes.set(key, { ...lane, pairs: new Map() }).get(key);
+    const lane = (had && own1) || { flag: had ? (skips ? 8 : 0) : flags.of(l, rt) }; const key = laneKey(lane); const { pairs: to } = lanes.get(key) || lanes.set(key, { ...lane, pairs: new Map() }).get(key);
     (to.get(l) || to.set(l, []).get(l)).push([rt, value - had]);
   }));
   const rtl = rightToLeftPairs(p.glyphs);
@@ -452,8 +497,8 @@ export const withRules = (p, tables) => inOneGo(joiningRules(p, tables));
 /** The same as a generator, for pieces.js. */
 export const joiningRules = function* (p, tables) {
   if (!hasUserLayout(p)) return tables;
-  if (!(p.rules?.length || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
-  const { GSUB, GPOS, kerns, marks, bases } = yield* buildingRuleTables(p);
+  if (!(p.rules?.length || hasCodeLookups(p) || hasContexts(p) || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
+  const { GSUB, GPOS, kerns, marks, bases, markSets } = yield* buildingRuleTables(p, p.rules || [], readGdef(tables.GDEF).markSets.length);
   yield; const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
   yield;
@@ -467,11 +512,12 @@ export const joiningRules = function* (p, tables) {
   if (gdef) out.GDEF = gdef;
   const own = gdefWithDesign(p, out.GDEF || null);
   if (own) out.GDEF = own;
+  if (markSets.length) out.GDEF = gdefWithSets(p, out.GDEF || null, markSets);
   return out;
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(hasGdefEdits(p) || heightKernOf(p)?.rows?.length || p.rules?.length || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(hasGdefEdits(p) || heightKernOf(p)?.rows?.length || p.rules?.length || hasCodeLookups(p) || hasContexts(p) || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';
@@ -480,6 +526,8 @@ export const RULES_TAG = 'GSXr';
 // they stay so (`kernAdds`, `adds: true`) to keep their look.
 const decoded = (bytes) => readSaved(bytes).data;
 export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules.map(r => (r.kind === 'kern' && r.adds === undefined ? { ...r, adds: true } : r)) : []; };
-export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };
+/** A group of marks made for a script by itself, under the name the script has now (the Bengali script was called something else once); its id stays. */
+const nameNow = (c) => { const s = c?.auto && SCRIPT_BY_ID[c.auto.scripts?.[0]]; return s?.was && String(c.name).startsWith(`${s.was}: `) ? { ...c, name: s.name + c.name.slice(s.was.length) } : c; };
+export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors.map(nameNow) : []; };
 /** Source data (version 3): font-wide `design` and per-glyph `meta` by glyph name. */
 export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design && !d.design.kernOver && Object.keys(d.design.kerning || {}).length ? { ...d.design, kernAdds: true } : d.design || null, meta: d.meta || null }; };

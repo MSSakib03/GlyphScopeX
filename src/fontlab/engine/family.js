@@ -4,6 +4,7 @@
 // lines up in the new one. It is a starting point a designer can correct, like FontForge's
 // "Change Weight" and "Italic", but for the whole font at once.
 
+import { movePlaces } from './codeLookups';
 import { breath } from './pieces';
 import { penGlyph, penPlan } from './penWeight';
 import { boundsOfContours, exactBounds, transformContours } from './outline';
@@ -285,6 +286,7 @@ const finish = (p, glyphs, plan) => {
   const byName = new Map(p.glyphs.map(g => [g.name, g]));
   const moved = (list) => Object.fromEntries(Object.entries(list || {}).map(([n, a]) => { const g = byName.get(n); return [n, g ? point(g, a[0], a[1]).map(r) : a]; }));
   if (q.anchors?.length) q = { ...q, anchors: q.anchors.map(c => ({ ...c, marks: moved(c.marks), bases: moved(c.bases), ...(c.ligs && { ligs: Object.fromEntries(Object.entries(c.ligs).map(([n, list]) => { const g = byName.get(n); return [n, g ? list.map(a => a && point(g, a[0], a[1]).map(r)) : list]; })) }) })) };
+  if (q.design?.lookups) q = setSource(q, { lookups: movePlaces(q.design.lookups, (n, a) => { const g = byName.get(n); return g ? point(g, a[0], a[1]).map(r) : a; }) });
   // so do the points where cursive letters join and the cursor's places inside ligatures (at the baseline)
   q = { ...q, glyphs: q.glyphs.map((g, gid) => {
     const { curs, carets } = g.meta || {}; const from = p.glyphs[gid];

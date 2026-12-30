@@ -13,6 +13,7 @@ import { placesResized } from '../fontlab/engine/masters';
 import { typingIn } from './commands';
 import { drawnInMasters } from './beneathDesigns';
 import { Card } from './pageBits';
+import { runTool, staying } from './scriptTools';
 import { fieldCls } from './styles';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
@@ -33,7 +34,7 @@ const WallPage = ({ project, apply, onOpenGlyph }) => {
   const press = (gid, add) => setPicked((s) => { const n = new Set(add ? s : []); if (s.has(gid) && (add || s.size === 1)) n.delete(gid); else n.add(gid); return n; });
   const names = top.length === 1 ? top[0].ch : plural(top.length, 'letter');
   const move = (o, label) => { if (!top.length) return; const gids = top.map(x => x.gid); apply(p => drawnInMasters(p, (_, q) => nudgeLetters(q, gids, o)), `${label} ${names}`, { merge: true }); };
-  const fit = (gids, label) => { let done = null; apply(p => drawnInMasters(p, (seen, q) => { done = fitLetters(seen, gids, { into: q }); return done.project; }), label); /* (the main master comes last: what it says is told) */ setTimeout(() => { if (done) toast[done.changed.length ? 'success' : 'error'](`${plural(done.changed.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); }, 0); };
+  const fit = (gids, label) => runTool(apply, (p) => { let done = null; const made = drawnInMasters(p, (seen, q) => { done = fitLetters(seen, gids, { into: q }); return done.project; }); /* (the main master comes last: what it says is told) */ return { project: made, left: done.left, now: staying(p, made, done.changed) }; }, label, (done) => { toast[done.now.length ? 'success' : 'error'](`${plural(done.now.length, 'letter')} put on the line.${done.left.length ? ` ${plural(done.left.length, 'letter')} would change by more than a third and stayed: look at ${done.left.length === 1 ? 'it' : 'them'} yourself.` : ''}`, { id: 'wall' }); });
   const step = Math.max(1, Math.round(upm / 500));
   const acts = { ArrowUp: n => move({ up: step * n }, 'Raised'), ArrowDown: n => move({ up: -step * n }, 'Lowered'), '+': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '=': n => move({ size: 1 + 0.01 * n }, 'Enlarged'), '-': n => move({ size: 1 / (1 + 0.01 * n) }, 'Reduced') };
   const keys = useRef(null); useEffect(() => { keys.current = acts; });

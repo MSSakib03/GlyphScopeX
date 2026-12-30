@@ -1,6 +1,7 @@
 // Helpers for the Type Tester that don't need the page (tested in tests/typeTester.test.js)
 
-import { getDefaultCoords, isVariableFont } from './utils';
+import { escapeXml, getDefaultCoords, isVariableFont } from './utils';
+import { splitScriptRuns, visualRunOrder } from './scriptRuns';
 
 // Largest canvas browsers draw reliably: iPhone and iPad Safari give a blank canvas above
 // 16,777,216 pixels in all, and no browser goes past 16,384 pixels on a side everywhere.
@@ -196,6 +197,31 @@ export const cssCoords = (font, chosen) => chosen || (isVariableFont(font) ? get
  * too, and stands on the right of each, also in right-to-left text (Chrome, Safari): the text moves by it, so that its ink lines up.
  */
 export const spacedTextX = (align, left, right, ls) => (align === 'center' ? (left + right + ls) / 2 : align === 'right' ? right + ls : left);
+
+/**
+ * A line for the browser's own text drawing, in pieces from left to right with the letter spacing of each: none for
+ * writing whose letters join, whatever the browser does by itself. One piece where the whole line is spaced alike.
+ * @returns {{ text: string, rtl?: boolean, ls: number }[]}
+ */
+export const spacedPieces = (text, rtl, ls) => {
+  const runs = ls ? splitScriptRuns(text, rtl) : [];
+  if (!runs.some(r => r.joined)) return [{ text, rtl, ls }];
+  if (runs.every(r => r.joined)) return [{ text, rtl, ls: 0 }];
+  return visualRunOrder(runs).map(r => ({ text: r.text, rtl: r.rtl, ls: r.joined ? 0 : ls }));
+};
+
+/**
+ * The same for the text of an SVG: the spacing of the whole line, what stands in its <text>, with the writing that
+ * joins in a <tspan> without spacing, and the spacing left after the last letter on the right.
+ * @returns {{ ls: number, body: string, after: number }}
+ */
+export const spacedMarkup = (text, rtl, ls) => {
+  const pieces = spacedPieces(text, rtl, ls);
+  if (pieces.length === 1) return { ls: pieces[0].ls, body: escapeXml(text), after: pieces[0].ls };
+  let body = ''; let open = false;
+  splitScriptRuns(text, rtl).forEach((r) => { if (r.joined !== open) { body += r.joined ? '<tspan style="letter-spacing:0">' : '</tspan>'; open = r.joined; } body += escapeXml(r.text); });
+  return { ls, body: open ? `${body}</tspan>` : body, after: pieces.at(-1).ls };
+};
 
 // ---------------------------------------------------------------------------
 // Text

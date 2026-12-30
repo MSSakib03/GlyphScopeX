@@ -28,7 +28,7 @@ describe('The brush picker: what it lists (brushList.js)', () => {
     const groups = brushGroups();
     expect(groups.map(g => g.title)).toEqual([...BRUSH_GROUPS, CLASSIC]);
     expect(groups[0].title).toBe('Pens of the script');
-    expect(groups[0].brushes.slice(0, 3).map(b => b.name)).toEqual(['Bangla reed pen', 'Bangla text pen', 'Devanagari reed pen']);
+    expect(groups[0].brushes.slice(0, 3).map(b => b.name)).toEqual(['Bengali reed pen', 'Bengali text pen', 'Devanagari reed pen']);
     const fromSet = groups.slice(0, -1).flatMap(g => g.brushes).filter(isNewBrush);
     expect(fromSet).toHaveLength(41); expect(new Set(fromSet.map(b => b.id)).size).toBe(41);
     expect(fromSet.map(b => b.id).sort()).toEqual(BRUSH_SET.map(b => b.id).sort());
@@ -59,13 +59,13 @@ describe('The brush picker: what it lists (brushList.js)', () => {
   it('searches names, what a brush is for and its group, whatever the case or accents', () => {
     const all = brushGroups();
     const names = (q) => searchBrushes(all, q).flatMap(g => g.brushes.map(b => b.name));
-    expect(names('bangla')).toEqual(expect.arrayContaining(['Bangla reed pen', 'Bangla text pen']));
+    expect(names('bangla')).toEqual(expect.arrayContaining(['Bengali reed pen', 'Bengali text pen']));
     expect(names('QALAM').length).toBeGreaterThan(0); expect(names('qalam').every(n => /qalam/i.test(n) || true)).toBe(true);
     expect(names('dotted')).toContain('Dotted line');
     expect(names('classic')).toEqual(BRUSHES.map(b => b.name)); // a group's name finds its brushes
     expect(searchBrushes(all, '   ')).toBe(all);
     expect(searchBrushes(all, 'zzzz no such brush')).toEqual([]);
-    expect(names('reed bangla')).toContain('Bangla reed pen'); expect(names('reed bangla')).not.toContain('Devanagari reed pen'); // every word must be there
+    expect(names('reed bangla')).toContain('Bengali reed pen'); expect(names('reed bangla')).not.toContain('Devanagari reed pen'); // every word must be there
     expect(brushMatches({ name: 'Café pen' }, 'cafe')).toBe(true);
   });
 
@@ -116,7 +116,7 @@ describe('The nib dial: what it reads and sets in a brush', () => {
     expect(nibAngle(brushById('bangla-reed'))).toBeGreaterThan(120); expect(nibAngle(brushById('bangla-reed'))).toBeLessThan(150);
     expect(nibAngle(brushById('deva-reed'))).toBeGreaterThan(110);
     expect(nibAngle(brushById('broad'))).toBeGreaterThanOrEqual(20); expect(nibAngle(brushById('broad'))).toBeLessThanOrEqual(45);
-    expect(NIB_ANGLES.map(a => a[0])).toEqual([30, 45, 55, 135]); expect(NIB_ANGLES[3][2]).toContain('Bangla');
+    expect(NIB_ANGLES.map(a => a[0])).toEqual([30, 45, 55, 135]); expect(NIB_ANGLES[3][2]).toContain('Bengali');
     BRUSH_SET.forEach((b) => { const a = nibAngle(b); expect(a, b.id).toBeGreaterThanOrEqual(0); expect(a, b.id).toBeLessThan(180); });
   });
 

@@ -30,6 +30,13 @@ export const newestWins = ({ delay = 0, later = setTimeout, never = clearTimeout
   };
 };
 
+/**
+ * What the editor turns to once a picture is in the letter. A trace is looked over with the points in hand, and what it could
+ * not get right is named on the letter (Weak spots); not on a small screen, where those signs would lie over the letter:
+ * there they come only when they are asked for.
+ */
+export const afterTrace = (ui, { traced, small = false }) => ({ tool: traced ? 'points' : 'image', ...(traced && !small && { display: { ...ui.display, weak: true } }) });
+
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /** The grey level the slider "Ink and paper" stands at when the ink was found by itself: the one that was used, less the ink weight, which is added to it again. */

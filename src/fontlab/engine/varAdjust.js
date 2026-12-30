@@ -13,9 +13,9 @@ import { readCoverage, readClassDef } from './layout';
 
 const MOST_PAIRS = 60000; const MOST_BYTES = 40000;
 const viewOf = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
-const sizeOf = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n += 2; return n; };
+export const sizeOf = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n += 2; return n; };
 /** The four plain numbers of a value record: x and y placement, x and y advance. */
-const numbers = (v, at, vf) => [0, 1, 2, 3].map((b) => { if (!(vf & (1 << b))) return 0; const n = v.getInt16(at); at += 2; return n; });
+export const numbers = (v, at, vf) => [0, 1, 2, 3].map((b) => { if (!(vf & (1 << b))) return 0; const n = v.getInt16(at); at += 2; return n; });
 
 /**
  * What a lookup does by glyph name: `vals`, "name" or "left right" → its numbers (4 of a single adjustment, 8 of a
@@ -55,7 +55,7 @@ const readValues = (gpos, look, names) => {
 };
 
 /** Every rule of a contextual lookup: the glyphs of each place (`before`, `input`, `after`) and what it calls (`at`: where the lookup's number stands). */
-const rulesOf = (gpos, { type, subtables }) => {
+export const rulesOf = (gpos, { type, subtables }) => {
   const v = viewOf(gpos); const u16 = (p) => v.getUint16(p); const out = []; const chain = type === 8;
   const calls = (at, n) => Array.from({ length: n }, (_, i) => ({ place: u16(at + i * 4), at: at + i * 4 + 2, lookup: u16(at + i * 4 + 2) }));
   const run = (at, n) => Array.from({ length: n }, (_, i) => u16(at + i * 2));
@@ -89,25 +89,32 @@ const rulesOf = (gpos, { type, subtables }) => {
 };
 
 const ADJUSTS = new Set([1, 2, 3]);
-/** Where the adjusting lookups of one master act: a name of the place that is the same in every master → { lookup, at } (`at` null: a feature lists it). */
-const placesOf = (gpos, L, names, shared, idOf) => {
+/**
+ * Where the adjusting lookups of one master act: a name of the place that is the same in every master → { lookup, at } (`at` null: a feature lists it).
+ * `rooms`: the layer some contextual lookups are in (roomLayers.js), and the glyphs that count there. `every`: calls of other lookups (marks) too.
+ */
+export const placesOf = (gpos, L, names, shared, idOf, rooms = null, every = false) => {
   const tags = L.lookups.map(() => new Set()); L.features.forEach(f => f.lookups.forEach(i => tags[i]?.add(f.tag)));
   const listed = tags.map(t => [...t].sort().join()); const places = new Map(); const times = new Map();
   const nth = (key) => { const n = times.get(key) || 0; times.set(key, n + 1); return `${key}#${n}`; };
   const group = new Map(); L.lookups.forEach((l, i) => { if (listed[i] && ADJUSTS.has(l.type)) { const k = `${l.type} ${listed[i]}`; (group.get(k) || group.set(k, []).get(k)).push(i); } });
   group.forEach((list, k) => list.forEach((i, n) => { if (L.lookups[i].type !== 2 || !tags[i].has('kern')) places.set(`${k} ${n + 1}/${list.length}`, { lookup: i, at: null }); }));
-  const setId = (gids) => { const not = gids.not; const list = [...new Set((not || gids).map(g => names[g]).filter(n => shared.has(n)))].sort(); return !list.length && !not ? null : idOf(`${not ? '!' : ''}${list.join(' ')}`); };
+  const setId = (known) => (gids) => { const not = gids.not; const list = [...new Set((not || gids).map(g => names[g]).filter(n => known.has(n)))].sort(); return !list.length && !not ? null : idOf(`${not ? '!' : ''}${list.join(' ')}`); };
   L.lookups.forEach((l, i) => {
     if (l.type !== 7 && l.type !== 8) return;
+    const layer = rooms?.layers.get(i); const id = setId(layer === undefined ? shared : rooms.known); const room = layer !== undefined && { layer, kerns: tags[i].has('kern') || tags[i].has('dist') };
     rulesOf(gpos, l).forEach((r) => {
-      const ids = [r.before, r.input, r.after].map(list => list.map(setId)); if (ids.flat().includes(null)) return; // about glyphs that not every master has
-      const rule = `${listed[i]}:${ids.map(x => x.join(' ')).join('|')}`;
-      if (!r.calls.length) places.set(nth(`${rule}@`), { lookup: null, at: null });
-      r.calls.forEach((c) => { const type = L.lookups[c.lookup]?.type; if (ADJUSTS.has(type)) places.set(nth(`${rule}@${c.place} ${type}`), { lookup: c.lookup, at: c.at }); });
+      const ids = [r.before, r.input, r.after].map(list => list.map(id)); if (ids.flat().includes(null)) return; // about glyphs that not every master has
+      const rule = `${layer ? `~${layer} ` : ''}${listed[i]}:${ids.map(x => x.join(' ')).join('|')}`;
+      if (!r.calls.length) places.set(nth(`${rule}@`), { lookup: null, at: null, rule: i });
+      r.calls.forEach((c) => { const type = L.lookups[c.lookup]?.type; if (every || ADJUSTS.has(type)) places.set(nth(`${rule}@${c.place} ${type}`), { lookup: c.lookup, at: c.at, rule: i, ...room }); });
     });
   });
   return places;
 };
+
+/** The values of two lookups that both act on a place. */
+const together = (a, b) => { if (!a || !b) return null; const vals = new Map(a.vals); b.vals.forEach((v, g) => { const had = vals.get(g); vals.set(g, had ? had.map((n, k) => n + v[k]) : v); }); return { vals, bits: [a.bits[0] | b.bits[0], a.bits[1] | b.bits[1]] }; };
 
 const deviceAt = (w, from, at, inner, had) => { if (!had.has(inner)) { had.set(inner, w.pos - from); w.u16(0).u16(inner).u16(0x8000); } w.setU16(at, had.get(inner)); };
 /** The bits of a value record: the kinds of numbers it names, and one more for each that varies. */
@@ -120,14 +127,14 @@ const writeCov = (w, at, gids) => { w.setU16(at, w.pos); w.u16(1).u16(gids.lengt
 const chunksOf = (rows, size) => { const out = []; for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size)); return out; };
 
 /** Subtables of single adjustments: rows of { l, now: 4 numbers, inner: 4 rows of the variation store or null }. */
-const singles = (rows, bits) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
+export const singles = (rows, bits) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
   const vf = bitsOf(list, 0, bits[0]) || 4; const w = new Writer(1024); const fix = []; const had = new Map();
   w.u16(2).u16(0).u16(vf).u16(list.length); list.forEach(x => writeValue(w, x, 0, vf, fix));
   writeCov(w, 2, list.map(x => x.l)); fix.forEach(([at, inner]) => deviceAt(w, 0, at, inner, had));
   return w.toBytes();
 });
 /** Subtables of joins: rows of { l, now, inner }, the entry and then the exit. */
-const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
+export const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
   const w = new Writer(1024); w.u16(1).u16(0).u16(list.length); const rec = list.map(() => { const at = w.pos; w.u16(0).u16(0); return at; });
   writeCov(w, 2, list.map(x => x.l));
   list.forEach((x, i) => [0, 2].forEach((k) => {
@@ -139,7 +146,7 @@ const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list
   return w.toBytes();
 });
 /** Subtables of pairs: rows of { l, r, now: 8 numbers, inner }. */
-const pairs = (rows, bits) => {
+export const pairs = (rows, bits) => {
   const f1 = bitsOf(rows, 0, bits[0]) || 4; const f2 = bitsOf(rows, 4, bits[1]); const one = 2 + sizeOf(f1) + sizeOf(f2); const most = Math.floor(MOST_BYTES / (one + 24));
   const byLeft = new Map(); rows.forEach(x => (byLeft.get(x.l) || byLeft.set(x.l, []).get(x.l)).push(x));
   const tables = []; let left = 0; // (a first glyph with more pairs than fit goes on in the next subtable)
@@ -157,7 +164,7 @@ const pairs = (rows, bits) => {
 
 /**
  * The adjustments of the default master's GPOS that vary.
- * @param {{ glyphs: { name: string }[], raw: { GPOS?: Uint8Array }, joins?: Map<string, (number|null)[]> }[]} projects  the masters; `joins`: where glyphs join in one, entry and exit, instead of what its table says
+ * @param {{ glyphs: { name: string }[], raw: { GPOS?: Uint8Array }, joins?: Map<string, (number|null)[]>, rooms?: { layer: number, layers: Map<number, number>, known: Set<string> } }[]} projects  the masters; `joins`: where glyphs join in one, entry and exit, instead of what its table says; `rooms`: see roomLayers.js
  * @param {number} main  the default one
  * @param {(values: number[]) => number|null} rowFor  a value in each master → its row in the variation store, null when it stays
  * @param {Set<string>} still  glyphs whose drawing does not vary: they are moved as in the default
@@ -172,27 +179,36 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
   const layouts = tables.map(t => readLayout(t, 'GPOS')); const L = layouts[main];
   if (!L.lookups.some(l => ADJUSTS.has(l.type) || l.type > 6) && !layouts.some(x => x.lookups.some(l => l.type === 7 || l.type === 8))) return out;
   const ids = new Map(); const idOf = (text) => { if (!ids.has(text)) ids.set(text, ids.size); return ids.get(text); };
-  const places = layouts.map((x, m) => (tables[m] ? placesOf(tables[m], x, names[m], shared, idOf) : new Map()));
+  const places = layouts.map((x, m) => (tables[m] ? placesOf(tables[m], x, names[m], shared, idOf, projects[m].rooms) : new Map()));
   const read = new Map(); const valuesOf = (m, i) => { const key = `${m} ${i}`; if (!read.has(key)) read.set(key, readValues(tables[m], layouts[m].lookups[i], names[m])); return read.get(key); };
 
   const sites = new Map(); // the default's lookups → where they act
   places[main].forEach((site, key) => { if (site.lookup !== null) (sites.get(site.lookup) || sites.set(site.lookup, []).get(site.lookup)).push({ ...site, key }); });
+  // a master can say more of a place than the default: a change of a room of three glyphs is a rule of its own, on top of the one in the master's table. What it adds goes with the last of the default's
+  const more = places.map(() => new Map()); const nextOf = (key) => key.replace(/#(\d+)$/, (_, n) => `#${Number(n) + 1}`);
+  places.forEach((x, m) => m !== main && places[main].forEach((site, key) => {
+    if (site.lookup === null || L.lookups[site.lookup].type !== 1 || !key.includes('#') || places[main].has(nextOf(key)) || !x.has(key)) return;
+    const acting = new Set([x.get(key).rule]); const list = []; for (let k = nextOf(key); x.has(k); k = nextOf(k)) { const { lookup, rule } = x.get(k); if (!acting.has(rule)) { acting.add(rule); list.push(lookup); } x.delete(k); } // (of two in one lookup the first acts alone)
+    if (list.length) more[m].set(key, list);
+  }));
   if (places.some((x, m) => m !== main && [...x.keys()].some(k => !places[main].has(k)))) out.skipped.push('position adjustments that the default font does not have');
   sites.forEach((list, i) => {
     const look = L.lookups[i]; const own = valuesOf(main, i); const name = `position lookup ${i + 1}`;
     if (!own) { out.skipped.push(`${name}, which has too many pairs`); return; }
     const KEEP = 'as it is'; const made = new Map(); // which lookup of each master it is → what that gives
     const tableFor = (site) => {
-      const joined = (m) => (look.type === 3 && m !== main && projects[m].joins) || null; const twins = places.map((x, m) => (m === main ? i : x.get(site.key)?.lookup ?? (joined(m) ? -2 : -1))); if (twins.includes(-1)) return null;
-      const id = twins.join(); if (made.has(id)) return made.get(id);
-      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0] } : valuesOf(m, j))); if (all.some(x => !x)) return null;
+      const away = (m) => site.layer !== undefined && (projects[m].rooms?.layer || 0) !== site.layer; // (a master whose contexts are another layer: what this one says is nothing there)
+      const stays = (l) => still.has(l) && look.type !== 2 && !site.kerns;
+      const joined = (m) => (look.type === 3 && m !== main && projects[m].joins) || null; const twins = places.map((x, m) => (m === main ? i : away(m) ? -3 : x.get(site.key)?.lookup ?? (joined(m) ? -2 : -1))); if (twins.includes(-1)) return null;
+      const id = twins.map((j, m) => [j, ...(more[m].get(site.key) || [])].join('+')).join() + (site.kerns ? ' kerns' : ''); if (made.has(id)) return made.get(id);
+      const all = twins.map((j, m) => (j < -1 ? { vals: new Map(), bits: [0, 0] } : [j, ...(more[m].get(site.key) || [])].map(k => valuesOf(m, k)).reduce(together))); if (all.some(x => !x)) return null;
       const zero = own.vals.size ? [...own.vals.values()][0].map(() => (look.type === 3 ? null : 0)) : Array(look.type === 2 ? 8 : 4).fill(0);
       const rows = []; let varies = 0; const text = [];
       new Set(all.flatMap(x => [...x.vals.keys()])).forEach((key) => {
         const [l, r] = key.split(' '); if (!gidOf.has(l) || (r && !gidOf.has(r))) return;
         const now = own.vals.get(key) || (look.type === 3 ? null : zero); if (!now) return;
         // (a master without one of the glyphs says nothing of it)
-        const each = all.map((x, m) => (still.has(l) && look.type !== 2 ? now : joined(m)?.get(l) || (has[m].has(l) && (!r || has[m].has(r)) ? x.vals.get(key) || (look.type === 3 ? now : zero) : now)));
+        const each = all.map((x, m) => (stays(l) ? now : joined(m)?.get(l) || (has[m].has(l) && (!r || has[m].has(r)) ? x.vals.get(key) || (look.type === 3 ? now : zero) : now)));
         const inner = now.map((n, k) => (n === null ? null : rowFor(each.map(x => x[k] ?? n))));
         if (inner.some(x => x !== null)) { varies++; text.push(`${key} ${inner.join()}`); } else if (!own.vals.has(key)) return;
         rows.push({ l: gidOf.get(l), ...(r && { r: gidOf.get(r) }), now, inner });

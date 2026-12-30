@@ -9,7 +9,7 @@
 // data/, so a UFO made here comes back without loss.
 // Read: all of that, from UFOs made anywhere.
 
-import { breath } from './pieces';
+import { breath, breather } from './pieces';
 import { followAll } from './follow';
 import { pickScript, readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
@@ -18,12 +18,15 @@ import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
 import { getName, plainLetters } from './tables/name';
 import { readUvs, writeUvs } from './tables/cmap';
+import { vendorTag } from './tables/os2';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta, openContour, packContour } from './source';
 import { forFont } from './layerOps';
 import { isSlanted } from './slantedGuides';
-import { projectToFea, parseFea, applyFea, systemsOf } from './fea';
+import { projectToFea, parseFea, applyFea, codeAnchors, systemsOf } from './fea';
+import { lookupsHere } from './codeLookups';
 import { setKerning } from './kerning';
+import { asCode, takeContexts } from './contextKern';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
@@ -325,7 +328,11 @@ const rulesToFea = (p) => {
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
   const here = (r) => (r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : !['sub', 'alt'].includes(r.kind) || [...r.input, ...(r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output])].every(has) ? r : null);
   const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(here).filter(Boolean);
-  return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } }, { systems: false })}` : '';
+  const lookups = lookupsHere(asCode(p)); if (!rules.length && !lookups.some(l => l.items)) return '';
+  // the kerning and the anchors stand in files of their own: the mark tells font compilers to put them in beside positions written here
+  let code = projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {}, kernIn: undefined, lookups } }, { systems: false, marks: false });
+  ['kern', 'mark', 'mkmk', 'abvm', 'blwm', 'curs'].forEach((tag) => { code = code.replace(new RegExp(`^feature ${tag} \\{$`, 'm'), '$&\n  # Automatic Code'); });
+  return `# added in GlyphScopeX\n${code}`;
 };
 
 /** A path without its "." and ".." steps. */
@@ -333,19 +340,19 @@ export const tidyPath = (path) => { const out = []; path.split(/[\\/]/).forEach(
 /**
  * Feature code with the files it includes put in.
  * @param {(name: string, from: string) => { text: string, dir: string }|null} find  an included file; `from` is the folder of the one that asks
- * @returns {{ code: string, places: string[], missing: { line: number, message: string }[] }} places: where each line came from
+ * @returns {{ code: string, places: string[], asked: number[], missing: { line: number, message: string }[] }} places: where each line came from; asked: the line of `text` it stands for
  */
-const withIncludes = (text, find) => {
-  const code = []; const places = []; const missing = [];
-  const add = (src, name, dir, depth) => src.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
-    const put = (s) => { code.push(s); places.push(`${name ? `${name} ` : ''}line ${i + 1}`); };
+export const withIncludes = (text, find) => {
+  const asked = []; const code = []; const places = []; const missing = [];
+  const add = (src, name, dir, depth, top = 0) => src.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
+    const put = (s) => { code.push(s); asked.push(top || i + 1); places.push(`${name ? `${name} ` : ''}line ${i + 1}`); };
     const m = /^(.*?)\binclude\s*\(([^)]*)\)\s*;?(.*)$/.exec(l.replace(/#.*$/, '')); if (!m) { put(l); return; }
     put(m[1]); const want = m[2].trim(); const got = depth < 8 ? find(want, dir) : null;
-    if (got) add(got.text, want, got.dir, depth + 1); else missing.push({ line: code.length, message: `The file ${want} is not here.` });
+    if (got) add(got.text, want, got.dir, depth + 1, top || i + 1); else missing.push({ line: code.length, message: `The file ${want} is not here.` });
     if (m[3].trim()) put(m[3]);
   });
   add(text, '', '', 0);
-  return { code: code.join('\n'), places, missing };
+  return { code: code.join('\n'), places, asked, missing };
 };
 /** What feature code held that could not be read, as one note. `places` names the lines (see withIncludes). */
 export const feaNote = (problems, places = null) => {
@@ -678,7 +685,7 @@ const wordsOf = (bits, count) => { const w = new Array(count / 32).fill(0); (bit
  * @returns {Promise<{ project, notes: string[] }>}
  */
 export const ufoToProject = async (files, { createFont, opentype, parseCff, onProgress = null }) => {
-  const dec = new TextDecoder();
+  const dec = new TextDecoder(); const rest = breather();
   // the .ufo folder: the one with metainfo.plist
   const meta = [...files.keys()].find(k => /(^|\/)metainfo\.plist$/.test(k));
   if (!meta) throw new Error('No UFO here: metainfo.plist is missing.');
@@ -690,6 +697,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const info = plist('fontinfo.plist') || {};
   const lib = plist('lib.plist') || {};
   const called = lib['com.glyphscopex.names']; if (called && called.family === info.familyName && called.style === info.styleName) info.openTypeNameRecords = [...[2, 4].filter(id => typeof called[id] === 'string').map(nameID => ({ nameID, platformID: 3, encodingID: 1, languageID: 0x409, string: called[nameID] })), ...(info.openTypeNameRecords || [])];
+  await rest();
   // the default layer
   const layers = plist('layercontents.plist');
   const layerDir = (Array.isArray(layers) && layers.find(l => l[0] === 'public.default')?.[1]) || 'glyphs';
@@ -715,13 +723,14 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   // (put in another order, they are not the same: the font's own tables go by number)
   const sameGlyphs = listed && (!slots || (order.length === slots.length && slots.every((n, i) => !n || n === order[i] || !glifs.has(n))));
 
-  let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff });
+  await rest(); let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff }); await rest();
   if (gone.size) p = { ...p, glyphs: p.glyphs.map(g => (gone.has(g.name) ? { ...g, removed: true } : g)) };
   const open = [...glifs.values()].reduce((s, g) => s + (g.open || 0), 0);
   if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
   // guides, notes, masters and the rest of the source data of a UFO made here
   try { if (lib['com.glyphscopex.source']) { const read = p.glyphs; p = applySourceData(...withLayered(p, JSON.parse(lib['com.glyphscopex.source']), JSON.parse(lib['com.glyphscopex.layered'] || '{}'))); p = handMade(p, read, JSON.parse(lib['com.glyphscopex.conjuncts'] || '{}')); } } catch { notes.push('The guides and notes of this UFO could not be read.'); }
   if (!sameGlyphs) p = partsRenumbered(p, slots);
+  await rest();
   if (Array.isArray(lib['public.skipExportGlyphs'])) {
     const skip = new Set(lib['public.skipExportGlyphs']);
     p = { ...p, glyphs: p.glyphs.map(g => (skip.has(g.name) === !!g.meta?.noExport ? g : { ...g, meta: { ...(g.meta || {}), noExport: skip.has(g.name) || undefined } })) };
@@ -746,7 +755,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     const lost = keptWords(BY_NUMBER.filter(t => read(binOf(t))));
     if (lost) notes.push(`Glyphs were added, taken out or put in another order in another app, so the font’s own ${lost} no longer fit and were left out.`);
   }
-  const sequences = lib['public.unicodeVariationSequences'];
+  const sequences = lib['public.unicodeVariationSequences']; await rest();
   if (sequences && typeof sequences === 'object' && steady(sequences) !== steady(sequencesOf(p))) p = { ...p, cmapOptions: { ...p.cmapOptions, uvs: sequencesFrom(p, sequences) } };
   // heights changed in another app, or written there, win over the kept ones
   const heights = heightsOf(p);
@@ -758,10 +767,11 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
   const kerning = plist('kerning.plist') || {};
-  const groups = plist('groups.plist') || {};
+  const groups = plist('groups.plist') || {}; await rest();
   // kerning or anchors changed in another app win over the tables kept from here
   const was = (key, now) => !lib[key] || lib[key] === now;
   const samePlaces = ours && sameGlyphs && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
+  await rest();
   if (ours && sameGlyphs) {
     LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b && (samePlaces || (t !== 'GPOS' && t !== 'kern'))) p.raw[t] = b.slice(); });
     try { p.rules = JSON.parse(lib['com.glyphscopex.rules'] || '[]'); } catch { p.rules = []; }
@@ -777,10 +787,11 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
       return null;
     });
     coded = parseFea(code, p); const kerned = Object.keys(kerning).length && Object.keys(coded.kerning).length;
-    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules };
+    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules, ...((coded.lookups.length || p.design?.lookups || p.design?.kernIn) && { design: { ...sourceOf(p), lookups: coded.lookups.length ? coded.lookups : undefined, kernIn: undefined } }) };
     notes.push(...feaNote([...missing, ...coded.problems].sort((a, b) => a.line - b.line), places));
     if (kerned) notes.push('The kerning written in the feature code was left out: the one in kerning.plist is used.');
   }
+  await rest();
   if (!samePlaces) {
     const { kernAdds, ...design } = sourceOf(p); // eslint-disable-line no-unused-vars
     const found = kerningFrom(kerning, groups, gidByName);
@@ -790,9 +801,12 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     }
     if (Object.keys(found.kerning).length || Object.keys(found.groups).length || p.design) p = setKerning(setSource({ ...p, design }, { groups: found.groups }), found.kerning);
     p.anchors = anchorsFromGlyphs(order, glifs);
+    // (marks on letters, or on marks, placed in the feature code: other apps make none of those from the anchors of the glyphs then)
+    if (coded?.anchors) p.anchors = codeAnchors(p, coded);
     p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
+  if (coded) p = takeContexts(p); // (now that its kerning groups are there)
   return { project: p, notes };
 };
 
@@ -838,7 +852,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   glyphs.forEach(g => { g.unicodes = g.unicodes.filter(cp => !used.has(cp) && used.add(cp)); });
   const raw = { ...p.raw }; LAYOUT.forEach(t => delete raw[t]);
   p = { ...p, glyphs, originalGlyphCount: glyphs.length, raw, rules: [], anchors: [] };
-  p = renameFamily(p, family, style);
+  p = renameFamily(p, family, style); await breath();
 
   // metrics, OS/2, names, post
   p = setVerticalMetrics(p, {
@@ -852,7 +866,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   const os2 = { ulUnicodeRange: unicodeRangeWords(cps), ulCodePageRange: codePageWords(cps) };
   if (info.openTypeOS2WeightClass) os2.usWeightClass = info.openTypeOS2WeightClass;
   if (info.openTypeOS2WidthClass) os2.usWidthClass = info.openTypeOS2WidthClass;
-  if (info.openTypeOS2VendorID) os2.achVendID = String(info.openTypeOS2VendorID).slice(0, 4).padEnd(4, ' ');
+  if (vendorTag(info.openTypeOS2VendorID)) os2.achVendID = vendorTag(info.openTypeOS2VendorID);
   if (Array.isArray(info.openTypeOS2FamilyClass)) os2.sFamilyClass = ((info.openTypeOS2FamilyClass[0] & 255) << 8) | (info.openTypeOS2FamilyClass[1] & 255);
   if (Array.isArray(info.openTypeOS2Type)) os2.fsType = info.openTypeOS2Type.reduce((s, b) => s | (1 << b), 0);
   if (Array.isArray(info.openTypeOS2Panose) && info.openTypeOS2Panose.length === 10) os2.panose = info.openTypeOS2Panose;

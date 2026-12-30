@@ -1,6 +1,6 @@
 // Building the font file a project downloads as.
 
-import { inPieces } from './engine/pieces';
+import { breather, inPieces } from './engine/pieces';
 import { compiling, openProject, familyName, styleName, hasInk, isVariable, withoutDamaged } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
@@ -16,6 +16,7 @@ import { getName } from './engine/tables/name';
 import { sanitizeFileName, plural } from '../utils/utils';
 import { sampleTexts } from '../utils/specimen';
 import { clearGlyphs, decompose } from './engine/edits';
+import { licenceEntries } from './engine/licence';
 
 /** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
 export const withoutHidden = (project) => {
@@ -152,6 +153,7 @@ export const buildWebKit = async (project, { stem = defaultFileStem(project), hi
   const blob = await zipFiles([
     { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },
     { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
+    ...await licenceEntries(project),
     ...(log ? [{ fileName: 'FONTLOG.txt', buffer: new TextEncoder().encode(`${log}\n`) }] : []),
   ]);
   return { blob, fileName: `${stem}-webfont.zip` };
@@ -173,7 +175,18 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
     css += `@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(fileName)}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
   }
   if (web) files.push({ fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) });
+  if (styles.length) files.push(...await licenceEntries(styles[0].project));
   return { blob: await zipFiles(files), fileName: `${stem}-family.zip` };
+};
+
+/**
+ * All masters of the project as a UFO each, with a .designspace beside them, in one ZIP.
+ * @returns {Promise<{ blob: Blob, fileName: string, notes: string[] }>}
+ */
+export const buildDesignspaceZip = async (project, fontOf) => {
+  const [{ projectToDesignspace }] = await Promise.all([import('./engine/designspace'), readyForFont(project)]);
+  const { files, fileName, notes } = await inPieces(projectToDesignspace(project, fontOf));
+  return { blob: await zipFiles([...files.map(f => ({ fileName: f.path, buffer: f.data })), ...await licenceEntries(project)]), fileName, notes };
 };
 
 /** Several files in one ZIP. */
@@ -193,7 +206,7 @@ export const buildUfoZip = async (project) => {
   const [{ default: JSZip }, { projectToUfo }] = await Promise.all([import('jszip'), import('./engine/ufo'), readyForFont(project)]);
   const { folder, files, notes } = projectToUfo(project);
   const zip = new JSZip();
-  files.forEach(f => zip.file(f.path, f.data));
+  files.forEach(f => zip.file(f.path, f.data)); (await licenceEntries(project)).forEach(f => zip.file(f.fileName, f.buffer));
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   return { blob, fileName: `${folder.replace(/\.ufo$/, '')}.ufo.zip`, notes };
 };
@@ -210,7 +223,9 @@ export const readUfo = async (picked, { createFont, opentype, parseCff, onProgre
   if (zips.length) {
     const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(await zips[0].arrayBuffer());
-    await Promise.all(Object.values(zip.files).filter(f => !f.dir && !f.name.startsWith('__MACOSX/')).map(async f => files.set(f.name, await f.async('uint8array'))));
+    // (some at a time: a family of UFOs has thousands of files)
+    const all = Object.values(zip.files).filter(f => !f.dir && !f.name.startsWith('__MACOSX/')); const rest = breather();
+    for (let i = 0; i < all.length; i += 16) { const some = all.slice(i, i + 16); (await Promise.all(some.map(f => f.async('uint8array')))).forEach((data, k) => files.set(some[k].name, data)); await rest(); }
   } else {
     await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
   }

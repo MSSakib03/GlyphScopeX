@@ -21,6 +21,7 @@ import { fixInMasters, holesIn, turnInMasters, wrongWay } from './tidyMasters';
 import { masterAsProject, mastersOf } from './masters';
 import { styleExtent } from './styleExtent';
 import { sourceOf, setSource } from './source';
+import { contextsAdrift } from './contextKern';
 import { withMinus } from '../../utils/utils';
 import { keptWhile } from './keep';
 import { inOneGo } from './pieces';
@@ -387,7 +388,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
     const src = sourceOf(p); const names = living(p);
     const groups = src.groups || {};
     const ok = (n) => (n.startsWith('@') ? !!groups[n] : names.has(n));
-    const badPairs = Object.keys(src.kerning || {}).filter((k) => { const [l, r] = k.split('|'); return !ok(l) || !ok(r); });
+    const badPairs = [...Object.keys(src.kerning || {}).filter((k) => { const [l, r] = k.split('|'); return !ok(l) || !ok(r); }), ...Object.keys(contextsAdrift(p))];
     const badMembers = Object.entries(groups).filter(([, m]) => m.some(n => !names.has(n)));
     if (badPairs.length || badMembers.length) {
       issues.push({
@@ -398,7 +399,7 @@ export const checking = function* (p, { off = null, madeHere = false } = {}) {
           const gr = Object.fromEntries(Object.entries(s.groups || {}).map(([k, m]) => [k, m.filter(n => nm.has(n))]).filter(([, m]) => m.length));
           const good = (n) => (n.startsWith('@') ? !!gr[n] : nm.has(n));
           const kerning = Object.fromEntries(Object.entries(s.kerning || {}).filter(([k]) => { const [l, r] = k.split('|'); return good(l) && good(r); }));
-          return setSource(q, { groups: gr, kerning });
+          return setSource(q, { groups: gr, kerning, ...(s.kernIn && { kernIn: Object.fromEntries(Object.entries(s.kernIn).filter(([k]) => k.split('|').every(good))) }) });
         } }],
       });
     }

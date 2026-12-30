@@ -14,6 +14,7 @@ import { cropTo } from '../fontlab/engine/tracePrep';
 import { contoursToPath } from '../fontlab/engine/outline';
 import { masterAsProject } from '../fontlab/engine/masters';
 import { addLayer, onGlyph } from '../fontlab/engine/layers';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
 import { shapesOf } from '../fontlab/engine/live';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { brushOf } from '../fontlab/engine/brushes';
@@ -175,8 +176,9 @@ const TraceDialog = ({ project, gid, picture = null, file: file0 = null, tab = n
       if (!contours.length) { toast(t('Nothing dark enough to trace. Move the ink slider.'), { id: 'img' }); return; }
       const behind = !picture && keep ? { kind: 'picture', src: await greyToPng(prep.grey, prep.width, prep.height, box), ...pictureAt(at, box), opacity: 0.4 } : null;
       const put = (p) => addTraced(behind ? onGlyph(p, gid, x => addLayer(x, behind)) : p, gid, contours, { pieces, into, hand, master, cp, name: t('Traced') });
-      if (put(project) === project) { toast(t('The layer in hand takes no drawing. Choose a new layer.'), { id: 'layer-closed' }); return; }
-      apply(put, master ? `Traced the picture (${master})` : 'Traced the picture');
+      const now = put(project); if (now === project) { toast(t('The layer in hand takes no drawing. Choose a new layer.'), { id: 'layer-closed' }); return; }
+      const stays = keepLocked(project, now).kept.length > 0; apply(put, master ? `Traced the picture (${master})` : 'Traced the picture');
+      if (stays) return; // (a locked layer keeps its drawing, and that was said: the window stays, for another place to put it)
       await nextFrame(); // (the letter in one frame, the window that closes and the tool in the next)
       const n = pointsIn(contours);
       toast.success(fell ? t('The brush could not paint these strokes: the outline was traced instead ({n}).', { n: plural(n, 'point') }) : pieces.length ? t('Traced as {s} that stay live under the brush.', { s: plural(pieces.length, 'pen stroke') }) : t('Traced: {n}.', { n: plural(n, 'point') }), { id: 'img' });

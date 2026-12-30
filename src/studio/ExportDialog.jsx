@@ -1,13 +1,14 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from '../fontlab/engine/project';
 import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
+import { leftOutSay } from '../fontlab/leftOut';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
@@ -19,7 +20,7 @@ import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
 import { findOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { useWorked } from './useWorked';
-import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
+import { buildDesignspaceZip, buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
 
@@ -29,6 +30,7 @@ const PRESETS = [
   { id: 'otf', label: 'Desktop: OTF', icon: Monitor, text: 'PostScript outlines (CFF), as print designers prefer.' },
   { id: 'woff2', label: 'One WOFF2', icon: FileType, text: 'The smallest file for the web.' },
   { id: 'specimen', label: 'A specimen page', icon: FileText, text: 'One HTML file with the font inside: sizes, text, every character. To open, send or print.' },
+  { id: 'try', label: 'To try in apps', icon: ListChecks, text: 'The font (TTF), a sample text in its scripts, also as a Word document, and a checklist for Windows, Mac, Android and Word, in a ZIP.' },
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
@@ -102,22 +104,23 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
-      const font = joined ? buildFromMasters(main).project : project;
+      const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
-      if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
       else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
+      else if (preset === 'try') { const { buildTryPack } = await import('../fontlab/tryPack'); const { blob, fileName } = await buildTryPack(out, { stem: name, hinting: hints, removeOverlaps: overlaps && !joined && !variable, parseCff }); saveAs(blob, fileName); }
       else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
       else {
         const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
         saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
       }
-      toast.success('Downloaded.');
+      toast.success(`Downloaded.${left ? ` ${left}` : ''}`, left ? { duration: 12000 } : undefined);
       onClose();
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
   };
 
-  const saveProject = () => import('./gsxFile').then((m) => { m.downloadGsx(doc); onClose(); }).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
+  const saveProject = () => import('./gsxFile').then(m => m.downloadGsx(doc)).then(onClose).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[7vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
@@ -155,16 +158,16 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                   <select value={which} onChange={(e) => { setWhich(e.target.value); setTyped(e.target.value ? null : last.stem || null); }} className={cn(fieldCls, 'mt-0.5')}>
                     <option value="">{mainName} (main)</option>
                     {masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-                    <option value={ALL}>All of them: one variable font</option>
+                    <option value={ALL}>{preset === 'ufo' ? 'All of them: a UFO each, and a .designspace' : 'All of them: one variable font'}</option>
                   </select>
                 </label>
-                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined && preset === 'ufo' ? 'One ZIP: every master with its kerning, and a .designspace that says where on the axes each one sits. The Studio opens it again too.' : joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
               </div>
             )}
             {preset !== 'ufo' && (
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>
-                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset} />}
+                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' ? 'ttf' : preset} />}
                 {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
                 {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
@@ -183,9 +186,8 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has' : 'have'} no drawing{preset === 'ufo' ? '.' : leaveOut ? `; ${empty === 1 ? 'it is' : 'they are'} left out of the file, and apps show ${empty === 1 ? 'it' : 'them'} in another font.` : `; ${empty === 1 ? 'it shows as a blank space' : 'they show as blank spaces'} in text.`}</div>}
               <div data-count="drawn" className="text-gray-600 dark:text-gray-400">{drawnLine(tally)}.</div>
               {slots > 0 && preset !== 'ufo' && <div data-slots={slots} className="text-gray-600 dark:text-gray-400">{slots === 1 ? 'One conjunct, form or ligature' : `${slots.toLocaleString()} conjuncts, forms and ligatures`} (glyphs without a character of their own) not drawn yet {slots === 1 ? 'is' : 'are'} left out of the file: {goesIn} of {plural(live.length, 'glyph')} {goesIn === 1 ? 'goes' : 'go'} in.{goesIn < 20 && live.length > 100 ? ' The rest of the font is still to draw.' : ''}</div>}
-              {stay > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}
+              {stay > 0 && preset !== 'ufo' && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}
               {copies.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(copies.length, 'form')} {copies.length === 1 ? 'is' : 'are'} not drawn yet (empty, or only a small copy of the letter): {copies.slice(0, 6).map(f => f.label).join(', ')}{copies.length > 6 ? '…' : ''}. Text with {copies.length === 1 ? 'it' : 'them'} looks wrong until you draw {copies.length === 1 ? 'it' : 'them'}.</span></div>}
-              {joined && preset === 'ufo' && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> A UFO holds one master. Download each master as its own UFO.</div>}
               {oldName && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>It is still called {familyName(main)}, like the font it was made from. A computer that has {familyName(main)} may go on showing that one. {onInfo ? <button type="button" className="underline" onClick={() => onInfo('names')}>Give it another name</button> : 'Give it another name in Font info.'}</span></div>}
               {forms.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(forms.length, 'glyph')} your rules put in the text {forms.length === 1 ? 'has' : 'have'} no drawing yet: {forms.slice(0, 6).map(g => g.meta?.conjunct?.text || g.name).join(', ')}{forms.length > 6 ? '…' : ''}. The letters stay as they are until {forms.length === 1 ? 'it is' : 'they are'} drawn.</span></div>}
               {begun.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400" data-begun><AlertTriangle size={14} className="shrink-0" /><span>{plural(begun.length, 'form')} {begun.length === 1 ? 'is' : 'are'} still as made for you, not yet shaped by hand: {begun.slice(0, 6).map(f => f.name).join(', ')}{begun.length > 6 ? '…' : ''}. {begun.length === 1 ? 'It goes' : 'They go'} into the font as {begun.length === 1 ? 'it is' : 'they are'}.</span></div>}
@@ -193,13 +195,13 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” {hidden === 1 ? 'is' : 'are'} {preset === 'ufo' ? 'kept in the UFO, as it is a source to go on working from.' : 'left out.'}</div>}
               {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' && preset !== 'specimen' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
-              {doc.original && project.source === 'cff' && preset === 'ttf' && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
+              {doc.original && project.source === 'cff' && (preset === 'ttf' || preset === 'try') && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
             </div>}
           </div>
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable || (joined && preset === 'ufo')}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>
       </DialogPanel>
     </div>

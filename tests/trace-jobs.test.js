@@ -10,7 +10,7 @@ const sent = (v) => structuredClone(v, { transfer: transferOf(v) });
 
 describe('the jobs', () => {
   it('are these, each a function of one plain object', () => {
-    expect(Object.keys(traceJobs).sort()).toEqual(['centre', 'letter', 'letters', 'look', 'mask', 'outline', 'prepare', 'sheet']);
+    expect(Object.keys(traceJobs).sort()).toEqual(['centre', 'columns', 'letter', 'letters', 'look', 'mask', 'outline', 'prepare', 'sheet']);
     expect(() => runJob('toString', {})).toThrow('No tracing job is called "toString".');
     expect(() => runJob('nothing', {})).toThrow('No tracing job is called "nothing".');
   });

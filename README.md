@@ -89,7 +89,7 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
 * **Forms page.** Its tools change with the script, and also appear above the letters when you choose a script or a Unicode block.
   * *Every script:* shared shapes, ligatures typed as they are written, and places for marks.
   * *Arabic, Persian, Urdu and others that join:* one dotless shape with dots, small tah, hamza or madda set on it; drag the dots on one letter or on all of its shape; first, middle and last forms begun from the letter you drew.
-  * *Bangla, Devanagari and other Indic and Southeast Asian scripts:* half forms, below forms, reph and phala, and everyday conjuncts.
+  * *Bengali, Devanagari and other Indic and Southeast Asian scripts:* half forms, below forms, reph and phala, and everyday conjuncts.
   * *Korean:* syllables built from the 51 jamo. *Chinese and Japanese:* characters put together from parts (明 = ⿰日月) and vertical forms.
 
 * **Easy to begin.** Pick from 296 languages and 166 scripts; the Studio sets up the letters, proportions, joining forms and places for the marks, and names the letter to draw next.
@@ -119,7 +119,7 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
 ![Type Tester with a waterfall of sizes](docs/screenshots/type-tester.png)
 
 * Your own text in several fonts: list, overlay or waterfall, with OpenType features on and off.
-* Text is shaped with HarfBuzz, so Bangla and other complex scripts show exactly.
+* Text is shaped with HarfBuzz, so Bengali and other complex scripts show exactly.
 * Two fonts side by side: text, glyphs, coverage, metrics and features, with a report to download.
 * Save as SVG or PNG.
 

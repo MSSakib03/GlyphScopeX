@@ -6,12 +6,15 @@
 // groups go into the project's source (editable in the Kerning tab), feature code goes through
 // the feature-code reader, and anchors make mark groups.
 
-import { readXml, readGlif, partsToProject, anchorsFromGlyphs, joinsFromGlyphs, feaNote, tidyPath, drawnOut } from './ufo';
+import { readXml, readGlif, readPlist, partsToProject, anchorsFromGlyphs, joinsFromGlyphs, feaNote, tidyPath, drawnOut } from './ufo';
 import { reverseContour, transformContours, applyPoint } from './outline';
-import { parseFea, applyFea } from './fea';
+import { parseFea, applyFea, codeAnchors } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
-import { addMaster, setMasterGlyph } from './masters';
+import { takeContexts } from './contextKern';
+import { addMaster, addingMaster, sameShape, setMasterGlyph } from './masters';
+import { matchContours, sameStarts } from './matchmaker';
+import { breath, inPieces } from './pieces';
 import { needsDrawing } from './drawn';
 import { AXIS_NAMES, WEIGHT_NAMES, WIDTH_NAMES, WIDTH_CLASS_PERCENT, VariationModel, supportScalar } from './variable';
 
@@ -398,8 +401,9 @@ export const glyphsToProject = async (text, deps) => {
     ...list(doc.classes).filter(c => String(c.disabled) !== '1').map(c => `@${c.name} = [${String(c.code || '').trim()}];`),
     ...list(doc.features).filter(f => String(f.disabled) !== '1').map(f => { const tag = f.tag || f.name; return tag ? `feature ${tag} {\n${f.code || ''}\n} ${tag};` : ''; }),
   ].join('\n');
+  let coded = null;
   if (fea.trim()) {
-    const parsed = parseFea(fea, p);
+    const parsed = parseFea(fea, p); coded = parsed;
     p = applyFea(p, { ...parsed, kerning: {}, groups: {} });
     notes.push(...feaNote(parsed.problems));
   }
@@ -416,9 +420,14 @@ export const glyphsToProject = async (text, deps) => {
     return kerning; // (a pair of 0 counts: it is an exception from what its groups have)
   };
   if (v3 && doc.kerningRTL && Object.keys(doc.kerningRTL).length) notes.push('Right-to-left kerning (kerningRTL) was left out; kern those pairs again in a text tab.');
-  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...groups } }), kernOf(main));
+  const kernMain = kernOf(main); const kernCode = coded && Object.keys(coded.kerning).length > 0; const byCode = kernCode && !Object.keys(kernMain).length;
+  if (kernCode && !byCode) notes.push('The kerning written in the feature code was left out: the one of the master is used.');
+  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...(byCode && coded.groups), ...groups } }), byCode ? coded.kerning : kernMain);
+  p = takeContexts(p);
   const placed = withPartAnchors(glifs);
   p.anchors = anchorsFromGlyphs(ord, placed);
+  // (marks on letters, or on marks, placed in the feature code take the place of those from anchors)
+  if (coded?.anchors) p.anchors = codeAnchors(p, coded);
   p = joinsFromGlyphs(p, placed); const whole = p;
   if (counts.noExport?.length) {
     const ids = new Set(counts.noExport);
@@ -540,6 +549,25 @@ export const readDesignspace = (text) => {
 };
 
 /**
+ * A layer of a UFO that holds some letters only, as a master that adjusts: the letters in it are drawn there, the others are
+ * what the masters around it make of them. @returns the project with it, or null when nothing in the layer fits the font
+ */
+const layerMaster = (p, files, layer, { name, location }) => {
+  const dec = new TextDecoder(); const meta = [...files.keys()].find(k => /(^|\/)metainfo\.plist$/.test(k)); const root = meta?.slice(0, -'metainfo.plist'.length);
+  const plist = (path) => { const b = files.get(root + path); return b ? readPlist(dec.decode(b)) : null; };
+  const list = plist('layercontents.plist'); const dir = Array.isArray(list) && list.find(l => l[0] === layer)?.[1]; const contents = dir && plist(`${dir}/contents.plist`); if (!contents) return null;
+  let q = addMaster(p, { name, location, adjust: true }).project; const at = new Map(p.glyphs.map((g, i) => [g.name, i]).filter(([, i]) => !p.glyphs[i].removed)); let n = 0;
+  Object.entries(contents).forEach(([glyph, file]) => {
+    const gid = at.get(glyph); const data = files.get(`${root}${dir}/${file}`); if (gid === undefined || !data) return;
+    const own = readGlif(dec.decode(data)); const g = p.glyphs[gid]; const parts = g.components || [];
+    if (parts.length && !own.contours.length && own.components.length === parts.length && own.components.every((c, k) => c.base === p.glyphs[parts[k].glyph]?.name)) { q = setMasterGlyph(q, gid, name, { contours: [], advance: own.advance, parts: own.components.map(c => ({ dx: c.dx, dy: c.dy })) }); n++; return; }
+    if (own.components.length || parts.length) return;
+    q = setMasterGlyph(q, gid, name, { contours: (sameShape(g.contours, own.contours) ? sameStarts(g.contours, own.contours) : matchContours(g.contours, own.contours)?.contours) || own.contours, advance: own.advance }); n++;
+  });
+  return n || !Object.keys(contents).length ? q : null;
+};
+
+/**
  * A designspace and its UFOs as one project with masters.
  * @param {Map<string, Uint8Array>} files  paths of the .designspace and the UFO folders next to it
  * @param {Function} ufoToProject  the UFO reader (passed in to keep this module light)
@@ -559,7 +587,6 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
   const sources = every.filter(together); const others = every.filter(s => !together(s) && !s.layer).map(s => s.name || s.filename);
   if (others.length) notes.push(`Nothing lies between the steps of ${apart.map(a => a.name).join(' and ')}, so each step is a font of its own: ${others.join(', ')} ${others.length === 1 ? 'was' : 'were'} left out. Open ${others.length === 1 ? 'it' : 'them'} separately.`);
   const full = sources.filter(s => !s.layer);
-  if (sources.length > full.length) notes.push(`${sources.length - full.length} sparse layer source${sources.length - full.length === 1 ? '' : 's'} left out.`);
   if (!full.length) throw new Error('The designspace has no sources.');
   const main = mainOf(full);
   const filesOf = (s) => {
@@ -586,7 +613,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
       const { project: src } = await ufoToProject(filesOf(s), deps);
       // two sources can have one style name (the same weight at two widths)
       const called = s.name || `Master ${(p.design?.masters || []).length + 2}`; let name = called; for (let k = 2; name === (main.name || 'Regular') || (p.design?.masters || []).some(x => x.name === name); k++) name = `${called} ${k}`;
-      const r = addMaster(p, { name, location: userPlace(s.location), source: src });
+      const r = await inPieces(addingMaster(p, { name, location: userPlace(s.location), source: src })); await breath();
       p = r.project;
       if (r.differs.length) notes.push(`${name}: ${r.differs.length} glyph${r.differs.length === 1 ? ' does' : 's do'} not match the main master's points.`);
       const some = (names) => `${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''}`;
@@ -595,6 +622,14 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
       if (more.length) notes.push(`${name}: ${more.length} glyph${more.length === 1 ? '' : 's'} the main master doesn't have ${more.length === 1 ? 'was' : 'were'} left out (${some(more)}).`);
     } catch (err) { notes.push(`${s.name || s.filename} was left out: ${err.message}`); }
   }
+  // (a master that adjusts stands where it is on the way between the whole ones, and the map stays theirs: letters it does not hold go by the same steps as before)
+  const between = (loc) => Object.fromEntries(moving.map((a) => { const d = loc[a.tag]; const at = [...new Map(full.map(s => [s.location[a.tag], a.toUser(s.location[a.tag])]))].sort((x, y) => x[0] - y[0]); return [a.tag, at.length > 1 && d >= at[0][0] && d <= at[at.length - 1][0] ? Math.round(along(at, d) * 1000) / 1000 : a.toUser(d)]; }));
+  let skipped = 0;
+  for (const s of sources.filter(x => x.layer)) {
+    const called = s.name || s.layer; let name = called; for (let k = 2; name === (main.name || 'Regular') || (p.design?.masters || []).some(x => x.name === name); k++) name = `${called} ${k}`;
+    try { const q = axes.some(a => !moving.includes(a) && s.location[a.tag] !== main.location[a.tag]) ? null : layerMaster(p, filesOf(s), s.layer, { name, location: between(s.location) }); if (q) p = q; else skipped++; } catch { skipped++; }
+  }
+  if (skipped) notes.push(`${skipped} sparse layer source${skipped === 1 ? '' : 's'} left out.`);
   const n = (p.design?.masters || []).length;
   if (n) notes.push(`${n + 1} masters on ${moving.map(a => a.name).join(', ')}; they are in Info › Masters.`);
   return { project: p, notes };

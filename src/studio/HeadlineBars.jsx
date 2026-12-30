@@ -5,8 +5,9 @@ import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { cn, plural } from '../utils/utils';
 import { Button } from '../components/UIComponents';
-import { barLine, barredLetters, findBareless, layBars, liftBars, openBar } from '../fontlab/engine/matraBar';
+import { barLine, barPlaces, barredLetters, findBareless, layBars, liftBars, openBar } from '../fontlab/engine/matraBar';
 import { inEveryMaster } from '../fontlab/engine/masters';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { drawnBefore, underDesigns } from '../fontlab/engine/designs';
 import { Card, Row } from './pageBits';
@@ -16,8 +17,8 @@ import { useWorked } from './useWorked';
 
 const NONE = [];
 
-/** The same change in the main master and in every other. */
-const everywhere = (p, fn) => inEveryMaster(p, fn, (q, name, f) => editMaster(q, name, f).project);
+/** The same change in the main master and in every other: `fn(font, name of the other master, or null)`. */
+const everywhere = (p, fn) => { let at = null; return inEveryMaster(p, x => fn(x, at), (q, name, f) => { at = name; const out = editMaster(q, name, f).project; at = null; return out; }); };
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 
 const HeadlineBars = ({ project, apply }) => {
@@ -27,8 +28,8 @@ const HeadlineBars = ({ project, apply }) => {
   const seen = useMemo(() => { const gids = [...bare, ...barred].slice(0, 7); const q = layBars(drawn, gids, { thick: size, open }).project; return gids.map(i => ({ contours: q.glyphs[i].contours, advance: q.glyphs[i].advance })); }, [drawn, bare, barred, size, open]);
   if (!bare.length && !barred.length) return null;
   const lay = (gids) => {
-    let short = []; const ok = apply(p => underDesigns(p, (d) => { const res = layBars(d, gids, { thick: size, open }); short = res.short; return everywhere(d, x => (x === d ? res.project : layBars(x, gids, { thick: size, open }).project)); }).project, gids === barred ? 'Changed the headline of letters' : `Headline on ${plural(gids.length, 'letter')}`);
-    if (ok !== false) toast[short.length ? 'error' : 'success'](short.length ? `The headline is on, but ${plural(short.length, 'letter')} end${short.length === 1 ? 's' : ''} below it: ${short.slice(0, 8).map(i => wordOf(project, i)).join(' ')}. Draw ${short.length === 1 ? 'its' : 'their'} strokes up to the line.` : `${plural(gids.length, 'letter')} hang${gids.length === 1 ? 's' : ''} from the headline now.`, { id: 'bars', duration: short.length ? 8000 : 4000 });
+    let short = []; let back = new Set(); /* (letters with a locked layer: apply gives them back as they were, and says so) */ const ok = apply((p) => { const made = underDesigns(p, (d) => { short = layBars(d, gids, { thick: size, open }).short; const places = barPlaces(d); const share = size / Math.round(line.hi - line.lo); return everywhere(d, (x, name) => layBars(x, gids, name ? { share, open, places } : { thick: size, open }).project); }).project; back = new Set(keepLocked(p, made).kept.map(k => k.gid)); return made; }, gids === barred ? 'Changed the headline of letters' : `Headline on ${plural(gids.length, 'letter')}`);
+    const n = gids.filter(i => !back.has(i)).length; short = short.filter(i => !back.has(i)); if (ok !== false && n) toast[short.length ? 'error' : 'success'](short.length ? `The headline is on, but ${plural(short.length, 'letter')} end${short.length === 1 ? 's' : ''} below it: ${short.slice(0, 8).map(i => wordOf(project, i)).join(' ')}. Draw ${short.length === 1 ? 'its' : 'their'} strokes up to the line.` : `${plural(n, 'letter')} hang${n === 1 ? 's' : ''} from the headline now.`, { id: 'bars', duration: short.length ? 8000 : 4000 });
   };
   const gap = (i) => project.glyphs[i].meta?.matra?.open;
   return (
@@ -40,9 +41,9 @@ const HeadlineBars = ({ project, apply }) => {
       <div className="flex flex-wrap gap-2">
         {bare.length > 0 && <Button size="sm" onClick={() => lay(bare)} className={finger}>Lay the headline on {bare.length === 1 ? 'it' : `these ${bare.length}`}</Button>}
         {barred.length > 0 && <Button size="sm" variant="outline" onClick={() => lay(barred)} className={finger}>Use this thickness on the {barred.length} laid here</Button>}
-        {barred.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => underDesigns(p, d => everywhere(d, x => liftBars(x, barred))).project, 'Took the laid headlines off')} className={finger}>Take them off</Button>}
+        {barred.length > 0 && <Button size="sm" variant="outline" onClick={() => apply(p => underDesigns(p, d => { const places = barPlaces(d); return everywhere(d, (x, name) => liftBars(x, barred, name && places)); }).project, 'Took the laid headlines off')} className={finger}>Take them off</Button>}
       </div>
-      {barred.length > 0 && <div><p className="text-[11px] text-gray-500 dark:text-gray-400">Open at the left, or all the way. Press a letter to change it:</p><div className="mt-1 flex flex-wrap gap-1.5">{barred.map(i => <button key={i} type="button" aria-pressed={!!gap(i)} title={gap(i) ? 'Its top is open at the left. Press for a line all the way' : 'Its line runs all the way. Press to open it at the left'} onClick={() => apply(p => underDesigns(p, d => everywhere(d, x => openBar(x, i, !gap(i)))).project, `${gap(i) ? 'Closed' : 'Opened'} the headline of ${wordOf(project, i)}`)} className={cn('min-w-9 h-8 px-2 rounded-md border text-base', finger, 'max-md:min-w-10 [@media(pointer:coarse)]:min-w-10', gap(i) ? 'border-brand-600 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100')}>{wordOf(project, i)}</button>)}</div></div>}
+      {barred.length > 0 && <div><p className="text-[11px] text-gray-500 dark:text-gray-400">Open at the left, or all the way. Press a letter to change it:</p><div className="mt-1 flex flex-wrap gap-1.5">{barred.map(i => <button key={i} type="button" aria-pressed={!!gap(i)} title={gap(i) ? 'Its top is open at the left. Press for a line all the way' : 'Its line runs all the way. Press to open it at the left'} onClick={() => apply(p => underDesigns(p, d => { const places = barPlaces(d); return everywhere(d, (x, name) => openBar(x, i, !gap(i), name && places)); }).project, `${gap(i) ? 'Closed' : 'Opened'} the headline of ${wordOf(project, i)}`)} className={cn('min-w-9 h-8 px-2 rounded-md border text-base', finger, 'max-md:min-w-10 [@media(pointer:coarse)]:min-w-10', gap(i) ? 'border-brand-600 bg-brand-50 dark:bg-brand-950/50 text-brand-800 dark:text-brand-200' : 'border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100')}>{wordOf(project, i)}</button>)}</div></div>}
     </Card>
   );
 };

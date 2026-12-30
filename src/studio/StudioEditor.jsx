@@ -5,9 +5,10 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
+import React, { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
@@ -32,7 +33,7 @@ import { hasMasters, mastersOf, nameNow, masterAsProject, masterProjects } from 
 import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
-import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
+import { scriptOfGroup, commandOffered, pictureNameFor, staying } from './scriptTools';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
@@ -69,7 +70,8 @@ import TraceSheetDialog from './TraceSheetDialog';
 import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
-import { VIEW_AIDS, aidOn } from './viewAids';
+import { GridHold, VIEW_AIDS, aidOn } from './viewAids';
+import { gridCellOf, gridHolds } from '../fontlab/engine/viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
@@ -90,6 +92,7 @@ import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
 import Stand from './Stand';
 import { Upright } from './uprightText';
+import { standsUpright } from './viewTurn';
 import KeysDialog from './KeysDialog';
 import { ask } from './ask';
 import PhoneWords from './PhoneWords';
@@ -105,6 +108,7 @@ import { layersOf, addLayer, onGlyph } from '../fontlab/engine/layers';
 import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
+import { afterTrace } from './traceFlow';
 import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
@@ -113,19 +117,20 @@ import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
 import { startTour } from './tour';
-const ImportDrawing = lazy(() => import('./ImportDrawing'));
-const HandsDialog = lazy(() => import('./HandsDialog'));
-const ActionsDialog = lazy(() => import('./ActionsDialog'));
-const ScriptDialog = lazy(() => import('./ScriptDialog'));
-const GenerateDialog = lazy(() => import('./GenerateDialog'));
+const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
+const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
+const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' });
+const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
+const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
+const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
-const InfoTab = lazy(() => import('./InfoTab'));
-const DesignTab = lazy(() => import('./DesignTab'));
-const FormsTab = lazy(() => import('./FormsTab'));
-const StylesTab = lazy(() => import('./StylesTab'));
-const FeaturesTab = lazy(() => import('./FeaturesTab'));
-const CheckMode = lazy(() => import('../fontlab/CheckMode'));
+const InfoTab = lazyPart(() => import('./InfoTab'));
+const DesignTab = lazyPart(() => import('./DesignTab'));
+const FormsTab = lazyPart(() => import('./FormsTab'));
+const StylesTab = lazyPart(() => import('./StylesTab'));
+const FeaturesTab = lazyPart(() => import('./FeaturesTab'));
+const CheckMode = lazyPart(() => import('../fontlab/CheckMode'));
 
 const FIXED_TABS = [
   { id: 'progress', type: 'progress', label: 'Progress', icon: ListChecks },
@@ -234,7 +239,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
-  const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
+  const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
+  const gridHold = useMemo(() => ({ snap: gridHolds(ui.aids, ui.display), cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, ui.display, project.upm, setAids]);
   const setHands = useCallback((patch) => patchUi(u => ({ hands: { ...(u.hands || HANDS), ...patch } })), [patchUi]); const hands = ui.hands || HANDS;
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
@@ -541,6 +547,24 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const targets = () => (onFontTab ? [...gridSel] : tab.type === 'text' && current !== null ? [current] : []);
   // the Font tab shows the main master, a text tab the one picked: what is seen is what is changed
   const seen = tab.type === 'text' ? shown : project; const applySeen = tab.type === 'text' ? applyShown : apply;
+  // letters as SVG: what is seen of them (letterSvg.js)
+  const showsInk = (gid) => { const x = seen.glyphs[gid]; return !!x && (hasInk(seen, x) || !!x.meta?.colorLayers?.length); };
+  const svgWhen = () => { const ids = targets(); return !ids.length ? (onFontTab ? 'Select glyphs' : noGlyph) : ids.some(showsInk) ? true : 'Nothing is drawn yet'; };
+  const svgOpts = { stands: (gid) => ui.display.upright !== false && standsUpright('', seen.glyphs[gid]) };
+  const inRow = (ids) => (ids.length > 1 ? order.filter(gid => ids.includes(gid)) : ids); // (as the font table has them)
+  const copyAsSvg = async (picked) => {
+    const ids = inRow(picked); const one = ids.length === 1 && seen.glyphs[ids[0]]; const m = import('./letterSvg');
+    try { await (await m).copySvg(m.then(x => x.makeSvg(seen, ids, svgOpts))); toast.success(`Copied ${one ? glyphWord(project, one) || one.name : plural(ids.filter(showsInk).length, 'letter')} as SVG.`, { id: 'copy' }); }
+    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'Copying is not allowed here. Use File › Download as SVG.', { id: 'copy' }); }
+  };
+  const saveSvg = async (picked) => {
+    const ids = inRow(picked);
+    try {
+      const [{ svgDownload }, { saveAs }] = await Promise.all([import('./letterSvg'), import('file-saver')]); const res = await svgDownload(seen, ids, { ...svgOpts, stem: defaultFileStem(project) });
+      if (!res) { toast.error('Nothing is drawn yet.', { id: 'copy' }); return; }
+      saveAs(res.blob, res.fileName); if (res.count > 1 || ids.length > 1) toast.success(`${plural(res.count, 'letter')} in the ZIP${res.count < ids.length ? `; ${ids.length - res.count} without a drawing left out` : ''}.`, { id: 'copy' });
+    } catch (err) { console.error(err); toast.error(`The file could not be made: ${err?.message || err}`, { id: 'copy' }); }
+  };
   // a deleted letter comes back in its own place, with the kerning and rules it had
   const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
   const addChars = (cps) => { const list = glyphListForCps(cps, project); if (list.length) addListed(list); };
@@ -614,9 +638,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
+      { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
+      { id: 'font-versions', label: 'Versions of the font…', names: ['Snapshot', 'Compare versions', 'Save a version'], hint: 'Keep the whole font under a name, see which letters are different now, and go back', run: () => setDialog('versions') },
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { if (await ask({ title: 'Go back to the original font?', text: 'The changes made in this project go. Undo brings them back.', yes: 'Go back', danger: true })) revert(); } },
     ]);
     add('edit', [
@@ -632,6 +658,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (!cs.length) { toast('The glyph has no contours yet', { id: 'copy' }); return; }
         setCopied({ kind: 'contours', contours: cs, upm: project.upm, from: `${docKey}:${current}` }); toast(`Copied ${plural(cs.length, 'contour')}`, { id: 'copy' });
       }, noRepeat: true },
+      { id: 'copy-svg', label: 'Copy as SVG', hint: 'The letter as you see it, to paste into Illustrator, Inkscape, Figma or a web page', when: svgWhen, run: () => copyAsSvg(targets()) },
       { id: 'cut', label: 'Cut', keys: 'Ctrl+X', hint: 'The chosen shapes go to the clipboard; Paste puts them back in the same place, here or in another letter', when: () => (onFontTab ? 'Works on shapes while drawing a letter' : !g ? noGlyph : drawing && pointSel.size && !g.components?.length ? true : 'Select a shape first'), run: () => {
         const own = shown.glyphs[current].contours; const those = contoursOfSelection(own, pointSel); if (!those.length) return; const gone = new Set(those.map(i => own[i]));
         navigator.clipboard?.writeText(shownName(g)).catch(() => {}); setCopied({ kind: 'contours', contours: those.map(i => own[i]), upm: project.upm, from: `${docKey}:${current}` });
@@ -843,7 +870,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => {
         let res = null; const done = apply((p) => { res = resolveMetrics(p); return res.project; }, 'Updated spacing links'); if (!res) return;
         if (res.problems.length) toast.error(res.problems[0].message);
-        if (done) toast.success(`${plural(res.changed.length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
+        if (done) toast.success(`${plural(staying(project, res.project, res.changed).length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
         else if (!res.problems.length) toast(project.glyphs.some(x => !x.removed && Object.values(x.meta?.metrics || {}).some(isLink)) ? 'Every linked glyph is up to date.' : 'No glyph has a spacing link yet. Type one, such as n or o+10, in the Left, Right or Width field of a glyph.', { id: 'links', duration: 6000 });
       } },
     ]);
@@ -903,6 +930,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'show-pill', label: 'Buttons beside a selection', hint: 'Copy, flip, cut and delete next to what is chosen on the canvas', checked: pillOn(ui.display), run: () => patchUi(u => ({ display: { ...u.display, pill: !pillOn(u.display) } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
+      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: gridHold.snap, run: () => { const gridSnap = !gridHold.snap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-mirror', label: 'Mirror drawing', keys: 'X', checked: !!g?.meta?.mirror, when: () => (tab.type === 'text' && g ? true : noGlyph), run: () => { const on = !g.meta?.mirror; applyShown((p) => { const it = p.glyphs[current]; return setMeta(p, [current], { mirror: on ? { x: middleOfInk(it.contours)?.x ?? Math.round(shownAdvance(p, it) / 2), y: null } : undefined }); }, on ? 'Set the mirror' : 'Took the mirror away'); }, noRepeat: true },
@@ -1094,7 +1122,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     zoom: (z) => setZoomTo({ z }), search: () => setPalette(true), full: () => patchUi(u => ({ full: !u.full })), panel: togglePanel,
     // the font map: a click shows the letter (in the tab in front when that is only a look), a double click, Ctrl or middle click gives it a tab of its own
     pick: (gid) => (!isGlyphTab(tab) && (tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid)),
-    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
+    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, copySvg: (gid) => copyAsSvg([gid]), saveSvg: (gid) => saveSvg([gid]), empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
     previewText: (previewText) => patchUi({ previewText }), previewClose: () => patchUi({ preview: false }),
     marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, photo: () => openPictures([], current), guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
   });
@@ -1111,10 +1139,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     tool: docked ? <div ref={setToolSlot} data-tool-panel /> : null, // (filled by the drawing tab: ControlBar.jsx; on a phone More has it)
     layers: layerPanels, edit: editPanels,
     glyph: !master && g && !onFontTab ? <WritingGuidesPanel upm={project.upm} italic={project.post?.italicAngle} arabic={mainScriptOf(project) === 'Arab'} guides={ui.display.writing} onGuides={steady.guides} /> : null,
-    history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
+    history: <>
+      {tab.type === 'text' && g && <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} />}
+      <div className="p-2 border-b border-gray-100 dark:border-gray-800"><button type="button" onClick={() => setDialog('versions')} className="w-full min-h-8 [@media(pointer:coarse)]:min-h-10 flex items-center gap-2 px-2 rounded-md text-left text-xs font-medium text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800"><History size={14} className="shrink-0 text-gray-500 dark:text-gray-400" /> Versions of the whole font…</button></div>
+    </>,
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply, docked]);
   return (
-    <Upright value={ui.display.upright !== false}>
+    <Upright value={ui.display.upright !== false}><GridHold value={gridHold}>
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
@@ -1175,7 +1206,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
-        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
+        {!full && mapShown && tab.type === 'text' && <FontMapPanel onCopySvg={steady.copySvg} onSaveSvg={steady.saveSvg} onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? <Held live={live}>{body}</Held> : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
             head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}><Held live={live}>{body}</Held></AreaShell>}</div></main>
@@ -1221,7 +1252,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
-      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} at={doc.past[doc.past.length - 1]?.at} nextAt={doc.future[0]?.at} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
       {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
@@ -1261,11 +1292,12 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onOpenGlyph={(gid) => openGlyph(gid)} onClose={() => setDialog(null)} onLineUp={() => openTab('design', { page: 'wall' })} />}
       {pictures && (
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
-          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
+          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => afterTrace(u, { traced, small: phone || low })); openGlyph(gid); }} />
       )}
+      {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => ({ ...p, id: now.id }), label, { over: true })} /></Suspense>}
       {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
-    </Upright>
+    </GridHold></Upright>
   );
 };
 

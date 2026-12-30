@@ -6,8 +6,8 @@ import { canvasWords, letterWords } from './canvasWords';
 
 const WAIT = 350; // ms: a tool taken with a key and the points it lets go of are one sentence
 
-const CanvasSays = ({ letter, shapes, points, tool, chosen, past, future, last, next, of }) => {
-  const t = useT(); const now = { letter, shapes, points, tool, chosen, past, future, last, next, of };
+const CanvasSays = ({ letter, shapes, points, tool, chosen, past, future, last, next, at, nextAt, of }) => {
+  const t = useT(); const now = { letter, shapes, points, tool, chosen, past, future, last, next, at, nextAt, of };
   const [says, setSays] = useState(''); const was = useRef(null);
   useEffect(() => {
     if (!was.current) { was.current = now; return undefined; }

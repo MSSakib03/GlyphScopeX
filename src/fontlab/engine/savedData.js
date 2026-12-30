@@ -65,7 +65,7 @@ const readMap = (s, at, ok, inner = {}) => {
 };
 
 const RULE_KINDS = new Set(['sub', 'alt', 'ctx', 'kern', 'cycle', 'edge', 'fit']);
-const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes', 'paletteInfo']);
+const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes', 'paletteInfo', 'lookups', 'kernIn']);
 const STATE_KEYS = new Set(['n', 'names', 'removed', 'had', 'edited', 'outlines']);
 const META = new Set(META_KEYS);
 const byNumber = (k) => /^\d+$/.test(k);
@@ -82,8 +82,8 @@ const mend = (s) => {
   if (at[0] >= 0) { const r = readList(part(0), at[0], v => isObject(v) && RULE_KINDS.has(v.kind)); data.rules = r.value; if (r.lost) say(`${n(r.lost, 'rule')} or more`); } else say('the rules');
   if (at[1] >= 0) { const r = readList(part(1), at[1], v => isObject(v) && isObject(v.marks || v.bases)); data.anchors = r.value; if (r.lost) say(n(r.lost, 'anchor group')); } else say('the anchors');
   if (at[2] >= 0) {
-    const r = readMap(part(2), at[2], (k, v, after) => !after || DESIGN_KEYS.has(k), { kerning: (k, v) => typeof v === 'number' && k.includes('|'), groups: (k, v) => Array.isArray(v), settings: () => true });
-    data.design = r.value; r.lost.forEach(k => say(k === 'kerning' ? 'some kerning' : k === 'groups' ? 'some glyph groups' : k ? `the font’s ${k}` : 'some of the font’s data'));
+    const r = readMap(part(2), at[2], (k, v, after) => !after || DESIGN_KEYS.has(k), { kerning: (k, v) => typeof v === 'number' && k.includes('|'), kernIn: (k, v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && k.split('|').length === 3, groups: (k, v) => Array.isArray(v), settings: () => true });
+    data.design = r.value; r.lost.forEach(k => say(k === 'kerning' || k === 'kernIn' ? 'some kerning' : k === 'lookups' ? 'the lookups of your feature code' : k === 'groups' ? 'some glyph groups' : k ? `the font’s ${k}` : 'some of the font’s data'));
   }
   if (at[3] >= 0) { const r = readMap(part(3), at[3], (k, v, after) => isObject(v) && (!after || (!META.has(k) && Object.keys(v).every(x => META.has(x))))); data.meta = r.value; if (r.lost.length) say(`the notes and links of ${n(r.lost.length, 'glyph')} or more`); }
   if (at[4] >= 0) {

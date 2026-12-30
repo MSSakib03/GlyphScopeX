@@ -21,7 +21,7 @@
       "title": "Font tester: try fonts on your own text | GlyphScopeX",
       "description": "Try your own fonts on any text, in a list, overlaid or as a waterfall. OpenType features on and off, exact Bangla shaping, SVG and PNG export. Free.",
       "heading": "Type Tester: try fonts on your own text",
-      "text": "See several fonts in a list, laid over each other or as a waterfall of sizes. Turn OpenType features on and off, find missing characters, and save the result as SVG or PNG. Text is shaped with HarfBuzz, so Bangla and other complex scripts show exactly.",
+      "text": "See several fonts in a list, laid over each other or as a waterfall of sizes. Turn OpenType features on and off, find missing characters, and save the result as SVG or PNG. Text is shaped with HarfBuzz, so Bengali and other complex scripts show exactly.",
       "updated": "2026-12-24"
     },
     "compare": {
@@ -50,7 +50,7 @@
       "short": "Make a Bangla font",
       "summary": "From the first letter to conjuncts and a font file you can install.",
       "alternate": "/bangla-font-toiri",
-      "updated": "2026-12-29"
+      "updated": "2026-12-30"
     },
     {
       "path": "/handwriting-to-font",

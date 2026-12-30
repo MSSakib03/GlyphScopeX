@@ -15,10 +15,16 @@ import { fileOf, keepFile, writeMs } from '../fontlab/labUtils';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
-import { packSteps, unpackSteps } from './keptSteps';
+import { packing, unpacking } from './keptSteps';
+import { keepStorage } from '../fontlab/keepStorage';
+import { copyVersions, dropVersionsOf } from '../fontlab/versionStore';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
+/** Whether a save failed for want of room (Chrome says DataError when the disk itself is full). */
+const noRoom = (err) => ['QuotaExceededError', 'DataError'].includes(err?.name);
+/** Into the store; where there is too little room for the kept steps as well, the project goes in without them. */
+const write = async (rec, opts) => { try { return await saveProject(rec, opts); } catch (err) { if (!rec.steps || !noRoom(err)) throw err; return saveProject({ ...rec, steps: undefined }, opts); } };
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 /** Whether a font just read is the one a project began from (`original`, kept with it; null: not known). A font made again often has the name and the size of the one before. */
@@ -28,6 +34,7 @@ export const saveWait = (tookMs, dirtyMs) => Math.max(0, Math.min(10000, Math.ma
 export const whenIdle = (fn) => { if (typeof requestIdleCallback !== 'function') { fn(); return () => {}; } const id = requestIdleCallback(fn, { timeout: 2000 }); return () => cancelIdleCallback(id); };
 const isDesktopApp = () => /Electron/i.test(navigator.userAgent);
 const RETRY_MS = 15000;
+let askedToKeep = false; // whether the browser was asked to keep the storage since the page was opened
 let seats = 0; // each project that is opened gets a seat of its own: the editor begins afresh for it
 let stopAway = null; // ends the watch over a project the Studio was left with
 /** What is typed in a field and counts once the field is left (notes, names, numbers) counts now: the field is left, and taken up again. The page is about to go, and then nothing would leave it. */
@@ -47,8 +54,8 @@ const guard = ({ S, isDirty, save, settle = null }) => {
   window.addEventListener('popstate', endTyping, true); window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
   return () => { window.removeEventListener('popstate', endTyping, true); window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
-/** Why a save failed, in words: browsers give a full device no message of its own (Chrome says DataError when the disk is full). */
-export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
+/** Why a save failed, in words: browsers give a full device no message of its own. */
+export const saveFault = (err) => (noRoom(err) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
 /** Letters that stayed as they were, since a layer of theirs is locked: said last, after what the command itself has to say. */
@@ -161,16 +168,16 @@ export default function useProjectDoc() {
     let done; S.saving = new Promise((resolve) => { done = resolve; });
     try {
       const began = performance.now(); const file = fileOf(d.project);
-      const making = compiling(d.project, { forStorage: true }); S.rush = {};
-      const bytes = file || (atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush }));
+      const making = (function* () { return { bytes: file || (yield* compiling(d.project, { forStorage: true })), steps: yield* packing(d) }; }()); S.rush = {};
+      const { bytes, steps } = atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush });
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
-      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps: packSteps(d), glyphCount: d.project.glyphs.filter(g => !g.removed).length };
+      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
       let meta;
-      try { meta = await saveProject(rec, { base: d.base || 0 }); } catch (err) {
+      try { meta = await write(rec, { base: d.base || 0 }); } catch (err) {
         if (err?.code !== 'clash') throw err;
         // open in two tabs: both versions are kept, this one goes on under a name of its own
         rec = { ...rec, id: newProjectId(), name: `${d.name} (second tab)`, createdAt: Date.now(), rescuedFrom: undefined };
-        meta = await saveProject(rec);
+        meta = await write(rec); copyVersions(d.id, rec.id).catch(err2 => console.error(err2));
         change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, rescuedFrom: undefined, key: cur.key || cur.id } : cur));
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
@@ -181,6 +188,7 @@ export default function useProjectDoc() {
       if (now && now.id === meta.id && !isDirty(now)) calm();
       else { S.dirtyAt = now ? Date.now() : 0; S.failed = null; setSaveError(null); }
       showList([meta, ...list.current.filter(p => p.id !== meta.id)]);
+      if (d.past?.length && !askedToKeep) { askedToKeep = true; keepStorage(); } // (there is work of a person in it now)
       return true;
     } catch (err) {
       console.error('Project not saved', err);
@@ -319,7 +327,8 @@ export default function useProjectDoc() {
         return d;
       }
       const project = { ...read, id: rec.id };
-      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: unpackSteps(project, rec.steps), future: [] };
+      const d = { id: rec.id, ...(rec.rescuedFrom && { key: rec.rescuedFrom, rescuedFrom: rec.rescuedFrom }), name: rec.name, sourceName: rec.sourceName, sourceKey: rec.sourceKey, createdAt: rec.createdAt, base: rec.updatedAt, original: rec.original || null, project, past: await inPieces(unpacking(project, rec.steps)), future: [] };
+      if (!(await settle())) return null;
       begin(d, true); if (rec.bytes === rec.original) keepFile(docRef.current.project, rec.original); // kept as the file it came from (one object in the record)
       tellLosses(project);
       return d;
@@ -359,6 +368,7 @@ export default function useProjectDoc() {
   }, [settle, put, docRef, rest]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
+    dropVersionsOf(id).catch(() => {}); // (a browser that keeps none has none to drop)
     if (docRef.current?.id === id) { rest.drop(); put(null); }
     refreshList();
   }, [refreshList, put, docRef, rest]);
@@ -371,10 +381,14 @@ export default function useProjectDoc() {
     try {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      await saveProject({ ...rec, id: newProjectId(), name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined });
+      const copy = newProjectId(); await saveProject({ ...rec, id: copy, name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined });
+      await copyVersions(id, copy).catch((err) => { console.error(err); toast.error(`The copy is made, but without the kept versions of the font: ${saveFault(err).replace(', or download this one (.gsx)', '')}`, { id: 'studio-copy', duration: 9000 }); });
     } catch (err) { toast.error(`The project could not be copied: ${saveFault(err).replace(', or download this one (.gsx)', '')}`); }
     refreshList();
   }, [refreshList]);
+
+  /** Projects written beside the open one (a backup brought back) join the list. */
+  const addToList = useCallback(async (metas) => { await (listed.current || refreshList()); showList([...metas, ...list.current.filter(p => !metas.some(m => m.id === p.id))].sort((a, b) => b.updatedAt - a.updatedAt)); }, [refreshList, showList]);
 
   // ---------------------------------------------------------------------------
   // Changes, undo and history
@@ -415,5 +429,5 @@ export default function useProjectDoc() {
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 
-  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
+  return { doc, docRef, projects, saved, saveError, retrySave, leaving, busy, setBusy, refreshList, addToList, save, openFont, openSaved, openBytes, openProjectObject, close, remove, rename, duplicate, apply, undo, redo, jump, setName, revert, endDrawing, selectionRef, uiRef, resumedUi: resumedUi.current };
 }

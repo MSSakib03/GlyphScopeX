@@ -8,7 +8,7 @@ import { cn, plural, tabKeys } from '../utils/utils';
 import { useEscape } from './toolHelpers';
 import { parseGlyphList, glyphListForCps, TARGET_SETS, LANGUAGES, targetSet } from './glyphSets';
 import { GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
-import { SCRIPTS } from '../fontlab/engine/scripts';
+import { SCRIPTS, scriptAnswers } from '../fontlab/engine/scripts';
 import { blockByName, coverageOfBlock } from '../fontlab/engine/unicodeBlocks';
 import BlockPicker from './BlockPicker';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
@@ -40,7 +40,7 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
     const k = q.trim().toLowerCase();
     if (!k) return [];
     const langs = LANGUAGES.filter(l => l.name.toLowerCase().includes(k) || l.code === k).slice(0, 6).map(l => ({ id: `lang:${l.code}`, label: l.name }));
-    const scripts = SCRIPTS.filter(sc => sc.name.toLowerCase().includes(k) || sc.id.toLowerCase() === k).slice(0, 4).map(sc => ({ id: `script:${sc.id}`, label: `${t('All of')} ${sc.name}` }));
+    const scripts = SCRIPTS.filter(sc => scriptAnswers(sc.id, k) || sc.id.toLowerCase() === k).slice(0, 4).map(sc => ({ id: `script:${sc.id}`, label: `${t('All of')} ${sc.name}` }));
     return [...langs, ...scripts];
   }, [q, t]);
   const add = () => {

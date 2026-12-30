@@ -204,7 +204,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const slant = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ skewX: deg, ox: o.x, oy: o.y })), t('Slanted the selection')); };
   const flip = (axis) => {
     if (!box) return;
-    const o = originOf(box, origin);
+    const o = originOf(box, turns ? origin : tab.origin || 'mc'); // (in place, as in the menu of the canvas; about a point only once one was marked)
     const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
     onEdit((cs) => { setPointSel(mirroredKeys(cs, keys, m)); return transformShapes(cs, movingSet(cs, keys), m); }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
   };
@@ -298,7 +298,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-7 h-7" size={15} /></>}
       </>;
     if (show) groups = <>
-      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker big value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
+      <Panel id="tool-size" title="Moved and sized from"><div className="flex items-center gap-3"><OriginPicker big value={origin} onChange={setOrigin} /><span className="text-[11px] leading-snug text-gray-600 dark:text-gray-300">{t('The point X and Y are read at, and that stays in place when you size or turn. A flip stays in place too, until you mark a point here.')}</span></div>{keepPen && <div className="mt-2">{keepPen}</div>}
         {tight && <div className="mt-2">{wrap(<><IconBtn icon={FlipHorizontal2} label="Flip across" onClick={() => flip('x')} className="w-8 h-8" size={15} /><IconBtn icon={FlipVertical2} label="Flip up and down" onClick={() => flip('y')} className="w-8 h-8" size={15} /></>)}</div>}</Panel>
       <Panel id="tool-align" title="Align">{wrap(<>
         <IconBtn icon={AlignHorizontalJustifyStart} label="Align left" onClick={() => align('left')} className="w-7 h-7" size={15} />

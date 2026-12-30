@@ -90,11 +90,20 @@ export const inflectionMarks = (contours) => {
   return out;
 };
 
+/** Whether the drawing keeps to the grid now: only to one that is shown. */
+export const gridHolds = (aids, display) => !!aids?.gridSnap && !!display?.grid;
+/** The cell of the grid in units: the size the person set, or a twentieth of the em. */
+export const gridCellOf = (aids, upm) => (aids?.gridCell > 0 ? aids.gridCell : Math.max(5, Math.round(upm / 20)));
+/** The nearest crossing of the grid. `lean(y)`: how far the upright lines have moved at a height (the grid of an italic leans with it). */
+export const onGrid = (x, y, cell, lean = () => 0) => { const gy = Math.round(y / cell) * cell; return { x: Math.round((x - lean(y)) / cell) * cell + lean(y), y: gy || 0 }; };
+/** The lines of the grid that are shown: every one, or every 2nd, 5th, 10th… where they would run together (`px`: pixels to a unit). */
+export const gridShown = (cell, px, least = 5) => { let step = cell; for (let k = 0; step * px < least && k < 24; k++) step = cell * [2, 5, 10][k % 3] * 10 ** Math.floor(k / 3); return step; };
+
 /** Lines of a grid in font units covering a box; `angle` slants the vertical ones (italic grid). */
 export const gridLines = (box, step, angle = 0) => {
   if (!(step > 0)) return [];
   const n = Math.ceil(Math.max(box.w, box.h) / step);
-  if (n > 400) return [];
+  if (n > 1500) return [];
   const tan = Math.tan((angle * Math.PI) / 180);
   const out = [];
   const x0 = Math.floor(box.x / step) * step; const y0 = Math.floor(box.y / step) * step;

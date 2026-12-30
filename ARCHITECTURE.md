@@ -96,6 +96,7 @@ and grid-only shortcuts.
 | `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
 | `ToastRoom.jsx`, `toasts.js`, `toastPlace.js` | Messages: kept off the buttons of a dialog; `toasts.js` tells other parts which ones stand (only `ToastRoom` may ask react-hot-toast for them) |
 | `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
+| `components/lazyPart.js`, `PartBoundary.jsx`, `utils/partLoad.js` | Parts fetched when they are first shown: tried three times, and what is said when one doesn't come stands in its place only |
 | `utils/utils.js` | Shared core: settings defaults, glyph layout, SVG export, clipping geometry, PNG, sprites, WOFF, variable fonts, CSS, prefs |
 | `utils/fontLoader.js` | Decode containers and parse each face into a font entry |
 | `utils/fontStore.js` | IndexedDB persistence of open fonts |
@@ -300,7 +301,9 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
   action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
-  Kerning, Specimen, Compare, the Type Tester and the Studio (all `lazy()` + `Suspense`).
+  Kerning, Specimen, Compare, the Type Tester and the Studio. Whatever is fetched on demand goes through `lazyPart()` (with `Suspense`), never
+  through React's `lazy()`, which keeps a failure until the page is reloaded: a part that doesn't come is tried again by
+  itself, once the connection is back, and by "Try again"; the Studio and its open project stay.
 
 ## 6. Rendering and export pipeline
 
@@ -377,7 +380,9 @@ The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeW
   and exposes `layoutLine`, `glyphPathData`, `linePathData`, `fontFeatures`, `shapeToPath` and
   `subsetFont`.
 - `layoutLine` applies variation coordinates, feature strings (`liga=0 ss01`), letter spacing
-  (between clusters, so conjuncts and marks stay together), word spacing and a BCP 47 language.
+  (between clusters, so conjuncts and marks stay together; writing whose letters join, such as Arabic,
+  takes none), word spacing and a BCP 47 language. `spacedPieces` and `spacedMarkup` in `utils/typeTester.js`
+  do the same for lines the browser draws and for the text of an SVG.
 - `utils/scriptRuns.js` splits text into single-script runs (Common and Inherited characters join
   their neighbours), detects right-to-left paragraphs, and orders runs visually, so mixed text
   such as Latin with Bengali is shaped with the right shaper. Directions are resolved with the
@@ -454,7 +459,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the layout tables stay valid. Each change is a pure function in `engine/edits.js` that returns a
   new project; `useProjectDoc` keeps the past and future projects for undo and redo, saves the
   project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
-  project in memory when you leave the Studio so it is there when you come back.
+  project in memory when you leave the Studio so it is there when you come back. The last
+  twenty steps are kept beside the saved project (`studio/keptSteps.js`: only what each one changed), so
+  Undo works after a reload too, also for glyphs that were deleted: their drawings are in the step.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
   the device, and `.gsx` files, keep in a private `GSXr` table (`encodeSaved` in `engine/source.js`) what a font file has no
@@ -462,6 +469,15 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   outline as it was drawn (cubic curves, smooth points), beside its TrueType form. So the project of a font drawn here is larger
   than the font (Kolmi: 1.0 MB for 0.2), and each master, and a design or a headline style on the whole font, adds its outlines
   once more (there about 2 to 3 MB). What is taken out of the project leaves the file.
+- **Backup** (`studio/backup.js`, `utils/zipParts.js`): *Back up all* on the first page puts every project in one ZIP of `.gsx` files,
+  straight from the records of the device (nothing is opened or built), one at a time; the ZIP is written and read in Blobs. A ZIP with
+  `.gsx` files in it that is opened comes back as projects of their own: none is written over, and one that is there just the same is
+  passed over. One that is damaged or was cut off is read by the head of each file in it (`rescue` in `zipEntries`): what is whole comes back, and `torn` says there may have been more.
+  `fontlab/keepStorage.js` asks the browser to keep the storage: at the first save of a change, and with every backup
+  (the desktop app keeps it anyway: Electron counts all storage as durable, so `main.js` can go on refusing that permission).
+- **Versions of the font** (`studio/FontVersions.jsx`, `fontlab/versionStore.js`, `engine/fontVersions.js`): the whole font kept under a name in a database of
+  its own (`glyphscopex-versions`), at most 40 for a project; `compareFonts` says which glyphs and what else is different, a piece at a time. Going back is
+  one step, and what the font was is kept as a version first (`studio/versionTools.js`); where there is no room for that, Undo alone has it, and this is said. They travel in the `.gsx` file (`versions`, at its end; `gsxFile.js` reads them a slice at a time, as they can be longer than a text may be) and in the backup, and go with the project when it is deleted.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
@@ -503,6 +519,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
   thickness all along the outline for the colour view.
+- **The grid** (`onGrid`, `gridCellOf`, `gridShown` in `engine/viewAids.js`; settings `gridSnap`, `gridCell` in `engine/aids.js`): one grid is shown and snapped to.
+  `toGrid` in `TextTab.jsx` comes last: a ruler, a slanted guide, then lines, guides and points near by (`snapTo`) catch a place first, each way for itself, and Ctrl in a drag lets go of all of them.
+  Points, handles of the pen, shapes, sizing handles and anchors go by it. It holds only while it is shown (`gridHolds`). Its switch and the size of a cell are under *Grid* in what the canvas shows (`ViewList.jsx`, by `GridHold`).
 - **Drawing aids** (`engine/aids.js`, on the screen `AidsPanel.jsx` and `CanvasAids.jsx`): `lineFor` says which line a
   stroke is painted along; the first that answers wins: a ruler (`rulers.js`), a straight line asked for, a
   tidy shape (`assist.js`), the hand's own. A tidy stroke is two undo steps, the hand's line and then `swapDrawn`.
@@ -542,7 +561,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
   (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
-  (`engine/layersKept.js`, for headline styles too).
+  (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
+  Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
+  keeps what designs made of an outline, so that the same is not made twice).
+  A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
+  other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
+  cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
+  and the Headline page say so before a design or a style is put on (`studio/StopsNote.jsx`).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. The letters are taken as the font has them, without a layer that is
   cut out or left out (`inkChanged` in `engine/layerOps.js` tells when that changed). `buildConjunct` makes the
@@ -563,13 +588,34 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   names, so a folder of drawings lands in the right glyphs in one step.
   When the font is written, `asShaped` (`engine/rules.js`) puts the letters of a rule in the order a shaper has them by then:
   a vowel sign before its letter, a two-part one in two pieces (`engine/signOrder.js`), forms below in place of virama + letter.
+- **Letters as SVG** (`studio/letterSvg.js`): *Copy as SVG* and *Download as SVG* for the open letter or the chosen ones, as they are seen: `forFontAt` for layers and designs, `colorDrawing`
+  for colours and gradients, the frame from `exactBounds`. Several are one picture on the clipboard and a ZIP as a download.
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
+- **To try in apps** (`fontlab/tryPack.js`, a choice in Export): a ZIP with the TTF, a sample in the font's scripts (text and `.docx`) and a page that shows
+  how it should look, with a checklist. Clusters go in only when HarfBuzz joins them in the very file that goes out.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
+- **Feature code** (`engine/fea.js` writes, `engine/feaRead.js` reads, `engine/feaNames.js` has the names both go by):
+  reading groups the statements into lookups as font compilers do (by kind and lookup flag, script and language), then settles each
+  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written in
+  `design.lookups` (`engine/codeLookups.js`; the data is described at its top, `engine/compileLookups.js` makes the tables): lookups called from rules in context, contextual
+  and single positions, value records, joins, marks with flags of their own, positions for one language, reverse rules. `rules.js` builds both in the order of the code (`inCodeOrder`), and
+  `withoutPositions` leaves the positions to a master's own table. Renaming, scaling, saving, UFO and deleted glyphs go through `codeLookups.js`.
+  Each block of a feature counts by itself, a named lookup starts with no flag, and statements of one kind that follow each other are one lookup,
+  in which the first that fits a place acts alone (`actApart` tells when a lookup for each rule does the same).
+  Wider than other compilers on purpose: a feature reaches every script of the font, named by a `languagesystem` or not, and plain
+  pairs look past marks, which the written code says with `lookupflag IgnoreMarks`. A pair of classes that an earlier one hides is named (`pairsShadowed`).
+  `include` is put in when the files are opened together (`joinFiles`, `joinIncludes`). `tests/fea-lookups.test.js` holds what HarfBuzz makes of
+  the same code compiled by fontTools, in Latin, Bengali and Arabic script.
+- **Kerning of three glyphs** (`engine/contextKern.js`; on the Kerning page `ContextKern.jsx`, `kernThree.js`): the room two letters need
+  when a sign stands between them, on top of their pairs, in `design.kernIn` as `'left|between|right': [before, after]` by glyph or group name.
+  `contextLookups` makes it into lookups of code (`kern_context_1` …, behind the kerning), so building, feature code and UFO have one way for both:
+  what builds or writes takes `lookupsOf(p)` or `asCode(p)`, never `design.lookups` alone. `takeContexts` knows such lookups again in code that is read, and only
+  those that would come out the same. A mark between has no room of its own: all of it is between the letters. `kernFlags.js` tells marks.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
   from the font's mark attachment and the project's groups, kerning.plist from `readKerning` and
   kern rules, features.fea with GSUB lookup types 1–4 and chained format 3 written as named
@@ -588,6 +634,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
   small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+- **Small sizes in pixels** (`engine/ttInterp.js`, `engine/raster.js`, `engine/pixelLine.js`; the Proof page's `PixelPage.jsx`): the font is built as it
+  would be downloaded, its instructions are run and the outlines turned into greys by exact areas, 9 to 24 px, with hints and without.
+  The interpreter rounds as FreeType's version 40 does (only heights are fitted; widths stay as drawn); instructions at fault leave the glyph unhinted.
+  `tests/fixtures/pixels.json` holds what FreeType draws of two small fonts.
+- **Legibility** (`LegibilityPage.jsx`, `lookAlikes.js`): the proof line blurred, small and pale, and the letters of the script that are
+  surely taken for each other, side by side. `greyFor` turns a contrast ratio into a grey.
 - **Outline operations** (`engine/pathops.js`): Skia PathKit (WebAssembly, its source and WASM
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
@@ -619,9 +671,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
   COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
   (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
+- **Masters as sources** (`engine/designspace.js`, `buildDesignspaceZip`): every master as a UFO and a `.designspace` with axes, maps, sources and
+  instances, in one ZIP; adjustment masters are layers of the main UFO. `engine/glyphsFile.js` reads it back with the same drawings, kerning and axes.
 - **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
   `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
+- **Licence** (`engine/licence.js`, `LicenceChoice` in Info): a choice sets the copyright line, the licence, its address and the embedding value in
+  one step; `licenceEntries` puts the text in every ZIP that holds a font, `licencesOf` in one that holds several (many fonts at once), each licence once. The official texts are in `data/licences`, word for word; CC0 is only linked to.
 - **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
   `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
@@ -675,7 +731,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Long work in pieces** (`engine/pieces.js`): a generator yields after each letter and the page draws and answers in
   between; the same generator run in one go gives the same result. `useWorked.js` is the hook for a figure on a page, `Held.jsx`
   shows a new page once it is ready, `perFont.js` keeps an answer about a whole font as long as its glyphs are the same,
-  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms.
+  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms. A generator may also hand
+  a job to the worker (it yields `{ ask }` and is given the answer); run all at once it does the job itself.
 - **After a change** (`afterChange.js`): the changed letter is on the page at once; conjuncts, headline styles and marks that hang on
   it follow in pieces and belong to the same undo step. `engine/lockedLayers.js` runs there too and gives a locked layer its drawing
   back, whatever changed it, and `engine/equal.js` lets a change that changes nothing be no step.
@@ -686,6 +743,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Keys** (`keySet.js`, `KeysDialog.jsx`): every shortcut is asked for here, so a changed key shows in menus, tips and help.
   `keyboards.js` and `TypingHelp.jsx` show which key gives which letter on the usual keyboards of a script.
 - **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
+- **A master's table in another order** (`engine/layoutOrder.js`): a master from a font whose glyphs stand in another order has
+  its GPOS written again with the project's glyph numbers (`layoutInOrder`), and the sets of marks its lookups name, which are
+  kept with it as `layout.sets` and `layout.attach`, are added to GDEF (`marksThere`).
+- **Rules in context that not every master has** (`engine/roomLayers.js`): such a master gets a layer in the variable font, a copy
+  of its rules with every value 0, which grows to its own there while the default's go to 0. What cannot vary is in
+  `report.layout.skipped`; `leftOut.js` puts it in plain words, for the Masters page (also when a master comes from a file:
+  `layoutLeftOut`), Export and `VariableBuilder`.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
   master beside plain kerning and marks.
   A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).

@@ -11,6 +11,7 @@ import { charOf, fieldCls, labelCls, panelCls, checkRow, checkCls } from './labU
 import StaticsNeeded from './StaticsNeeded';
 import { useOpenProjects, revOf } from './useOpenProjects';
 import { variableFamily } from './builtNames';
+import { leftOutWords } from './leftOut';
 import { afterPaint } from '../studio/useWorked';
 
 
@@ -151,7 +152,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
       await onBuilt(bytes, { name: variableFamily(fam), sourceName: masters.map(m => m.entry.fileName).join(', ') });
       const lay = report.layout || {};
       const changes = [lay.kerning && plural(lay.kerning, 'kerning pair'), lay.anchors && plural(lay.anchors, 'mark group'), lay.adjustments && plural(lay.adjustments, 'other adjustment')].filter(Boolean); const parts = changes.length > 1 ? `${changes.slice(0, -1).join(', ')} and ${changes[changes.length - 1]}` : changes[0];
-      const kept = lay.skipped?.length ? ` Some positions stay as in the default style, as the fonts do not match there: ${lay.skipped.slice(0, 3).join(', ')}${lay.skipped.length > 3 ? ` and ${lay.skipped.length - 3} more` : ''}.` : '';
+      const kept = lay.skipped?.length ? ` Some positions stay as in the default style, as the fonts do not match there: ${leftOutWords(lay.skipped)}.` : '';
       toast.success(`${report.problems.length ? `Built. ${plural(report.problems.length, 'glyph')} ${report.problems.length === 1 ? 'stays' : 'stay'} fixed at the default style.` : 'Built the variable font.'}${parts ? ` ${parts} change with the style.` : ''}${kept}${report.hinting ? ' The hinting of one style does not fit the others, so it was left out.' : ''}`);
     } catch (err) { console.error(err); toast.error(`Could not build it: ${err?.message || err}`); }
     finally { setBusy(false); }
