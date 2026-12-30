@@ -1,4 +1,6 @@
 // Fourth round of the deep audit: the Type Tester's letter spacing, and the files no other area holds.
+import fs from 'node:fs';
+import vm from 'node:vm';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -83,5 +85,21 @@ describe('the vendor ID of a font', () => {
     expect([vendorTag('বাংল'), vendorTag(''), vendorTag(undefined), vendorTag('Aব'), vendorTag('ABCDE')]).toEqual([null, null, null, 'A   ', 'ABCD']);
     const { project: none, changes } = applyBatch(p, { vendor: 'বাংল' }); expect(changes).not.toContain('vendor'); expect(inFile(none)).toBe('NONE');
     const { project: some } = applyBatch(p, { vendor: 'MSক' }); expect(some.os2.achVendID).toBe('MS  '); expect(inFile(some)).toBe('MS  ');
+  });
+});
+
+describe('the service worker looks up a kept file', () => {
+  const start = () => { // (a stand-in that finds a file as the browser does: by the whole address, unless it is told to look at them all)
+    const on = {}; const all = []; const kept = new Set(['https://x.test/assets/a.js', 'https://x.test/guides']);
+    const caches = { match: async (req, o) => { if (o?.ignoreSearch) all.push(req); const url = typeof req === 'string' ? new URL(req, 'https://x.test/').href : req.url; return kept.has(url) ? { kept: url } : undefined; } };
+    const self = { addEventListener: (name, fn) => { on[name] = fn; }, location: { origin: 'https://x.test', href: 'https://x.test/sw.js' } };
+    vm.runInNewContext(fs.readFileSync('src/sw-template.js', 'utf8'), { self, caches, fetch: async () => { throw new TypeError('offline'); }, URL, setTimeout, clearTimeout, Promise });
+    return { all, ask: (path, mode = 'cors') => { let answer; on.fetch({ request: { method: 'GET', mode, url: `https://x.test${path}` }, respondWith: (p) => { answer = p; } }); return answer; } };
+  };
+  it('by its address, and never by going through every kept one', async () => {
+    const sw = start(); expect(await sw.ask('/assets/a.js')).toEqual({ kept: 'https://x.test/assets/a.js' }); expect(sw.all).toEqual([]);
+  });
+  it('also when the address has a query', async () => {
+    const sw = start(); expect(await sw.ask('/assets/a.js?v=2')).toEqual({ kept: 'https://x.test/assets/a.js' }); expect(await sw.ask('/guides?from=mail', 'navigate')).toEqual({ kept: 'https://x.test/guides' }); expect(sw.all).toEqual([]);
   });
 });
