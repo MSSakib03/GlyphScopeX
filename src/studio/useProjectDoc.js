@@ -19,6 +19,7 @@ import { openProject, compiling, familyName, styleName, newProjectId } from '../
 import { packSteps, unpackSteps } from './keptSteps';
 import { keepStorage } from '../fontlab/keepStorage';
 import { copyVersions, dropVersionsOf } from '../fontlab/versionStore';
+import { dropPlaces } from '../fontlab/placeStore';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -364,7 +365,7 @@ export default function useProjectDoc() {
   }, [settle, put, docRef, rest]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
-    dropVersionsOf(id).catch(() => {}); // (a browser that keeps none has none to drop)
+    dropVersionsOf(id).catch(() => {}); dropPlaces(id).catch(() => {}); // (a browser that keeps none has none to drop)
     if (docRef.current?.id === id) { rest.drop(); put(null); }
     refreshList();
   }, [refreshList, put, docRef, rest]);

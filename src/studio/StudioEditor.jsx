@@ -63,6 +63,7 @@ import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
 import { shareOut } from '../components/shareOut';
+import { useOwnFile } from './useOwnFile';
 import { canShareFile } from '../utils/shareFile';
 import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
@@ -633,6 +634,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Commands (one list for menus, palette and keys)
   // ---------------------------------------------------------------------------
   const ctx = useMemo(() => ({ project, current, pointSel, gridSel, tab: calmTab }), [project, current, pointSel, gridSel, calmTab]);
+  const ownFile = useOwnFile(doc.id);
   const keySet = useKeySet(); const commands = useMemo(() => {
     const C = [];
     const add = (menu, list) => list.forEach(c => C.push(c === '-' ? { sep: true, menu } : { ...c, menu, menuLabel: MENUS.find(m => m.id === menu)?.label }));
@@ -642,6 +644,10 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
+      ...(ownFile.can ? [
+        { id: 'save-file', label: ownFile.file ? `Save to ${ownFile.file.name}` : 'Save to a file…', names: ['Save', 'Save as', 'Save to a file'], keys: 'Ctrl+S', hint: ownFile.file ? `The project goes into the same file again. Last saved there: ${new Date(ownFile.file.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Choose a .gsx file once; from then on the project is saved into it, with no new copy each time', run: () => ownFile.save(doc), noRepeat: true },
+        ...(ownFile.file ? [{ id: 'save-file-other', label: 'Save to another file…', hint: 'From then on the project is saved there', run: () => ownFile.save(doc, true), noRepeat: true }] : []),
+      ] : []),
       ...(canShareFile('project.gsx', 'application/json') ? [{ id: 'share-gsx', label: 'Share the project (.gsx)…', names: ['Send', 'WhatsApp', 'Drive'], hint: 'Send it to another app or person from this device', run: () => import('./gsxFile').then(m => m.gsxOf(doc)).then(made => shareOut(made)).catch(e => toast.error(`The project could not be shared: ${e?.message || e}`)) }] : []),
       { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
@@ -955,7 +961,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'guides', label: 'Guides: how to do things, step by step', hint: 'Opens in a new tab', run: () => window.open(guideUrl(), '_blank', 'noopener'), noRepeat: true },
     ]);
     return C.filter(c => !c.id || commandOffered(project, c.id)).map(withOwnKeys); // a command made for one script is listed in fonts that have it
-  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, noPanel, darkMode, narrow, keySet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, noPanel, darkMode, narrow, keySet, ownFile.file, ownFile.can]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runnable = commands.filter(c => !c.sep && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c.menu === m.id && !c.unlisted)])), [commands]);
