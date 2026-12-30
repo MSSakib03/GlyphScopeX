@@ -47,11 +47,15 @@ describe('a sheet read in columns or squares', () => {
 
 describe('where a picture of one letter goes', () => {
   const p = { upm: 1000, hhea: { ascender: 900, descender: -250 }, os2: { sCapHeight: 680 }, glyphs: [] }; const top = (ch) => letterSpan(p, ch.codePointAt(0)).top; const bottom = (ch) => letterSpan(p, ch.codePointAt(0)).bottom;
-  it('a letter whose flourish goes over the headline gets the room of ি', () => {
-    for (const ch of 'ইঈউঊঐঔটঠৈईऐओऔोॐਇਉਓએઓોൺൻർൽൾ') { expect(top(ch), ch).toBe(top('ি')); expect(bottom(ch), ch).toBe(0); }
+  it('a letter whose flourish goes over the headline gets the room of ি, in other scripts that of ि', () => {
+    for (const [list, sign] of [['ইঈউঊঐঔটঠৈৌী', 'ি'], ['ईऐओऔोॐਇਉਓએઓોൺൻർൽൾ', 'ि']]) for (const ch of list) { expect(top(ch), ch).toBe(top(sign)); expect(bottom(ch), ch).toBe(0); }
     for (const ch of 'কখঅআএওগপেোकअआਕਅકഅ') expect(top(ch), ch).toBe(680);
     // a photo of ই, 140 pixels high with its headline 100 over its foot: the headline comes near to that of ক
     const at = fitPicture(p, 'ই'.codePointAt(0), { width: 200, height: 200 }, { x0: 40, x1: 140, y0: 30, y1: 170 }); expect(Math.abs((100 * at.h) / 200 - 680)).toBeLessThan(60);
+  });
+  it('a Bengali flourish goes as high over ক as in the fonts of the script, wherever the ascender is', () => {
+    for (const ascender of [600, 900, 1100]) { const q = { ...p, hhea: { ...p.hhea, ascender } }; for (const ch of 'ইঈউঊঐঔটঠৈৌিী') expect(letterSpan(q, ch.codePointAt(0)).top / letterSpan(q, 0x995).top, ch).toBeCloseTo(1.46, 2); }
+    expect(top('ि')).toBe(900); expect(top('ൺ')).toBe(900); expect(top('ঁ')).toBe(900);
   });
   it('signs stand where the fonts of their script have them', () => {
     expect([bottom('ঀ'), top('ঀ')]).toEqual([0, 680]); expect([bottom('ఁ'), top('ఁ')]).toEqual([0, 680]); // a sign as tall as a letter, a ring on the line
