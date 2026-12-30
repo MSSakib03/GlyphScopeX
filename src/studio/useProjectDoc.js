@@ -376,7 +376,8 @@ export default function useProjectDoc() {
     try {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      const copy = newProjectId(); await saveProject({ ...rec, id: copy, name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined }); await copyVersions(id, copy);
+      const copy = newProjectId(); await saveProject({ ...rec, id: copy, name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined });
+      await copyVersions(id, copy).catch((err) => { console.error(err); toast.error(`The copy is made, but without the kept versions of the font: ${saveFault(err).replace(', or download this one (.gsx)', '')}`, { id: 'studio-copy', duration: 9000 }); });
     } catch (err) { toast.error(`The project could not be copied: ${saveFault(err).replace(', or download this one (.gsx)', '')}`); }
     refreshList();
   }, [refreshList]);
