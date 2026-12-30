@@ -32,7 +32,7 @@ const bold = (g) => g.meta.masters.Bold;
 const alone = (p) => ({ ...p, design: { settings: p.design.settings }, glyphs: p.glyphs.map(g => ({ ...g, ...(g.meta?.masters?.Bold && { contours: bold(g).contours, advance: bold(g).advance }), meta: undefined })) });
 const drawn = (p) => p.glyphs.flatMap((g, i) => (i && g.contours.length ? [i] : []));
 const varying = (p) => drawn(p).filter(i => variesTo(p.glyphs[i].contours, bold(p.glyphs[i]).contours));
-const MENDED = { Latn: ['corners', 'traps', 'wear', 'ends', 'contrast', 'pen', 'weight', 'width', 'inline', 'shadow'], Beng: ['corners', 'traps', 'wear', 'shadow', 'head-reach', 'weight', 'pen'], Arab: ['corners', 'ends', 'wear', 'weight', 'dots', 'pen'], Taml: ['corners', 'wear', 'shadow', 'weight'], Hani: ['corners', 'wear'], Kana: ['ends', 'inline'] };
+const MENDED = { Latn: ['corners', 'traps', 'wear', 'ends', 'contrast', 'pen', 'weight', 'width', 'inline', 'shadow'], Beng: ['corners', 'traps', 'wear', 'head-reach', 'weight', 'pen'], Arab: ['corners', 'ends', 'wear', 'weight', 'dots', 'pen'], Taml: ['corners', 'wear', 'shadow', 'weight'], Hani: ['corners', 'wear'], Kana: ['ends', 'inline'] };
 
 describe('a design on a font with another master', () => {
   for (const [name, ids] of Object.entries(MENDED)) it(`${name}: the letters go on varying, and the Bold looks as the design makes it there`, () => {
@@ -40,11 +40,17 @@ describe('a design on a font with another master', () => {
     for (const id of ids) {
       const q = put(p, id); expect([id, varying(q)]).toEqual([id, drawn(q)]); expect(stopVarying(p, q.glyphs.map((g, i) => [i, g]))).toEqual([]);
       if (id === 'pen') continue; // (the pen writes the strokes of the main master, and the Bold follows)
-      const want = put(alone(p), id); drawn(q).filter(i => q.glyphs[i].meta.designed).forEach((i) => { /* (one it finds nothing to change in stays as drawn, in every master) */ const [got, own] = [bold(q.glyphs[i]).contours, want.glyphs[i].contours]; const off = [edgesApart(got, own), farthest(got, own)]; expect([id, q.glyphs[i].name, off[0] < 2.6 && off[1] < 10.5, off]).toEqual([id, q.glyphs[i].name, true, off]); });
+      const want = put(alone(p), id); drawn(q).filter(i => q.glyphs[i].meta.designed).forEach((i) => { /* (one it finds nothing to change in stays as drawn, in every master) */ const [got, own] = [bold(q.glyphs[i]).contours, want.glyphs[i].contours]; const off = [edgesApart(got, own), farthest(got, own)]; expect([id, q.glyphs[i].name, off[0] < 2.6 && off[1] < 6.5, off]).toEqual([id, q.glyphs[i].name, true, off]); });
+    }
+  });
+  // (in a Bold much heavier than the main master a line inside broke, a shadow leaned, serifs cut into the bowl of p: such a letter keeps what the design draws there)
+  it('no edge of the Bold lies where one sees that the design did not put it: those letters stop varying instead', () => {
+    for (const [name, ids] of [['Beng', ['inline', 'hollow', 'shadow', 'knots', 'ends']], ['Latn', ['serifs', 'shadow', 'ends']], ['Arab', ['inline', 'contrast', 'shadow']], ['Taml', ['finish']]]) {
+      const p = font(name); for (const id of ids) { const on = noteDesign(p, id, {}); const want = new Map(designMaker({ ...alone(p), design: { settings: on.design.settings } }, designsOn(on))(drawn(p))); designMaker(on, designsOn(on))(drawn(p)).forEach(([i, g]) => { const off = farthest(bold(g).contours, (want.get(i) || { contours: bold(p.glyphs[i]).contours }).contours); expect([id, g.name, off < 6.5, off]).toEqual([id, g.name, true, off]); }); }
     }
   });
   it('two at once: most letters go on varying and the others are counted; and taken off again', async () => {
-    for (const [name, a, b] of [['Beng', 'corners', 'shadow'], ['Latn', 'wear', 'corners'], ['Arab', 'corners', 'traps']]) { const p = font(name); const q = put(p, a, b); const { gids } = await lookForStops(createShapes({ makeWorker: null }).run, p, noteDesign(noteDesign(p, a, {}), b, {})); expect([name, [...varying(q), ...gids].sort((x, y) => x - y)]).toEqual([name, drawn(q)]); expect(varying(q).length * 2).toBeGreaterThan(gids.length * 2 + 1); const off = step(step(q, x => dropDesign(x, a).project), x => dropDesign(x, b).project); drawn(p).forEach((i) => { expect(off.glyphs[i].contours).toEqual(p.glyphs[i].contours); expect(bold(off.glyphs[i]).contours).toEqual(bold(p.glyphs[i]).contours); }); }
+    for (const [name, a, b] of [['Beng', 'corners', 'shadow'], ['Beng', 'corners', 'wear'], ['Latn', 'wear', 'corners'], ['Arab', 'corners', 'traps']]) { const p = font(name); const q = put(p, a, b); const { gids } = await lookForStops(createShapes({ makeWorker: null }).run, p, noteDesign(noteDesign(p, a, {}), b, {})); expect([name, [...varying(q), ...gids].sort((x, y) => x - y)]).toEqual([name, drawn(q)]); if (b !== 'shadow') expect(varying(q).length * 2).toBeGreaterThan(gids.length * 2 + 1); const off = step(step(q, x => dropDesign(x, a).project), x => dropDesign(x, b).project); drawn(p).forEach((i) => { expect(off.glyphs[i].contours).toEqual(p.glyphs[i].contours); expect(bold(off.glyphs[i]).contours).toEqual(bold(p.glyphs[i]).contours); }); }
   });
   const worker = () => { const w = { postMessage: (data) => { if (!('tools' in data)) port.onmessage({ data: structuredClone(data) }); }, terminate: () => {} }; const port = { postMessage: (data) => { const copy = structuredClone(data); setTimeout(() => w.onmessage?.({ data: copy })); } }; serveShapes(port); return w; };
   it('made by the worker as on the page', async () => {

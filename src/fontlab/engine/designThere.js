@@ -30,8 +30,8 @@ const farthestSeen = (cs, other, off, least) => {
   })));
   return far;
 };
-/** How far apart two outlines are where they are farthest from each other, in units: a spike or a dent anywhere tells. `or`: an outline that `a` may lie on as well. */
-export const farthest = (a, b, or = null) => farthestSeen(b, a, distanceTo(a), farthestSeen(a, b, distanceTo(or ? [...b, ...or] : b), 0));
+/** How far apart two outlines are where they are farthest from each other, in units: a spike or a dent anywhere tells. */
+export const farthest = (a, b) => farthestSeen(b, a, distanceTo(a), farthestSeen(a, b, distanceTo(b), 0));
 const mod = (v, n) => ((v % n) + n) % n; const turn = (a, b) => Math.abs(Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)); const unit = (a, b) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
 const CORNER = 0.45; // radians: a sharper turn is a corner
 const boxOf = (l) => l.reduce((b, q) => [Math.min(b[0], q.x), Math.min(b[1], q.y), Math.max(b[2], q.x), Math.max(b[3], q.y)], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -121,14 +121,14 @@ const sized = (cs, like) => { const a = boundsOfContours(cs); const b = boundsOf
 
 /**
  * `made`, what a design made of `from` in the main master, as it is in another one, where the same letter was `to` and the design made `seen` of it.
- * `most`: how far its edges may lie from `seen`, in the middle, and a quarter of how far anywhere. A design that did nothing there (`seen` is `to`) may do to it
- * what it did in the main one. Null when no way comes near enough, or `from` and `to` do not vary themselves.
+ * `most`: how far its edges may lie from `seen`, in the middle, and two fifths of how far anywhere: where it was a quarter, stems leaned and thin lines broke.
+ * Null when no way comes near enough, or `from` and `to` do not vary themselves.
  */
 export const madeThere = ({ from, to, made, seen }, most) => {
   if (!made.length || !seen.length) return null; if (variesTo(made, seen)) return seen;
   try { const cs = matchContours(made, seen)?.contours; if (cs && variesTo(made, cs)) return cs; } catch { /* the other ways then */ }
-  if (!sameShape(from, to)) return null; const free = seen === to ? { mean: edgesApart(made, from) * 1.5, far: farthest(made, from) * 1.5 } : { mean: 0, far: 0 }; let best = null;
-  const score = (one, name) => { if (!variesTo(made, one)) return; const mean = edgesApart(one, seen); if (mean - free.mean > most) return; /* (too far already) */ const off = Math.max(mean - free.mean, (farthest(one, seen, to) - free.far) / 4); if (!best || off < best.off) best = { off, cs: one, id: name, mean }; };
+  if (!sameShape(from, to)) return null; let best = null;
+  const score = (one, name) => { if (!variesTo(made, one)) return; const mean = edgesApart(one, seen); if (mean > most) return; /* (too far already) */ const off = Math.max(mean, farthest(one, seen) / 2.5); if (!best || off < best.off) best = { off, cs: one, id: name, mean }; };
   const enough = () => !!best && best.off <= most * 0.25;
   const look = (id, sources) => { let cs; try { cs = carry(made, sources()); } catch { return false; } if (!cs) return false;
     if (seen !== to) for (const reach of [10, 40]) if (!best || best.off > most) try { score(laidOn(cs, seen, most * reach), `${id}+`); } catch { /* as it was carried */ } if (!enough()) score(cs, id); return enough(); };
