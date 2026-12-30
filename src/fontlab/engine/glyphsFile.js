@@ -598,7 +598,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
     return out;
   };
   const first = await ufoToProject(filesOf(main), deps);
-  let p = first.project;
+  const { pens, ...plain } = first.project.design || {}; let p = pens ? { ...first.project, design: plain } : first.project;
   notes.push(...first.notes);
   const moving = axes.filter(a => full.some(s => s.location[a.tag] !== main.location[a.tag]));
   const userPlace = (loc) => Object.fromEntries(moving.map(a => [a.tag, a.toUser(loc[a.tag])]));
@@ -614,7 +614,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
       // two sources can have one style name (the same weight at two widths)
       const called = s.name || `Master ${(p.design?.masters || []).length + 2}`; let name = called; for (let k = 2; name === (main.name || 'Regular') || (p.design?.masters || []).some(x => x.name === name); k++) name = `${called} ${k}`;
       const r = await inPieces(addingMaster(p, { name, location: userPlace(s.location), source: src })); await breath();
-      p = r.project;
+      p = r.project; const pen = s.name === name && pens?.[name]; if (pen && ['ratio', 'dx', 'x', 'y', 'top'].every(key => Number.isFinite(pen[key])) && first.project.upm === src.upm) p = setSource(p, { masters: p.design.masters.map(x => (x.name === name ? { ...x, pen } : x)) }); // (it goes on being written with its pen)
       if (r.differs.length) notes.push(`${name}: ${r.differs.length} glyph${r.differs.length === 1 ? ' does' : 's do'} not match the main master's points.`);
       const some = (names) => `${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''}`;
       const missing = r.missing.filter(x => x !== '.notdef'); const has = new Set(p.glyphs.map(g => g.name)); const more = src.glyphs.filter(g => !g.removed && !has.has(g.name)).map(g => g.name);

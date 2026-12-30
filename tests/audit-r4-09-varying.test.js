@@ -46,7 +46,7 @@ describe('a design on a font with another master', () => {
   // (in a Bold much heavier than the main master a line inside broke, a shadow leaned, serifs cut into the bowl of p: such a letter keeps what the design draws there)
   it('no edge of the Bold lies where one sees that the design did not put it: those letters stop varying instead', () => {
     for (const [name, ids] of [['Beng', ['inline', 'hollow', 'shadow', 'knots', 'ends']], ['Latn', ['serifs', 'shadow', 'ends']], ['Arab', ['inline', 'contrast', 'shadow']], ['Taml', ['finish']]]) {
-      const p = font(name); for (const id of ids) { const on = noteDesign(p, id, {}); const want = new Map(designMaker({ ...alone(p), design: { settings: on.design.settings } }, designsOn(on))(drawn(p))); designMaker(on, designsOn(on))(drawn(p)).forEach(([i, g]) => { const off = farthest(bold(g).contours, (want.get(i) || { contours: bold(p.glyphs[i]).contours }).contours); expect([id, g.name, off < 6.5, off]).toEqual([id, g.name, true, off]); }); }
+      const p = font(name); for (const id of ids) { const on = noteDesign(p, id, {}); const want = new Map(designMaker({ ...alone(p), design: { settings: on.design.settings } }, designsOn(on))(drawn(p))); designMaker(on, designsOn(on))(drawn(p)).forEach(([i, g]) => { if (!want.has(i)) { expect([id, g.name, variesTo(g.contours, bold(g).contours)]).toEqual([id, g.name, true]); return; } /* (it finds nothing to change in the Bold, which the pen then writes as the main one) */ const off = farthest(bold(g).contours, want.get(i).contours); expect([id, g.name, off < 6.5, off]).toEqual([id, g.name, true, off]); }); }
     }
   });
   it('two at once: most letters go on varying and the others are counted; and taken off again', async () => {

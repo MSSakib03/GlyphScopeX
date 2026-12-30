@@ -33,7 +33,8 @@ export const projectToDesignspace = function* (project, fontOf) {
   const spot = (loc) => info.axes.map(a => ({ name: a.name || a.tag, value: loc[a.tag] ?? a.default }));
   let mainFolder = '';
   for (const m of info.all.filter(x => !x.adjust)) {
-    const own = m.main ? p : fontOf(p, m.name); yield; const named = alone(own); yield;
+    const own = m.main ? p : fontOf(p, m.name); yield; let named = alone(own); yield;
+    if (m.main) { const pens = Object.fromEntries(info.masters.flatMap(x => (x.pen ? [[x.name, x.pen]] : []))); if (Object.keys(pens).length) named = setSource(named, { pens }); } // (the masters that are written with a thicker pen: glyphsFile.js puts it back)
     const made = projectToUfo(named); yield; const folder = freeFolder(made.folder, taken); if (m.main) mainFolder = folder;
     made.files.forEach(f => files.push({ path: `${folder}${f.path.slice(made.folder.length)}`, data: f.data }));
     made.notes.forEach((n) => { if (!notes.includes(n)) notes.push(n); }); sources.push({ folder, name: m.name, style: styleName(named), location: spot(m.location), main: !!m.main });
