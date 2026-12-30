@@ -8,6 +8,7 @@ import { drawnOf, dressing, headlineMaker } from '../fontlab/engine/headStyle';
 import { followingConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { lockBroken } from '../fontlab/engine/lockedLayers';
 import { mastersOf } from '../fontlab/engine/masters';
+import { followPen } from '../fontlab/engine/penWeight';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { growing, inPieces } from '../fontlab/engine/pieces';
 
@@ -22,7 +23,7 @@ const taken = (project, made, followed = false) => made.filter(([i, g]) => g && 
  * `all`: what follows is worked out in a font without other masters too (it is kept for when the step is made: lateDesigns.js).
  */
 export const stopsWith = async (project, next, made, { stop = () => false, run = null, all = false } = {}) => {
-  if (!all && !mayStop(project)) return []; const was = drawnOf(project); const d = drawnOf(next); const kept = new Map(taken(project, [...made])); const drawn = { ...d, glyphs: d.glyphs.map((g, i) => kept.get(i) || g) };
+  if (!all && !mayStop(project)) return []; const was = drawnOf(project); const d = drawnOf(next); const kept = new Map(taken(project, [...made])); const drawn = followPen(was, { ...d, glyphs: d.glyphs.map((g, i) => kept.get(i) || g) }); // (a master written with a thicker pen goes with the main one: follow.js)
   const whole = await inPieces(followingConjuncts(was, drawn), { stop, run }); if (!whole || stop()) return null;
   const shown = await inPieces(dressing(whole, project, was), { stop, run }); if (!shown || stop()) return null;
   const changed = shown.glyphs.flatMap((g, i) => (g !== project.glyphs[i] ? [i] : [])); const found = await inPieces(growing(changed, i => stopVarying(project, taken(project, [[i, shown.glyphs[i]]], true))), { stop }); return found && found.flat();
