@@ -60,7 +60,7 @@ import { curlHandles, pullCurl } from './strokeCurve';
 import { HANDLE_OFF, dotNib, evenWidth, handlesOf, nibLines, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
-import { curvatureComb, worstBumps, directionMarks, inflectionMarks, gridLines } from '../fontlab/engine/viewAids';
+import { curvatureComb, worstBumps, directionMarks, inflectionMarks, gridLines, gridCellOf, gridShown, onGrid } from '../fontlab/engine/viewAids';
 import { SOLID_EVENT } from './holdSolid';
 import { beginLetter, beginningOf } from '../fontlab/engine/beginFrom';
 import { parentOf } from './drawingOrder';
@@ -656,19 +656,26 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (showPale) [pale.xMin, pale.xMax].forEach(v => put(paleX + v, 'The pale letter'));
     return { xs: [...names.keys()], names };
   };
+  // The grid holds every place that no line, guide, ruler or point near it has caught (Ctrl in a drag lets go of it as of them)
+  const cell = gridCellOf(aids, project.upm); const gridOn = !!aids.gridSnap && mode === 'draw';
+  const toGrid = (x, y, caught = {}, way = null) => {
+    if (!gridOn || snapOff.current) return { x, y };
+    const at = caught.sy || way === 'x' ? y : onGrid(x, y, cell).y; return { x: caught.sx || way === 'y' ? x : onGrid(x, at, cell, v => leanAt(project, v)).x, y: at };
+  };
   const snapPoint = (x, y, exclude, own = null, way = null) => { // (`way`: it goes only across ('x') or only up ('y'))
     // a point set beside a ruler goes to its edge, unless something else is nearer
     const ruled = aids.rulers && !own && !way && ['pen', 'rapid', 'points'].includes(tool) ? nearestEdge(rulers, { x, y }, 8 / s) : null;
     const slanting = snap && !own && !way ? nearestSlanted([...glyphGuides, ...(guidesOff.hide ? [] : fontGuides)], { x, y }, 6 / s) : null; // (and to a guide at an angle)
     const edge = slanting && (!ruled || slanting.d < ruled.d) ? slanting : ruled;
-    if (!snap || snapOff.current) return edge && !snapOff.current ? { x: edge.x, y: edge.y } : { x, y };
+    if (!snap || snapOff.current) { if (edge && !snapOff.current) return { x: edge.x, y: edge.y }; const q = toGrid(x, y, {}, way); if (gridOn && !snapOff.current) setSnapGuide({ x: null, y: null, dot: q }); return q; }
     const near = snapLists(exclude, own); const res = caughtAlong(snapTo(x, y, near, 6 / s), way, x, y);
     if (edge && !(res.sx && res.sy && Math.hypot(res.x - x, res.y - y) < edge.d)) { setSnapGuide(null); return { x: edge.x, y: edge.y }; }
+    const to = toGrid(res.x, res.y, res, way);
     const line = res.sy === 'line' ? lines.find(l => l.y === res.y)?.label || glyphGuides.find(q => q.y === res.y)?.name || near.names.get(`y${res.y}`) || 'Guide' : res.sy ? 'Level with a point' : null;
     const side = res.sx === 'guide' ? (res.x === 0 ? 'Left side' : res.x === wide0 ? 'Right side' : [...glyphGuides, ...fontGuides].find(q => q?.x === res.x)?.name || near.names.get(res.x) || 'Guide') : res.sx ? 'In line with a point' : null;
     { const at = `${res.sx ? res.x : ''}/${res.sy ? res.y : ''}`; if (at !== caughtAt.current) { caughtAt.current = at; if (at !== '/' && drag.current?.touch) navigator.vibrate?.(5); } } // (a finger feels that something caught it)
-    setSnapGuide(res.sx || res.sy ? { x: res.sx ? res.x : null, y: res.sy ? res.y : null, nx: side && tr(side), ny: line && tr(line), at: { x: res.x, y: res.y } } : null);
-    return { x: res.x, y: res.y };
+    setSnapGuide(res.sx || res.sy ? { x: res.sx ? res.x : null, y: res.sy ? res.y : null, nx: side && tr(side), ny: line && tr(line), at: { x: res.x, y: res.y } } : gridOn ? { x: null, y: null, dot: to } : null);
+    return to;
   };
 
   // guides, anchors, the selection box and the picture under the pointer
@@ -1656,7 +1663,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (!drag.current) nearRuler(L, e);
     setCursorAt({ sx: L.sx, sy: L.sy, px: L.px, py: L.py, touch: L.touch, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, turn: tool === 'brush' ? handHere(e).turn : undefined }); showRing();
     const d = drag.current;
-    if (!d) { measureAt(L); if (CATCHES.includes(tool) && mode === 'draw' && snap && !L.touch && g && act && !g.components?.length && !solid) { if (e.ctrlKey || e.metaKey) setSnapGuide(null); else snapPoint(L.gx, L.gy); hoverCatch.current = true; } else if (hoverCatch.current) { hoverCatch.current = false; setSnapGuide(null); } }
+    if (!d) { measureAt(L); if (CATCHES.includes(tool) && mode === 'draw' && (snap || gridOn) && !L.touch && g && act && !g.components?.length && !solid) { if (e.ctrlKey || e.metaKey) setSnapGuide(null); else snapPoint(L.gx, L.gy); hoverCatch.current = true; } else if (hoverCatch.current) { hoverCatch.current = false; setSnapGuide(null); } }
     if (!d && tool === 'stem' && mode === 'draw') setStemHover({ x: L.gx, y: L.gy, reach: reachOf(L, 6, 16) / s });
     if (!d) { if (tool === 'select' && selBox) { const h = boxHit(L); if (h !== hoverBox) setHoverBox(h); } else if (hoverBox) setHoverBox(null); return; }
     if (d.kind === 'extra') { extraHand.current?.move(L, e); return; }
@@ -1681,7 +1688,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       setImgDraft(d.corner ? resizeImage(b, d.corner, L.gx, L.gy) : { ...b, x: r(b.x + L.gx - d.start.gx), y: r(b.y + L.gy - d.start.gy) });
       return;
     }
-    if (d.kind === 'resize') { const res = scaleByHandle(d.base, d.keys, d.box, d.handle, L.gx, L.gy, { fromCentre: e.altKey, keepRatio: e.shiftKey }); d.m = res.m; d.live ||= wholeStrokes(d.keys); setDraft(res.m ? withPens(res.contours, d.live, res.m, 0) : res.contours); return; }
+    // (on the grid a click that trembles would carry a point as far as the next line: only a clear drag moves anything)
+    if (gridOn && ['points', 'resize', 'shapeedit'].includes(d.kind)) { if (!d.far && Math.hypot(L.sx - d.start.sx, L.sy - d.start.sy) < (L.touch ? 8 : 3)) return; d.far = true; }
+    if (d.kind === 'resize') { const at = toGrid(L.gx, L.gy); const res = scaleByHandle(d.base, d.keys, d.box, d.handle, at.x, at.y, { fromCentre: e.altKey, keepRatio: e.shiftKey }); d.m = res.m; d.live ||= wholeStrokes(d.keys); setDraft(res.m ? withPens(res.contours, d.live, res.m, 0) : res.contours); return; }
     if (d.kind === 'turn') {
       const cx = d.about ? d.about.x : (d.box.xMin + d.box.xMax) / 2; const cy = d.about ? d.about.y : (d.box.yMin + d.box.yMax) / 2;
       const res = rotateByDrag(d.base, d.keys, cx, cy, { x: d.start.gx, y: d.start.gy }, { x: L.gx, y: L.gy }, { step: e.shiftKey ? 15 : d.about ? tab.turnStep || 0 : 0 });
@@ -1743,6 +1752,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       let dx = L.gx - d.start.gx; let dy = L.gy - d.start.gy;
       const way = !e.shiftKey ? null : Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; if (way === 'x') dy = 0; else if (way) dx = 0;
       if (d.anchor) { const sp = snapPoint(d.anchor.x + dx, d.anchor.y + dy, d.keys, null, way); dx = sp.x - d.anchor.x; dy = sp.y - d.anchor.y; }
+      else if (gridOn) { const b = d.corner ||= boundsOfKeys(d.base, d.keys); if (b) { const to = toGrid(b.xMin + dx, b.yMin + dy, {}, way); dx = to.x - b.xMin; dy = to.y - b.yMin; } } // (a whole shape: its foot and its left side)
       showDraft(keepSmooth(movePoints(d.base, d.keys, dx, dy), d.keys));
       return;
     }
@@ -1753,7 +1763,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (e.shiftKey) { const w = Math.max(Math.abs(b.x - d.a.x), Math.abs(b.y - d.a.y)); b = { x: d.a.x + Math.sign(b.x - d.a.x || 1) * w, y: d.a.y + Math.sign(b.y - d.a.y || 1) * w }; }
       // a rectangle near a stem width of the font takes it
       const like = {};
-      if (shapeNow.get()?.kind === 'rect' && snap && !e.shiftKey) {
+      if (shapeNow.get()?.kind === 'rect' && snap && !gridOn && !e.shiftKey) {
         ['x', 'y'].forEach((k) => {
           const full = Math.abs(b[k] - d.a[k]) * (mid ? 2 : 1); const hit = usualStems[k].find(q => Math.abs(q.w - full) <= 5 / s);
           if (hit) { b = { ...b, [k]: d.a[k] + (Math.sign(b[k] - d.a[k]) || 1) * (hit.w / (mid ? 2 : 1)) }; like[k] = true; }
@@ -1811,7 +1821,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       }
       d.at0 = null;
       const node = d.base[d.pen.ci][d.at]; const raw = { x: L.gx, y: L.gy };
-      const to = e.shiftKey ? at45(node, raw) : snap && !e.altKey ? levelHandle(node, raw) : raw;
+      const level = snap && !e.altKey ? levelHandle(node, raw) : raw; const to = e.shiftKey ? at45(node, raw) : toGrid(level.x, level.y, { sx: level.x !== raw.x, sy: level.y !== raw.y });
       const res = penPull(d.base, d.pen, d, to, { broken: e.altKey || d.alone, last: d.last });
       if (!e.altKey) d.last = to;
       d.pen = res.pen; d.now = res.contours;
@@ -2852,7 +2862,10 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           )}
           {act && mode === 'draw' && display.grid && (
             <g transform={tf(act)} className="stroke-gray-200 dark:stroke-gray-800">
-              {gridLines({ x: 0, y: frame.bottom, w: Math.max(wide0, 10), h: frame.top - frame.bottom }, tab.gridStep || Math.max(5, Math.round(project.upm / 20))).map((l, k) => <line key={k} x1={l.x1 + (l.v ? leanAt(project, l.y1) : 0)} y1={l.y1} x2={l.x2 + (l.v ? leanAt(project, l.y2) : 0)} y2={l.y2} strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+              {(() => { // the part in sight and a window round it (a pan carries the picture that far): every line of the snapping grid, or each 2nd, 5th, 10th… where they would run together
+                const far = Math.max(size.w, size.h) / s; const [x0, y0] = [Math.max(0, -SX(act.ox) / s - far), Math.max(frame.bottom, (SY(act.by) - size.h) / s - far)]; const [x1, y1] = [Math.min(Math.max(wide0, 10), (size.w - SX(act.ox)) / s + far), Math.min(frame.top, SY(act.by) / s + far)];
+                if (x1 <= x0 || y1 <= y0) return null;
+                return gridLines({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, gridShown(cell, s)).map((l, k) => <line key={k} x1={l.x1 + (l.v ? leanAt(project, l.y1) : 0)} y1={l.y1} x2={l.x2 + (l.v ? leanAt(project, l.y2) : 0)} y2={l.y2} strokeWidth={1} vectorEffect="non-scaling-stroke" />); })()}
             </g>
           )}
           {/* guides: the glyph's own (cyan) and the font's upright ones */}

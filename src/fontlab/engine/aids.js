@@ -8,7 +8,7 @@ import { stepAngle, tidyLine } from './assist';
 import { pullOnto } from './rulers';
 
 /** What is switched on when nobody has chosen yet: nothing that changes a line by itself. */
-export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false, square: 'off' }; // square: strokes that are nearly upright, nearly level, or both are made so (`squared`); // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
+export const AIDS = { tidy: 'off', hold: true, steps: false, side: 'middle', rulers: true, grip: 'firm', pause: true, follow: true, even: false, neat: false, square: 'off', gridSnap: false, gridCell: 0 }; // square: strokes that are nearly upright, nearly level, or both are made so (`squared`); // even, neat: what follows a change of the outline by hand (pointEdits.js `settled`); // pause: a rest of the hand is a corner; follow: the Brush steadies a finger, a mouse and a slow hand more; // grip: how firmly a ruler holds the pen (studio/rulerGrip.js)
 // what is done to a line after the hand drew it, as one switch: { aids, tab } with all of it off
 const RAW = { aids: { tidy: 'off', hold: false, pause: false, follow: false, square: 'off', steps: false }, tab: { brushSteady: 0, brushStraight: false } };
 /** Whether nothing at all is done to a line: it stays as the hand drew it. */
@@ -36,7 +36,7 @@ export const squared = (pts, way, { width = 0, ys = [], tol = 0, lean = 0 } = {}
 /** The choices kept on this device, read back; what is not known is as it begins. */
 export const readAids = (v) => {
   const o = v && typeof v === 'object' ? v : {}; const flag = (k) => (typeof o[k] === 'boolean' ? o[k] : AIDS[k]);
-  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow'), even: flag('even'), neat: flag('neat'), square: SQUARE.includes(o.square) ? o.square : AIDS.square };
+  return { tidy: TIDY.includes(o.tidy) ? o.tidy : AIDS.tidy, hold: flag('hold'), steps: flag('steps'), side: o.side === 'outside' ? 'outside' : 'middle', rulers: flag('rulers'), grip: ['light', 'firm', 'locked'].includes(o.grip) ? o.grip : AIDS.grip, pause: flag('pause'), follow: flag('follow'), even: flag('even'), neat: flag('neat'), square: SQUARE.includes(o.square) ? o.square : AIDS.square, gridSnap: flag('gridSnap'), gridCell: Number.isFinite(o.gridCell) && o.gridCell >= 1 ? Math.min(2000, Math.round(o.gridCell)) : AIDS.gridCell };
 };
 export const nextTidy = (now) => TIDY[(TIDY.indexOf(now) + 1) % TIDY.length];
 

@@ -1,6 +1,7 @@
 // What the canvas can show beside the letter itself: each aid with a name, one line that says what it is for, and
 // whether it is on when nothing was chosen. One list for the "View" button of the toolbar, the sheet of a phone and the strip of icons at the canvas's right edge.
 
+import { createContext } from 'react';
 import { PaintBucket, Spline, AudioWaveform, MoveRight, Activity, Grid3x3, Ruler, MoveHorizontal, Rainbow, Type, Users, ListOrdered, Cloud, AlignVerticalSpaceAround, ArrowLeftRight, Palette, Wrench, MessageCircle } from 'lucide-react';
 
 /** { key (of the window's `display`), name, about, on: the default, group: where it stands in the strip } */
@@ -24,6 +25,9 @@ export const VIEW_AIDS = [
   { key: 'color', name: 'Colour layers', icon: Palette, about: 'The colours of a letter that has colour layers.', on: true },
   { key: 'cloud', name: 'Marks at the anchors', icon: Cloud, about: 'The vowel signs and accents that sit on this letter’s anchors.', on: false, group: 'check' },
 ];
+
+/** The grid as the window has it: { snap, cell: units, own: whether the size was set by hand, set(patch of the aids) }. */
+export const GridHold = createContext(null);
 
 /** Is an aid on? `tool`: the anchor tool shows the marks unless they were switched off. */
 export const aidOn = (aid, display = {}, tool = null) => (display[aid.key] === undefined ? (aid.key === 'cloud' ? tool === 'anchor' : aid.on) : !!display[aid.key]);

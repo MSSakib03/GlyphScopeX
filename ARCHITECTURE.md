@@ -507,6 +507,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
   thickness all along the outline for the colour view.
+- **The grid** (`onGrid`, `gridCellOf`, `gridShown` in `engine/viewAids.js`; settings `gridSnap`, `gridCell` in `engine/aids.js`): one grid is shown and snapped to.
+  `toGrid` in `TextTab.jsx` comes last: a ruler, a slanted guide, then lines, guides and points near by (`snapTo`) catch a place first, each way for itself, and Ctrl in a drag lets go of all of them.
+  Points, handles of the pen, shapes, sizing handles and anchors go by it. Its switch and the size of a cell are under *Grid* in what the canvas shows (`ViewList.jsx`, by `GridHold`).
 - **Drawing aids** (`engine/aids.js`, on the screen `AidsPanel.jsx` and `CanvasAids.jsx`): `lineFor` says which line a
   stroke is painted along; the first that answers wins: a ruler (`rulers.js`), a straight line asked for, a
   tidy shape (`assist.js`), the hand's own. A tidy stroke is two undo steps, the hand's line and then `swapDrawn`.
@@ -567,11 +570,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   names, so a folder of drawings lands in the right glyphs in one step.
   When the font is written, `asShaped` (`engine/rules.js`) puts the letters of a rule in the order a shaper has them by then:
   a vowel sign before its letter, a two-part one in two pieces (`engine/signOrder.js`), forms below in place of virama + letter.
+- **Letters as SVG** (`studio/letterSvg.js`): *Copy as SVG* and *Download as SVG* for the open letter or the chosen ones, as they are seen: `forFontAt` for layers and designs, `colorDrawing`
+  for colours and gradients, the frame from `exactBounds`. Several are one picture on the clipboard and a ZIP as a download.
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
-- **Letters as SVG** (`studio/letterSvg.js`): *Copy as SVG* and *Download as SVG* for the open letter or the chosen ones, as they are seen: `forFontAt` for layers and designs, `colorDrawing`
-  for colours and gradients, the frame from `exactBounds`. Several are one picture on the clipboard and a ZIP as a download.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the

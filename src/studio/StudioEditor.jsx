@@ -69,7 +69,8 @@ import TraceSheetDialog from './TraceSheetDialog';
 import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
-import { VIEW_AIDS, aidOn } from './viewAids';
+import { GridHold, VIEW_AIDS, aidOn } from './viewAids';
+import { gridCellOf } from '../fontlab/engine/viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
@@ -90,8 +91,8 @@ import FontMapPanel from './FontMapPanel';
 import PreviewPanel from './PreviewPanel';
 import Stand from './Stand';
 import { Upright } from './uprightText';
-import KeysDialog from './KeysDialog';
 import { standsUpright } from './viewTurn';
+import KeysDialog from './KeysDialog';
 import { ask } from './ask';
 import PhoneWords from './PhoneWords';
 import RefCard from './RefCard';
@@ -235,7 +236,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
-  const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch } })), [patchUi]);
+  const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
+  const gridHold = useMemo(() => ({ snap: !!ui.aids?.gridSnap, cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, project.upm, setAids]);
   const setHands = useCallback((patch) => patchUi(u => ({ hands: { ...(u.hands || HANDS), ...patch } })), [patchUi]); const hands = ui.hands || HANDS;
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
@@ -542,8 +544,6 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const targets = () => (onFontTab ? [...gridSel] : tab.type === 'text' && current !== null ? [current] : []);
   // the Font tab shows the main master, a text tab the one picked: what is seen is what is changed
   const seen = tab.type === 'text' ? shown : project; const applySeen = tab.type === 'text' ? applyShown : apply;
-  // a deleted letter comes back in its own place, with the kerning and rules it had
-  const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
   // letters as SVG: what is seen of them (letterSvg.js)
   const showsInk = (gid) => { const x = seen.glyphs[gid]; return !!x && (hasInk(seen, x) || !!x.meta?.colorLayers?.length); };
   const svgWhen = () => { const ids = targets(); return !ids.length ? (onFontTab ? 'Select glyphs' : noGlyph) : ids.some(showsInk) ? true : 'Nothing is drawn yet'; };
@@ -560,6 +560,8 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     if (!res) { toast.error('Nothing is drawn yet.', { id: 'copy' }); return; }
     saveAs(res.blob, res.fileName); if (res.count > 1 || ids.length > 1) toast.success(`${plural(res.count, 'letter')} in the ZIP${res.count < ids.length ? `; ${ids.length - res.count} without a drawing left out` : ''}.`, { id: 'copy' });
   };
+  // a deleted letter comes back in its own place, with the kerning and rules it had
+  const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
   const addChars = (cps) => { const list = glyphListForCps(cps, project); if (list.length) addListed(list); };
   // Pictures of letters (dropped, pasted or picked): the dialog traces them into their glyphs.
   // With `gid` the picture is of that glyph; without, each file goes to the letter it is named after
@@ -631,9 +633,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
+      { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
-      { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { if (await ask({ title: 'Go back to the original font?', text: 'The changes made in this project go. Undo brings them back.', yes: 'Go back', danger: true })) revert(); } },
     ]);
@@ -650,9 +652,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         if (!cs.length) { toast('The glyph has no contours yet', { id: 'copy' }); return; }
         setCopied({ kind: 'contours', contours: cs, upm: project.upm, from: `${docKey}:${current}` }); toast(`Copied ${plural(cs.length, 'contour')}`, { id: 'copy' });
       }, noRepeat: true },
+      { id: 'copy-svg', label: 'Copy as SVG', hint: 'The letter as you see it, to paste into Illustrator, Inkscape, Figma or a web page', when: svgWhen, run: () => copyAsSvg(targets()) },
       { id: 'cut', label: 'Cut', keys: 'Ctrl+X', hint: 'The chosen shapes go to the clipboard; Paste puts them back in the same place, here or in another letter', when: () => (onFontTab ? 'Works on shapes while drawing a letter' : !g ? noGlyph : drawing && pointSel.size && !g.components?.length ? true : 'Select a shape first'), run: () => {
         const own = shown.glyphs[current].contours; const those = contoursOfSelection(own, pointSel); if (!those.length) return; const gone = new Set(those.map(i => own[i]));
-      { id: 'copy-svg', label: 'Copy as SVG', hint: 'The letter as you see it, to paste into Illustrator, Inkscape, Figma or a web page', when: svgWhen, run: () => copyAsSvg(targets()) },
         navigator.clipboard?.writeText(shownName(g)).catch(() => {}); setCopied({ kind: 'contours', contours: those.map(i => own[i]), upm: project.upm, from: `${docKey}:${current}` });
         editContours(cs => cs.filter(c => !gone.has(c)), `Cut ${plural(those.length, 'shape')}`); setPointSel(new Set());
       }, noRepeat: true },
@@ -922,6 +924,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'show-pill', label: 'Buttons beside a selection', hint: 'Copy, flip, cut and delete next to what is chosen on the canvas', checked: pillOn(ui.display), run: () => patchUi(u => ({ display: { ...u.display, pill: !pillOn(u.display) } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
+      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: !!ui.aids?.gridSnap, run: () => { const gridSnap = !ui.aids?.gridSnap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-mirror', label: 'Mirror drawing', keys: 'X', checked: !!g?.meta?.mirror, when: () => (tab.type === 'text' && g ? true : noGlyph), run: () => { const on = !g.meta?.mirror; applyShown((p) => { const it = p.glyphs[current]; return setMeta(p, [current], { mirror: on ? { x: middleOfInk(it.contours)?.x ?? Math.round(shownAdvance(p, it) / 2), y: null } : undefined }); }, on ? 'Set the mirror' : 'Took the mirror away'); }, noRepeat: true },
@@ -1133,7 +1136,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     history: tab.type === 'text' && g ? <VersionsPanel key={current} project={project} apply={apply} current={current} master={master} /> : null,
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply, docked]);
   return (
-    <Upright value={ui.display.upright !== false}>
+    <Upright value={ui.display.upright !== false}><GridHold value={gridHold}>
     <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
@@ -1284,7 +1287,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       )}
       {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
-    </Upright>
+    </GridHold></Upright>
   );
 };
 
