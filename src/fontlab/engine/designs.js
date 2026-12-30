@@ -284,6 +284,18 @@ export const designedBase = (g, master = null) => {
   return { contours: stillKnown(m.base, shift(m.base, dx, dy)), advance: m.adv + (now.advance - m.made) };
 };
 const noteOf = (base, out) => ({ base: base.contours, adv: base.advance, made: out.advance, key: keyOf(out.contours), at: [firstOf(out.contours).x, firstOf(out.contours).y] });
+/**
+ * A master `name` that came from another font (`source`, without headline styles) whose letters show designs, as the letters of `p` do: the drawings
+ * under them there come along, so that a headline style is put on those and each design can be taken back in that master too.
+ */
+export const designsBrought = (p, name, source) => {
+  if (!source.glyphs.some(g => g.meta?.designed?.base) || !p.glyphs.some(g => g.meta?.designed?.base)) return p; const by = new Map(source.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))); const k = p.upm / (source.upm || p.upm);
+  return { ...p, glyphs: p.glyphs.map((g) => {
+    const d = g.meta?.designed; const m = g.meta?.masters?.[name]; const own = by.get(g.name); const main = d?.base && designedBase(g); const there = main && m?.contours?.length && !d.masters?.[name] && own && designedBase(own); if (!there) return g;
+    const sized = k === 1 ? there.contours : there.contours.map(c => c.map(q => ({ ...q, x: r(q.x * k), y: r(q.y * k) }))); let base = sized; if (!sameShape(main.contours, sized)) { try { base = matchContours(main.contours, sized)?.contours || sized; } catch { /* as it is */ } }
+    return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: noteOf({ contours: base, advance: k === 1 ? there.advance : r(there.advance * k) }, m) } } } };
+  }) };
+};
 /** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
 const noteOfParts = (p, gid) => {
   const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
