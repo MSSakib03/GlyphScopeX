@@ -293,7 +293,10 @@ const noteOf = (base, out) => ({ base: base.contours, adv: base.advance, made: o
 export const designsBrought = (p, name, source) => {
   if (!source.glyphs.some(g => g.meta?.designed?.base) || !p.glyphs.some(g => g.meta?.designed?.base)) return p; const by = new Map(source.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))); const k = p.upm / (source.upm || p.upm);
   return { ...p, glyphs: p.glyphs.map((g) => {
-    const d = g.meta?.designed; const m = g.meta?.masters?.[name]; const own = by.get(g.name); const main = d?.base && designedBase(g); const there = main && m?.contours?.length && !d.masters?.[name] && own && designedBase(own); if (!there) return g;
+    const d = g.meta?.designed; const m = g.meta?.masters?.[name]; const own = by.get(g.name); const put = own?.meta?.designed;
+    // (a letter built from others: how far its parts went there)
+    if (d?.parts && put?.parts && m && !d.masters?.[name] && m.parts?.length === put.parts.length) return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: { parts: put.parts.map(([x, y]) => [r(x * k), r(y * k)]), wide: r(put.wide * k) } } } } };
+    const main = d?.base && designedBase(g); const there = main && m?.contours?.length && !d.masters?.[name] && own && designedBase(own); if (!there) return g;
     const sized = k === 1 ? there.contours : there.contours.map(c => c.map(q => ({ ...q, x: r(q.x * k), y: r(q.y * k) }))); let base = sized; if (!sameShape(main.contours, sized)) { try { base = matchContours(main.contours, sized)?.contours || sized; } catch { /* as it is */ } }
     return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: noteOf({ contours: base, advance: k === 1 ? there.advance : r(there.advance * k) }, m) } } } };
   }) };
