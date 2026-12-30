@@ -164,8 +164,6 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   };
 
   /** Open what was picked or dropped: one project or font in the editor, and say what was left out. */
-  /** A project that came from a file of one's own by a double click is saved back into that file (ownFile.js). */
-  const tieToFile = async (id, f) => { if (f.place) await import('../fontlab/placeStore').then(m => m.keepPlace({ key: `file:${id}`, place: f.place, name: f.name, stamp: f.stamp, at: f.lastModified })).catch(err => console.error(err)); };
   const openFiles = async (files, { own = false } = {}) => { // (`own`: a project opened from outside the app, which may be here already)
     const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
     const zips = files.filter(f => /\.(zip|ufoz|glyphs)$/i.test(f.name));
@@ -193,16 +191,21 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     if (gsx.length) {
       setBusy('file');
       try {
-        const { readGsxFile } = await import('./gsxFile');
+        const { readGsxFile } = await import('./gsxFile'); const { tieToFile, untie } = await import('./tieToFile');
+        const apart = (file) => toast(`“${file}” stays as it is, since not all of it could be brought in. Saving asks for another file.`, { id: 'studio-apart', duration: 9000 });
         const got = await readGsxFile(gsx[0], { parseCff }); const { project, name, sourceName, original, lostOriginal, versions, lostVersions } = got;
         if (own) {
           const known = await api.refreshList(); const { sameHere } = await import('./backup'); const here = await sameHere(got, name, known);
-          if (here) { await tieToFile(here, gsx[0]); await openSaved(here); return; }
+          if (here) {
+            const { tied, versions: all } = await tieToFile(here, gsx[0], got); await openSaved(here);
+            if (!all) toast.error('The kept versions in this file could not be stored here.', { id: 'studio-versions' }); if (!tied) apart(gsx[0].name); return;
+          }
           if (known.some(p => p.name === name)) toast(`There is another project “${name}” here, with other work in it. This is the one from the file.`, { id: 'studio-own', duration: 8000 });
         }
-        const id = newProjectId(); if (own) await tieToFile(id, gsx[0]); // (before the editor asks where it is saved to)
+        const id = newProjectId(); const tied = own && (await tieToFile(id, gsx[0], { ...got, versions: [] })).tied; // (before the editor asks where it is saved to)
         const opened = await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original, id });
-        if (opened && versions.length) await addVersions(opened.id, versions).catch(err => toast.error(`The kept versions of this font could not be stored: ${err?.message || err}`));
+        let stored = true; if (opened && versions.length) await addVersions(opened.id, versions).catch(async (err) => { stored = false; if (tied) await untie(id); toast.error(`The kept versions of this font could not be stored: ${err?.message || err}`); });
+        if (opened && own && (!tied || !stored)) apart(gsx[0].name);
         if (opened && lostVersions) toast.error(`${plural(lostVersions, 'kept version')} in this file ${lostVersions === 1 ? 'is' : 'are'} damaged and could not be read.`, { id: 'studio-versions' });
         if (opened && lostOriginal) toast('The original font in this file is damaged, so there is nothing to compare with or start over from.' + (project.damaged ? '' : ' The project itself is whole.'), { id: 'studio-original', duration: 8000 });
       } catch (err) { toast.error(`Could not open the project file: ${err?.message || err}`); }
