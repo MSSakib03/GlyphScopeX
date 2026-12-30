@@ -20,10 +20,12 @@ const numbers = (v, at, vf) => [0, 1, 2, 3].map((b) => { if (!(vf & (1 << b))) r
 /**
  * What a lookup does by glyph name: `vals`, "name" or "left right" → its numbers (4 of a single adjustment, 8 of a
  * pair, 4 of a join, null where it has no such place); `bits`, the kinds of numbers it names for each glyph.
- * Null when it names too many pairs.
+ * `apart`, the pairs that stand in a table with values for second glyphs: such a pair uses its second glyph up, whatever its own
+ * values are, so that one is not looked at with the glyph behind it; `whole`, the first glyphs that such a table of classes has, which
+ * use up any glyph behind them. Null when it names too many pairs.
  */
 const readValues = (gpos, look, names) => {
-  const v = viewOf(gpos); const u16 = (p) => v.getUint16(p); const vals = new Map(); const bits = [0, 0]; const shut = new Set(); // (first glyphs that a table of classes has decided)
+  const v = viewOf(gpos); const u16 = (p) => v.getUint16(p); const vals = new Map(); const bits = [0, 0]; const apart = new Set(); const whole = new Set(); const shut = new Set(); // (first glyphs that a table of classes has decided)
   const put = (g, list) => { const n = names[g]; if (n && !vals.has(n)) vals.set(n, list); };
   for (const s of look.subtables) {
     const cov = readCoverage(gpos, s + u16(s + 2));
@@ -33,7 +35,7 @@ const readValues = (gpos, look, names) => {
       cov.forEach((g, i) => put(g, [0, 2].flatMap((k) => { const off = u16(s + 6 + i * 4 + k); return off ? [v.getInt16(s + off + 2), v.getInt16(s + off + 4)] : [null, null]; })));
     } else {
       const f1 = u16(s + 4); const f2 = u16(s + 6); const n1 = sizeOf(f1); const step = n1 + sizeOf(f2); bits[0] |= f1 & 15; bits[1] |= f2 & 15;
-      const add = (l, r, at) => { const key = `${names[l]} ${names[r]}`; if (names[l] && names[r] && !vals.has(key) && !shut.has(l)) vals.set(key, [...numbers(v, at, f1), ...numbers(v, at + n1, f2)]); };
+      const add = (l, r, at) => { const key = `${names[l]} ${names[r]}`; if (names[l] && names[r] && !vals.has(key) && !shut.has(l)) { vals.set(key, [...numbers(v, at, f1), ...numbers(v, at + n1, f2)]); if (f2) apart.add(key); } };
       if (u16(s) === 1) cov.forEach((l, i) => { const set = s + u16(s + 10 + i * 2); for (let k = 0; k < u16(set); k++) { const at = set + 2 + k * (2 + step); add(l, u16(at), at + 2); } });
       else {
         const c1 = readClassDef(gpos, s + u16(s + 8)); const c2 = readClassDef(gpos, s + u16(s + 10)); const cols = u16(s + 14);
@@ -45,13 +47,13 @@ const readValues = (gpos, look, names) => {
             if (some || (f2 && c)) rights[c].forEach(r => add(l, r, at));
             if (vals.size > MOST_PAIRS) return null;
           }
-          shut.add(l);
+          shut.add(l); if (f2 && names[l]) whole.add(names[l]);
         }
       }
       if (vals.size > MOST_PAIRS) return null;
     }
   }
-  return { vals, bits };
+  return { vals, bits, apart, whole };
 };
 
 /** Every rule of a contextual lookup: the glyphs of each place (`before`, `input`, `after`) and what it calls (`at`: where the lookup's number stands). */
@@ -110,7 +112,7 @@ const placesOf = (gpos, L, names, shared, idOf) => {
 };
 
 /** The values of two lookups that both act on a place. */
-const together = (a, b) => { if (!a || !b) return null; const vals = new Map(a.vals); b.vals.forEach((v, g) => { const had = vals.get(g); vals.set(g, had ? had.map((n, k) => n + v[k]) : v); }); return { vals, bits: [a.bits[0] | b.bits[0], a.bits[1] | b.bits[1]] }; };
+const together = (a, b) => { if (!a || !b) return null; const vals = new Map(a.vals); b.vals.forEach((v, g) => { const had = vals.get(g); vals.set(g, had ? had.map((n, k) => n + v[k]) : v); }); return { vals, bits: [a.bits[0] | b.bits[0], a.bits[1] | b.bits[1]], apart: new Set([...a.apart, ...b.apart]), whole: new Set([...a.whole, ...b.whole]) }; };
 
 const deviceAt = (w, from, at, inner, had) => { if (!had.has(inner)) { had.set(inner, w.pos - from); w.u16(0).u16(inner).u16(0x8000); } w.setU16(at, had.get(inner)); };
 /** The bits of a value record: the kinds of numbers it names, and one more for each that varies. */
@@ -142,7 +144,10 @@ const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list
   return w.toBytes();
 });
 /** Subtables of pairs: rows of { l, r, now: 8 numbers, inner }. */
-const pairs = (rows, bits) => {
+const pairs = (rows, bits, whole) => [...[true, false].flatMap(both => pairsOf(rows.filter(x => x.both === both), both ? [bits[0], bits[1] || 4] : [bits[0], 0])), ...(whole.length ? [usedUp(whole)] : [])];
+/** A table of classes that moves nothing: what stands behind these glyphs is used up. */
+const usedUp = (gids) => { const w = new Writer(64); w.u16(2).u16(0).u16(4).u16(4).u16(0).u16(0).u16(1).u16(1).i16(0).i16(0); writeCov(w, 2, gids.sort((a, b) => a - b)); [8, 10].forEach((at) => { w.setU16(at, w.pos); w.u16(2).u16(0); }); return w.toBytes(); };
+const pairsOf = (rows, bits) => {
   const f1 = bitsOf(rows, 0, bits[0]) || 4; const f2 = bitsOf(rows, 4, bits[1]); const one = 2 + sizeOf(f1) + sizeOf(f2); const most = Math.floor(MOST_BYTES / (one + 24));
   const byLeft = new Map(); rows.forEach(x => (byLeft.get(x.l) || byLeft.set(x.l, []).get(x.l)).push(x));
   const tables = []; let left = 0; // (a first glyph with more pairs than fit goes on in the next subtable)
@@ -195,7 +200,7 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
     const tableFor = (site) => {
       const joined = (m) => (look.type === 3 && m !== main && projects[m].joins) || null; const twins = places.map((x, m) => (m === main ? i : x.get(site.key)?.lookup ?? (joined(m) ? -2 : -1))); if (twins.includes(-1)) return null;
       const id = twins.map((j, m) => [j, ...(more[m].get(site.key) || [])].join('+')).join(); if (made.has(id)) return made.get(id);
-      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0] } : [j, ...(more[m].get(site.key) || [])].map(k => valuesOf(m, k)).reduce(together))); if (all.some(x => !x)) return null;
+      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0], apart: new Set(), whole: new Set() } : [j, ...(more[m].get(site.key) || [])].map(k => valuesOf(m, k)).reduce(together))); if (all.some(x => !x)) return null;
       const zero = own.vals.size ? [...own.vals.values()][0].map(() => (look.type === 3 ? null : 0)) : Array(look.type === 2 ? 8 : 4).fill(0);
       const rows = []; let varies = 0; const text = [];
       new Set(all.flatMap(x => [...x.vals.keys()])).forEach((key) => {
@@ -205,7 +210,7 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
         const each = all.map((x, m) => (still.has(l) && look.type !== 2 ? now : joined(m)?.get(l) || (has[m].has(l) && (!r || has[m].has(r)) ? x.vals.get(key) || (look.type === 3 ? now : zero) : now)));
         const inner = now.map((n, k) => (n === null ? null : rowFor(each.map(x => x[k] ?? n))));
         if (inner.some(x => x !== null)) { varies++; text.push(`${key} ${inner.join()}`); } else if (!own.vals.has(key)) return;
-        rows.push({ l: gidOf.get(l), ...(r && { r: gidOf.get(r) }), now, inner });
+        rows.push({ l: gidOf.get(l), ...(r && { r: gidOf.get(r), both: (own.vals.has(key) ? own.apart.has(key) : all.some(x => x.apart.has(key))) || now.slice(4).some(Boolean) || inner.slice(4).some(x => x !== null) }), now, inner });
       });
       const bits = all.reduce((b, x) => [b[0] | x.bits[0], b[1] | x.bits[1]], [0, 0]);
       const result = varies ? { id: text.sort().join(';'), rows, bits, varies } : { id: KEEP };
@@ -221,12 +226,54 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
     const kerns = look.type === 2 && L.features.some(f => f.tag === 'kern' && f.lookups.includes(i));
     const first = kerns ? KEEP : wants.find(x => x.site.at === null)?.t.id ?? (results.has(KEEP) ? KEEP : wants[0].t.id);
     results.forEach((t) => {
-      const rows = t.varies ? t.rows : [...own.vals].filter(([key]) => key.split(' ').every(n => gidOf.has(n))).map(([key, now]) => { const [l, r] = key.split(' '); return { l: gidOf.get(l), ...(r && { r: gidOf.get(r) }), now, inner: now.map(() => null) }; });
-      const subtables = () => (look.type === 1 ? singles(rows, t.bits || own.bits) : look.type === 2 ? pairs(rows, t.bits || own.bits) : joins(rows)); if (t.varies) out.varying += t.varies;
+      const rows = t.varies ? t.rows : [...own.vals].filter(([key]) => key.split(' ').every(n => gidOf.has(n))).map(([key, now]) => { const [l, r] = key.split(' '); return { l: gidOf.get(l), ...(r && { r: gidOf.get(r), both: own.apart.has(key) }), now, inner: now.map(() => null) }; });
+      const subtables = () => (look.type === 1 ? singles(rows, t.bits || own.bits) : look.type === 2 ? pairs(rows, t.bits || own.bits, [...own.whole].flatMap(n => (gidOf.has(n) ? [gidOf.get(n)] : []))) : joins(rows)); if (t.varies) out.varying += t.varies;
       if (t.id === first) { if (t.varies) out.replaced.set(i, subtables()); return; }
       const number = L.lookups.length + out.added.length; out.added.push({ type: look.type, flag: look.flag, markSet: look.markSet, subtables: subtables() });
       wants.forEach(({ site, t: to }) => { if (to.id === t.id) out.calls.set(site.at, number); });
     });
+  });
+  return out;
+};
+
+/** Whether a pair lookup moves anything but the first glyph along the line (kerning right to left moves it by as much as its room). */
+const movesMore = (gpos, l) => {
+  const v = viewOf(gpos); const u16 = (p) => v.getUint16(p);
+  return l.subtables.some((s) => {
+    const [f1, f2] = [u16(s + 4), u16(s + 6)]; if (!(f1 & 0x0B) && !(f2 & 0x0F)) return false; const n1 = sizeOf(f1); const step = n1 + sizeOf(f2);
+    const more = (at) => { const [x, y, room, down] = numbers(v, at, f1); return !!(y || down || (x && x !== room)) || numbers(v, at + n1, f2).some(Boolean); };
+    if (u16(s) === 2) { for (let i = u16(s + 12) * u16(s + 14) - 1; i >= 0; i--) if (more(s + 16 + i * step)) return true; return false; }
+    for (let i = 0; i < u16(s + 8); i++) { const set = s + u16(s + 10 + i * 2); for (let k = 0; k < u16(set); k++) if (more(set + 4 + k * (2 + step))) return true; } return false;
+  });
+};
+/**
+ * What the kerning of the masters moves besides the room behind a first glyph (varLayout.js): up or down, or the second glyph. Pair lookups
+ * that are nothing by themselves and vary, to stand beside the font's own. `rtl(l, r)`: there a glyph is moved by as much as its room;
+ * `usersOf(layout, i)`: which languages have a lookup, null for every one of its scripts.
+ * @returns {{ lookups: object[], skipped: string[] }}
+ */
+export const varyingRest = (projects, main, rowFor, rtl, usersOf) => {
+  const out = { lookups: [], skipped: [] }; const gidOf = new Map(); projects[main].glyphs.forEach((g, i) => { if (g?.name && !gidOf.has(g.name)) gidOf.set(g.name, i); });
+  const have = projects.map(p => new Set(p.glyphs.map(g => g?.name))); const uses = new Map(); // who has them, and past which marks → { use, flag, markSet, looks: of each master }
+  [main, ...projects.map((_, m) => m).filter(m => m !== main)].forEach((m) => {
+    const { GPOS } = projects[m].raw;
+    if (!GPOS) return; const L = readLayout(GPOS, 'GPOS');
+    new Set(L.features.filter(f => f.tag === 'kern').flatMap(f => f.lookups)).forEach((i) => {
+      const l = L.lookups[i]; if (l?.type !== 2 || !movesMore(GPOS, l)) return;
+      const use = usersOf(L, i); const key = `${l.flag} ${JSON.stringify(use)}`; const u = uses.get(key) || uses.set(key, { use, flag: m === main ? l.flag : l.flag & ~0x10, markSet: m === main ? l.markSet : null, looks: projects.map(() => []) }).get(key); u.looks[m].push(l);
+    });
+  });
+  uses.forEach(({ use, flag, markSet, looks }) => {
+    const read = looks.map((list, m) => { const names = list.length ? projects[m].glyphs.map(g => g?.name || null) : null; return list.map(l => readValues(projects[m].raw.GPOS, l, names)).reduce(together, { vals: new Map(), bits: [0, 0], apart: new Set(), whole: new Set() }); });
+    if (read.includes(null)) { out.skipped.push('kerning that moves letters up or down, which has too many pairs'); return; }
+    const rows = [];
+    new Set(read.flatMap(x => [...x.vals.keys()])).forEach((key) => {
+      const [l, r] = key.split(' '); if (!gidOf.has(l) || !gidOf.has(r)) return; const [a, b] = [gidOf.get(l), gidOf.get(r)]; const moved = rtl(a, b);
+      const rest = (v) => (v ? v.map((n, k) => (k === 2 ? 0 : k === 0 && moved ? n - v[2] : n)) : Array(8).fill(0)); const own = rest(read[main].vals.get(key));
+      const each = read.map((x, m) => (have[m].has(l) && have[m].has(r) ? rest(x.vals.get(key)) : own)); const inner = own.map((n, k) => rowFor(each.map(v => v[k] - n)));
+      if (inner.some(x => x !== null)) rows.push({ l: a, r: b, now: Array(8).fill(0), inner, both: inner.slice(4).some(x => x !== null) });
+    });
+    if (rows.length) out.lookups.push({ type: 2, flag, markSet, use, subtables: pairs(rows, [0, 0], []) });
   });
   return out;
 };

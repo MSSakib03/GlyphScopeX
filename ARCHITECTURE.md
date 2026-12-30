@@ -601,7 +601,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   formats are applied while each file is built, and the files go out in one ZIP.
 - **Feature code** (`engine/fea.js` writes, `engine/feaRead.js` reads, `engine/feaNames.js` has the names both go by):
   reading groups the statements into lookups as font compilers do (by kind and lookup flag, script and language), then settles each
-  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written in
+  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written (so do
+  two lookups of one feature that work on each other: as rules they would share one table) in
   `design.lookups` (`engine/codeLookups.js`; the data is described at its top, `engine/compileLookups.js` makes the tables): lookups called from rules in context, contextual
   and single positions, value records, joins, marks with flags of their own, positions for one language, reverse rules. `rules.js` builds both in the order of the code (`inCodeOrder`), and
   `withoutPositions` leaves the positions to a master's own table. Renaming, scaling, saving, UFO and deleted glyphs go through `codeLookups.js`.
@@ -720,7 +721,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
   masters; avar maps style values to design values. Kerning is read per master by glyph name
   (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup
-  for each way of looking past marks that the fonts' own lookups have, whose
+  for each way of looking past marks that the fonts' own lookups have (and for each set of languages that has kerning of its own,
+  `layoutLanguages.js`), whose
   values are 0 plus a VariationIndex device (in GDEF 1.3's store); a mark lookup whose anchors
   differ keeps its number and gets format 3 anchors, since contextual lookups may call it.
 
@@ -744,7 +746,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `keyboards.js` and `TypingHelp.jsx` show which key gives which letter on the usual keyboards of a script.
 - **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
-  master beside plain kerning and marks.
+  master beside plain kerning and marks. What kerning moves up, down or of a second glyph varies in lookups of its own (`varyingRest`).
   A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).
   The forms a Nastaliq letter has before certain others are made in every master before the tables are written (`nearInMasters`),
   and the joins changed since a master came go into its own table. A made or thicker-penned master starts from the drawings

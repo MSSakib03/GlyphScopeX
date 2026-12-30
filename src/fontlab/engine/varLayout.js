@@ -13,8 +13,9 @@ import { readGdef, readLayout, writeLayout, readKernPairs, kernAsGpos, mergeLayo
 import { readCoverage, readClassDef } from './layout';
 import { ligPlaces, markGlyphs, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
-import { varyingAdjustments } from './varAdjust';
+import { varyingAdjustments, varyingRest } from './varAdjust';
 import { laneKey, laneOf, pairTags } from './kerning';
+import { withLanguages } from './layoutLanguages';
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
 const xAdvanceAt = (v, p, vf) => {
@@ -28,7 +29,7 @@ const xAdvanceAt = (v, p, vf) => {
  * by glyph name, plus an old 'kern' table's pairs when the font has no GPOS kerning. Of a pair that lookups of
  * several scripts hold, the value is the one in its own script: they never act together.
  * `limit` keeps a font that kerns whole classes from filling the memory; what is written to a file asks for ALL_PAIRS.
- * @param {(look: object) => boolean} [opts.take]  counts the lookups of which it is true only
+ * @param {(look: object, index: number) => boolean} [opts.take]  counts the lookups of which it is true only
  * @returns {Map<string, number>} "left right" → value; its `truncated` is true when the limit left some out
  */
 export const ALL_PAIRS = 4e6;
@@ -57,7 +58,7 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
     const one = alone ? (g) => g : (g) => firstOf.get(name(g)) ?? g;
     (only || [...lists.values()][0] || kernLookups).forEach(li => {
       const look = L.lookups[li];
-      if (!look || look.type !== 2 || (take && !take(look))) return;
+      if (!look || look.type !== 2 || (take && !take(look, li))) return;
       // pairs this lookup already decided (first subtable wins): glyph → the glyphs after it. Two glyphs of one name count as one
       const done = new Map(); const seen = (a, b) => { const l = one(a); const r = one(b); let set = done.get(l); if (!set) done.set(l, set = new Set()); if (set.has(r)) return true; set.add(r); return false; };
       const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
@@ -108,11 +109,21 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
 };
 
 /**
- * A master's kerning by the marks its lookups look past: lane (kerning.js) → { flag, markSet, pairs }. A set of marks
+ * Who gets a lookup of the kerning, where a language of a script has other ones than the script: { in, not } as code lookups
+ * have it (codeLookups.js), or null for a lookup that every language of its scripts has.
+ */
+const usersOf = (L, i) => {
+  const has = (ls) => !!ls?.features.some(k => L.features[k]?.tag === 'kern' && L.features[k].lookups.includes(i)); const whole = []; const more = []; const not = [];
+  L.scripts.forEach((s) => { const all = has(s.dflt); if (all) whole.push(s.tag.trim()); s.langs.forEach((ls, l) => { if (has(ls) !== all) (all ? not : more).push(`${s.tag.trim()} ${l.trim()}`); }); });
+  return not.length || more.length ? { in: [...whole, ...more], ...(not.length && { not }) } : null;
+};
+const keyFor = (lane, use) => `${laneKey(lane)}${use ? `~${JSON.stringify(use)}` : ''}`;
+/**
+ * A master's kerning by the marks its lookups look past, and by who gets them: lane (kerning.js) → { flag, markSet, use, pairs }. A set of marks
  * is told by its number in the font of `main`; where that has no such set, the lookup counts as one that looks past none.
  */
 const kerningByLane = (p, main) => {
-  const L = p.raw.GPOS ? readLayout(p.raw.GPOS, 'GPOS') : null; const looks = L ? [...new Set(L.features.filter(f => f.tag === 'kern').flatMap(f => f.lookups))].map(i => L.lookups[i]).filter(l => l?.type === 2) : [];
+  const L = p.raw.GPOS ? readLayout(p.raw.GPOS, 'GPOS') : null; const looks = L ? [...new Set(L.features.filter(f => f.tag === 'kern').flatMap(f => f.lookups))].filter(i => L.lookups[i]?.type === 2) : [];
   if (!looks.length) { const pairs = readKerning(p, { limit: ALL_PAIRS }); return new Map(pairs.size ? [[laneKey({ flag: 8 }), { flag: 8, markSet: null, pairs }]] : []); } // (an old 'kern' table: text engines look past marks)
   const setsOf = (q) => (q.raw.GDEF ? readGdef(q.raw.GDEF).markSets : []).map(set => set.map(g => q.glyphs[g]?.name).filter(n => names.has(n)).sort().join(' ')); const names = new Set(p.glyphs.map(g => g.name).filter(Boolean)); let sets = null;
   const place = (look) => {
@@ -121,8 +132,9 @@ const kerningByLane = (p, main) => {
     sets ||= [setsOf(p), setsOf(main)]; const markSet = sets[0].length ? sets[1].indexOf(sets[0][lane.markSet]) : sets[1].length > lane.markSet ? lane.markSet : -1;
     return markSet < 0 ? { flag: lane.flag & ~0x10, markSet: null } : { ...lane, markSet };
   };
-  const lanes = new Map(looks.map((l) => { const lane = place(l); return [laneKey(lane), lane]; }));
-  return new Map([...lanes].map(([key, lane]) => [key, { ...lane, pairs: readKerning(p, { limit: ALL_PAIRS, take: lanes.size > 1 ? l => laneKey(place(l)) === key : null }) }]));
+  const laneAt = new Map(looks.map((i) => { const lane = { ...place(L.lookups[i]), use: usersOf(L, i) }; return [i, { lane, key: keyFor(lane, lane.use) }]; }));
+  const lanes = new Map([...laneAt.values()].map(({ lane, key }) => [key, lane]));
+  return new Map([...lanes].map(([key, lane]) => [key, { ...lane, pairs: readKerning(p, { limit: ALL_PAIRS, take: lanes.size > 1 ? (_, i) => laneAt.get(i)?.key === key : null }) }]));
 };
 
 /** A VariationIndex device table. */
@@ -280,14 +292,15 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   const keys = new Set([...kerns.flatMap(k => [...k.values()].map(x => x.pairs)), ...given.filter(Boolean)].flatMap(k => [...k.keys()]));
   // a pair with a mark between its letters changes too where the font's own kerning looks past marks (as in rules.js)
   const marked = markGlyphs(base); const over = !base.glyphs.some((g, i) => !g.removed && g.advance > 0 && marked.has(i)); const main = [defaultIndex, ...projects.map((_, m) => m).filter(m => m !== defaultIndex)];
-  const lanes = new Map([{ flag: 8, markSet: null }, { flag: 0, markSet: null }, ...kerns.flatMap(k => [...k.values()])].map(({ flag, markSet }) => [laneKey({ flag, markSet }), { flag, markSet, byLeft: new Map() }]));
+  const lanes = new Map([{ flag: 8, markSet: null }, { flag: 0, markSet: null }, ...kerns.flatMap(k => [...k.values()])].map(({ flag, markSet, use = null }) => [keyFor({ flag, markSet }, use), { flag, markSet, use, byLeft: new Map() }]));
   /** Where a pair goes that the project gave a master: with that pair of the fonts themselves. */
   const laneFor = (key, l, r) => { for (const m of main) { const own = [...kerns[m]].filter(([, x]) => x.pairs.get(key)); if (own.length) return own.length > 1 ? laneKey({ flag: 0 }) : own[0][0]; } return laneKey({ flag: over && !marked.has(l) && !marked.has(r) ? 8 : 0 }); };
+  let brought = false; // (pairs the project gave a master, which act in every script)
   keys.forEach(key => {
     const [l, r] = key.split(' ');
     if (!gidOf.has(l) || !gidOf.has(r)) return;
     const lg = gidOf.get(l); const rg = gidOf.get(r); const read = kerns.map(k => new Map([...k].map(([lane, x]) => [lane, x.pairs.get(key) || 0]).filter(([, v]) => v)));
-    given.forEach((k, m) => { if (!k) return; const v = k.get(key) || 0; if ([...read[m].values()].reduce((s, x) => s + x, 0) !== v) read[m] = new Map([[laneFor(key, lg, rg), v]]); });
+    given.forEach((k, m) => { if (!k) return; const v = k.get(key) || 0; if ([...read[m].values()].reduce((s, x) => s + x, 0) !== v) { read[m] = new Map([[laneFor(key, lg, rg), v]]); brought = true; } });
     let varies = false;
     lanes.forEach(({ byLeft }, lane) => {
       if (!read.some(k => k.has(lane))) return; const base0 = read[defaultIndex].get(lane) || 0;
@@ -347,20 +360,25 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   // --- adjustments of single glyphs, pairs in context, joins ----------------------------------
   const moves = varyingAdjustments(projects, defaultIndex, rowFor, still); report.adjustments = moves.varying; report.skipped.push(...moves.skipped);
   moves.replaced.forEach((subtables, li) => L0.lookups[li].subtables.forEach((_, k) => varied.set(`${li} ${k}`, k ? [] : subtables)));
-  if (!report.kerning && !varied.size && !moves.added.length) return { GPOS: null, GDEF: null, report };
+  const beside = varyingRest(projects, defaultIndex, rowFor, rightToLeftPairs(base.glyphs), usersOf); report.skipped.push(...beside.skipped);
+  if (!report.kerning && !varied.size && !moves.added.length && !beside.lookups.length) return { GPOS: null, GDEF: null, report };
 
   let GPOS = base.raw.GPOS || null;
   if (moves.calls.size) { GPOS = GPOS.slice(); const v = new DataView(GPOS.buffer); moves.calls.forEach((to, at) => v.setUint16(at, to)); }
   if (varied.size || moves.added.length) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, expand: (_, __, li, k) => varied.get(`${li} ${k}`), more: moves.added });
   // --- the kerning that varies, after the default's own ------------------------------------
-  if (report.kerning) {
+  if (report.kerning || beside.lookups.length) {
     const rtl = rightToLeftPairs(base.glyphs);
-    const lookups = [...lanes.values()].map(({ flag, markSet, byLeft }) => {
+    const lookups = [...lanes.values()].map(({ flag, markSet, use, byLeft }) => {
       const sides = [new Map(), new Map()]; byLeft.forEach((list, l) => list.forEach((pair) => { const to = sides[rtl(l, pair[0]) ? 1 : 0]; (to.get(l) || to.set(l, []).get(l)).push(pair); }));
-      return { type: 2, flag, markSet, subtables: sides.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) };
-    }).filter(l => l.subtables.length);
+      return { type: 2, flag, markSet, use, subtables: sides.flatMap((m, k) => (m.size ? variablePairSubtables(m, !!k) : [])) };
+    }).filter(l => l.subtables.length).concat(beside.lookups);
     const scripts = L0 && L0.scripts.length ? L0.scripts.map(s => s.tag) : ['DFLT', 'latn'];
-    const added = writeLayout('GPOS', scripts, [{ tag: 'kern', lookups: lookups.map((_, i) => i) }], lookups);
+    const features = [...new Map(lookups.map(l => [JSON.stringify(l.use || null), l.use || null])).values()].map(use => ({ tag: 'kern', lookups: lookups.flatMap((l, i) => (JSON.stringify(l.use || null) === JSON.stringify(use) ? [i] : [])), ...(use && { use }) }));
+    // (a script that is there without kerning in every master stays without)
+    const tables = brought ? [] : projects.map(p => (p.raw.GPOS ? readLayout(p.raw.GPOS, 'GPOS') : null)).filter(L => L?.features.some(f => f.tag === 'kern')); const kernedIn = (L, t) => { const s = L.scripts.find(x => x.tag === t); return !s || [s.dflt, ...s.langs.values()].some(ls => ls?.features.some(i => L.features[i]?.tag === 'kern')); };
+    const without = tables.length === projects.length ? scripts.filter(t => !tables.some(L => kernedIn(L, t))).map(t => t.trim()) : []; if (without.length) features.forEach((x) => { if (!x.use) x.use = { not: without }; });
+    const added = withLanguages(writeLayout('GPOS', scripts, features, lookups), scripts, features);
     // an old 'kern' table stops working once the font has GPOS kerning: turn it into GPOS first
     if (base.raw.kern) GPOS = kernAsGpos({ kern: base.raw.kern, ...(GPOS && { GPOS }) }, rtl, scripts).GPOS || null;
     GPOS = mergeLayout('GPOS', GPOS, added, { glyphOffset: 0 });
