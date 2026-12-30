@@ -73,7 +73,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const usual = joined ? defaultFileStem(main, true) : defaultFileStem(project);
   const stem = typed ?? usual;
   const [wanted, setHinting] = useState(last.hinting);
-  const hinting = hintingChoices(project).includes(wanted) ? wanted : defaultHinting(project); // another master may not have the choice
+  const hinting = hintingChoices(project, { joined }).includes(wanted) ? wanted : defaultHinting(project, { joined }); // another master may not have the choice
   const [overlaps, setOverlaps] = useState(last.overlaps !== false);
   const [busy, setBusy] = useState(false);
   const errors = (issues || []).filter(i => i.severity === 'error'); // (null: they are still being looked for)
@@ -122,7 +122,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
       const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
-      const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
+      const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = hinting;
       if (here) {
         const { putOnTrial } = await import('../desktop/trialFont'); const put = await putOnTrial(out, { hinting: hints, removeOverlaps: overlaps && !joined && !variable }); if (!put) return; const { family, told, again } = put;
         toast.success(told ? `“${family}” is in the other programs of this computer now: choose it in Word.${again ? ' If a program still shows the earlier one, close and open it.' : ''}` : `“${family}” is put in. The other programs have it once you sign in to Windows again.`, { id: 'trial-font', duration: 9000 }); if (left) toast(left, { duration: 12000 }); return;
@@ -192,7 +192,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
             {preset !== 'ufo' && !onlyHint && (
               <div className="grid sm:grid-cols-2 gap-3">
                 {!here && <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>}
-                {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' || here ? 'ttf' : preset} />}
+                <HintingField project={project} joined={joined} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' || here ? 'ttf' : preset} />
                 {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
                 {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>

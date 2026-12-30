@@ -16,7 +16,11 @@ export const HINTING_OTF = {
   none: { label: 'None: smallest file', help: 'Apps smooth the letters by themselves.' },
 };
 
-/** What to choose when the person hasn't. */
-export const defaultHinting = (project) => (hasHinting(project) ? 'keep' : isVariable(project) ? 'none' : 'smooth');
+/**
+ * What to choose when the person hasn't. `joined`: the masters go out as one variable font, which has no instructions of its own.
+ * A variable font is never snapped: that needs heights and strokes that hold in every style, and hints written from one of them
+ * do not have those (ARCHITECTURE.md, Hinting). Smoothing knows no heights.
+ */
+export const defaultHinting = (project, { joined = false } = {}) => (hasHinting(project) && !joined ? 'keep' : 'smooth');
 
-export const hintingChoices = (project) => [...(hasHinting(project) ? ['keep'] : []), ...(isVariable(project) ? [] : ['auto', 'smooth']), 'none'];
+export const hintingChoices = (project, { joined = false } = {}) => [...(hasHinting(project) && !joined ? ['keep'] : []), ...(joined || isVariable(project) ? [] : ['auto']), 'smooth', 'none'];

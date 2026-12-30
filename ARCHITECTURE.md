@@ -649,7 +649,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
-  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only: the heights and the stroke in cvt, and the points that lie on a zone, are
+  those of one master; without a cvar they would pull the letters of another to the wrong pixel. Rounding each point's own height instead
+  (no cvt) holds in every master, but then nothing brings the overshoot of round letters down to the flat ones, and O stands a pixel over H at
+  some sizes. So a variable font has `smoothOnly` or none: its prep and gasp move no point, and glyf and gvar stay byte for byte.
 - **PostScript hints** (`engine/cffHints.js`, asked for with `hinting: 'auto'` in an .otf): the CFF table opentype.js wrote is read and written again
   with the same drawing: the zones of `findZones` as BlueValues and OtherBlues, StdHW and StdVW as measured, and in each letter its level
   strokes as hstem. A stroke counts only when both ends of the ink on one line are a flat edge or the turn of a curve; strokes over

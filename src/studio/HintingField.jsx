@@ -5,10 +5,10 @@ import { cn } from '../utils/utils';
 import { HINTING, HINTING_OTF, hintingChoices } from './hinting';
 import { fieldCls, labelCls } from './styles';
 
-const HintingField = ({ project, value, onChange, format }) => {
+const HintingField = ({ project, value, onChange, format, joined = false }) => {
   const otf = format === 'otf'; const words = otf ? HINTING_OTF : HINTING;
   // hints of PostScript are written for one drawing: a variable font has none here. What was chosen for TrueType stays chosen until this is changed
-  const choices = otf ? hintingChoices(project).filter(id => HINTING_OTF[id]) : hintingChoices(project); const now = choices.includes(value) ? value : 'none';
+  const all = hintingChoices(project, { joined }); const choices = otf ? all.filter(id => HINTING_OTF[id]) : all; const now = choices.includes(value) ? value : 'none';
   return (
     <div>
       <label className="block"><span className={labelCls}>Hinting</span>
