@@ -2,7 +2,7 @@
 // The WASM is embedded in the package, so this works offline and in Electron.
 // The modules are imported on demand only: the compressor alone is close to 1 MB.
 // They run in a worker, as packing a large font takes a minute and more; where none can start, on the page.
-import { isStarted, runBinding, start } from './woff2Binding';
+import { afterRunning, isStarted, runBinding, start } from './woff2Binding';
 
 export const isWoff2 = (buffer) => {
   const b = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
@@ -19,13 +19,13 @@ const sources = {
 // ---------------------------------------------------------------------------
 
 const NO_WORKER = Symbol('no worker');
-const START_WAIT = 15000; const IDLE = 5000;
+const START_WAIT = 15; const IDLE = 5000;
 let worker = null; // { w, sent: kinds whose source it has, ready }
 let unable = false; // no worker starts here: not tried again
 let idle = 0; let lastId = 0;
 const jobs = new Map(); // id → { kind, source, bytes, resolve, reject }
 
-const closeWorker = () => { clearTimeout(idle); clearTimeout(worker?.timer); worker?.w.terminate(); worker = null; };
+const closeWorker = () => { clearTimeout(idle); worker?.enough(); worker?.w.terminate(); worker = null; };
 const giveUp = (forGood = true) => { unable = forGood; closeWorker(); const left = [...jobs.values()]; jobs.clear(); left.forEach(j => j.resolve(NO_WORKER)); };
 const settle = (id) => {
   const job = jobs.get(id); jobs.delete(id);
@@ -38,11 +38,11 @@ const post = (id) => {
 };
 const openWorker = () => {
   const w = new Worker(new URL('./woff2Worker.js', import.meta.url), { type: 'module' });
-  const own = { w, sent: new Set(), ready: false, timer: setTimeout(() => giveUp(false), START_WAIT) };
+  const own = { w, sent: new Set(), ready: false, enough: afterRunning(START_WAIT, () => giveUp(false)) };
   worker = own;
   w.onmessage = ({ data }) => {
     if (worker !== own) return;
-    if (data.ready) { own.ready = true; clearTimeout(own.timer); return; }
+    if (data.ready) { own.ready = true; own.enough(); return; }
     if (data.unable) { giveUp(); return; }
     const job = settle(data.id); if (!job) return;
     if (data.error) job.reject(new Error(data.error)); else job.resolve(data.buffer);
