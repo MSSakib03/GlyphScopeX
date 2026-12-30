@@ -2,6 +2,7 @@
 // name, a line in falling sizes, text in the scripts the font writes, every character it has and the features it
 // carries. Nothing in it is fetched from anywhere.
 
+import { codeLookups } from './engine/codeLookups';
 import { familyName, styleName, hasInk } from './engine/project';
 import { hasKerning } from './engine/kerning';
 import { readLayoutSummary } from './engine/layout';
@@ -19,7 +20,7 @@ export const WATERFALL = [72, 48, 36, 24, 18, 14, 11, 9];
 /** The features a project carries, by tag in the order met: [{ tag, name }]: its own rules, kerning and marks, and what the font it was opened from brought. */
 export const featuresOf = (p) => {
   const tags = []; const add = (tag) => { if (tag && !tags.includes(tag)) tags.push(tag); };
-  (p.rules || []).forEach(r => add(r.feature)); if (hasKerning(p)) add('kern');
+  (p.rules || []).forEach(r => add(r.feature)); codeLookups(p).forEach(l => l.uses.forEach(u => add(u.feature))); if (hasKerning(p)) add('kern');
   (p.anchors || []).forEach((c) => { if (Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length) add(c.kind === 'mark' ? 'mkmk' : 'mark'); });
   ['GSUB', 'GPOS'].forEach((t) => { try { readLayoutSummary(p.raw?.[t]).features.forEach(f => add(f.tag)); } catch { /* damaged: the rest is told */ } });
   return tags.map(tag => ({ tag, name: featureLabel(tag) === tag ? '' : featureLabel(tag) }));

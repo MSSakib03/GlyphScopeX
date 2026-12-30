@@ -5,6 +5,7 @@ import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { addParts, putGlyph } from './engine/edits';
 import { hasInk } from './engine/project';
+import { codeLookups } from './engine/codeLookups';
 import { RULE_FEATURES, RULE_LANGUAGES, buildRuleTables } from './engine/rules';
 import { autoFeatureRules } from './engine/autoFeatures';
 import { readLayoutSummary } from './engine/layout';
@@ -124,7 +125,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
   const [lang, setLang] = useState('');
   const [sample, setSample] = useState('');
   const [shaped, setShaped] = useState([]);
-  const rules = useMemo(() => project.rules || [], [project.rules]);
+  const rules = useMemo(() => project.rules || [], [project.rules]); const coded = codeLookups(project).length;
   // what is wrong with a rule is worked out after the page is drawn (the rules are built for it as for a font file)
   const [checked, setChecked] = useState(() => (typeof document === 'undefined' ? { project, problems: buildRuleTables(project, rules).problems } : null));
   useEffect(() => { const id = setTimeout(() => setChecked({ project, problems: buildRuleTables(project, project.rules || []).problems }), 150); return () => clearTimeout(id); }, [project]);
@@ -249,6 +250,7 @@ const Rules = ({ project, apply, family, buffer, onEditGlyph }) => {
             {count < rules.length && <li className="py-2 text-xs text-gray-500 dark:text-gray-400" style={{ height: (rules.length - count) * 48 }}>{(rules.length - count).toLocaleString()} more…</li>}
           </ul>
         )}
+        {coded > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">{plural(coded, 'lookup')} from your feature code {coded === 1 ? 'acts' : 'act'} too. See and change {coded === 1 ? 'it' : 'them'} under Feature code.</p>}
         {own.length > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400">The font's own rules stay as they are and come first: {own.join(', ')}.</p>}
       </div>
 

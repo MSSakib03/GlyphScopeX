@@ -570,6 +570,18 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
+- **Feature code** (`engine/fea.js` writes, `engine/feaRead.js` reads, `engine/feaNames.js` has the names both go by):
+  reading groups the statements into lookups as font compilers do (by kind and lookup flag, script and language), then settles each
+  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written in
+  `design.lookups` (`engine/codeLookups.js`; the data is described at its top, `engine/compileLookups.js` makes the tables): lookups called from rules in context, contextual
+  and single positions, value records, joins, marks with flags of their own, positions for one language, reverse rules. `rules.js` builds both in the order of the code (`inCodeOrder`), and
+  `withoutPositions` leaves the positions to a master's own table. Renaming, scaling, saving, UFO and deleted glyphs go through `codeLookups.js`.
+  Each block of a feature counts by itself, a named lookup starts with no flag, and statements of one kind that follow each other are one lookup,
+  in which the first that fits a place acts alone (`actApart` tells when a lookup for each rule does the same).
+  Wider than other compilers on purpose: a feature reaches every script of the font, named by a `languagesystem` or not, and plain
+  pairs look past marks, which the written code says with `lookupflag IgnoreMarks`. A pair of classes that an earlier one hides is named (`pairsShadowed`).
+  `include` is put in when the files are opened together (`joinFiles`, `joinIncludes`). `tests/fea-lookups.test.js` holds what HarfBuzz makes of
+  the same code compiled by fontTools, in Latin, Bengali and Arabic script.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
   from the font's mark attachment and the project's groups, kerning.plist from `readKerning` and
   kern rules, features.fea with GSUB lookup types 1–4 and chained format 3 written as named

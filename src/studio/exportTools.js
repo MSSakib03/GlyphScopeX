@@ -41,7 +41,7 @@ export const changedUnderOldName = async (doc, parseCff) => {
   const p = doc.project; const pause = breather();
   const was = await openProject(doc.original, { parseCff, pause });
   if (familyName(was).toLowerCase() !== familyName(p).toLowerCase()) return false;
-  if (doc.past?.length || p.glyphs.length !== was.glyphs.length || p.rules?.length || p.anchors?.length) return true;
+  if (doc.past?.length || p.glyphs.length !== was.glyphs.length || p.rules?.length || p.anchors?.length || p.design?.lookups?.length) return true;
   if (!same(p.names, was.names) || !same(p.os2, was.os2) || !same(p.hhea, was.hhea) || !same(p.design?.kerning ?? {}, was.design?.kerning ?? {})) return true;
   for (let i = 0; i < p.glyphs.length; i++) {
     const g = p.glyphs[i]; const o = was.glyphs[i]; if (i % 32 === 31) await pause();
