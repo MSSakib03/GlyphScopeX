@@ -11,9 +11,12 @@ const MOST = 64 * 1024 * 1024;
 const LONGEST = 31; // letters in a family name: Windows cuts off what is longer
 const same = (s) => s.normalize('NFC').trim().toLowerCase();
 
+/** A folder as Windows itself writes it: it may be reached by a short name (MYNAME~1) or through a link, another time by another. */
+const realDir = (dir) => { let d = path.resolve(dir); try { d = fs.realpathSync.native(d); } catch { /* not there: as it is written */ } return d.toLowerCase(); };
+
 const makeTrialFonts = ({ folder, windows, installed }) => {
   let line = Promise.resolve(); const inLine = (task) => { const next = line.then(task); line = next.catch(() => {}); return next; };
-  const oursAt = (file) => { const m = OURS.exec(path.basename(file)); return m && path.dirname(path.resolve(file)).toLowerCase() === path.resolve(folder()).toLowerCase() ? m[1] : null; };
+  const oursAt = (file) => { const m = OURS.exec(path.basename(file)); return m && realDir(path.dirname(file)) === realDir(folder()) ? m[1] : null; };
 
   /** What is here of ours: `fonts` stand in Windows and on the disk; `values` are all values of ours in the registry. */
   const look = async (own = null) => {

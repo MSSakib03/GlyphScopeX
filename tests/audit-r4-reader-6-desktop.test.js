@@ -67,6 +67,10 @@ describe('a font on trial', () => {
     try { await expect(call('trial:put', font)).rejects.toThrow('no answer'); } finally { windows.change = change; }
     const { fonts } = await call('trial:list'); expect(fonts).toHaveLength(1); expect((await call('trial:take', [fonts[0].id])).fonts).toEqual([]); expect(registry).toEqual({}); expect(fs.readdirSync(trialFolder)).toEqual([]);
   });
+  it('is known again when its folder is reached by another way', async () => {
+    await call('trial:put', await trialOf('Kolmi')); const [value] = Object.values(registry); const own = trialFolder; fs.symlinkSync(own, path.join(dir, 'way'), 'junction'); trialFolder = path.join(dir, 'way'); start();
+    const { fonts } = await call('trial:list'); expect(fonts).toHaveLength(1); expect(fs.existsSync(value)).toBe(true); await call('trial:take', null); expect(registry).toEqual({}); expect(fs.readdirSync(own)).toEqual([]);
+  });
 });
 
 describe('the names in a font', () => {
