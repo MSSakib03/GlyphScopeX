@@ -11,7 +11,7 @@ const SAFE = 'The project itself is still in this browser.';
 /** Save, and say how it went. `onSaved({ id, name, at })`. */
 const saveTold = async (doc, { other = false, made = null, onSaved }) => {
   toast.loading('Saving to the file…', { id: ID });
-  const sure = (name) => { toast.dismiss(ID); return ask({ title: `Write over “${name}”?`, text: 'It was changed by another app or on another device since it was last saved from here. What it holds now would be lost.', yes: 'Write over it', no: 'Leave it', danger: true }); };
+  const sure = (name) => { toast.dismiss(ID); return ask({ title: `Write over “${name}”?`, text: 'It was changed by another app, in another tab or on another device since it was last saved from here. What it holds now would be lost.', yes: 'Write over it', no: 'Leave it', danger: true }); };
   const res = await saveToOwnFile(doc, { other, sure, made }); const q = `“${res.name}”`;
   if (res.state === 'saved') { onSaved({ id: doc.id, name: res.name, at: res.at }); toast.success(`Saved to ${q}.`, { id: ID }); return; }
   if (res.state === 'none' || res.state === 'kept') { toast.dismiss(ID); return; }

@@ -58,9 +58,9 @@ export const gsxPieces = async function* (rec, versions = []) {
 };
 
 export const gsxName = (doc) => `${(doc.name || 'project').replace(/[\\/:*?"<>|]+/g, '-')}.gsx`;
-/** The project as such a file, made in pieces. `doc.id`: the project on this device, whose kept versions go in the file too. @returns {{ blob, fileName }} */
-export const gsxOf = async (doc) => {
-  const bytes = await inPieces(compiling(doc.project, { forStorage: true })); const versions = doc.id ? await wholeVersions(doc.id).catch((err) => { console.error(err); toast.error('The kept versions of the font could not be read: the file holds the font as it is now only.', { id: 'gsx-versions', duration: 9000 }); return []; }) : [];
+/** The project as such a file, made in pieces. `doc.id`: the project on this device, whose kept versions go in the file too; `whole`: without them there is no file. @returns {{ blob, fileName }} */
+export const gsxOf = async (doc, { whole = false } = {}) => {
+  const bytes = await inPieces(compiling(doc.project, { forStorage: true })); const versions = doc.id ? await wholeVersions(doc.id).catch((err) => { console.error(err); if (whole && typeof indexedDB !== 'undefined') throw new Error('the kept versions of the font could not be read, and the file may have them. Save to another file', { cause: err }); toast.error('The kept versions of the font could not be read: the file holds the font as it is now only.', { id: 'gsx-versions', duration: 9000 }); return []; }) : [];
   const parts = []; for await (const piece of gsxPieces({ name: doc.name, sourceName: doc.sourceName, createdAt: doc.createdAt, bytes, original: doc.original }, versions)) parts.push(piece);
   return { blob: new Blob(parts, { type: 'application/json' }), fileName: gsxName(doc) };
 };
