@@ -17,6 +17,7 @@ import { breath, breather, inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { openProject, compiling, familyName, styleName, newProjectId } from '../fontlab/engine/project';
 import { packSteps, unpackSteps } from './keptSteps';
 import { keepStorage } from '../fontlab/keepStorage';
+import { copyVersions, dropVersionsOf } from '../fontlab/versionStore';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
@@ -172,7 +173,7 @@ export default function useProjectDoc() {
         if (err?.code !== 'clash') throw err;
         // open in two tabs: both versions are kept, this one goes on under a name of its own
         rec = { ...rec, id: newProjectId(), name: `${d.name} (second tab)`, createdAt: Date.now(), rescuedFrom: undefined };
-        meta = await saveProject(rec);
+        meta = await saveProject(rec); copyVersions(d.id, rec.id).catch(err2 => console.error(err2));
         change(cur => (cur.id === d.id ? { ...cur, id: rec.id, name: rec.name, createdAt: rec.createdAt, rescuedFrom: undefined, key: cur.key || cur.id } : cur));
         toast(`“${d.name}” was changed in another tab. Your work here goes on as “${rec.name}”; the other version is kept too.`, { id: 'studio-clash', duration: 10000 });
       }
@@ -362,6 +363,7 @@ export default function useProjectDoc() {
   }, [settle, put, docRef, rest]);
   const remove = useCallback(async (id) => {
     try { await deleteProject(id); } catch (err) { toast.error(`The project could not be deleted: ${err?.message || err}`); return; }
+    dropVersionsOf(id).catch(() => {}); // (a browser that keeps none has none to drop)
     if (docRef.current?.id === id) { rest.drop(); put(null); }
     refreshList();
   }, [refreshList, put, docRef, rest]);
@@ -374,7 +376,7 @@ export default function useProjectDoc() {
     try {
       const rec = await loadProject(id);
       if (!rec) throw new Error('it is no longer on this device');
-      await saveProject({ ...rec, id: newProjectId(), name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined });
+      const copy = newProjectId(); await saveProject({ ...rec, id: copy, name: `${rec.name} copy`, createdAt: Date.now(), rescuedFrom: undefined }); await copyVersions(id, copy);
     } catch (err) { toast.error(`The project could not be copied: ${saveFault(err).replace(', or download this one (.gsx)', '')}`); }
     refreshList();
   }, [refreshList]);

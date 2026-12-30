@@ -3,8 +3,11 @@
 // (everything the Studio keeps, editing data included) and a little about it.
 
 import { breather } from '../fontlab/engine/pieces';
+import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
 import { compileProject, openProject } from '../fontlab/engine/project';
+import { readSfnt } from '../fontlab/engine/sfnt';
+import { wholeVersions } from '../fontlab/versionStore';
 
 const toBase64 = (bytes) => {
   let s = '';
@@ -28,8 +31,19 @@ export const writeGsx = (doc) => JSON.stringify({
   original: doc.original ? toBase64(doc.original) : undefined,
 });
 
+/** The kept versions of the font (versionStore.js, `wholeVersions`) as the end of such a file, in pieces of text. */
+const versionPieces = async function* (versions, pause) {
+  if (!versions?.length) return; yield ',"versions":[';
+  for (const [k, { bytes, ...about }] of versions.entries()) {
+    yield `${k ? ',' : ''}${JSON.stringify(about).slice(0, -1)},"font":"`; const u8 = new Uint8Array(bytes);
+    for (let i = 0; i < u8.length; i += PIECE) { yield toBase64(u8.subarray(i, i + PIECE)); await pause(); }
+    yield '"}';
+  }
+  yield ']';
+};
+
 /** The same file from a record of the device's store (projectStore.js), in pieces of bytes: nothing is opened or built for it. */
-export const gsxPieces = async function* (rec) {
+export const gsxPieces = async function* (rec, versions = []) {
   const enc = new TextEncoder(); const pause = breather();
   const head = { format: 'gsx', version: VERSION, name: rec.name, sourceName: rec.sourceName || '', savedAt: new Date(rec.updatedAt || Date.now()).toISOString(), createdAt: rec.createdAt };
   yield enc.encode(JSON.stringify(head).slice(0, -1));
@@ -39,15 +53,19 @@ export const gsxPieces = async function* (rec) {
     for (let i = 0; i < u8.length; i += PIECE) { yield enc.encode(toBase64(u8.subarray(i, i + PIECE))); await pause(); }
     yield enc.encode('"');
   }
+  for await (const text of versionPieces(versions, pause)) yield enc.encode(text);
   yield enc.encode('}');
 };
 
-export const downloadGsx = (doc) => {
+/** `doc.id`: the project on this device, whose kept versions go in the file too. */
+export const downloadGsx = async (doc) => {
   const stem = (doc.name || 'project').replace(/[\\/:*?"<>|]+/g, '-');
-  saveAs(new Blob([writeGsx(doc)], { type: 'application/json' }), `${stem}.gsx`);
+  const parts = [writeGsx(doc).slice(0, -1)]; const versions = doc.id ? await wholeVersions(doc.id).catch((err) => { console.error(err); toast.error('The kept versions of the font could not be read: the file holds the font as it is now only.', { id: 'gsx-versions', duration: 9000 }); return []; }) : [];
+  for await (const text of versionPieces(versions, breather())) parts.push(text);
+  saveAs(new Blob([...parts, '}'], { type: 'application/json' }), `${stem}.gsx`);
 };
 
-/** Read a .gsx file: { project, name, sourceName, original, lostOriginal, bytes (the font data as it stands in the file), savedAt, createdAt }. */
+/** Read a .gsx file: { project, name, sourceName, original, lostOriginal, bytes (the font data as it stands in the file), savedAt, createdAt, versions: [{ name, at, auto, glyphs, bytes }], lostVersions: how many can't be read }. */
 export const readGsxFile = async (file, { parseCff, pause = breather() }) => {
   const broken = () => new Error('the file is damaged or was not copied to its end. Download it or copy it again');
   let data = null; const text = await file.text();
@@ -58,7 +76,9 @@ export const readGsxFile = async (file, { parseCff, pause = breather() }) => {
   // the drawings are worth more than the font they began from: without that they still open
   let original = null; let lostOriginal = false;
   try { original = data.original ? await fromBase64(data.original, pause) : null; } catch { lostOriginal = true; }
-  return { project, name: data.name || '', sourceName: data.sourceName || '', original, lostOriginal, bytes, savedAt: Date.parse(data.savedAt) || 0, createdAt: +data.createdAt || 0 };
+  const versions = []; let lostVersions = 0;
+  for (const v of Array.isArray(data.versions) ? data.versions : []) { try { const own = await fromBase64(v.font, pause); readSfnt(own); versions.push({ name: String(v.name || ''), at: +v.at || 0, auto: !!v.auto, glyphs: +v.glyphs || 0, bytes: own }); } catch { lostVersions++; } }
+  return { project, versions, lostVersions, name: data.name || '', sourceName: data.sourceName || '', original, lostOriginal, bytes, savedAt: Date.parse(data.savedAt) || 0, createdAt: +data.createdAt || 0 };
 };
 /** Just the project of a .gsx file. */
 export const readGsx = async (file, opts) => (await readGsxFile(file, opts)).project;

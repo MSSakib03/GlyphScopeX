@@ -117,7 +117,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     finally { setBusy(false); }
   };
 
-  const saveProject = () => import('./gsxFile').then((m) => { m.downloadGsx(doc); onClose(); }).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
+  const saveProject = () => import('./gsxFile').then(m => m.downloadGsx(doc)).then(onClose).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
 
   return (
     <div className="fixed inset-0 z-[70] bg-gray-950/40 flex items-start justify-center pt-[7vh] px-3" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>

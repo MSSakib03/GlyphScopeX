@@ -9,6 +9,7 @@ import { openProject, compileProject, newProjectId } from '../fontlab/engine/pro
 import { readUfo } from '../fontlab/labExport';
 import { keepStorage } from '../fontlab/keepStorage';
 import { loadProject } from '../fontlab/projectStore';
+import { addVersions } from '../fontlab/versionStore';
 import useProjectDoc, { parseCff } from './useProjectDoc';
 import StudioHome from './StudioHome';
 import StudioEditor from './StudioEditor';
@@ -138,9 +139,10 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     try {
       keepStorage({ pressed: true });
       const [{ backUpAll, backupFileName }, { saveAs }] = await Promise.all([import('./backup'), import('file-saver')]);
-      const { blob, count, failed } = await backUpAll(projects, { onStep: (n, of) => setMany({ n, of }) });
+      const { blob, count, failed, partly } = await backUpAll(projects, { onStep: (n, of) => setMany({ n, of }) });
       if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it outside this browser: on a drive, or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
       if (failed.length) toast.error(`Not in the backup, since ${failed.length === 1 ? 'it' : 'they'} could not be read: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
+      else if (partly.length) toast.error(`In the backup without their kept versions, which could not be read: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (!blob) toast.error('There are no projects on this device to back up.', { id: 'studio-backup' });
     } catch (err) { console.error(err); toast.error(`The backup could not be made: ${err?.message || err}`, { id: 'studio-backup' }); }
     finally { setBusy(false); setMany(null); }
@@ -149,11 +151,12 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   const restore = async (entries) => {
     try {
       const { bringBack } = await import('./backup');
-      const { added, here, failed } = await bringBack(entries, projects, { parseCff, onStep: (n, of) => setMany({ n, of }) });
+      const { added, here, failed, partly } = await bringBack(entries, projects, { parseCff, onStep: (n, of) => setMany({ n, of }) });
       if (added.length) await api.addToList(added);
       const was = here ? `${plural(here, 'project')} ${here === 1 ? 'was' : 'were'} here already, just the same` : '';
       if (added.length) toast.success(`${plural(added.length, 'project')} brought back.${was ? ` ${was}.` : ''}`, { id: 'studio-backup', duration: 7000 }); else if (was) toast(`Nothing to bring back: ${was}.`, { id: 'studio-backup', duration: 7000 });
       if (failed.length) toast.error(`Could not be brought back: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
+      else if (partly.length) toast.error(`Not all kept versions of these came back: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
     } finally { setMany(null); }
   };
 
@@ -186,8 +189,11 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       setBusy('file');
       try {
         const { readGsxFile } = await import('./gsxFile');
-        const { project, name, sourceName, original, lostOriginal } = await readGsxFile(gsx[0], { parseCff });
-        if (await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original }) && lostOriginal) toast('The original font in this file is damaged, so there is nothing to compare with or start over from.' + (project.damaged ? '' : ' The project itself is whole.'), { id: 'studio-original', duration: 8000 });
+        const { project, name, sourceName, original, lostOriginal, versions, lostVersions } = await readGsxFile(gsx[0], { parseCff });
+        const opened = await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original });
+        if (opened && versions.length) await addVersions(opened.id, versions).catch(err => toast.error(`The kept versions of this font could not be stored: ${err?.message || err}`));
+        if (opened && lostVersions) toast.error(`${plural(lostVersions, 'kept version')} in this file ${lostVersions === 1 ? 'is' : 'are'} damaged and could not be read.`, { id: 'studio-versions' });
+        if (opened && lostOriginal) toast('The original font in this file is damaged, so there is nothing to compare with or start over from.' + (project.damaged ? '' : ' The project itself is whole.'), { id: 'studio-original', duration: 8000 });
       } catch (err) { toast.error(`Could not open the project file: ${err?.message || err}`); }
       finally { setBusy(false); }
       return;
@@ -214,7 +220,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       const rec = await loadProject(id); if (!rec) throw new Error('it is no longer on this device');
       const { downloadGsx } = await import('./gsxFile');
       const project = await openProject(rec.bytes, { parseCff });
-      downloadGsx({ name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project });
+      await downloadGsx({ id: rec.id, name: rec.name, sourceName: rec.sourceName, original: rec.original || null, project });
       if (project.damaged?.length) toast.error(`“${rec.name}” is damaged on this device. Lost: ${project.damaged.join(', ')}. The file holds the rest.`, { id: 'studio-damaged', duration: 15000 });
     } catch (err) { toast.error(`The project could not be downloaded: ${err?.message || err}`); }
   };
