@@ -605,6 +605,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
   small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+- **Small sizes in pixels** (`engine/ttInterp.js`, `engine/raster.js`, `engine/pixelLine.js`; the Proof page's `PixelPage.jsx`): the font is built as it
+  would be downloaded, its instructions are run and the outlines turned into greys by exact areas, 9 to 24 px, with hints and without.
+  The interpreter rounds as FreeType's version 40 does (only heights are fitted; widths stay as drawn); instructions at fault leave the glyph unhinted.
+  `tests/fixtures/pixels.json` holds what FreeType draws of two small fonts.
+- **Legibility** (`LegibilityPage.jsx`, `lookAlikes.js`): the proof line blurred, small and pale, and the letters of the script that are
+  surely taken for each other, side by side. `greyFor` turns a contrast ratio into a grey.
 - **Outline operations** (`engine/pathops.js`): Skia PathKit (WebAssembly, its source and WASM
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.
