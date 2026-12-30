@@ -1,8 +1,10 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks, Share2 } from 'lucide-react';
 import { saveAs } from 'file-saver';
+import { shareOut } from '../components/shareOut';
+import { canShareFile } from '../utils/shareFile';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
@@ -43,6 +45,8 @@ const lastChoices = (key) => {
 };
 
 const NOTED = new Set(['web', 'ttf', 'otf', 'woff2', 'ufo']); // a specimen or a pack to try is no release: what changed is told since one of these
+// what each choice gives, to ask the browser whether it can be shared
+const KIND = { web: ['font.zip', 'application/zip'], ttf: ['font.ttf', 'font/ttf'], otf: ['font.otf', 'font/otf'], woff2: ['font.woff2', 'font/woff2'], specimen: ['font.html', 'text/html'], try: ['font.zip', 'application/zip'], ufo: ['font.zip', 'application/zip'] };
 const ALL = '*'; // every master, as one variable font
 
 /** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn; `apply` changes the project (the font log); `onExported(project, file name)`: a file was made of it. */
@@ -84,6 +88,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const forms = useMemo(() => undrawnForms(project), [project]);
   const canTell = pathOpsReady();
   const [found] = useWorked(() => (canTell ? findOverlaps(project) : null), [project, canTell]); const overlapping = found ? found.length : null;
+  const sharable = canShareFile(...KIND[preset]);
   const otfVariable = preset === 'otf' && variable;
 
   useEscape(() => { if (!busy) onClose(); });
@@ -98,25 +103,28 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     e.currentTarget.querySelectorAll('[role="radio"]')[at].focus();
   };
 
-  const go = async () => {
-    setBusy(true);
+  /** Build the file, then download it or open the share sheet with it. */
+  const go = async (share = false) => {
+    setBusy(share ? 'share' : 'download');
     try { localStorage.setItem(`gsx-export-${doc.id}`, JSON.stringify({ preset, hinting, overlaps, ...(which ? last.stem && { stem: last.stem } : stem.trim() && stem !== usual && { stem }) })); } catch { /* private mode, or full */ }
-    const name = sanitizeFileName(stem) || 'font'; let file = `${name}.${preset}`;
+    const name = sanitizeFileName(stem) || 'font';
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
       const font = joined && preset !== 'ufo' ? buildFromMasters(main).project : project;
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
-      if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); file = fileName; if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
-      else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
-      else if (preset === 'try') { const { buildTryPack } = await import('../fontlab/tryPack'); const { blob, fileName } = await buildTryPack(out, { stem: name, hinting: hints, removeOverlaps: overlaps && !joined && !variable, parseCff }); saveAs(blob, fileName); }
-      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); file = fileName; }
+      let made;
+      if (preset === 'ufo') { const { notes, ...ufo } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); made = ufo; if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); made = await buildSpecimenPage(out, { stem: name, hinting: hints }); }
+      else if (preset === 'try') { const { buildTryPack } = await import('../fontlab/tryPack'); made = await buildTryPack(out, { stem: name, hinting: hints, removeOverlaps: overlaps && !joined && !variable, parseCff }); }
+      else if (preset === 'web') made = await buildWebKit(out, { stem: name, hinting: hints, compact: true });
       else {
         const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
-        saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
+        made = { blob: new Blob([buf], { type: `font/${preset}` }), fileName: `${name}.${preset}` };
       }
-      if (NOTED.has(preset)) await onExported?.(main, file);
-      toast.success('Downloaded.');
+      const onDone = () => (NOTED.has(preset) ? onExported?.(main, made.fileName) : null);
+      if (share) { if (await shareOut(made, { onDone }) === 'closed') return; } // (sent nowhere: the window stays)
+      else { saveAs(made.blob, made.fileName); await onDone(); toast.success('Downloaded.'); }
       onClose();
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }
@@ -129,7 +137,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
       <DialogPanel role="dialog" aria-modal="true" aria-label="Export the font" className={cn(dialogFit, 'touch-40 w-full max-w-3xl rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden')}>
         <div className="shrink-0 flex items-center px-4 h-11 border-b border-gray-100 dark:border-gray-800">
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">Export the font</h2>
-          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"><X size={16} /></button>
+          <button type="button" onClick={onClose} disabled={!!busy} aria-label="Close" className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"><X size={16} /></button>
         </div>
         <div className={cn(dialogBody, 'grid content-start md:grid-cols-[15rem,1fr]')}>
           <div className="p-2 border-b md:border-b-0 md:border-r border-gray-100 dark:border-gray-800 max-md:grid max-md:grid-cols-2 max-md:gap-1 md:space-y-1" role="radiogroup" aria-label="What for" onKeyDown={pickKeys}>
@@ -146,7 +154,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                 <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Bold, Italic, whole family…</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">Make the other styles from this one and download them together.</span></span>
               </button>
             )}
-            <button type="button" onClick={saveProject} disabled={busy} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
+            <button type="button" onClick={saveProject} disabled={!!busy} className="w-full flex gap-2.5 p-2.5 rounded-lg text-left hover:bg-gray-50 dark:hover:bg-gray-800">
               <Save size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
               <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
             </button>
@@ -203,8 +211,9 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
           </div>
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={!!busy} className={sharable ? 'max-sm:hidden' : ''}>Cancel</Button>
+          {sharable && <Button variant="secondary" onClick={() => go(true)} disabled={!!busy || (blank && preset !== 'ufo') || otfVariable}><Share2 size={15} /> {busy === 'share' ? 'Building…' : 'Share'}</Button>}
+          <Button onClick={() => go()} disabled={!!busy || (blank && preset !== 'ufo') || otfVariable}><Download size={15} /> {busy === 'download' ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>
       </DialogPanel>
     </div>

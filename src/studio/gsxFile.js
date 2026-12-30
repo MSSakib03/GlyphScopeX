@@ -2,10 +2,10 @@
 // another computer, or put it in version control. It is JSON with the project's font data
 // (everything the Studio keeps, editing data included) and a little about it.
 
-import { breather } from '../fontlab/engine/pieces';
+import { breather, inPieces } from '../fontlab/engine/pieces';
 import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
-import { compileProject, openProject } from '../fontlab/engine/project';
+import { compileProject, compiling, openProject } from '../fontlab/engine/project';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { wholeVersions } from '../fontlab/versionStore';
 
@@ -57,13 +57,14 @@ export const gsxPieces = async function* (rec, versions = []) {
   yield enc.encode('}');
 };
 
-/** `doc.id`: the project on this device, whose kept versions go in the file too. */
-export const downloadGsx = async (doc) => {
-  const stem = (doc.name || 'project').replace(/[\\/:*?"<>|]+/g, '-');
-  const parts = [writeGsx(doc).slice(0, -1)]; const versions = doc.id ? await wholeVersions(doc.id).catch((err) => { console.error(err); toast.error('The kept versions of the font could not be read: the file holds the font as it is now only.', { id: 'gsx-versions', duration: 9000 }); return []; }) : [];
-  for await (const text of versionPieces(versions, breather())) parts.push(text);
-  saveAs(new Blob([...parts, '}'], { type: 'application/json' }), `${stem}.gsx`);
+export const gsxName = (doc) => `${(doc.name || 'project').replace(/[\\/:*?"<>|]+/g, '-')}.gsx`;
+/** The project as such a file, made in pieces. `doc.id`: the project on this device, whose kept versions go in the file too. @returns {{ blob, fileName }} */
+export const gsxOf = async (doc) => {
+  const bytes = await inPieces(compiling(doc.project, { forStorage: true })); const versions = doc.id ? await wholeVersions(doc.id).catch((err) => { console.error(err); toast.error('The kept versions of the font could not be read: the file holds the font as it is now only.', { id: 'gsx-versions', duration: 9000 }); return []; }) : [];
+  const parts = []; for await (const piece of gsxPieces({ name: doc.name, sourceName: doc.sourceName, createdAt: doc.createdAt, bytes, original: doc.original }, versions)) parts.push(piece);
+  return { blob: new Blob(parts, { type: 'application/json' }), fileName: gsxName(doc) };
 };
+export const downloadGsx = async (doc) => { const { blob, fileName } = await gsxOf(doc); saveAs(blob, fileName); };
 
 /** Read a .gsx file: { project, name, sourceName, original, lostOriginal, bytes (the font data as it stands in the file), savedAt, createdAt, versions: [{ name, at, auto, glyphs, bytes }], lostVersions: how many can't be read }. */
 export const readGsxFile = async (file, { parseCff, pause = breather() }) => {

@@ -3,7 +3,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Download, PenTool } from 'lucide-react';
+import { Download, PenTool, Share2 } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Button } from '../components/UIComponents';
@@ -35,6 +35,9 @@ import { underDesigns } from '../fontlab/engine/designs';
 import { AXES, addInkAxis, atAxisEnd } from '../fontlab/engine/inkAxis';
 import { mastersOf, removeMaster } from '../fontlab/engine/masters';
 import { isConsonant, mainScriptOf, scriptOf, SCRIPT_BY_ID } from '../fontlab/engine/scripts';
+import { saveAs } from 'file-saver';
+import { shareOut } from '../components/shareOut';
+import { canShareFile } from '../utils/shareFile';
 import { COLOURS, LAYOUTS, SIZES, drawPoster, posterLetters } from './poster';
 import { fieldCls, labelCls } from './styles';
 import { shapes } from '../fontlab/engine/shapeWorker';
@@ -239,7 +242,8 @@ const Poster = ({ project, family, name, sample }) => {
   const letters = useMemo(() => posterLetters(project), [project]);
   const opts = { family, layout, size: SIZES.find(s => s.id === size), colours, text, title, credit, note: SCRIPT_BY_ID[script]?.name || styleName(project), letters, rtl };
   useEffect(() => { let on = true; if (!family) return undefined; document.fonts.load(`40px "${family}"`, text || 'A').catch(() => {}).then(() => { if (on && ref.current) drawPoster(ref.current, opts); }); return () => { on = false; }; }); // drawn again after every change
-  const save = () => { const c = document.createElement('canvas'); drawPoster(c, { ...opts, scale: 2 }); c.toBlob((b) => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name.replace(/[^\p{L}\p{N}]+/gu, '-')}-poster.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); };
+  const out = (use) => { const c = document.createElement('canvas'); drawPoster(c, { ...opts, scale: 2 }); c.toBlob((blob) => { if (blob) use({ blob, fileName: `${name.replace(/[^\p{L}\p{N}]+/gu, '-')}-poster.png` }); }, 'image/png'); };
+  const save = () => out(({ blob, fileName }) => saveAs(blob, fileName));
   return (
     <Card title={t('Poster')} text={t('A picture set in your font, for sharing it.')}>
       <div className="flex flex-col md:flex-row gap-4"><div className="md:w-56 shrink-0 space-y-2.5">
@@ -247,7 +251,7 @@ const Poster = ({ project, family, name, sample }) => {
         <div><span className={labelCls}>{t('Colours')}</span><div className="flex gap-1.5 mt-1">{COLOURS.map((c, i) => <button key={i} type="button" aria-label={`${t('Colours')} ${i + 1}`} aria-pressed={colours === c} onClick={() => setColours(c)} className={cn('w-7 h-7 rounded-full border overflow-hidden', colours === c ? 'ring-2 ring-brand-500 ring-offset-1' : 'border-gray-300')} style={{ background: `linear-gradient(135deg, ${c[0]} 50%, ${c[2]} 50%)` }} />)}</div>
           <div className="flex gap-1.5 mt-2">{['Paper', 'Ink', 'Accent'].map((l, i) => <input key={l} type="color" aria-label={t(l)} title={t(l)} value={colours[i]} onChange={e => setColours(colours.map((c, k) => (k === i ? e.target.value : c)))} className="w-10 h-8 rounded border border-gray-200 dark:border-gray-700 bg-transparent" />)}</div></div>
         <label className="block"><span className={labelCls}>{t('Text')}</span><textarea value={text} onChange={e => setText(e.target.value)} rows={3} dir="auto" className={fieldCls} /></label><label className="block"><span className={labelCls}>{t('Name of the font')}</span><input value={title} onChange={e => setTitle(e.target.value)} className={fieldCls} /></label><label className="block"><span className={labelCls}>{t('Line at the foot (your name, a link)')}</span><input value={credit} onChange={e => setCredit(e.target.value)} className={fieldCls} /></label>
-        <Button size="sm" onClick={save}><Download size={14} /> {t('Save as PNG')}</Button></div>
+        <div className="flex flex-wrap gap-2"><Button size="sm" onClick={save}><Download size={14} /> {t('Save as PNG')}</Button>{canShareFile('poster.png', 'image/png') && <Button size="sm" variant="secondary" onClick={() => out(made => shareOut(made))}><Share2 size={14} /> {t('Share')}</Button>}</div></div>
         <canvas ref={ref} role="img" aria-label={t('Poster')} className="min-w-0 max-w-full md:max-w-[calc(100%-15rem)] max-h-[70vh] self-start rounded-md shadow border border-gray-200 dark:border-gray-800" /></div>
     </Card>
   );

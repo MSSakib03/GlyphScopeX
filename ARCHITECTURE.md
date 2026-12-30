@@ -473,6 +473,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   UFO, and of a family, `design.exported` holds a print of every letter that went in the file and of the font's other parts (`fontParts` in `fontVersions.js`), without any drawing. It is
   no undo step, stays when an older state is put back (`keepExportNote`) and is left behind by a style or master that becomes a project of its own (`openMade`). The words stand in the
   Export window and under File, and can go on top of the font log.
+- **Share** (`utils/shareFile.js`, `components/shareOut.jsx`): where the browser hands files to other apps (`navigator.canShare`, not in the desktop app), the Export window, the Poster
+  page and File have *Share* beside the download. A file that took long to build asks for one more press; a kind the browser refuses is downloaded and not offered again on that device.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems

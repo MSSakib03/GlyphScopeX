@@ -62,6 +62,8 @@ import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
+import { shareOut } from '../components/shareOut';
+import { canShareFile } from '../utils/shareFile';
 import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
@@ -640,6 +642,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
+      ...(canShareFile('project.gsx', 'application/json') ? [{ id: 'share-gsx', label: 'Share the project (.gsx)…', names: ['Send', 'WhatsApp', 'Drive'], hint: 'Send it to another app or person from this device', run: () => import('./gsxFile').then(m => m.gsxOf(doc)).then(made => shareOut(made)).catch(e => toast.error(`The project could not be shared: ${e?.message || e}`)) }] : []),
       { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
