@@ -20,7 +20,7 @@ import { headlineBand, headlineIn } from './headline';
 import { toolOnDrawings } from './headStyle';
 import { masterAsProject, masterDrawnOut, mastersOf, sameShape } from './masters';
 import { matchContours } from './matchmaker';
-import { madeThere, variesTo } from './designThere';
+import { farthest, madeThere, variesTo } from './designThere';
 import { livePieces, pieceNow, drawPiece, strokesOf } from './live';
 import { addGlyph } from './edits';
 import { drawnInMasters } from './generators';
@@ -310,6 +310,24 @@ export const followParts = (prev, next) => {
     const was = prev.glyphs[i]; if (g === was || g.removed || !was?.components?.length || g.components?.length || !g.contours?.length || g.meta?.designed?.base) return; any ??= prev.glyphs.some(x => x.meta?.designed?.base); if (!any) return;
     const note = noteOfParts(prev, i); if (!note || !hasKey(note.key, g.contours)) return;
     const { masters, ...own } = note; const there = Object.entries(masters || {}).filter(([n, o]) => g.meta?.masters?.[n]?.contours?.length && hasKey(o.key, g.meta.masters[n].contours)); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...own, ...(there.length && { masters: Object.fromEntries(there) }) } } };
+  });
+  return glyphs ? { ...next, glyphs } : next;
+};
+const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
+/** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
+const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
+/** After a change: a letter that shows designs and looks as it did, with its points tidied, goes on knowing the drawing under them. (Else the designs would be in the drawing for good, and the next one would be put on top of them.) */
+export const followTidied = (prev, next) => {
+  if (prev.glyphs === next.glyphs) return next; let glyphs = null;
+  next.glyphs.forEach((g, i) => {
+    const was = prev.glyphs[i]; const note = was?.meta?.designed; if (g === was || !note?.base || g.meta?.designed !== note || g.removed || !g.contours?.length) return;
+    /** The note of the drawing, or of that in another master, for the outline it shows now; null when there is nothing to say. */
+    const again = (m, name) => {
+      const [a, b] = [was, g].map(x => (name ? x.meta.masters?.[name]?.contours : x.contours)); if (!m || !b?.length || a === b || hasKey(m.key, b) || !designedBase(was, name) || !sameLook(a, b, next.upm)) return null;
+      const [p, q] = [firstOf(a), firstOf(b)]; return { ...m, key: keyOf(b), at: [q.x - (p.x - m.at[0]), q.y - (p.y - m.at[1])] };
+    };
+    const main = again(note); const there = Object.entries(note.masters || {}).flatMap(([n, m]) => { const o = again(m, n); return o ? [[n, o]] : []; }); if (!main && !there.length) return;
+    (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...(main || note), ...(there.length && { masters: { ...note.masters, ...Object.fromEntries(there) } }) } } };
   });
   return glyphs ? { ...next, glyphs } : next;
 };
