@@ -565,9 +565,10 @@ export const partsPlaced = (p, steps, gids = null) => {
 };
 /** `put` (designMaker) for many glyphs with the worker drawing: a Map of number → glyph, or null for one that stays; null once `signal` stops it. */
 export const putBy = async (run, put, gids, { signal = null, onStep = null, ...opts } = {}) => {
-  const made = new Map(); const ahead = []; let next = 0; let since = Date.now();
-  const more = () => { while (ahead.length < 4 && next < gids.length) { const gid = gids[next++]; ahead.push([gid, put.by(run, gid, { ...opts, signal })?.catch(() => null)]); } }; // (what the worker could not do is done here)
-  for (more(); ahead.length; more()) {
+  const made = new Map(); const ahead = []; let next = 0; await breath(); let since = Date.now();
+  const more = async () => { while (ahead.length < 4 && next < gids.length) { const gid = gids[next++]; ahead.push([gid, put.by(run, gid, { ...opts, signal })?.catch(() => null)]); if (Date.now() - since > 8) { await breath(); since = Date.now(); if (signal?.aborted) return; } } }; // (the first letter reads the whole font, in every master)
+  // (what the worker could not do is done here)
+  for (await more(); ahead.length; await more()) {
     const [gid, asked] = ahead.shift(); const got = asked && await asked; if (signal?.aborted) return null;
     const [mine] = put([gid], got ? new Map([[gid, got]]) : null); made.set(gid, mine ? mine[1] : null);
     if (Date.now() - since > 12) { onStep?.(made.size / gids.length); await breath(); since = Date.now(); if (signal?.aborted) return null; }
