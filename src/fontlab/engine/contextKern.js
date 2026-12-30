@@ -121,18 +121,23 @@ export const positionsSince = (p, since, own) => {
 export const takeContexts = (p, kept = {}, before = {}) => {
   const all = p.design?.lookups || []; const back = () => (Object.keys(kept).length ? put(p, { ...contextsOf(p), ...kept }) : p); const key = (s) => [...s].sort().join(' ');
   const one = (i) => i.k === 'chain' && i.input.length === 1 && (i.back.length ? i.back.length === 1 && i.look.length === 1 : i.look.length === 2) && (i.ignore || (i.do?.length === 1 && i.do[0].length === 1 && !!i.do[0][0].value));
-  const fits = (l) => l.items && tableOf(l) === 'GPOS' && l.uses.length === 1 && l.uses[0].feature === 'kern' && !l.uses[0].in && !l.uses[0].not && l.items.every(one); const mine = all.filter(fits); if (!mine.length) return back();
+  const fits = (l) => l.items && tableOf(l) === 'GPOS' && l.uses.length === 1 && l.uses[0].feature === 'kern' && !l.uses[0].in && !l.uses[0].not && l.items.every(one); const fitting = all.filter(fits); if (!fitting.length) return back();
   const forms = formsOf(p); const by = new Map(); Object.keys(sourceOf(p).groups || {}).forEach((n) => { const k = `${/^@kern[12]\./.exec(n)?.[0] || '@'}${key(sideOf(p, n, forms))}`; if (!by.has(k)) by.set(k, n); });
   // a set is a glyph (with the forms that stand in for it), or a class: a kerning group of its side for the letters
-  const nameOf = (s, side) => s.find(n => key(sideOf(p, n, forms)) === key(s)) || by.get(`${side}${key(s)}`) || by.get(`@${key(s)}`); const kernIn = {};
+  const nameOf = (s, side) => { const all = key(s); return s.find((n) => { const one = sideOf(p, n, forms); return one.length === s.length && key(one) === all; }) || by.get(`${side}${all}`) || by.get(`@${all}`); };
   const named = new Map(Object.keys(before).map(k => [k.split('|').map(n => key(sideOf(p, n, forms))).join('|'), k]));
-  for (const i of mine.flatMap(l => l.items)) {
-    const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = named.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return back();
-    const to = (kernIn[contextKey(...names)] ||= [0, 0]); if (!i.ignore) to[gap] = i.do[0][0].value[2];
-  }
-  const { lookups: _, ...design } = p.design; void _; const left = all.filter(l => !mine.includes(l)); const q = put({ ...p, design: { ...design, ...(left.length && { lookups: left }) } }, kernIn);
   const said = (list) => JSON.stringify(list.map(l => [l.flag || 0, l.attach || null, l.filter ? key(l.filter) : null, l.items.map(i => [i.back.map(key), key(i.input[0]), i.look.map(key), i.ignore ? null : i.do[0][0].value])]));
-  return said(contextLookups(q)) === said(mine) ? put(q, { ...kernIn, ...kept }) : back();
+  const taken = (mine) => {
+    const kernIn = {};
+    for (const i of mine.flatMap(l => l.items)) {
+      const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = named.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return null;
+      const to = (kernIn[contextKey(...names)] ||= [0, 0]); if (!i.ignore) to[gap] = i.do[0][0].value[2];
+    }
+    const { lookups: _, ...design } = p.design; void _; const left = all.filter(l => !mine.includes(l)); const q = put({ ...p, design: { ...design, ...(left.length && { lookups: left }) } }, kernIn);
+    return said(contextLookups(q)) === said(mine) ? put(q, { ...kernIn, ...kept }) : null;
+  };
+  // (other code of three glyphs beside them stays code, and does not keep the rooms from being known by their names)
+  const ours = fitting.filter(l => /^kern_context_\d+$/.test(l.name)); return taken(fitting) || (ours.length && ours.length < fitting.length && taken(ours)) || back();
 };
 
 /** Three glyphs as their kerning stands: { mark, pairs: [before, after], value: [before, after], key }. With a mark between (`mark`) the two letters meet: their pair is `pairs[0]`. */
