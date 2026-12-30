@@ -557,9 +557,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   };
   const saveSvg = async (picked) => {
     const ids = inRow(picked);
-    const [{ svgDownload }, { saveAs }] = await Promise.all([import('./letterSvg'), import('file-saver')]); const res = await svgDownload(seen, ids, { ...svgOpts, stem: defaultFileStem(project) });
-    if (!res) { toast.error('Nothing is drawn yet.', { id: 'copy' }); return; }
-    saveAs(res.blob, res.fileName); if (res.count > 1 || ids.length > 1) toast.success(`${plural(res.count, 'letter')} in the ZIP${res.count < ids.length ? `; ${ids.length - res.count} without a drawing left out` : ''}.`, { id: 'copy' });
+    try {
+      const [{ svgDownload }, { saveAs }] = await Promise.all([import('./letterSvg'), import('file-saver')]); const res = await svgDownload(seen, ids, { ...svgOpts, stem: defaultFileStem(project) });
+      if (!res) { toast.error('Nothing is drawn yet.', { id: 'copy' }); return; }
+      saveAs(res.blob, res.fileName); if (res.count > 1 || ids.length > 1) toast.success(`${plural(res.count, 'letter')} in the ZIP${res.count < ids.length ? `; ${ids.length - res.count} without a drawing left out` : ''}.`, { id: 'copy' });
+    } catch (err) { console.error(err); toast.error(`The file could not be made: ${err?.message || err}`, { id: 'copy' }); }
   };
   // a deleted letter comes back in its own place, with the kerning and rules it had
   const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
