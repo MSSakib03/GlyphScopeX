@@ -17,3 +17,7 @@ it('not one that was damaged', async () => {
 });
 it('not when its versions found no room here', async () => { vi.spyOn(console, 'error').mockImplementation(() => {}); kept.full = true; expect(await tieToFile('p', file, got({ versions: [{ name: 'one' }] }))).toEqual({ tied: false, versions: false }); expect(kept.places.size).toBe(0); });
 it('nothing is tied for a file that was picked in the page', async () => { expect((await tieToFile('p', { name: 'K.gsx' }, got())).tied).toBe(false); expect(kept.places.size).toBe(0); });
+it('a project of a newer app says what helps where it is read', async () => {
+  const { readGsxFile } = await import('../src/studio/gsxFile'); const newer = new Blob(['{"format":"gsx","version":2,"font":""}']);
+  vi.stubGlobal('navigator', { userAgent: 'Chrome/140 Electron/39' }); await expect(readGsxFile(newer, {})).rejects.toThrow(/Install the newest/); vi.stubGlobal('navigator', { userAgent: 'Chrome/140' }); await expect(readGsxFile(newer, {})).rejects.toThrow(/Reload the page/); vi.unstubAllGlobals();
+});

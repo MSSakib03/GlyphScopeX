@@ -8,6 +8,7 @@ import { saveAs } from 'file-saver';
 import { compileProject, compiling, openProject } from '../fontlab/engine/project';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { wholeVersions } from '../fontlab/versionStore';
+import { inElectron } from '../desktop/desktop';
 
 const toBase64 = (bytes) => {
   let s = '';
@@ -93,7 +94,7 @@ export const readGsxFile = async (file, { parseCff, pause = breather() }) => {
   if (!data) text = kept ? `${await file.slice(0, cut).text()}}` : await file.text();
   try { data ||= JSON.parse(text); } catch { if (/^\s*\{\s*"format"\s*:\s*"gsx"/.test(text)) throw broken(); /* else not JSON: said below */ }
   if (data?.format !== 'gsx') throw new Error('this is not a GlyphScopeX Studio project');
-  if (data.version > VERSION) throw new Error('it was made by a newer version of the Studio. Reload the page to get the newest one, then open it again');
+  if (data.version > VERSION) throw new Error(`it was made by a newer version of the Studio. ${inElectron() ? 'Install the newest version of GlyphScopeX' : 'Reload the page to get the newest one'}, then open it again`);
   let project; let bytes; try { bytes = await fromBase64(data.font || '', pause); project = await openProject(bytes, { parseCff, pause }); } catch (err) { console.error(err); throw broken(); }
   // the drawings are worth more than the font they began from: without that they still open
   let original = null; let lostOriginal = false;
