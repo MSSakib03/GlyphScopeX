@@ -166,7 +166,8 @@ const textLetters = (sheet) => {
  *   items, in reading order: { key, index, atoms, x0, y0, x1, y1, row, base, left, right, letter, at, confidence, low,
  *   note, out, typed, merged, split, twice }. `place`: how many letters would go into the font now.
  */
-export const reviewOf = (sheet, edits = NO_EDITS) => {
+export const reviewOf = (sheet, given = NO_EDITS) => {
+  const edits = sheet.columns ? { ...given, merges: [], splits: {} } : given; // (columns and squares have joins and cuts of their own, made before: withColumnOps. Those made while the sheet was read in rows are not for them)
   const atoms = atomsOf(sheet, edits); const byKey = new Map(atoms.map(a => [a.key, a]));
   const groups = (edits.merges || []).map(g => g.filter(k => byKey.has(k))).filter(g => g.length > 1);
   const groupOf = new Map(); groups.forEach((g, gi) => g.forEach(k => groupOf.set(k, gi)));
