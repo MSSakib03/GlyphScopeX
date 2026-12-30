@@ -65,6 +65,15 @@ export const scriptOf = (ch) => {
   return { name: 'Other', rtl };
 };
 
+// The scripts whose letters join into one line of writing: letter spacing would tear their words apart
+const JOINED = new Set(['Arabic', 'Syriac', 'Nko', 'Mandaic', 'Mongolian', 'Adlam', 'HanifiRohingya', 'Phags_Pa', 'Sogdian', 'Manichaean', 'Psalter_Pahlavi', 'Chorasmian', 'Old_Uyghur']);
+/** Whether every letter of a text is of a script whose letters join. (A text without letters is not.) */
+export const isJoinedText = (text) => {
+  let any = false;
+  for (const ch of String(text)) { const s = scriptOf(ch); if (!s) continue; if (!JOINED.has(s.name)) return false; any = true; }
+  return any;
+};
+
 // ---------------------------------------------------------------------------
 // Direction: the Unicode bidi algorithm (UAX #9) for one line, without embeddings and isolates
 // ---------------------------------------------------------------------------
@@ -160,7 +169,8 @@ export const isRtlParagraph = (text) => {
  * `paragraphRtl`: the direction of the whole paragraph, for a line that wrapping cut out of it.
  * @returns {{ text: string, start: number, rtl: boolean, level: number }[]} runs in logical
  *          order, each of one direction and one script; `start` is the UTF-16 offset of the run
- *          in `text` and `level` its bidi level.
+ *          in `text`, `level` its bidi level and `joined` whether its letters join (digits and signs that make
+ *          a run of their own go with the writing before them, as in browsers).
  */
 export const splitScriptRuns = (text, paragraphRtl) => {
   const chars = Array.from(String(text));
@@ -172,8 +182,10 @@ export const splitScriptRuns = (text, paragraphRtl) => {
     if (!run || run.level !== levels[i] || (own && script && own !== script)) {
       run = { text: '', start: offset, rtl: levels[i] % 2 === 1, level: levels[i] }; runs.push(run); script = null;
     }
-    run.text += ch; script ||= own; offset += ch.length;
+    run.text += ch; run.script = script ||= own; offset += ch.length;
   });
+  let near = runs.find(r => r.script)?.script ?? null;
+  runs.forEach((r) => { near = r.script || near; r.joined = JOINED.has(near); delete r.script; });
   return runs;
 };
 

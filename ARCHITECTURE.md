@@ -377,7 +377,9 @@ The large chunks (Unicode names, HarfBuzz, WOFF2) load on demand, so `chunkSizeW
   and exposes `layoutLine`, `glyphPathData`, `linePathData`, `fontFeatures`, `shapeToPath` and
   `subsetFont`.
 - `layoutLine` applies variation coordinates, feature strings (`liga=0 ss01`), letter spacing
-  (between clusters, so conjuncts and marks stay together), word spacing and a BCP 47 language.
+  (between clusters, so conjuncts and marks stay together; writing whose letters join, such as Arabic,
+  takes none), word spacing and a BCP 47 language. `spacedPieces` and `spacedMarkup` in `utils/typeTester.js`
+  do the same for lines the browser draws and for the text of an SVG.
 - `utils/scriptRuns.js` splits text into single-script runs (Common and Inherited characters join
   their neighbours), detects right-to-left paragraphs, and orders runs visually, so mixed text
   such as Latin with Bengali is shaped with the right shaper. Directions are resolved with the
