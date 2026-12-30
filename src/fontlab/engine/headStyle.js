@@ -474,11 +474,11 @@ export const followHeadline = (prev, next) => {
     if (!fresh && !again.length && !more && Object.keys(drawings).every(n => before?.masters?.[n])) return; any = true;
     let recs = g.meta?.layers;
     if (headed.layers) { // the layers of the drawing go with it
-      const from1 = before ? was : src; const old = (from1 && headedBase(from1)) || base; const by = movedBy(old, base);
+      const from1 = src || (was?.meta?.headed === before ? was : null); /* (a drawing that came with the letter has its layers already) */ const old = (from1 && headedBase(from1)) || base; const by = movedBy(old, base);
       if (by) recs = layersBack(recs, headed.layers, { '': [by.dx, by.dy], ...Object.fromEntries(Object.keys(drawings).map((n) => { const o = from1 && headedBase(from1, n); const m = o && movedBy(o, drawings[n]); return [n, m ? [m.dx, m.dy] : [0, 0]]; })) });
       else {
         const own1 = layersChanged(headed.layers); const { glyph } = followLayersIn({ contours: old, meta: { layers: own1 } }, { contours: base, meta: { layers: own1, masters: Object.fromEntries(Object.entries(drawings).map(([n, contours]) => [n, { contours }])) } });
-        base = glyph.contours; Object.keys(drawings).forEach((n) => { drawings[n] = glyph.meta.masters[n].contours; }); recs = layersBack(recs, glyph.meta.layers.filter(l => l.kind === 'ink'));
+        base = glyph.contours; Object.keys(drawings).forEach((n) => { drawings[n] = glyph.meta.masters[n].contours; }); const ink = inkIn(glyph.meta?.layers); if (ink.length) recs = layersBack(recs, ink); // (a new drawing altogether is one layer)
       }
     }
     const bare = { ...g, contours: base, meta: { ...g.meta, headed: undefined, layers: recs, ...(masters && { masters: Object.fromEntries(Object.entries(masters).map(([n, m]) => [n, drawings[n] ? { ...m, contours: drawings[n] } : m])) }) } }; const many = !headed.layers && layered(g);
