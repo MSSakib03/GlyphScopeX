@@ -130,7 +130,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = 
         <section>
           <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">{t('More ways to make a font')}</h2>
           <div className="grid sm:grid-cols-3 gap-3">
-            {[[Combine, 'Join two fonts', 'Arabic, Devanagari or Bangla from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
+            {[[Combine, 'Join two fonts', 'Arabic, Devanagari or Bengali from one font and Latin from another, as one font.', onJoin], [Spline, 'Variable font from fonts', 'Light and Bold become one font with a weight slider.', onVariable], [Layers, 'Fix many fonts at once', 'Line spacing, names and licence for a whole family.', onBatch]].map(([wayIcon, title, text, fn]) => { const WayIcon = wayIcon; return (
               <button key={title} type="button" onClick={fn} className="flex flex-col items-start text-left p-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
                 <WayIcon size={18} className="text-brand-600 dark:text-brand-400" />
                 <span className="block mt-2 text-sm font-semibold text-gray-900 dark:text-white">{t(title)}</span>

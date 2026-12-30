@@ -5,9 +5,10 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
@@ -32,7 +33,7 @@ import { hasMasters, mastersOf, nameNow, masterAsProject, masterProjects } from 
 import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
-import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
+import { scriptOfGroup, commandOffered, pictureNameFor, staying } from './scriptTools';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
@@ -107,6 +108,7 @@ import { layersOf, addLayer, onGlyph } from '../fontlab/engine/layers';
 import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
+import { afterTrace } from './traceFlow';
 import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
@@ -115,20 +117,20 @@ import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
 import { startTour } from './tour';
-const ImportDrawing = lazy(() => import('./ImportDrawing'));
-const HandsDialog = lazy(() => import('./HandsDialog'));
-const FontVersions = lazy(() => import('./FontVersions'));
-const ActionsDialog = lazy(() => import('./ActionsDialog'));
-const ScriptDialog = lazy(() => import('./ScriptDialog'));
-const GenerateDialog = lazy(() => import('./GenerateDialog'));
+const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
+const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
+const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' });
+const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
+const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
+const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
-const InfoTab = lazy(() => import('./InfoTab'));
-const DesignTab = lazy(() => import('./DesignTab'));
-const FormsTab = lazy(() => import('./FormsTab'));
-const StylesTab = lazy(() => import('./StylesTab'));
-const FeaturesTab = lazy(() => import('./FeaturesTab'));
-const CheckMode = lazy(() => import('../fontlab/CheckMode'));
+const InfoTab = lazyPart(() => import('./InfoTab'));
+const DesignTab = lazyPart(() => import('./DesignTab'));
+const FormsTab = lazyPart(() => import('./FormsTab'));
+const StylesTab = lazyPart(() => import('./StylesTab'));
+const FeaturesTab = lazyPart(() => import('./FeaturesTab'));
+const CheckMode = lazyPart(() => import('../fontlab/CheckMode'));
 
 const FIXED_TABS = [
   { id: 'progress', type: 'progress', label: 'Progress', icon: ListChecks },
@@ -868,7 +870,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => {
         let res = null; const done = apply((p) => { res = resolveMetrics(p); return res.project; }, 'Updated spacing links'); if (!res) return;
         if (res.problems.length) toast.error(res.problems[0].message);
-        if (done) toast.success(`${plural(res.changed.length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
+        if (done) toast.success(`${plural(staying(project, res.project, res.changed).length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
         else if (!res.problems.length) toast(project.glyphs.some(x => !x.removed && Object.values(x.meta?.metrics || {}).some(isLink)) ? 'Every linked glyph is up to date.' : 'No glyph has a spacing link yet. Type one, such as n or o+10, in the Left, Right or Width field of a glyph.', { id: 'links', duration: 6000 });
       } },
     ]);
@@ -1250,7 +1252,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
-      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} at={doc.past[doc.past.length - 1]?.at} nextAt={doc.future[0]?.at} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
       {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
@@ -1290,7 +1292,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onOpenGlyph={(gid) => openGlyph(gid)} onClose={() => setDialog(null)} onLineUp={() => openTab('design', { page: 'wall' })} />}
       {pictures && (
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
-          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
+          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => afterTrace(u, { traced, small: phone || low })); openGlyph(gid); }} />
       )}
       {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => ({ ...p, id: now.id }), label, { over: true })} /></Suspense>}
       {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}

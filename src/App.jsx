@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, startTransition, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, startTransition, Suspense } from 'react';
 import {
   Upload, Moon, Sun, Download, ChevronLeft, X, Type, Trash2, AlertTriangle, Undo2, Redo2, RotateCcw, Loader2, Search, CheckSquare, Copy, Filter, Settings2, Sparkles, Keyboard, ZoomIn, ZoomOut, Package, Menu, FlaskConical, CheckCircle2, Minimize2, History, Move, Maximize2, FileDown, MonitorDown,
 } from 'lucide-react';
@@ -29,11 +29,13 @@ import { useStages } from './studio/useWorked';
 import DownloadSheet from './components/DownloadSheet';
 import { SubsetDialog, SpriteDialog } from './components/ExportDialogs';
 import ViewErrorBoundary from './components/ViewErrorBoundary';
-const TypeTester = lazy(() => import('./components/TypeTester'));
-const KerningView = lazy(() => import('./components/KerningView'));
-const SpecimenView = lazy(() => import('./components/SpecimenView'));
-const CompareStudio = lazy(() => import('./components/CompareStudio'));
-const Studio = lazy(() => import('./studio/Studio'));
+import { lazyPart } from './components/lazyPart';
+import { partsLoading } from './utils/partLoad';
+const TypeTester = lazyPart(() => import('./components/TypeTester'), { kind: 'view' });
+const KerningView = lazyPart(() => import('./components/KerningView'), { kind: 'view' });
+const SpecimenView = lazyPart(() => import('./components/SpecimenView'), { kind: 'view' });
+const CompareStudio = lazyPart(() => import('./components/CompareStudio'), { kind: 'view' });
+const Studio = lazyPart(() => import('./studio/Studio'), { kind: 'view' });
 import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
 import { parseSubsetCodePoints, codepointsOfGlyphs, getLicenseProblems, buildSubset, isCffData } from './utils/fontBuild';
@@ -278,7 +280,7 @@ export default function GlyphScopeX() {
   // The site was updated while this page was open, so parts of the app that load on demand are gone:
   // offer one reload instead of a string of unrelated errors
   useEffect(() => {
-    const onStale = () => toast((t) => (
+    const onStale = () => !partsLoading() && toast((t) => ( // (a part of a page is asked for again, and says itself what is wrong)
       <span className="flex items-center gap-3">
         <span>A new version of GlyphScopeX is out. Reload to keep working.</span>
         <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Reload</button>

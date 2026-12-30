@@ -138,7 +138,7 @@ export const runScript = (project, code, { selection = [] } = {}) => {
 export const SCRIPT_EXAMPLES = [
   { name: 'List the empty glyphs', code: "const empty = font.glyphs().filter(g => g.empty && g.unicodes.length);\nprint(empty.length, 'characters have no drawing:');\nprint(empty.map(g => g.char || g.name).join(' '));" },
   { name: 'Same side bearings for the digits', code: "for (const d of '0123456789') {\n  if (font.glyph(d)) font.setSidebearings(d, 40, 40);\n}\nprint('done');" },
-  { name: 'Tag every Bangla conjunct glyph', code: "for (const g of font.glyphs()) {\n  if (/^bn.*_/.test(g.name) || g.name.includes('_')) font.tag(g.name, 'conjunct');\n}" },
+  { name: 'Tag every Bengali conjunct glyph', code: "for (const g of font.glyphs()) {\n  if (/^bn.*_/.test(g.name) || g.name.includes('_')) font.tag(g.name, 'conjunct');\n}" },
   { name: 'Widths of the selected glyphs', code: "for (const n of selection) {\n  const g = font.glyph(n);\n  print(n, 'width', g.width, 'left', g.lsb, 'right', g.rsb);\n}" },
   { name: 'Make .ss01 copies of the selection', code: "for (const n of selection) {\n  const g = font.glyph(n);\n  const copy = font.addGlyph(n + '.ss01', { width: g.width });\n  font.setContours(copy, font.outline(n));\n  font.addRule('ss01', [n], copy);\n}" },
 ];

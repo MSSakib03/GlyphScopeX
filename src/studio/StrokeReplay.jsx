@@ -25,7 +25,7 @@ const StrokeReplay = ({ g, frame, upm, className }) => {
   if (!strokes.length) return <p className="text-xs text-gray-600 dark:text-gray-300">This letter was not drawn with strokes of the Brush or Pencil, so there is no order to show.</p>;
   const share = (i) => Math.max(0, Math.min(1, (now - spans[i].at) / spans[i].long)); const at = strokes.findIndex((_, i) => share(i) < 0.999);
   const play = () => { if (plays) { setPlays(false); return; } if (now >= total) from.current = 0; else from.current = now; if (calm()) { next(); return; } setPlays(true); };
-  const next = () => { setPlays(false); const i = now >= total ? 0 : at; const to = spans[i].at + spans[i].long; from.current = to; setT(to); };
+  const next = () => { setPlays(false); const i = Math.max(0, at); /* (all are written: from the first again) */ const to = spans[i].at + spans[i].long; from.current = to; setT(to); };
   const w = Math.max(g.advance, upm * 0.4); const pad = upm * 0.08; const h = frame.top - frame.bottom; const nowAt = at < 0 ? null : (() => { const s = strokes[at]; let left = s.len * share(at); for (let i = 1; i < s.line.length; i++) { const [a, b] = [s.line[i - 1], s.line[i]]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (left <= d) return [a[0] + ((b[0] - a[0]) * left) / (d || 1), a[1] + ((b[1] - a[1]) * left) / (d || 1)]; left -= d; } return s.line[s.line.length - 1]; })();
   return (
     <div className={className} data-replay data-at={at < 0 ? strokes.length : at}>

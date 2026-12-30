@@ -62,6 +62,7 @@ import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
 import { curvatureComb, worstBumps, directionMarks, inflectionMarks, gridLines, gridCellOf, gridHolds, gridShown, onGrid } from '../fontlab/engine/viewAids';
 import { SOLID_EVENT } from './holdSolid';
+import { staying, strokesOfMany } from './scriptTools';
 import { beginLetter, beginningOf } from '../fontlab/engine/beginFrom';
 import { parentOf } from './drawingOrder';
 import { setAnchors, addAnchorClass, newAnchorClass, readFontAnchors } from '../fontlab/engine/anchors';
@@ -148,7 +149,7 @@ const keyedControl = (t) => !!t?.matches?.('button,a,input,select,textarea,summa
 const r = Math.round;
 /** Whether the only pointer is a finger: no keys are named there. */
 const noKeys = () => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
-/** The name of a mark place without its script: “Bangla (Bengali): reph” is “reph” on the letter. */
+/** The name of a mark place without its script: “Bengali: reph” is “reph” on the letter. */
 const shortAnchor = (name) => String(name).replace(/^.*:\s+(?=\S)/, '');
 const LINE_HELP = 'Type text; /name for a glyph, /? for the current one';
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];
@@ -2319,11 +2320,11 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return best?.it || null;
   };
   const strokeAt = (L) => strokeIn(strokes, L);
-  const restroke = (fn, label, gids = [current], opts = {}) => loadPathOps().then(() => apply(p => changePieces(p, gids, fn), label, opts)).catch(() => { toast.error('The shape tools could not load.'); return null; }); // (null: nothing could be done)
+  const restroke = (fn, label, gids = [current], opts = {}) => loadPathOps().then(() => { let n = 0; apply((p) => { const made = strokesOfMany(p, gids, fn); n = made.n; return made.project; }, label, opts); return n; }).catch(() => { toast.error('The shape tools could not load.'); return 0; }); // (in how many letters)
   /** The Brush's own settings, and with "Change the last stroke too" the stroke painted last goes along (strokeSets.js). */
   const setBrushTab = (patch) => { setTab(patch); const to = tool === 'brush' && tab.brushLast && lastLive && !redoItem ? strokePatch(patch, level => strokeSteady(level, s, { follow: aids.follow !== false })) : null; if (to) restroke(it => (it.id === lastLive.id ? restyled(it, to) : it), 'Changed the last stroke', [current], { merge: true }); };
   const smoothStrokes = (level, all) => restroke(it => (all ? smoothed(it, level, project.upm) : picked && it.id === picked.id ? smoothed(it, level, project.upm) : it), all ? 'Smoothed the strokes of the letter' : 'Smoothed a stroke', [current], { merge: true });
-  const updateStrokes = (where, seen) => restroke(updated(seen.brush), 'Updated strokes to the brush', where === 'font' ? seen.gids : [current]).then(done => done !== null && toast.success(tr(where === 'font' && seen.gids.length !== 1 ? 'Strokes updated in {n} letters' : 'Strokes updated in 1 letter', { n: seen.gids.length }), { id: 'strokes' }));
+  const updateStrokes = (where, seen) => restroke(updated(seen.brush), 'Updated strokes to the brush', where === 'font' ? seen.gids : [current]).then(n => n && toast.success(tr(n !== 1 ? 'Strokes updated in {n} letters' : 'Strokes updated in 1 letter', { n }), { id: 'strokes' }));
   const asleep = useMemo(() => (tool === 'stroke' && mode === 'draw' && g?.meta?.asleep && !master ? asleepCount(g) : 0), [tool, mode, g, master]);
   const wake = () => { if (refuse()) return; loadPathOps().then(() => { setPointSel(new Set()); apply(p => wakeStrokes(p, current, inHandNow), 'Made strokes again'); }).catch(tellFault); };
   /** Take a stroke away (out of a joined shape as well, which is made again without it). */
@@ -2341,12 +2342,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   const nodeBase = picked && nodeMark ? { size: picked.size, thinness: picked.brush.nib.thinness, angle: picked.brush.nib.angle } : null; const nodeNib = nodeBase ? nibAt(cleanNibs(picked.nibs), nodeMark.at, nodeBase) : null;
   const setNode = (patch) => { if (!nodeBase) return; const gaps = widthMarks(picked).filter(m => Math.abs(m.at - nodeMark.at) > 1e-6).map(m => Math.abs(m.at - nodeMark.at)); const reach = Math.max(0.03, Math.min(0.5, gaps.length ? Math.min(...gaps) : 0.5)); restroke(it => (it.id === picked.id ? { ...it, nibs: addOverride(it.nibs, nodeMark.at, patch, { base: nodeBase, reach }) } : it), 'Changed the nib at a dot', [current], { merge: true }); };
   /** The thinning of joins, for every live stroke of the font and for what is painted from now on. */
-  const joinsOfFont = (v) => { const gids = project.glyphs.flatMap((x, i) => (!x.removed && x.meta?.live?.some(it => it.kind === 'stroke' || it.kind === 'join') ? [i] : [])); loadPathOps().then(() => { apply(p => rejoin(changePieces(setSource(p, { settings: { ...(sourceOf(p).settings || {}), thinJoins: v || undefined } }), gids, it => (it.kind === 'stroke' && isNewBrush(it.brush) && (it.brush.thinJoins || 0) !== v ? { ...it, brush: { ...it.brush, thinJoins: v || undefined } } : it)), gids), 'Thinned the joins of the font'); toast.success(tr(gids.length === 1 ? 'Joins set in 1 letter' : 'Joins set in {n} letters', { n: gids.length }), { id: 'joins' }); }).catch(tellFault); };
+  const joinsOfFont = (v) => { const gids = project.glyphs.flatMap((x, i) => (!x.removed && x.meta?.live?.some(it => it.kind === 'stroke' || it.kind === 'join') ? [i] : [])); loadPathOps().then(() => { let n = 0; apply((p) => { const made = rejoin(changePieces(setSource(p, { settings: { ...(sourceOf(p).settings || {}), thinJoins: v || undefined } }), gids, it => (it.kind === 'stroke' && isNewBrush(it.brush) && (it.brush.thinJoins || 0) !== v ? { ...it, brush: { ...it.brush, thinJoins: v || undefined } } : it)), gids); n = staying(p, made, gids).length; return made; }, 'Thinned the joins of the font'); if (n || !gids.length) toast.success(tr(n === 1 ? 'Joins set in 1 letter' : 'Joins set in {n} letters', { n }), { id: 'joins' }); }).catch(tellFault); };
   const strokesInFont = useMemo(() => { if (!picked) return null; let n = 0; let letters = 0; project.glyphs.forEach((x) => { const k = x.removed ? 0 : (x.meta?.live || []).reduce((m, it) => m + (it.kind === 'stroke' ? 1 : it.kind === 'join' ? it.items.length : 0), 0); if (k) { n += k; letters++; } }); return { strokes: n, letters }; }, [!picked, project.glyphs]); // eslint-disable-line react-hooks/exhaustive-deps
   const spreadStroke = (where) => {
     const like = picked; if (!like) return;
     const gids = where === 'font' ? project.glyphs.flatMap((x, i) => (!x.removed && x.meta?.live?.some(it => it.kind === 'stroke' || it.kind === 'join') ? [i] : [])) : [current];
-    restroke(it => (it.kind === 'stroke' ? { ...it, size: like.size, brush: like.brush } : it), 'Changed every stroke', gids).then(done => done !== null && toast.success(where === 'font' ? `Strokes of ${gids.length} ${gids.length === 1 ? 'glyph' : 'glyphs'} changed` : 'Every stroke of this letter changed', { id: 'strokes' }));
+    restroke(it => (it.kind === 'stroke' ? { ...it, size: like.size, brush: like.brush } : it), 'Changed every stroke', gids).then(n => n && toast.success(where === 'font' ? `Strokes of ${n} ${n === 1 ? 'glyph' : 'glyphs'} changed` : 'Every stroke of this letter changed', { id: 'strokes' }));
   };
   const [leftOff, setLeftOff] = useState(null); // the shape the pen stopped at without closing it
   // leaving the pen: contours of one or two points go

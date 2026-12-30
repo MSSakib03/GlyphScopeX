@@ -26,7 +26,7 @@ describe('measuring a font', () => {
     'কবতগন'.split('').forEach((c) => { p = draw(p, c, [box(0, 560, 600, 620), box(260, 0, 340, 560)]); });
     const m = measureFont(p); expect(m).toMatchObject({ xHeight: 488, capHeight: 712, ascender: 760, descender: -210, headline: 620, headThick: 60, stem: 80, body: 620 }); expect(inUnits(m, 2000)).toMatchObject({ xHeight: 976, headThick: 120, stem: 160 });
     const side = besideLatin(setSource(p, { settings: { scripts: ['Beng', 'Latn'] } }), m); expect(side).toMatchObject({ script: 'Beng', from: 'drawn', body: 620, xHeight: 533, capHeight: 707 }); expect(side.fits).toBe(false); expect(besideLatin(await make('abcd'))).toBeNull();
-    expect(renderToString(<MeasurePage project={p} apply={() => {}} />)).toContain('Latin letters beside Bangla');
+    expect(renderToString(<MeasurePage project={p} apply={() => {}} />)).toContain('Latin letters beside Bengali');
   });
 });
 

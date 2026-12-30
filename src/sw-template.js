@@ -65,6 +65,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') { event.respondWith(page(req)); return; }
-  // Files of the build never change under one name: the kept copy first
-  event.respondWith(own(req).then((hit) => hit || fetch(req)));
+  // Files of the build never change under one name: the kept copy first; and the network where the store can't be read
+  event.respondWith(own(req).catch(() => null).then((hit) => hit || fetch(req)));
 });

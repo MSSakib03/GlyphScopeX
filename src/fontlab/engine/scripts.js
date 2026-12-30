@@ -47,7 +47,7 @@ export const SCRIPTS = [
   { id: 'Copt', name: 'Coptic', ot: ['copt'], dir: 'ltr', model: 'simple', metrics: M(800, -200, 500, 700), sample: 'ⲁⲃⲅⲇⲉ', space: ['ⲛ', 'ⲟ'] },
   // South Asia (virama scripts)
   { id: 'Deva', name: 'Devanagari', ot: ['dev2', 'deva'], dir: 'ltr', model: 'indic', virama: 0x094D, vowels: [[0x0904, 0x0914]], consonants: [[0x0915, 0x0939], [0x0958, 0x095F], [0x0978, 0x097F]], metrics: M(900, -350, 520, 650, { headline: 520 }), sample: 'नमस्ते दुनिया क्षत्रज्ञ', space: ['न', 'व'] },
-  { id: 'Beng', name: 'Bangla (Bengali)', ot: ['bng2', 'beng'], dir: 'ltr', model: 'indic', virama: 0x09CD, vowels: [[0x0985, 0x0994]], consonants: [[0x0995, 0x09B9], [0x09DC, 0x09DF], [0x09F0, 0x09F1]], metrics: M(850, -300, 520, 650, { headline: 520 }), sample: 'আমার সোনার বাংলা ক্ষ ন্ত স্ত্র', space: ['ক', 'ব'] },
+  { id: 'Beng', name: 'Bengali', was: 'Bangla (Bengali)', ot: ['bng2', 'beng'], dir: 'ltr', model: 'indic', virama: 0x09CD, vowels: [[0x0985, 0x0994]], consonants: [[0x0995, 0x09B9], [0x09DC, 0x09DF], [0x09F0, 0x09F1]], metrics: M(850, -300, 520, 650, { headline: 520 }), sample: 'আমার সোনার বাংলা ক্ষ ন্ত স্ত্র', space: ['ক', 'ব'] },
   { id: 'Guru', name: 'Gurmukhi', ot: ['gur2', 'guru'], dir: 'ltr', model: 'indic', virama: 0x0A4D, vowels: [[0x0A05, 0x0A14]], consonants: [[0x0A15, 0x0A39], [0x0A59, 0x0A5E]], metrics: M(880, -330, 520, 650, { headline: 520 }), sample: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ', space: ['ਨ', 'ਗ'] },
   { id: 'Gujr', name: 'Gujarati', ot: ['gjr2', 'gujr'], dir: 'ltr', model: 'indic', virama: 0x0ACD, vowels: [[0x0A85, 0x0A94]], consonants: [[0x0A95, 0x0AB9], [0x0AF9, 0x0AF9]], metrics: M(880, -330, 500, 650), sample: 'નમસ્તે દુનિયા', space: ['ન', 'ગ'] },
   { id: 'Orya', name: 'Odia', ot: ['ory2', 'orya'], dir: 'ltr', model: 'indic', virama: 0x0B4D, vowels: [[0x0B05, 0x0B14]], consonants: [[0x0B15, 0x0B39], [0x0B5C, 0x0B5F], [0x0B71, 0x0B71]], metrics: M(900, -350, 520, 650), sample: 'ନମସ୍କାର ବିଶ୍ୱ', space: ['ନ', 'ଗ'] },
@@ -187,6 +187,10 @@ export const DAGESH_LEFT = new Set([0x05D5, 0x05D6, 0x05D9]);
 export const consonantsOf = (script) => (SCRIPT_BY_ID[script]?.consonants || []).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i)).filter(cp => /\p{L}/u.test(String.fromCodePoint(cp)));
 
 /** The display name of a script id, including the shared ones. */
+/** The name the groups of marks of a script are kept under in saved projects: it stays when the script is called something else. */
+export const scriptKey = (id) => SCRIPT_BY_ID[id]?.was || SCRIPT_BY_ID[id]?.name || id;
+/** Whether a script answers what was typed (in lower case), by its name or the one it had: "bangla" finds the Bengali script. */
+export const scriptAnswers = (id, q) => `${scriptName(id)}\n${SCRIPT_BY_ID[id]?.was || ''}`.toLowerCase().includes(q);
 export const scriptName = (id) => SCRIPT_BY_ID[id]?.name || { Zyyy: 'Common', Zinh: 'Shared marks', Zzzz: 'No character', Other: 'Other scripts' }[id] || id;
 
 // Glyphs-style name suffixes that tell a glyph's script when it has no code point (beh-ar.init, ka-deva)

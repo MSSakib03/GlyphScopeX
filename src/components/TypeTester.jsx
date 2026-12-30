@@ -1215,7 +1215,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
             {fontList.length > 0 && <option value="font">The font’s own script</option>}
             <option value="english">English pangram</option>
             <option value="bengali">Bangla (Bengali) pangram</option>
-            <option value="bengali_complex">Bangla (Bengali) conjuncts</option>
+            <option value="bengali_complex">Bengali script conjuncts</option>
             <option value="numbers">Numbers</option>
             <option value="symbols">Symbols</option>
             <optgroup label="Other scripts">

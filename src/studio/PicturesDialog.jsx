@@ -17,6 +17,7 @@ import { readyForFont } from '../fontlab/engine/layerOps';
 import { testConjuncts } from '../fontlab/engine/conjuncts';
 import { getHarfBuzz } from '../utils/hb';
 import { addLayer, onGlyph } from '../fontlab/engine/layers';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
 import { parseSvgName } from '../fontlab/engine/ligature';
 import { ensureConjunct } from '../fontlab/engine/conjunctBuilder';
 import { letterSpan, letterSides } from '../fontlab/engine/pictureFit';
@@ -146,11 +147,11 @@ const ManyPictures = ({ project, apply, files, onClose, onDone }) => {
   const commit = async () => {
     if (going.current) return;
     going.current = true;
-    let last = -1; let n = 0;
+    let gids = [];
     let seen = seenAs || new Map();
     try { if (texts.some(tx => !seen.has(tx))) seen = await shapeTexts(project, texts); } catch (err) { console.error(err); } // the project's own rules still tell most
     const put = (p0) => {
-      let p = p0; last = -1; n = 0;
+      let p = p0; gids = [];
       items.forEach((it, i) => {
         const to = targets[i];
         if (!to || to.bad || !it.im || !it.contours?.length) return;
@@ -160,15 +161,14 @@ const ManyPictures = ({ project, apply, files, onClose, onDone }) => {
         // first, so that it moves with the outline when the sides are set
         if (keep) p = onGlyph(p, gid, x => addLayer(x, { kind: 'picture', ...it.im })); // (a picture layer more: the ones there stay)
         p = putTraced(p, gid, it.contours, { cp: to.text ? undefined : to.cp, added });
-        last = gid; n++;
+        gids.push(gid);
       });
       return p;
     };
     going.current = false;
-    put(project); // counts, and finds the glyph to show
-    if (!n) return;
-    const count = n; const show = last;
-    apply(put, 'Traced pictures');
+    const now = put(project); if (!gids.length) return;
+    const stay = new Set(keepLocked(project, now).kept.map(k => k.gid)); const placed = gids.filter(i => !stay.has(i)); const count = placed.length; const show = placed[count - 1];
+    apply(put, 'Traced pictures'); if (!count) return; // (letters with a locked layer keep their drawing, and that was said)
     toast.success(t('{n} traced.', { n: plural(count, 'letter') }));
     onDone(show, { traced: true, count });
   };

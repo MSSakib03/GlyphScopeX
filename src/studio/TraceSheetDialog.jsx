@@ -11,8 +11,9 @@ import { Segmented } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { runTrace, stopTrace } from '../fontlab/traceClient';
-import { segmentSheet, traceSheetBox } from '../fontlab/engine/imageTrace';
+import { traceSheetBox } from '../fontlab/engine/imageTrace';
 import { putGlyph } from '../fontlab/engine/edits';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
 import { pageScale } from '../fontlab/engine/pictureFit';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
 import { TAKES, putTake, putTraced, sidesFor } from './tracedGlyph';
@@ -87,7 +88,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
   const presets = useMemo(() => sheetPresets(project), [project]);
   const listKey = typed.list.join('\u0001');
 
-  const queues = useRef(null);
+  const queues = useRef(null); const cutFor = useRef(null); // { prep, direction, cut }: the boxes of a sheet in columns or squares
   useEffect(() => {
     const q = { prep: newestWins({ delay: 90 }), letters: newestWins({ delay: 120 }) }; queues.current = q;
     return () => { q.prep.stop(); q.letters.stop(); stopTrace(); };
@@ -125,10 +126,14 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
   const outKey = columns ? `${edits.out.join('|')} ${JSON.stringify(colOps)}` : '';
   useEffect(() => {
     if (!prep) return;
-    if (columns) { // the older way, on the page (and rows that are being read are not wanted any more)
-      queues.current.letters.drop(); setFinding(false);
-      const seg = withColumnOps(segmentSheet(prep.mask, prep.width, prep.height, { direction, square: true }), colOps, direction === 'rtl');
-      setSheet({ ...columnSheet(seg, typed.letters, edits.out), seg, prep, key: listKey });
+    if (columns) { // the older way of cutting: the picture is cut once for a direction; the letters and what was done by hand are laid over that
+      const lay = (cut) => { const seg = withColumnOps(cut, colOps, direction === 'rtl'); setSheet({ ...columnSheet(seg, typed.letters, edits.out), seg, prep, key: listKey }); }; const had = cutFor.current;
+      if (had?.prep === prep && had.direction === direction) { queues.current.letters.drop(); setFinding(false); lay(had.cut); return; }
+      setFinding(true);
+      queues.current.letters.ask(
+        () => runTrace('columns', { mask: prep.mask, width: prep.width, height: prep.height, direction }),
+        (cut, err) => { setFinding(false); if (err) { setError(err.message || String(err)); return; } setError(null); cutFor.current = { prep, direction, cut }; lay(cut); },
+      );
       return;
     }
     setFinding(true);
@@ -216,12 +221,13 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
     // the font with the letters in it is made a few letters at a time; then one step puts it there
     let made = project;
     for (let i = 0; i < letters.length; i++) { made = one(made, letters[i]); if (i % 3 === 2) { await new Promise((go) => { setTimeout(go, 0); }); if (stopped.current) { setWork(null); return; } } }
-    const more = letters.filter(l => l.take).length; const n = letters.length - more;
+    const stay = new Set(keepLocked(project, made).kept.flatMap(k => project.glyphs[k.gid].unicodes)); const placed = letters.filter(l => !stay.has(l.cp)); // (letters with a locked layer keep their drawing: `apply` says so)
+    const more = placed.filter(l => l.take).length; const n = placed.length - more;
     try { performance.mark('trace-sheet-placed'); } catch { /* an old browser */ }
     apply(p => (p === project ? made : letters.reduce(one, p)), sheetLabel(n));
-    setWork(null);
+    setWork(null); if (!placed.length) return;
     toast.success(t(placedSay(n, review, skipped, more)), { duration: 9000 });
-    setWall([...new Set(letters.map(l => l.cp))]); // (what was made of the sheet is looked through before the window closes)
+    setWall([...new Set(placed.map(l => l.cp))]); // (what was made of the sheet is looked through before the window closes)
   };
   const [wall, setWall] = useState(null); const wallGids = useMemo(() => (wall || []).map(cp => project.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp))).filter(i => i > 0), [wall, project]);
   const cancelWork = () => { stopped.current = true; stopTrace(); setWork(null); };

@@ -59,8 +59,8 @@ export const examplesOf = (p) => {
 };
 
 /**
- * An anchor's name in a narrow column: "Bangla (Bengali): above" is "above" when every anchor listed with it belongs to
- * the same script (the script says nothing then, and it used to be all that fitted), else "Bangla: above".
+ * An anchor's name in a narrow column: "Bengali: above" is "above" when every anchor listed with it belongs to
+ * the same script (the script says nothing then, and it used to be all that fitted), else "Bengali: above" in full.
  * @param {string} name
  * @param {string[]} among  the names shown together
  */

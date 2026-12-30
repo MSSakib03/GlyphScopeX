@@ -9,7 +9,7 @@
 // many strokes a character is written with (kana and the 214 radicals by their own tables, a character put together
 // from parts by its parts), beside how many were drawn.
 
-import { SCRIPT_BY_ID, scriptOf } from './scripts';
+import { SCRIPT_BY_ID, scriptKey, scriptOf } from './scripts';
 import { linesOf, metricsIn, profileIn } from './scriptProfiles';
 import { resolveContours } from './project';
 import { boundsOfContours, exactBounds } from './outline';
@@ -91,7 +91,7 @@ export const proposeStemMarks = (p, id) => {
   const none = { project: p, letters: 0, tall: [], deep: [], forms: [], marks: 0 };
   if (!STEM_MARK_SCRIPTS.includes(id)) return { ...none, why: 'script' };
   const found = scriptMarksAndBases(p, id); if (!found.bases.length || !(found.above.length + found.below.length)) return { ...none, why: 'nothing' };
-  let q = placeMarks(p, [id]).project; const key = SCRIPT_BY_ID[id].name; const at = gidsByName(q);
+  let q = placeMarks(p, [id]).project; const key = scriptKey(id); const at = gidsByName(q);
   const ways = stemWays(q, id);
   const drawn = (n) => (at.has(n) ? resolveContours(q, at.get(n)) : []);
   const char = (n) => { const cp = q.glyphs[at.get(n)]?.unicodes[0]; return cp ? String.fromCodePoint(cp) : n; };

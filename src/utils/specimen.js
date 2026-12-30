@@ -10,7 +10,7 @@ import { SCRIPTS } from '../fontlab/engine/scripts';
 // weight: how much one character of the script counts when picking the main script. A font made for an
 // Indic script or Thai carries a short block beside Latin; a Latin font with Arabic or Cyrillic stays Latin
 const SAMPLES = [
-  { test: /[ঀ-৿]/, label: 'Bangla (Bengali)', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
+  { test: /[ঀ-৿]/, label: 'Bengali', weight: 3, text: 'বাংলা লিপির যুক্তাক্ষর: ক্ষ, জ্ঞ, ন্ত্র, স্ট্র, ঙ্ক্ষ। ঝড়ের পরে নদীর ধারে শান্ত বিকেল নেমে এল, আর মাঝি তার নৌকা ঘাটে বেঁধে রাখল।' },
   { test: /[ऀ-ॿ]/, label: 'Devanagari', weight: 3, text: 'देवनागरी लिपि में संयुक्ताक्षर: क्ष, त्र, ज्ञ, श्र। नदी के किनारे शाम धीरे-धीरे उतर आई।' },
   { test: /[\u0A80-\u0AFF]/, label: 'Gujarati', weight: 3, text: 'ગુજરાતી લિપિનો નમૂનો: નદી કિનારે સાંજ ધીમે ધીમે ઊતરી આવી.' },
   { test: /[\u0A00-\u0A7F]/, label: 'Gurmukhi', weight: 3, text: 'ਗੁਰਮੁਖੀ ਲਿਪੀ ਦਾ ਨਮੂਨਾ: ਨਦੀ ਦੇ ਕੰਢੇ ਸ਼ਾਮ ਹੌਲੀ ਹੌਲੀ ਉਤਰ ਆਈ।' },

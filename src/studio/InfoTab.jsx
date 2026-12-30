@@ -1,7 +1,7 @@
 // Font info, in pages like FontLab's Font Info: names and licence, line spacing, classification
 // (PANOSE and the IBM family class), notes, and axes for a variable font.
 
-import React, { lazy, Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { infoPages } from './areas';
 import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -17,14 +17,15 @@ import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine
 import { fieldCls, labelCls } from './styles';
 import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 
-const TypePage = lazy(() => import('./TypePage'));
-const InfoMode = lazy(() => import('../fontlab/InfoMode'));
-const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
-const VariableMode = lazy(() => import('../fontlab/VariableMode'));
-const MastersPage = lazy(() => import('./MastersPage'));
-const MeasurePage = lazy(() => import('./MeasurePage'));
-const LineRoom = lazy(() => import('./LineRoom'));
+const TypePage = lazyPart(() => import('./TypePage'));
+const InfoMode = lazyPart(() => import('../fontlab/InfoMode'));
+const MetricsMode = lazyPart(() => import('../fontlab/MetricsMode'));
+const VariableMode = lazyPart(() => import('../fontlab/VariableMode'));
+const MastersPage = lazyPart(() => import('./MastersPage'));
+const MeasurePage = lazyPart(() => import('./MeasurePage'));
+const LineRoom = lazyPart(() => import('./LineRoom'));
 
 // PANOSE for Latin text (family kind 2): the names of each digit's values, from 2 up (0 any, 1 no fit)
 const PANOSE_LATIN = [
@@ -147,7 +148,7 @@ const ScriptsPage = ({ project, apply }) => {
         </div>
         {inFont.length > 0 && <p className="text-xs text-gray-500 dark:text-gray-400">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
       </Card>
-      <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bangla and Gurmukhi letters; East Asian fonts get the em box on their own.">
+      <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bengali and Gurmukhi letters; East Asian fonts get the em box on their own.">
         <div className="flex items-end gap-2">
           <NumberField label="Headline" value={settings.headline} onChange={(v) => save({ headline: v }, 'Changed the headline')} className="w-28" />
           {settings.headline !== undefined && <button type="button" onClick={() => save({ headline: undefined }, 'Removed the headline')} aria-label="Remove the headline" className="pb-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button>}

@@ -10,8 +10,8 @@ import PhoneWords from '../src/studio/PhoneWords.jsx';
 const make = (chars, metrics = METRIC_PRESETS.latin) => createFont({ family: 'Help', upm: 1000, metrics, cps: [...chars].map(c => c.codePointAt(0)), opentype, parseCff: (b) => opentype.parse(b) });
 const text = (el) => renderToString(el).replace(/<!-- -->/g, '');
 describe('help for a script', () => {
-  it('says how each is written: Bangla, Arabic, Latin, Thai', async () => {
-    const bn = text(<ScriptHelp project={await make('কখগঘঙচ', METRIC_PRESETS.bengali)} />); expect(bn).toContain('Writing Bangla'); expect(bn).toContain('hang from one line'); expect(bn).toContain('Conjuncts'); expect(bn).toContain('Not drawn yet');
+  it('says how each is written: Bengali, Arabic, Latin, Thai', async () => {
+    const bn = text(<ScriptHelp project={await make('কখগঘঙচ', METRIC_PRESETS.bengali)} />); expect(bn).toContain('Writing Bengali'); expect(bn).toContain('hang from one line'); expect(bn).toContain('Conjuncts'); expect(bn).toContain('Not drawn yet');
     const ar = text(<ScriptHelp project={await make('ابتثجح')} />); expect(ar).toContain('from right to left'); expect(ar).toContain('Joining forms'); const la = text(<ScriptHelp project={await make('abcdef')} />); expect(la).toContain('Writing Latin'); expect(la).toContain('Its lines'); expect(text(<ScriptHelp project={await make('กขคงจ')} />)).toContain('Writing Thai');
   });
 });

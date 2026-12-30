@@ -8,12 +8,12 @@ export const letterWords = (now, t = (s, v = {}) => s.replace(/\{(\w+)\}/g, (_, 
 
 /**
  * @param was, now  { letter, shapes, points, tool, chosen, past, future, last, next, of }: `past` and `future` how many steps
- *                  there are, `last` the newest step's name, `next` the one just undone, `of` anything that changes with every step
+ *                  there are, `last` the newest step's name, `next` the one just undone, `at` and `nextAt` when those two were made, `of` anything that changes with every step
  * @returns {string} '' when there is nothing to say
  */
 export const canvasWords = (was, now, t = (s, v = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k])) => {
   if (!was || !now) return '';
-  const says = []; const back = now.past < was.past && now.future > was.future; const again = now.past > was.past && now.future === was.future - 1 && now.last === was.next; // (a new step empties what could be done again: that is no doing again)
+  const says = []; const back = now.past < was.past && now.future > was.future; const again = now.past > was.past && now.future === was.future - 1 && now.last === was.next && now.at === was.nextAt; // (a new step, one of the same name too, has a time of its own; it empties what could be done again: that is no doing again)
   if (now.letter !== was.letter) says.push(letterWords(now, t));
   if (back && now.next) says.push(t('Undone: {s}', { s: t(now.next) }));
   else if (again && now.last) says.push(t('Done again: {s}', { s: t(now.last) }));

@@ -1,8 +1,9 @@
 // The Studio (/studio): make and edit fonts. Its home page, the ways to start a font, and the
 // editor window.
 
-import React, { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
@@ -22,10 +23,10 @@ import { metricsForScripts } from '../fontlab/engine/scripts';
 import { trail } from './trail';
 import { plural } from '../utils/utils';
 
-const NewFontWizard = lazy(() => import('./NewFontWizard'));
-const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
-const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
-const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
+const NewFontWizard = lazyPart(() => import('./NewFontWizard'));
+const MergeBuilder = lazyPart(() => import('../fontlab/MergeBuilder'));
+const VariableBuilder = lazyPart(() => import('../fontlab/VariableBuilder'));
+const BatchBuilder = lazyPart(() => import('../fontlab/BatchBuilder'));
 
 // (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
 
