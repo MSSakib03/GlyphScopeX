@@ -19,7 +19,9 @@ import { desktop, sendBlob, setDesktop } from '../src/desktop/desktop';
 import { DESKTOP_SINCE, RELEASES, isSince, setReleased } from '../src/desktop/release';
 import { asTrial, forgetTrials, putOnTrial, takeAway } from '../src/desktop/trialFont';
 import { backUpNow, backupFault, isDue } from '../src/desktop/autoBackup';
-import { ownFileWriter } from '../src/desktop/ownFileWriter';
+import { ownFileWriter, ownFolderWriter, startWriters } from '../src/desktop/writers';
+import { fileWriter, setFileWriter } from '../src/utils/fileWriter';
+import { folderWriter, setFolderWriter } from '../src/utils/folderWriter';
 import { canListFonts, fontFile, listFonts, matching } from '../src/desktop/installedFonts';
 import BackupPanel from '../src/desktop/BackupPanel';
 import ExportDialog from '../src/studio/ExportDialog';
@@ -85,7 +87,7 @@ describe('the automatic backup', () => {
 
 it('the calls of the preload come as values and as errors with a name', async () => {
   const part = (...n) => Object.fromEntries(n.map(c => [c, async (...a) => (c === 'begin' ? { error: { name: 'NotFoundError', message: 'gone' } } : { value: [c, ...a] })]));
-  window.desktop = { about: async () => ({ value: 1 }), trial: part('list', 'name', 'put', 'take'), files: part('choose', 'stamp', 'begin'), backup: part('state', 'choose', 'set', 'off', 'show', 'begin'), write: part('piece', 'end', 'drop'), fonts: part('list', 'read'), opened: { ...part('take'), on: () => {} } };
+  window.desktop = { about: async () => ({ value: 1 }), trial: part('list', 'name', 'put', 'take'), files: part('choose', 'stamp', 'begin'), folder: part('choose', 'read', 'write', 'remove'), backup: part('state', 'choose', 'set', 'off', 'show', 'begin'), write: part('piece', 'end', 'drop'), fonts: part('list', 'read'), opened: { ...part('take'), on: () => {} } };
   setDesktop(undefined); expect(await desktop().fonts.read('x')).toEqual(['read', 'x']); await expect(sendBlob(desktop().files.begin, new Blob(['x']))).rejects.toMatchObject({ name: 'NotFoundError', message: 'gone' });
 });
 
@@ -94,6 +96,10 @@ it('a file of one’s own is written by the number of its place', async () => {
   setDesktop({ files: { choose: async (n) => ({ id: 'a1', name: n }), stamp: async (id) => { if (!there) throw gone; return { size: 1, modified: 2, id }; }, begin: async (id) => { log.push(id); return 't'; } }, write: { piece: async () => {}, end: async (_t, size) => ({ size, modified: 5 }), drop: async () => {} } });
   expect(ownFileWriter.can()).toBe(true); const place = await ownFileWriter.choose('Kolmi.gsx'); expect(ownFileWriter.nameOf(place)).toBe('Kolmi.gsx'); expect(structuredClone(place)).toEqual(place); expect(await ownFileWriter.allow(place)).toBe(true);
   expect(await ownFileWriter.write(place, new Blob(['four']))).toEqual({ size: 4, modified: 5 }); expect(log).toEqual(['a1']); there = false; expect(await ownFileWriter.stamp(place)).toBeNull();
+});
+
+it('the app’s writers stand from its start, in a browser its own stay', () => {
+  startWriters(); expect(fileWriter()).not.toBe(ownFileWriter); setDesktop({}); startWriters(); expect([fileWriter(), folderWriter()]).toEqual([ownFileWriter, ownFolderWriter]); expect(folderWriter().can()).toBe(true); setFileWriter(null); setFolderWriter(null);
 });
 
 describe('the fonts of this computer', () => {

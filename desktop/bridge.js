@@ -1,9 +1,11 @@
-// The calls of the page (preload.js), each with a check of what comes in. The page is asked for numbers, names and bytes; it never names a file of its own.
+// The calls of the page (preload.js), each with a check of what comes in. The page is asked for numbers, names and bytes; inside a folder the person chose it names files by their path there
+// (folders.js), else it never names one.
 const path = require('path');
 const fs = require('fs');
 const { openStore } = require('./store');
 const { makeWriter } = require('./writer');
 const { makePlaces } = require('./places');
+const { makeFolders, goodPath } = require('./folders');
 const { makeBackup } = require('./backup');
 const { makeInstalledFonts } = require('./installedFonts');
 const { makeTrialFonts } = require('./trialFonts');
@@ -43,7 +45,7 @@ const realPlaces = (app) => {
 const startBridge = ({ app, ipcMain, dialog, shell, trusted, getWindow, places = realPlaces(app), platform = process.platform }) => {
   const store = openStore(path.join(app.getPath('userData'), 'desktop.json')); const documents = () => { try { return app.getPath('documents'); } catch { return app.getPath('home'); } };
   const writer = makeWriter(store); try { writer.clear(); } catch (err) { console.error(err); }
-  const files = makePlaces({ store, writer, dialog, documents }); const backup = makeBackup({ store, writer, dialog, shell, documents });
+  const files = makePlaces({ store, writer, dialog, documents }); const folders = makeFolders({ store, places: files, dialog, documents }); const backup = makeBackup({ store, writer, dialog, shell, documents });
   const onWindows = platform === 'win32';
   const installed = makeInstalledFonts({ folders: () => places.fontFolders, known: async () => { const { own, machine } = await places.windows.list({ machine: true }); return [...machine, ...own].map(v => v.file); } });
   const trial = makeTrialFonts({ folder: () => places.trialFolder, windows: places.windows, installed });
@@ -59,6 +61,10 @@ const startBridge = ({ app, ipcMain, dialog, shell, trusted, getWindow, places =
     'files:choose': [[text(400)], (name) => files.choose(getWindow(), name)],
     'files:stamp': [[id(24)], (place) => files.stamp(place)],
     'files:begin': [[id(24)], (place) => files.begin(place)],
+    'folder:choose': [[], () => folders.choose(getWindow())],
+    'folder:read': [[id(24), goodPath], (place, inside) => folders.read(place, inside)],
+    'folder:write': [[id(24), goodPath, (v) => v instanceof Uint8Array && v.byteLength <= 256 * 1024 * 1024], (place, inside, b) => folders.write(place, inside, b)],
+    'folder:remove': [[id(24), goodPath], (place, inside) => folders.remove(place, inside)],
     'backup:state': [[], () => backup.state()],
     'backup:choose': [[], () => backup.choose(getWindow())],
     'backup:set': [[shape({ every: number(1e6), keep: number(1000) })], (s) => backup.set(s)],

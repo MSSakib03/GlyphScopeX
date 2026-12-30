@@ -10,6 +10,9 @@ import { makeTestFontBuffer } from './fixture.js';
 import { openProject } from '../src/fontlab/engine/project';
 import { renameFamily } from '../src/fontlab/engine/edits';
 import { buildFontFile } from '../src/fontlab/labExport';
+import { ownFileWriter, ownFolderWriter } from '../src/desktop/writers';
+import { setDesktop } from '../src/desktop/desktop';
+import { LIST, syncFolder } from '../src/studio/folderSync';
 import { asTrial } from '../src/desktop/trialFont';
 
 const require = createRequire(import.meta.url); const root = path.resolve(__dirname, '..');
@@ -37,7 +40,7 @@ describe('the calls', () => {
     const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); expect(main).toMatch(/nodeIntegration: false/); expect(main).toMatch(/contextIsolation: true/); expect(main).toMatch(/sandbox: true/);
   });
   it('take nothing but what they are for', async () => {
-    const wrong = [['trial:name', 5, 0], ['trial:name', '', 0], ['trial:name', 'a', -1], ['trial:name', 'a', 1.5], ['trial:put', 'text'], ['trial:put', new Uint8Array()], ['trial:take', ['../../x']], ['trial:take', 'all'], ['files:choose'], ['files:stamp', path.join(dir, 'x.gsx')], ['files:begin', 'C:\\x'], ['files:begin', 'a'.repeat(24), 1], ['backup:set', { every: 60 }], ['backup:set', { every: 60, keep: 10, folder: 'C:\\' }], ['backup:set', { every: 1, keep: 10 }], ['write:piece', 'a'.repeat(24), 'x'], ['write:end', 'a'.repeat(24), 1, {}], ['fonts:read', '..\\x'], ['about', 1]];
+    const wrong = [['trial:name', 5, 0], ['trial:name', '', 0], ['trial:name', 'a', -1], ['trial:name', 'a', 1.5], ['trial:put', 'text'], ['trial:put', new Uint8Array()], ['trial:take', ['../../x']], ['trial:take', 'all'], ['files:choose'], ['files:stamp', path.join(dir, 'x.gsx')], ['files:begin', 'C:\\x'], ['files:begin', 'a'.repeat(24), 1], ['backup:set', { every: 60 }], ['backup:set', { every: 60, keep: 10, folder: 'C:\\' }], ['backup:set', { every: 1, keep: 10 }], ['write:piece', 'a'.repeat(24), 'x'], ['write:end', 'a'.repeat(24), 1, {}], ['fonts:read', '..\\x'], ['folder:write', 'a'.repeat(24), 'run.exe', bytes('x')], ['folder:write', 'a'.repeat(24), 'A.ufo/a.glif', 'x'], ['about', 1]];
     for (const [name, ...a] of wrong) await expect(call(name, ...a), `${name} ${JSON.stringify(a)}`).rejects.toThrow();
     await expect(call('files:begin', 'a'.repeat(24))).rejects.toMatchObject({ name: 'NotFoundError' }); // a number nobody was given
     trusted = false; await expect(call('about')).rejects.toThrow(/may not/); trusted = true; expect(await call('about')).toEqual({ version: '9.9.9', windows: true });
@@ -61,6 +64,27 @@ describe('a file of one’s own', () => {
     start(); expect(fs.readdirSync(path.join(dir, 'out')).sort()).toEqual(['Mine.gsx', '~other.gsx-part']);
   });
   it('is not written over by an ending that was added', async () => { fs.writeFileSync(path.join(dir, 'out/Mine.gsx'), 'old'); await expect(choose('Mine')).rejects.toThrow(/already/); });
+});
+
+describe('a folder of one’s own', () => {
+  const page = () => setDesktop({ folder: Object.fromEntries(['choose', 'read', 'write', 'remove'].map(n => [n, (...a) => call(`folder:${n}`, ...a)])), files: Object.fromEntries(['choose', 'stamp', 'begin'].map(n => [n, (...a) => call(`files:${n}`, ...a)])), write: Object.fromEntries(['piece', 'end', 'drop'].map(n => [n, (...a) => call(`write:${n}`, ...a)])) });
+  afterEach(() => setDesktop(undefined));
+  it('is brought up to date, and what somebody else has there stays', async () => {
+    page(); const out = path.join(dir, 'out'); win = { filePaths: [out] }; const place = await ownFolderWriter.choose(); expect(place.name).toBe('out'); fs.writeFileSync(path.join(out, 'README.txt'), 'mine');
+    const one = [{ path: 'K.ufo/metainfo.plist', data: 'm' }, { path: 'K.ufo/glyphs/A_.glif', data: 'A' }, { path: 'K.ufo/glyphs/B_.glif', data: 'B' }, { path: 'K.ufo/data/empty.fea', data: '' }]; const go = (files, last) => syncFolder(files, { w: ownFolderWriter, place, last });
+    const first = await go(one, null); expect(first).toMatchObject({ state: 'done', written: 4 }); expect(fs.readFileSync(path.join(out, 'K.ufo/glyphs/A_.glif'), 'utf8')).toBe('A'); start(); page();
+    expect(await go([one[0], { ...one[1], data: 'A2' }, one[3]], first.list)).toMatchObject({ state: 'done', written: 1, removed: 1, same: 2 }); expect(fs.readdirSync(path.join(out, 'K.ufo/glyphs'))).toEqual(['A_.glif']); expect(fs.readdirSync(out).sort()).toEqual(['K.ufo', 'README.txt', LIST].sort());
+    expect(await go([{ path: 'README.txt', data: 'x' }], null)).toMatchObject({ state: 'taken' }); fs.rmSync(out, { recursive: true }); await expect(go(one, null)).rejects.toMatchObject({ name: 'NotFoundError' });
+  });
+  it('is never left, whatever the page asks', async () => {
+    const out = path.join(dir, 'out'); win = { filePaths: [out] }; const { id } = await call('folder:choose'); win = { filePath: path.join(dir, 'documents/F.gsx') }; const file = await call('files:choose', 'F');
+    for (const p of ['../a.txt', 'a/../../a.txt', '/a.txt', 'C:/a.txt', 'a\\b.txt', '.git/config.txt', '.GIT/a.txt', 'GIT~1/a.txt', '.git./a.txt', 'a /b.txt', 'con.glif', 'a//b.txt', 'a.bat', 'a.txt:b.txt', '']) await expect(call('folder:write', id, p, bytes('x')), p).rejects.toThrow();
+    await expect(call('folder:write', file.id, 'a.txt', bytes('x'))).rejects.toThrow(/not chosen/); await expect(call('files:begin', id)).rejects.toThrow(/not chosen/);
+    fs.mkdirSync(path.join(dir, 'far')); fs.writeFileSync(path.join(dir, 'far/x.txt'), 'theirs'); fs.symlinkSync(path.join(dir, 'far'), path.join(out, 'link'), 'junction'); for (const n of ['read', 'remove']) await expect(call(`folder:${n}`, id, 'link/x.txt')).rejects.toThrow(/leads out/); await expect(call('folder:write', id, 'link/sub/y.txt', bytes('x'))).rejects.toThrow(/leads out/); expect(fs.readdirSync(path.join(dir, 'far'))).toEqual(['x.txt']);
+  });
+  it('and a file are what the page’s own “Save to a file” writes through', async () => {
+    page(); win = { filePath: path.join(dir, 'out/K.gsx') }; const place = await ownFileWriter.choose('K.gsx'); const stamp = await ownFileWriter.write(place, new Blob(['one'])); expect(await ownFileWriter.stamp(place)).toEqual(stamp); fs.rmSync(path.join(dir, 'out/K.gsx')); expect(await ownFileWriter.stamp(place)).toBeNull();
+  });
 });
 
 describe('the automatic backup', () => {

@@ -478,6 +478,21 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Versions of the font** (`studio/FontVersions.jsx`, `fontlab/versionStore.js`, `engine/fontVersions.js`): the whole font kept under a name in a database of
   its own (`glyphscopex-versions`), at most 40 for a project; `compareFonts` says which glyphs and what else is different, a piece at a time. Going back is
   one step, and what the font was is kept as a version first (`studio/versionTools.js`); where there is no room for that, Undo alone has it, and this is said. They travel in the `.gsx` file (`versions`, at its end; `gsxFile.js` reads them a slice at a time, as they can be longer than a text may be) and in the backup, and go with the project when it is deleted.
+- **Changed since the last export** (`engine/sinceExport.js`, `studio/SinceExport.jsx`, `studio/exportWords.js`): after a download for the web, as TTF, OTF, WOFF2 or
+  UFO, and of a family, `design.exported` holds a print of every letter that went in the file and of the font's other parts (`fontParts` in `fontVersions.js`), without any drawing. It is
+  no undo step, stays when an older state is put back (`keepExportNote`) and is left behind by a style or master that becomes a project of its own (`openMade`). The words stand in the
+  Export window and under File, and can go on top of the font log.
+- **Share** (`utils/shareFile.js`, `components/shareOut.jsx`): where the browser hands files to other apps (`navigator.canShare`, not in the desktop app), the Export window, the Poster
+  page and File have *Share* beside the download. A file that took long to build asks for one more press; a kind the browser refuses is downloaded and not offered again on that device.
+- **Checks for Google Fonts** (`engine/googleChecks.js`, `fontlab/GoogleChecks.jsx`): a list of its own under the problems, off until switched on (kept on the device). Each check reads only the
+  font, gives an issue as `checkProject` does (`IssueCard.jsx` draws both) and has a fix where one of the edits does it. *Report* writes all that Problems tells into one HTML page (`fontlab/checkReport.js`).
+- **UFO as a folder** (`studio/folderSync.js`, `studio/useUfoFolder.jsx`, `utils/folderWriter.js`; `ufoFiles` in `labExport.js`): the UFO, or all masters with their `.designspace`, in a folder of
+  the person's own, for Git. `glyphscopex-files.json` in the folder lists what was written with a print of each file: only what differs is written, and only a listed file that is still as it was
+  written is changed or taken away without a question. What stands in the way and is not listed stops it before anything is written. The JSON in `lib.plist` has a line for each letter, so that a diff reads.
+- **Ready scripts and sets of steps** (`studio/readyScripts.js`): ten scripts and five sets of actions, first in the lists of the Script and the Actions windows. `tests/ready-scripts.test.js` runs each on Kolmi.
+- **Save to a file** (`studio/ownFile.js`, `studio/useOwnFile.jsx`, `utils/fileWriter.js`): in browsers with the File System Access API the project is saved into one `.gsx` of the
+  person's own, the same each time (Ctrl+S). `fileWriter.js` is the only place that touches the disk, with six calls that another writer can take over (`setFileWriter`). A write is all or nothing, a
+  file that something else changed since is asked about, and the browser's store stays the main place. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
@@ -771,20 +786,22 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   installer sets it, the portable exe and the ZIP don't).
 
 **What the page may ask of the computer** goes through `desktop/preload.js`: `window.desktop` with a few named calls and nothing else.
-`desktop/bridge.js` answers them; it takes calls from the app's own page only, checks every argument, and never takes a path: the page knows a
+`desktop/bridge.js` answers them; it takes calls from the app's own page only, checks every argument, and never takes a path from the computer: the page knows a
 file by a number that main gave it when the person chose the file in a dialog or opened it by a double click.
 
 | Module | Work |
 |---|---|
 | `desktop/store.js`, `writer.js` | What is remembered between two starts (`desktop.json` in the app's data folder); files written beside their place and put there when whole, half ones cleared at the next start |
-| `desktop/places.js` | The files the person chose, by number |
+| `desktop/places.js` | The files and folders the person chose, by number |
+| `desktop/folders.js` | The UFO as files in a chosen folder: a path inside it is checked again here (no way out, nothing of Git's own, only the kinds of files a UFO has) |
 | `desktop/backup.js` | The automatic backup: names, the newest ones and the last of each of seven days kept; only files that it wrote and nobody changed are removed, and none while a project can't be read |
 | `desktop/trialFonts.js`, `windowsFonts.js`, `fontNames.js` | A font on trial in the other programs: per person, in the font folder and the `Fonts` key of HKCU, by one fixed PowerShell script that gets its data as JSON on stdin. Refused unless every name says "Trial" and no installed font has it. What a crash left is known by its file name |
 | `desktop/installedFonts.js` | The fonts of the computer, read by name; the page asks for one by number |
 
 In the page `src/desktop/desktop.js` says whether the app is there (`desktop()` is null in a browser; `setDesktop` stands in for tests). Beside it:
 `trialFont.js` / `TrialFonts.jsx` (Export › Try on this computer), `autoBackup.js` / `BackupPanel.jsx` (first page of the Studio), `installedFonts.js` /
-`FontsHere.jsx` (in Chrome and Edge by `queryLocalFonts`), `ownFileWriter.js` (saving to one's own file) and `DesktopHint.jsx`, the line that leads
+`FontsHere.jsx` (in Chrome and Edge by `queryLocalFonts`), `writers.js` (stands in `fileWriter.js` and `folderWriter.js` for *Save to a file* and the UFO folder; a `.gsx`
+opened by a double click is saved back into itself) and `DesktopHint.jsx`, the line that leads
 from a browser to the app. `release.js` holds the version that can do all this (`DESKTOP_SINCE`): the hints show once `version` in `package.json` is
 that or later, so raising it for the release brings them out.
 

@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('desktop', {
   trial: { list: call('trial:list'), name: call('trial:name'), put: call('trial:put'), take: call('trial:take') },
   // a file the person chose, written again and again (places.js)
   files: { choose: call('files:choose'), stamp: call('files:stamp'), begin: call('files:begin') },
+  // a folder the person chose, for the UFO as files (folders.js)
+  folder: { choose: call('folder:choose'), read: call('folder:read'), write: call('folder:write'), remove: call('folder:remove') },
   // the automatic backup (backup.js)
   backup: { state: call('backup:state'), choose: call('backup:choose'), set: call('backup:set'), off: call('backup:off'), show: call('backup:show'), begin: call('backup:begin') },
   // what goes into a file that was begun by files.begin or backup.begin

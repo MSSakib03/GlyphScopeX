@@ -75,7 +75,7 @@ const usePreviews = (project, text, styles) => {
   return text ? paths : {};
 };
 
-const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, onOpenSaved }) => {
+const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, onOpenSaved, onExported = null }) => {
   const now = useMemo(() => styleOf(project), [project]);
   const family = familyName(project);
   const variable = isVariable(project);
@@ -147,7 +147,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
     }
     setBusy({ text: 'Building the files', done: 1 });
     const { blob, fileName } = await buildFamilyZip(made.map(s => ({ ...s, project: leaveOut ? withoutUndrawn(s.project) : withoutEmptySlots(s.project) })), { family, format, hinting });
-    saveAs(blob, fileName);
+    saveAs(blob, fileName); await onExported?.(project, fileName);
     toast.success(`${plural(made.length, 'style')} downloaded in ${fileName}.`);
   });
 

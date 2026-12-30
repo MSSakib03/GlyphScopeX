@@ -2257,7 +2257,7 @@ ${samples}
     const take = async () => {
       const got = await d.opened.take().catch((err) => { console.error(err); return []; });
       got.filter(f => f.error).forEach(f => toast.error(`${f.name} could not be opened: ${f.error.message}`));
-      const files = got.filter(f => !f.error).map(f => Object.assign(new File([f.bytes], f.name), { place: f.place, stamp: f.stamp })); if (files.length) openOwnRef.current(files);
+      const files = got.filter(f => !f.error).map(f => Object.assign(new File([f.bytes], f.name, { lastModified: f.stamp?.modified }), { place: f.place, stamp: f.stamp })); if (files.length) openOwnRef.current(files);
     };
     take(); const deaf = d.opened.on(take); let stop = () => {}; let gone = false;
     import('./desktop/autoBackup').then((m) => { if (!gone) stop = m.startAutoBackup({ onFault: (words) => toast.error(`The automatic backup was not made whole: ${words}. The Studio’s first page has its settings.`, { id: 'auto-backup', duration: 12000 }) }); }).catch(err => console.error(err));

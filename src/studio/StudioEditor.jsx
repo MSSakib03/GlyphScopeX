@@ -52,6 +52,7 @@ import { whenIdle } from './useProjectDoc';
 import { afterPaint, useStages } from './useWorked';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { inPieces } from '../fontlab/engine/pieces';
+import { exportNote, keepExportNote, lastExport, withExportNote } from '../fontlab/engine/sinceExport';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
@@ -62,6 +63,10 @@ import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
 import ExportDialog from './ExportDialog';
+import { shareOut } from '../components/shareOut';
+import { useOwnFile } from './useOwnFile';
+import { useUfoFolder } from './useUfoFolder';
+import { canShareFile } from '../utils/shareFile';
 import { linkNukta, targetChars, glyphListForCps, letterOrder } from './glyphSets';
 import { hasDrawing, isBlank } from '../fontlab/engine/drawn';
 import { shownAdvance } from './ghost';
@@ -119,7 +124,7 @@ import { askExplain } from './helpList';
 import { startTour } from './tour';
 const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
 const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
-const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' });
+const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' }); const SinceExportDialog = lazyPart(() => import('./SinceExport'), { kind: 'window' });
 const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
 const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
 const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
@@ -213,6 +218,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       return n;
     }, label, opts);
   }, [applyDoc, docRef, seat]);
+  // A font file was made of `p`: how the font was then is noted (no step of its own), so that the next one can say what is different. The note stays with this project
+  const onExported = useCallback(async (p, file) => { try { const note = await inPieces(exportNote(p, { file })); apply(q => withExportNote(q, note), 'Exported', { record: false }); } catch (err) { console.error(err); } }, [apply]);
+  const { openProjectObject } = docApi; const openMade = useCallback((p, o) => openProjectObject(withExportNote(p, null), o), [openProjectObject]);
   // A stroke that was let go a moment ago may still be on its way to the letter (its outline is made away from the page): Undo, Redo
   // and a jump in the history wait for it, so they take back that stroke and not what was there before it
   const undo = useCallback(() => lifts.after(undoNow), [undoNow]); const redo = useCallback(() => lifts.after(redoNow), [redoNow]); const jump = useCallback((i) => lifts.after(() => jumpNow(i)), [jumpNow]);
@@ -629,6 +637,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   // Commands (one list for menus, palette and keys)
   // ---------------------------------------------------------------------------
   const ctx = useMemo(() => ({ project, current, pointSel, gridSel, tab: calmTab }), [project, current, pointSel, gridSel, calmTab]);
+  const ownFile = useOwnFile(doc.id); const ufoFolder = useUfoFolder(doc.id);
   const keySet = useKeySet(); const commands = useMemo(() => {
     const C = [];
     const add = (menu, list) => list.forEach(c => C.push(c === '-' ? { sep: true, menu } : { ...c, menu, menuLabel: MENUS.find(m => m.id === menu)?.label }));
@@ -638,11 +647,18 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'import-drawing-file', label: 'Import SVG or PDF into the letter…', hint: 'Shapes drawn in another program', when: () => (g && !g.components?.length ? true : g ? 'This glyph is built of other letters' : 'Open a letter first'), run: () => setDialog('import-drawing') },
       { id: 'export', label: 'Export font…', keys: 'Ctrl+E', hint: 'TTF, OTF, WOFF2, web kit, UFO', run: () => startTransition(() => setDialog('export')) },
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
+      ...(ownFile.can ? [
+        { id: 'save-file', label: ownFile.file ? `Save to ${ownFile.file.name}` : 'Save to a file…', names: ['Save', 'Save as', 'Save to a file'], keys: 'Ctrl+S', hint: ownFile.file ? `The project goes into the same file again. Last saved there: ${new Date(ownFile.file.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Choose a .gsx file once; from then on the project is saved into it, with no new copy each time', run: () => ownFile.save(doc), noRepeat: true },
+        ...(ownFile.file ? [{ id: 'save-file-other', label: 'Save to another file…', hint: 'From then on the project is saved there', run: () => ownFile.save(doc, true), noRepeat: true }] : []),
+      ] : []),
+      ...(ufoFolder.can ? [{ id: 'ufo-folder', label: ufoFolder.folder ? `Update the UFO folder “${ufoFolder.folder.name}”` : 'Write as a UFO folder…', names: ['Git', 'GitHub', 'UFO', 'Source files'], hint: 'One file for each letter, only what changed is written: for Git', run: () => ufoFolder.write(doc), noRepeat: true }] : []),
+      ...(canShareFile('project.gsx', 'application/json') ? [{ id: 'share-gsx', label: 'Share the project (.gsx)…', names: ['Send', 'WhatsApp', 'Drive'], hint: 'Send it to another app or person from this device', run: () => import('./gsxFile').then(m => m.gsxOf(doc)).then(made => shareOut(made)).catch(e => toast.error(`The project could not be shared: ${e?.message || e}`)) }] : []),
       { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'font-versions', label: 'Versions of the font…', names: ['Snapshot', 'Compare versions', 'Save a version'], hint: 'Keep the whole font under a name, see which letters are different now, and go back', run: () => setDialog('versions') },
+      { id: 'since-export', label: 'Changed since the last export…', names: ['What changed', 'Release notes', 'Font log', 'Diff'], hint: 'Which letters, spacing and rules are different from the file you made last', when: () => (lastExport(project) ? true : 'No font file has been made from this project yet'), run: () => setDialog('since') },
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { if (await ask({ title: 'Go back to the original font?', text: 'The changes made in this project go. Undo brings them back.', yes: 'Go back', danger: true })) revert(); } },
     ]);
     add('edit', [
@@ -949,7 +965,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'guides', label: 'Guides: how to do things, step by step', hint: 'Opens in a new tab', run: () => window.open(guideUrl(), '_blank', 'noopener'), noRepeat: true },
     ]);
     return C.filter(c => !c.id || commandOffered(project, c.id)).map(withOwnKeys); // a command made for one script is listed in fonts that have it
-  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, noPanel, darkMode, narrow, keySet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, doc, current, pointSel, gridSel, calmTab, calmUi, lastId, onFontTab, g, mapShown, shown, master, full, noPanel, darkMode, narrow, keySet, ownFile.file, ownFile.can, ufoFolder.folder, ufoFolder.can]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runnable = commands.filter(c => !c.sep && !c.heading);
   const menuItems = useMemo(() => Object.fromEntries(MENUS.map(m => [m.id, commands.filter(c => c.menu === m.id && !c.unlisted)])), [commands]);
@@ -1101,9 +1117,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   } else if (tab.type === 'design') {
     body = <Suspense fallback={<Loading />}><DesignTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} name={familyName(project)} gridNames={gridSelNames} onOpenGlyph={openGlyph} onShowGlyphs={showGlyphs} onOpenMasters={() => openTab('info', { page: 'masters' })} /></Suspense>;
   } else if (tab.type === 'styles') {
-    body = <Suspense fallback={<Loading />}><StylesTab project={project} doc={doc} projects={docApi.projects} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={docApi.openProjectObject} onOpenSaved={docApi.openSaved} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><StylesTab project={project} doc={doc} projects={docApi.projects} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={openMade} onOpenSaved={docApi.openSaved} onExported={onExported} /></Suspense>;
   } else if (tab.type === 'info') {
-    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} onOpenProject={docApi.openProjectObject} onShowGlyphs={showGlyphs} onAddFont={onAddFont} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} onOpenProject={openMade} onShowGlyphs={showGlyphs} onAddFont={onAddFont} /></Suspense>;
   }
 
   // a font begun here counts its drawings; an opened one counts what was changed in it
@@ -1294,8 +1310,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => afterTrace(u, { traced, small: phone || low })); openGlyph(gid); }} />
       )}
-      {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => ({ ...p, id: now.id }), label, { over: true })} /></Suspense>}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
+      {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => keepExportNote(now, { ...p, id: now.id }), label, { over: true })} /></Suspense>}
+      {dialog === 'since' && <Suspense fallback={null}><SinceExportDialog project={project} apply={apply} onClose={() => setDialog(null)} /></Suspense>}
+      {dialog === 'export' && <ExportDialog doc={doc} ufoFolder={ufoFolder} apply={apply} onExported={onExported} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
     </GridHold></Upright>
   );
