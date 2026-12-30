@@ -5,7 +5,8 @@ import { compileProject, openProject } from '../src/fontlab/engine/project.js';
 import { createFont } from '../src/fontlab/engine/newFont.js';
 import { projectToUfo, ufoToProject } from '../src/fontlab/engine/ufo.js';
 import { setKern } from '../src/fontlab/engine/kerning.js';
-import { clearGlyphs } from '../src/fontlab/engine/edits.js';
+import { clearGlyphs, setGlyphProps } from '../src/fontlab/engine/edits.js';
+import { glyphClassOf } from '../src/fontlab/engine/gdef.js';
 import { getHarfBuzz } from '../src/utils/hb.js';
 import { boxFont, shaperOf } from './fea-font.helper.js';
 
@@ -41,6 +42,13 @@ describe('a font whose features go by classes, by glyphs in a row and by some ma
   it('has all of them in its code', async () => {
     const p = await made(); const u = projectToUfo(p); expect(u.notes.join(' ')).not.toMatch(/could not be written/); const code = codeOf(u); expect(code).toMatch(/ignore sub \[e g\] \[a b\]' \[one two\];/); expect(code).toMatch(/sub A' d' lookup L0 B';/); expect(code).toMatch(/lookupflag UseMarkFilteringSet \[acutecomb\];/); expect(code).toMatch(/lookupflag MarkAttachmentType \[gravecomb\];/);
     const { project } = await read(u.files.filter(f => !f.path.includes('/data/'))); expect(all(project)).toEqual(all(p));
+  });
+  it('and the classes of its glyphs in the UFO, as the format has them; one given in another app counts', async () => {
+    const p = await made(); const { files } = projectToUfo(p); const lib = files.find(f => f.path.endsWith('/lib.plist')).data; const at = lib.indexOf('public.openTypeCategories'); expect(at).toBeGreaterThan(0); expect(lib.slice(at)).toMatch(/<key>c\.alt<\/key>\s*<string>mark</);
+    const id = (q, n) => q.glyphs.findIndex(g => g.name === n); const { project } = await read(files.filter(f => !f.path.includes('/data/'))); expect(['c.alt', 'f_f', 'a'].map(n => project.glyphs[id(project, n)].meta?.gdef)).toEqual(['mark', 'ligature', undefined]);
+    const other = files.map(f => (f.path.endsWith('/lib.plist') ? { ...f, data: f.data.replace(/(<key>f_f<\/key>\s*<string>)ligature</, '$1base<') } : f)); const q = (await read(other)).project; expect(q.glyphs[id(q, 'f_f')].meta?.gdef).toBe('base'); expect(q.glyphs.filter(g => g.meta?.gdef)).toHaveLength(1);
+    // one given here is in it as well; a font that lists none has none in it
+    expect(projectToUfo(setGlyphProps(await boxFont('latn'), 5, { meta: { gdef: 'mark' } })).files.find(f => f.path.endsWith('/lib.plist')).data).toContain('public.openTypeCategories'); expect(projectToUfo(await boxFont('latn')).files.find(f => f.path.endsWith('/lib.plist')).data).not.toContain('public.openTypeCategories'); expect(glyphClassOf(p, 5, null)).toBeNull();
   });
   it('names no glyph that was deleted, which stopped every compiler, and the rest acts on', async () => {
     const whole = await made(); const p = clearGlyphs(whole, ['f_f', 'g', 'b.alt', 'one'].map(n => whole.glyphs.findIndex(g => g.name === n))); const u = projectToUfo(p); const code = codeOf(u); const names = new Set(p.glyphs.filter(g => !g.removed).map(g => g.name));

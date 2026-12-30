@@ -31,6 +31,7 @@ import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
 import { ruleHere } from './rules';
+import { categoriesOf, withCategories } from './gdef';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
 // ---------------------------------------------------------------------------
@@ -638,6 +639,7 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
     ...(p.cmapOptions?.symbol ? { 'com.glyphscopex.symbolFont': true } : {}),
     'public.unicodeVariationSequences': sequencesOf(p) || undefined,
+    'public.openTypeCategories': categoriesOf(p) || undefined,
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.tables': LAYOUT.filter(t => p.raw[t]),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
@@ -836,6 +838,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
+  p = withCategories(p, lib['public.openTypeCategories']);
   if (coded) p = takeContexts(p); // (now that its kerning groups are there)
   return { project: p, notes };
 };
