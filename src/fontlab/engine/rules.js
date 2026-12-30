@@ -329,6 +329,14 @@ export const contextHere = (r, has) => {
   const sets = (list) => (list || []).map(l => l.filter(has)); const [backtrack, lookahead] = [sets(r.backtrack), sets(r.lookahead)]; const to = [].concat(r.output); const stay = r.input[0].map((_, i) => i).filter(i => has(r.input[0][i]) && has(to.length === 1 ? to[0] : to[i]));
   return !stay.length || [...backtrack, ...lookahead].some(l => !l.length) ? null : { ...r, backtrack, input: [stay.map(i => r.input[0][i])], lookahead, output: to.length === 1 ? r.output : stay.map(i => to[i]) };
 };
+/** Tells what of a rule can stand in code: the rule, a rule in context without the letters of its classes that were deleted, or null when it needs a glyph that is not in the font. */
+export const ruleHere = (p) => {
+  const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
+  return (r) => {
+    if (!['sub', 'alt', 'ctx', 'kern'].includes(r.kind)) return r; const outs = r.kind === 'alt' ? r.alternates : r.kind === 'kern' ? [] : r.outputs?.length ? r.outputs : r.output;
+    if ([r.input, outs, r.backtrack, r.lookahead].flat(3).every(n => !n || has(n))) return r; return r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : null;
+  };
+};
 
 /**
  * Lookups for a project's rules.
