@@ -14,8 +14,8 @@ const isMaster = (w) => w.startsWith('in ');
  * A letter stands in one group only: drawn otherwise, else another width, and so on.
  */
 export const changeGroups = (p, { letters, other }) => {
-  // (a letter that is gone is known by its name alone: uni0988 is ঈ)
-  const goneWord = (name) => { const m = /^uni([0-9A-F]{4})$/.exec(name) || /^u([0-9A-F]{5,6})$/.exec(name); return glyphWord(p, { name, unicodes: m ? [parseInt(m[1], 16)] : [] }); };
+  // (a letter that is only emptied or left out of downloads is there still; one that is gone is known by its name alone: uni0988 is ঈ)
+  const goneWord = (name) => { const there = p.glyphs.find(g => g.name === name); const said = there && glyphWord(p, there); if (said && said !== name) return said; const m = /^uni([0-9A-F]{4})$/.exec(name) || /^u([0-9A-F]{5,6})$/.exec(name); return glyphWord(p, { name, unicodes: m ? [parseInt(m[1], 16)] : [] }); };
   const word = (l) => (l.now === null ? goneWord(l.name) : glyphWord(p, p.glyphs[l.now])); const of = (fn) => letters.filter(fn).map(word); const changed = (fn) => of(l => l.kind === 'changed' && fn(l.what));
   const masters = [...new Set(letters.flatMap(l => l.what.filter(isMaster)))]; const plain = (w) => w.find(x => !isMaster(x));
   const groups = [
