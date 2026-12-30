@@ -23,6 +23,7 @@ import { scriptOf } from './scripts';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
 import { onDrawings, drawnOf, toolOnDrawings, toolStepsOnDrawings } from './headStyle';
+import { designsBrought } from './designs';
 import { needsDrawing, showsNothing } from './drawn';
 import { inOneGo } from './pieces';
 import { isNastaliq, nearName, withNearForms } from './nastaliq';
@@ -146,7 +147,7 @@ const madeSoFar = (p) => {
  */
 export const addMaster = (p, o) => inOneGo(addingMaster(p, o));
 /** The same as a generator, for pieces.js. */
-export const addingMaster = (p, o) => toolStepsOnDrawings(p, function* (d) { const res = yield* masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o); return o.source ? res : { ...res, project: designsCopied(res.project, String(o.name || '').trim()) }; });
+export const addingMaster = (p, o) => toolStepsOnDrawings(p, function* (d) { const source = o.source && drawnOf(o.source); const res = yield* masterAdded(d, source ? { ...o, source } : o); const name = String(o.name || '').trim(); return { ...res, project: source ? designsBrought(res.project, name, source) : designsCopied(res.project, name) }; });
 /** A master that began as a copy of the main one shows the same designs, made from the same drawings: the notes go with the copies (see designs.js). */
 const designsCopied = (p, name) => {
   if (!p.glyphs.some(g => g.meta?.designed?.base && g.meta.masters?.[name])) return p;
