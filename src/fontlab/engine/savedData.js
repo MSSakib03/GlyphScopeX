@@ -65,7 +65,7 @@ const readMap = (s, at, ok, inner = {}) => {
 };
 
 const RULE_KINDS = new Set(['sub', 'alt', 'ctx', 'kern', 'cycle', 'edge', 'fit']);
-const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes', 'paletteInfo', 'lookups', 'kernIn']);
+const DESIGN_KEYS = new Set(['version', 'guides', 'groups', 'notes', 'fontlog', 'settings', 'lib', 'textHistory', 'kerning', 'kernOver', 'kernAdds', 'axes', 'masters', 'mainMaster', 'styles', 'targets', 'selections', 'palettes', 'paletteInfo', 'lookups', 'kernIn', 'exported']);
 const STATE_KEYS = new Set(['n', 'names', 'removed', 'had', 'edited', 'outlines']);
 const META = new Set(META_KEYS);
 const byNumber = (k) => /^\d+$/.test(k);

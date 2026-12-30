@@ -5,6 +5,7 @@
 import { followAll } from '../fontlab/engine/follow';
 import { layersLost } from '../fontlab/engine/layers';
 import { sameProject } from '../fontlab/engine/equal';
+import { keepExportNote } from '../fontlab/engine/sinceExport';
 import { makeRest, soon } from './afterChange';
 import { keepLocked, lockedWords } from '../fontlab/engine/lockedLayers';
 import { followSelections } from './savedPoints';
@@ -419,7 +420,7 @@ export default function useProjectDoc() {
     try {
       const [original] = sound(await openProject(d.original, { parseCff, pause: breather() }));
       if (docRef.current?.id !== d.id) return; // another project was opened meanwhile
-      apply(() => asOpened(original, d.original), 'Back to the original font', { over: true });
+      apply(now => keepExportNote(now, asOpened(original, d.original)), 'Back to the original font', { over: true });
     } catch (err) { toast.error(`Could not read the original: ${err?.message || err}`); }
   }, [apply, docRef]);
 

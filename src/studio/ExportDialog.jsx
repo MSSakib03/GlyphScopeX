@@ -19,6 +19,7 @@ import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
 import { findOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { useWorked } from './useWorked';
+import { SinceExport } from './SinceExport';
 import { buildDesignspaceZip, buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
@@ -41,10 +42,11 @@ const lastChoices = (key) => {
   } catch { return { preset: 'ttf' }; }
 };
 
+const NOTED = new Set(['web', 'ttf', 'otf', 'woff2', 'ufo']); // a specimen or a pack to try is no release: what changed is told since one of these
 const ALL = '*'; // every master, as one variable font
 
-/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn. */
-const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null, first = null }) => {
+/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn; `apply` changes the project (the font log); `onExported(project, file name)`: a file was made of it. */
+const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null, first = null, apply = null, onExported = null }) => {
   const main = doc.project;
   const { masters, mainName } = useMemo(() => mastersOf(main), [main]);
   const [which, setWhich] = useState(''); // the main master, another one by its name, or ALL
@@ -99,20 +101,21 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const go = async () => {
     setBusy(true);
     try { localStorage.setItem(`gsx-export-${doc.id}`, JSON.stringify({ preset, hinting, overlaps, ...(which ? last.stem && { stem: last.stem } : stem.trim() && stem !== usual && { stem }) })); } catch { /* private mode, or full */ }
-    const name = sanitizeFileName(stem) || 'font';
+    const name = sanitizeFileName(stem) || 'font'; let file = `${name}.${preset}`;
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
       const font = joined && preset !== 'ufo' ? buildFromMasters(main).project : project;
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
-      if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); file = fileName; if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
       else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
       else if (preset === 'try') { const { buildTryPack } = await import('../fontlab/tryPack'); const { blob, fileName } = await buildTryPack(out, { stem: name, hinting: hints, removeOverlaps: overlaps && !joined && !variable, parseCff }); saveAs(blob, fileName); }
-      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
+      else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); file = fileName; }
       else {
         const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
         saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
       }
+      if (NOTED.has(preset)) await onExported?.(main, file);
       toast.success('Downloaded.');
       onClose();
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
@@ -183,6 +186,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               ))}
               {waitingRules > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(waitingRules, 'conjunct or ligature')} {waitingRules === 1 ? 'waits' : 'wait'} for letters that are not drawn yet: {waitingRules === 1 ? 'it forms' : 'they form'} once every letter in {waitingRules === 1 ? 'it' : 'them'} is drawn.</div>}
               {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has' : 'have'} no drawing{preset === 'ufo' ? '.' : leaveOut ? `; ${empty === 1 ? 'it is' : 'they are'} left out of the file, and apps show ${empty === 1 ? 'it' : 'them'} in another font.` : `; ${empty === 1 ? 'it shows as a blank space' : 'they show as blank spaces'} in text.`}</div>}
+              {apply && <SinceExport project={main} apply={apply} />}
               <div data-count="drawn" className="text-gray-600 dark:text-gray-400">{drawnLine(tally)}.</div>
               {slots > 0 && preset !== 'ufo' && <div data-slots={slots} className="text-gray-600 dark:text-gray-400">{slots === 1 ? 'One conjunct, form or ligature' : `${slots.toLocaleString()} conjuncts, forms and ligatures`} (glyphs without a character of their own) not drawn yet {slots === 1 ? 'is' : 'are'} left out of the file: {goesIn} of {plural(live.length, 'glyph')} {goesIn === 1 ? 'goes' : 'go'} in.{goesIn < 20 && live.length > 100 ? ' The rest of the font is still to draw.' : ''}</div>}
               {stay > 0 && preset !== 'ufo' && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}

@@ -469,6 +469,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Versions of the font** (`studio/FontVersions.jsx`, `fontlab/versionStore.js`, `engine/fontVersions.js`): the whole font kept under a name in a database of
   its own (`glyphscopex-versions`), at most 40 for a project; `compareFonts` says which glyphs and what else is different, a piece at a time. Going back is
   one step, and what the font was is kept as a version first. They travel in the `.gsx` file (`versions`) and in the backup, and go with the project when it is deleted.
+- **Changed since the last export** (`engine/sinceExport.js`, `studio/SinceExport.jsx`, `studio/exportWords.js`): after a download for the web, as TTF, OTF, WOFF2 or
+  UFO, and of a family, `design.exported` holds a print of every letter that went in the file and of the font's other parts (`fontParts` in `fontVersions.js`), without any drawing. It is
+  no undo step, stays when an older state is put back (`keepExportNote`) and is left behind by a style or master that becomes a project of its own (`openMade`). The words stand in the
+  Export window and under File, and can go on top of the font log.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems

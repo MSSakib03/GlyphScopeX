@@ -51,6 +51,7 @@ import { whenIdle } from './useProjectDoc';
 import { afterPaint, useStages } from './useWorked';
 import { afterGesture, calmBreath } from '../fontlab/gesture';
 import { inPieces } from '../fontlab/engine/pieces';
+import { exportNote, keepExportNote, lastExport, withExportNote } from '../fontlab/engine/sinceExport';
 import { liveStore, sameFlat, useLiveSlow, useSteady } from './liveStore';
 import { lifts } from './lifts';
 import CommandPalette from './CommandPalette';
@@ -117,7 +118,7 @@ import { askExplain } from './helpList';
 import { startTour } from './tour';
 const ImportDrawing = lazy(() => import('./ImportDrawing'));
 const HandsDialog = lazy(() => import('./HandsDialog'));
-const FontVersions = lazy(() => import('./FontVersions'));
+const FontVersions = lazy(() => import('./FontVersions')); const SinceExportDialog = lazy(() => import('./SinceExport'));
 const ActionsDialog = lazy(() => import('./ActionsDialog'));
 const ScriptDialog = lazy(() => import('./ScriptDialog'));
 const GenerateDialog = lazy(() => import('./GenerateDialog'));
@@ -211,6 +212,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       return n;
     }, label, opts);
   }, [applyDoc, docRef, seat]);
+  // A font file was made of `p`: how the font was then is noted (no step of its own), so that the next one can say what is different. The note stays with this project
+  const onExported = useCallback(async (p, file) => { try { const note = await inPieces(exportNote(p, { file })); apply(q => withExportNote(q, note), 'Exported', { record: false }); } catch (err) { console.error(err); } }, [apply]);
+  const { openProjectObject } = docApi; const openMade = useCallback((p, o) => openProjectObject(withExportNote(p, null), o), [openProjectObject]);
   // A stroke that was let go a moment ago may still be on its way to the letter (its outline is made away from the page): Undo, Redo
   // and a jump in the history wait for it, so they take back that stroke and not what was there before it
   const undo = useCallback(() => lifts.after(undoNow), [undoNow]); const redo = useCallback(() => lifts.after(redoNow), [redoNow]); const jump = useCallback((i) => lifts.after(() => jumpNow(i)), [jumpNow]);
@@ -641,6 +645,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'font-versions', label: 'Versions of the font…', names: ['Snapshot', 'Compare versions', 'Save a version'], hint: 'Keep the whole font under a name, see which letters are different now, and go back', run: () => setDialog('versions') },
+      { id: 'since-export', label: 'Changed since the last export…', names: ['What changed', 'Release notes', 'Font log', 'Diff'], hint: 'Which letters, spacing and rules are different from the file you made last', when: () => (lastExport(project) ? true : 'No font file has been made from this project yet'), run: () => setDialog('since') },
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { if (await ask({ title: 'Go back to the original font?', text: 'The changes made in this project go. Undo brings them back.', yes: 'Go back', danger: true })) revert(); } },
     ]);
     add('edit', [
@@ -1099,9 +1104,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   } else if (tab.type === 'design') {
     body = <Suspense fallback={<Loading />}><DesignTab project={project} apply={apply} compiled={compiled} tab={tab} setTab={(patch) => setTab(tab.id, patch)} name={familyName(project)} gridNames={gridSelNames} onOpenGlyph={openGlyph} onShowGlyphs={showGlyphs} onOpenMasters={() => openTab('info', { page: 'masters' })} /></Suspense>;
   } else if (tab.type === 'styles') {
-    body = <Suspense fallback={<Loading />}><StylesTab project={project} doc={doc} projects={docApi.projects} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={docApi.openProjectObject} onOpenSaved={docApi.openSaved} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><StylesTab project={project} doc={doc} projects={docApi.projects} tab={tab} setTab={(patch) => setTab(tab.id, patch)} onOpenProject={openMade} onOpenSaved={docApi.openSaved} onExported={onExported} /></Suspense>;
   } else if (tab.type === 'info') {
-    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} onOpenProject={docApi.openProjectObject} onShowGlyphs={showGlyphs} onAddFont={onAddFont} /></Suspense>;
+    body = <Suspense fallback={<Loading />}><InfoTab project={project} apply={apply} compiled={compiled} tab={tab} onOpenProject={openMade} onShowGlyphs={showGlyphs} onAddFont={onAddFont} /></Suspense>;
   }
 
   // a font begun here counts its drawings; an opened one counts what was changed in it
@@ -1292,8 +1297,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
           onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
       )}
-      {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => ({ ...p, id: now.id }), label, { over: true })} /></Suspense>}
-      {dialog === 'export' && <ExportDialog doc={doc} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
+      {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => keepExportNote(now, { ...p, id: now.id }), label, { over: true })} /></Suspense>}
+      {dialog === 'since' && <Suspense fallback={null}><SinceExportDialog project={project} apply={apply} onClose={() => setDialog(null)} /></Suspense>}
+      {dialog === 'export' && <ExportDialog doc={doc} apply={apply} onExported={onExported} issues={checked.project === project ? issues : null} first={firstUp?.gid ?? null} onClose={() => setDialog(null)} onShowProblems={() => { setDialog(null); setProblemsOpen(true); }} onDraw={(gid) => { setDialog(null); openGlyph(gid); }} onStyles={() => { setDialog(null); openTab('styles'); }} onInfo={(page) => { setDialog(null); openTab('info', { page }); }} />}
     </div>
     </GridHold></Upright>
   );
