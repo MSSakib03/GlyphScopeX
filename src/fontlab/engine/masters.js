@@ -14,15 +14,16 @@ import { removeOverlapsIn } from './pathops';
 import { forFont, forFontAt } from './layerOps';
 import { withRules } from './rules';
 import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
-import { ALL_PAIRS, plainTable, readKerning } from './varLayout';
-import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs } from './layoutMerge';
+import { ALL_PAIRS, buildVariableLayout, plainTable, readKerning } from './varLayout';
+import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs, writeGdef } from './layoutMerge';
 import { layoutInOrder, marksSeen, marksThere } from './layoutOrder';
-import { gdefWithSets } from './gdef';
+import { charClasses, gdefWithSets } from './gdef';
 import { readCoverage } from './layout';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
 import { onDrawings, drawnOf, toolOnDrawings } from './headStyle';
 import { needsDrawing, showsNothing } from './drawn';
+import { inOneGo } from './pieces';
 import { isNastaliq, nearName, withNearForms } from './nastaliq';
 
 const r = Math.round;
@@ -489,12 +490,13 @@ const joinNumbers = (joins) => new Map([...joins].map(([n, c]) => [n, ENDS.flatM
 /**
  * `q` (the project as the master `m` draws it) with that master's own kerning, marks and joins, and what was
  * changed in the project since. For a variable font: `own`, the master's table as it came, with all its pairs and the places and joins that replace its own.
+ * `pairless`: without the kerning of pairs, which can take seconds.
  */
-const layoutOf = (q, m, hold = []) => {
+const layoutOf = (q, m, hold = [], pairless = false) => {
   const names = m.layout.glyphs; const has = new Set(names.filter(Boolean)); const { since = null } = m.layout; let { glyphs } = q;
   let GPOS = m.layout.GPOS ? toBytes(m.layout.GPOS) : null; const there = { glyphs: names.map(name => ({ name })), raw: { GPOS } };
   const cps = new Map(q.glyphs.filter(g => !g.removed).map(g => [g.name, g.unicodes])); there.glyphs = names.map(n => ({ name: n, unicodes: cps.get(n) || [] }));
-  const own = GPOS ? readKerning(there, { limit: ALL_PAIRS }) : new Map(); const changed = kernChanges(q, since, own, has); const places = GPOS ? placesIn(there) : [];
+  const own = GPOS && !pairless ? readKerning(there, { limit: ALL_PAIRS }) : new Map(); const changed = pairless ? own : kernChanges(q, since, own, has); const places = GPOS ? placesIn(there) : [];
   const { groups, dropped } = markChanges(q, since, places, has); let anchors = groups.map(({ hot: _, ...c }) => c); // eslint-disable-line no-unused-vars
   const { kern, GPOS: main, ...raw } = q.raw; const { GDEF } = positionsOf(q); if (GDEF) raw.GDEF = GDEF; // eslint-disable-line no-unused-vars
   // its table speaks of glyph numbers: where they are not those of the project it is written again with those, without the places taken out since
@@ -516,9 +518,10 @@ const layoutOf = (q, m, hold = []) => {
   const pairs = new Map([...own, ...changed]); const kerning = Object.fromEntries([...(GPOS ? changed : pairs)].map(([key, v]) => [key.replace(' ', '|'), v]));
   // positions of code and rooms of three glyphs: what came since, on top of its own table (without that table, all of them)
   const layout = readLayout(there.raw.GPOS, 'GPOS'); const extra = positionsSince(q, since, layout.features.some(f => f.tag === 'kern' && f.lookups.some(i => layout.lookups[i]?.type >= 7)), hold); const ours = positionLookups({ design: extra }).length > 0 || some(extra.kernIn);
-  const byName = new Map(q.glyphs.map(g => [g.name, g])); const raws = !ours ? there.raw : { ...there.raw, GPOS: positionsOf({ ...q, glyphs: names.map(n => byName.get(n) || { name: n, unicodes: [], contours: [], advance: 0, removed: true }), raw: { GDEF: null, GPOS: there.raw.GPOS }, anchors: [], rules: [], design: { groups: sourceOf(q).groups, ...extra } }).GPOS };
+  const byName = new Map(q.glyphs.map(g => [g.name, g])); const { sets, attach } = m.layout; const marked = (sets || attach) && writeGdef({ glyphClasses: charClasses(there), markAttach: new Map((attach || []).flatMap((l, c) => l.map(g => [g, c]))), markSets: sets || [] });
+  const made = ours && positionsOf({ ...q, glyphs: names.map(n => byName.get(n) || { name: n, unicodes: [], contours: [], advance: 0, removed: true }), raw: { GDEF: marked || null, GPOS: there.raw.GPOS }, anchors: [], rules: [], design: { groups: sourceOf(q).groups, ...extra } });
   const project = { ...setSource(q, { ...(GPOS && extra), kerning, kernOver: true, kernAdds: undefined }), glyphs, anchors, rules: (q.rules || []).filter(x => x.kind !== 'kern'), raw: { ...raw, ...(GPOS && { GPOS }) } };
-  return { project, own: { glyphs: there.glyphs, raw: raws, kerning: pairs, places: groups, joins: joinNumbers(joins) } };
+  return { project, own: { style: m.name, glyphs: there.glyphs, raw: made ? { ...there.raw, GPOS: made.GPOS } : there.raw, marks: made ? marksSeen(made.GPOS, made.GDEF) : { sets, attach }, kerning: pairs, places: groups, joins: joinNumbers(joins) } };
 };
 
 const placed = new WeakMap(); // glyphs → master → the groups there
@@ -592,6 +595,28 @@ const nearInMasters = (p) => {
 };
 /** The axes some master moves along: one on which all stand at one place would be a slider that does nothing. */
 const movingAxes = (axes) => axes.filter(a => a.min < a.max);
+/** What a variable font is made from: the masters as whole projects, and their kerning, marks and joins (`layouts`) where those are not in them. */
+const preparing = function* (made, pairless = false) {
+  const whole = forFont(withoutAxes(withoutDamaged(made))); const p = nearInMasters(whole); // (what the layers make together, in every master)
+  const info = mastersOf(p);
+  if (!info.masters.length) throw new Error('Add a second master first.');
+  yield; const projects = fittingProjects(p); let layouts = null;
+  const spots = info.all.map(m => (m.main ? p.anchors : anchorsThere(p, m.name)));
+  if (p !== whole || info.masters.some((m, i) => m.layout || !same(spots[i + 1], p.anchors))) {
+    // kerning, marks and joins of every master vary together, so those of the project go into the tables first
+    const hold = roomsToHold(p, info.all.map(m => m.layout?.since)); const { GPOS, GDEF } = positionsOf(withRoomsHeld(p, hold)); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
+    projects[0] = { ...setSource(withoutPositions(p), { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
+    const joins = p.glyphs.some(g => g.meta?.curs) && ((q) => ({ joins: joinNumbers(joinsThere(q, null, new Map())) }));
+    layouts = []; for (const [i, m] of info.all.entries()) { yield; layouts.push(m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m, hold, pairless).own : m.main ? projects[0] : { ...projects[0], ...(spots[i] !== p.anchors && { glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }), ...(joins && joins(projects[i])) }); }
+  }
+  const spaced = info.all.flatMap((m, i) => (m.adjust ? [] : [i])); // (an adjustment changes drawings: kerning and marks run on between the masters around it)
+  return { p, info, projects, layouts, spaced };
+};
+/** What of the kerning, marks and moves of the masters would not vary in a variable font, as its report says it (`layout.skipped`), without making the outlines or looking at the pairs (those are left out only by the million). A generator, for pieces.js. */
+export const layoutLeftOut = function* (made) {
+  const { info, layouts, spaced } = yield* preparing(made, true); yield; if (!layouts) return []; const axes = movingAxes(info.axes); const tags = axes.map(a => a.tag);
+  return buildVariableLayout(spaced.map(i => layouts[i]), 0, new VariationModel(spaced.map(i => normalLocation(axes, info.all[i].location)), tags), tags, new Set(), { pairless: true }).report.skipped;
+};
 /**
  * A variable font project from the masters, with a named style at each master and at the
  * places the project names (design.styles, from a designspace). It is called "… Variable" unless `family`
@@ -599,18 +624,7 @@ const movingAxes = (axes) => axes.filter(a => a.min < a.max);
  * @returns {{ project, report }}
  */
 export const buildFromMasters = (made, { family = variableFamily(familyName(made)) } = {}) => {
-  const whole = forFont(withoutAxes(withoutDamaged(made))); const p = nearInMasters(whole); // (what the layers make together, in every master)
-  const info = mastersOf(p);
-  if (!info.masters.length) throw new Error('Add a second master first.');
-  const projects = fittingProjects(p); let layouts = null;
-  const spots = info.all.map(m => (m.main ? p.anchors : anchorsThere(p, m.name)));
-  if (p !== whole || info.masters.some((m, i) => m.layout || !same(spots[i + 1], p.anchors))) {
-    // kerning, marks and joins of every master vary together, so those of the project go into the tables first
-    const hold = roomsToHold(p, info.all.map(m => m.layout?.since)); const { GPOS, GDEF } = positionsOf(withRoomsHeld(p, hold)); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
-    projects[0] = { ...setSource(withoutPositions(p), { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
-    const joins = p.glyphs.some(g => g.meta?.curs) && ((q) => ({ joins: joinNumbers(joinsThere(q, null, new Map())) }));
-    layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m, hold).own : m.main ? projects[0] : { ...projects[0], ...(spots[i] !== p.anchors && { glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }), ...(joins && joins(projects[i])) }));
-  }
+  const { p, info, projects, layouts, spaced } = inOneGo(preparing(made));
   const axes = movingAxes(info.axes).map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
   const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const styles = sourceOf(p).styles || [];
   // a master is a style by its own name, unless a style elsewhere has it: the master Bold of a font whose Bold lies further in is its Black
@@ -622,7 +636,6 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
     named.add(place(s.location)); instances.push({ name: s.name, location: s.location });
   });
   const avar = Object.fromEntries(movingAxes(info.axes).filter(a => a.map?.length).map(a => [a.tag, a.map]));
-  const spaced = info.all.flatMap((m, i) => (m.adjust ? [] : [i])); // (an adjustment changes drawings: kerning and marks run on between the masters around it)
   return buildVariable(projects, { axes, locations: info.all.map(m => m.location), defaultIndex: 0, instances, family, avar, layouts, ...(spaced.length < info.all.length && { layoutAt: spaced }) });
 };
 

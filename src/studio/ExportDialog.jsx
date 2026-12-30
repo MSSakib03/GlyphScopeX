@@ -8,6 +8,7 @@ import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from '../fontlab/engine/project';
 import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
+import { leftOutSay } from '../fontlab/leftOut';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
@@ -103,7 +104,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
-      const font = joined && preset !== 'ufo' ? buildFromMasters(main).project : project;
+      const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
       if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
       else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
@@ -113,7 +114,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
         const buf = await buildFontFile(out, { format: preset, hinting: hints, compact: true, removeOverlaps: overlaps && !joined });
         saveAs(new Blob([buf], { type: `font/${preset}` }), `${name}.${preset}`);
       }
-      toast.success('Downloaded.');
+      toast.success(`Downloaded.${left ? ` ${left}` : ''}`, left ? { duration: 12000 } : undefined);
       onClose();
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }

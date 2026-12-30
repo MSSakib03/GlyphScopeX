@@ -739,6 +739,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **A master's table in another order** (`engine/layoutOrder.js`): a master from a font whose glyphs stand in another order has
   its GPOS written again with the project's glyph numbers (`layoutInOrder`), and the sets of marks its lookups name, which are
   kept with it as `layout.sets` and `layout.attach`, are added to GDEF (`marksThere`).
+- **Rules in context that not every master has** (`engine/roomLayers.js`): such a master gets a layer in the variable font, a copy
+  of its rules with every value 0, which grows to its own there while the default's go to 0. What cannot vary is in
+  `report.layout.skipped`; `leftOut.js` puts it in plain words, for the Masters page (also when a master comes from a file:
+  `layoutLeftOut`), Export and `VariableBuilder`.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
   master beside plain kerning and marks.
   A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).
