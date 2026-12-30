@@ -2,6 +2,14 @@
 // the disk, so a ZIP of many large projects never stands in memory as a whole. (For small ZIPs the app uses JSZip.)
 
 import { breath } from '../fontlab/engine/pieces';
+import { fileNameWithEnd } from './utils';
+
+/** A file name no other file has yet (as Windows and macOS see it: large and small letters are the same, and so are the two ways to write é). */
+export const freeName = (name, taken, end = '.gsx') => {
+  const key = (s) => s.normalize('NFC').toLowerCase(); let out = fileNameWithEnd(name || 'project', end);
+  for (let k = 2; taken.has(key(out)); k++) out = fileNameWithEnd(name || 'project', ` (${k})${end}`);
+  taken.add(key(out)); return out;
+};
 
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 /** The checksum of bytes, going on from that of the bytes before them. */

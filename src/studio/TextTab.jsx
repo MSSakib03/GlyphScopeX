@@ -2162,7 +2162,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     if (L.touch) rows.push(['Zoom in', () => setView(v => zoomAt(v, v.s * 1.6, L.sx - T.pad.x, L.sy - T.pad.y))], ['Zoom out', () => setView(v => zoomAt(v, v.s / 1.6, L.sx - T.pad.x, L.sy - T.pad.y))], '-');
     rows.push(['Select all', () => setPointSel(keysIn(g.contours, pick)), !g.contours.length],
       ['Level guide here', () => addGuide({ y: r(L.gy) })], ['Upright guide here', () => addGuide({ x: r(L.gx) })], ['Slanted guide here', () => addGuide(guideThrough(L.gx, L.gy, startAngle(project.post?.italicAngle)))], '-',
-      ['Ways to draw…', () => setWays({ gid: current, open: true })], ['Upload a picture', () => onPlaceImage?.()], cmd('Empty this glyph', 'empty-glyph', !g.contours.length && !g.components?.length), cmd('Versions of this glyph…', 'versions'), ['Fit in the window', fitNow]);
+      ['Ways to draw…', () => setWays({ gid: current, open: true })], ['Upload a picture', () => onPlaceImage?.()], cmd('Copy as SVG', 'copy-svg', !g.contours.length && !g.components?.length), cmd('Download as SVG', 'save-svg', !g.contours.length && !g.components?.length), cmd('Empty this glyph', 'empty-glyph', !g.contours.length && !g.components?.length), cmd('Versions of this glyph…', 'versions'), ['Fit in the window', fitNow]);
     const tall = rows.reduce((h, row) => h + (row === '-' ? 9 : L.touch ? 40 : 32), 12);
     setMenu({ x: Math.max(4, Math.min(L.px, size.w - 246)), y: Math.max(4, Math.min(L.py, size.h - tall)), rows, held: L.touch, tall: size.h - 8 });
   };

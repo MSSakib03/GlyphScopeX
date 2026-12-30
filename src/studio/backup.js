@@ -5,16 +5,9 @@ import { loadProject, projectIds, saveProject } from '../fontlab/projectStore';
 import { familyName, newProjectId, styleName } from '../fontlab/engine/project';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { breath, breather } from '../fontlab/engine/pieces';
-import { zipEntries, zipWriter } from '../utils/zipParts';
-import { fileNameWithEnd } from '../utils/utils';
+import { freeName, zipEntries, zipWriter } from '../utils/zipParts';
 import { gsxPieces, readGsxFile } from './gsxFile';
 
-/** A file name no other file has yet (as Windows and macOS see it: large and small letters are the same, and so are the two ways to write é). */
-export const freeName = (name, taken, end = '.gsx') => {
-  const key = (s) => s.normalize('NFC').toLowerCase(); let out = fileNameWithEnd(name || 'project', end);
-  for (let k = 2; taken.has(key(out)); k++) out = fileNameWithEnd(name || 'project', ` (${k})${end}`);
-  taken.add(key(out)); return out;
-};
 const pad = (n) => String(n).padStart(2, '0');
 export const backupFileName = (d = new Date()) => `GlyphScopeX-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.zip`;
 const why = (err) => err?.message || String(err);

@@ -91,6 +91,7 @@ import PreviewPanel from './PreviewPanel';
 import Stand from './Stand';
 import { Upright } from './uprightText';
 import KeysDialog from './KeysDialog';
+import { standsUpright } from './viewTurn';
 import { ask } from './ask';
 import PhoneWords from './PhoneWords';
 import RefCard from './RefCard';
@@ -543,6 +544,22 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const seen = tab.type === 'text' ? shown : project; const applySeen = tab.type === 'text' ? applyShown : apply;
   // a deleted letter comes back in its own place, with the kerning and rules it had
   const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
+  // letters as SVG: what is seen of them (letterSvg.js)
+  const showsInk = (gid) => { const x = seen.glyphs[gid]; return !!x && (hasInk(seen, x) || !!x.meta?.colorLayers?.length); };
+  const svgWhen = () => { const ids = targets(); return !ids.length ? (onFontTab ? 'Select glyphs' : noGlyph) : ids.some(showsInk) ? true : 'Nothing is drawn yet'; };
+  const svgOpts = { stands: (gid) => ui.display.upright !== false && standsUpright('', seen.glyphs[gid]) };
+  const inRow = (ids) => (ids.length > 1 ? order.filter(gid => ids.includes(gid)) : ids); // (as the font table has them)
+  const copyAsSvg = async (picked) => {
+    const ids = inRow(picked); const one = ids.length === 1 && seen.glyphs[ids[0]]; const m = import('./letterSvg');
+    try { await (await m).copySvg(m.then(x => x.makeSvg(seen, ids, svgOpts))); toast.success(`Copied ${one ? glyphWord(project, one) || one.name : plural(ids.filter(showsInk).length, 'letter')} as SVG.`, { id: 'copy' }); }
+    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'The browser did not allow copying. Use File › Download as SVG.', { id: 'copy' }); }
+  };
+  const saveSvg = async (picked) => {
+    const ids = inRow(picked);
+    const [{ svgDownload }, { saveAs }] = await Promise.all([import('./letterSvg'), import('file-saver')]); const res = await svgDownload(seen, ids, { ...svgOpts, stem: defaultFileStem(project) });
+    if (!res) { toast.error('Nothing is drawn yet.', { id: 'copy' }); return; }
+    saveAs(res.blob, res.fileName); if (res.count > 1 || ids.length > 1) toast.success(`${plural(res.count, 'letter')} in the ZIP${res.count < ids.length ? `; ${ids.length - res.count} without a drawing left out` : ''}.`, { id: 'copy' });
+  };
   const addChars = (cps) => { const list = glyphListForCps(cps, project); if (list.length) addListed(list); };
   // Pictures of letters (dropped, pasted or picked): the dialog traces them into their glyphs.
   // With `gid` the picture is of that glyph; without, each file goes to the letter it is named after
@@ -616,6 +633,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'save-gsx', label: 'Download the project (.gsx)', hint: 'Keep it elsewhere or open it on another computer', run: () => import('./gsxFile').then(m => m.downloadGsx(doc)).catch(e => toast.error(`The project could not be downloaded: ${e?.message || e}`)) },
       { id: 'use', label: 'Open with the other fonts', hint: 'Use the font in the Glyphs, Overview and Tester', run: async () => { try { await handOff(); toast.success('The edited font is open with your other fonts.'); } catch (e) { toast.error(`Could not open it: ${e?.message || e}`); } } },
       { id: 'tester', label: 'Try in the Type Tester', run: async () => { try { await handOff(); onTester(); } catch (e) { toast.error(`${e?.message || e}`); } } },
+      { id: 'save-svg', label: targets().length > 1 ? 'Download the letters as SVG' : 'Download as SVG', hint: targets().length > 1 ? 'A file for each selected letter, in one ZIP' : 'The letter as you see it, for a drawing program or a web page', when: svgWhen, run: () => saveSvg(targets()) },
       { id: 'compare', label: 'Compare with the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { try { const id = await handOff(); onCompare({ editedId: id, originalBuffer: doc.original, originalName: doc.sourceName, sourceKey: doc.sourceKey }); } catch (e) { toast.error(`${e?.message || e}`); } } },
       { id: 'revert', label: 'Start over from the original', when: () => (doc.original ? true : 'This font was made here: there is no original'), run: async () => { if (await ask({ title: 'Go back to the original font?', text: 'The changes made in this project go. Undo brings them back.', yes: 'Go back', danger: true })) revert(); } },
     ]);
@@ -634,6 +652,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       }, noRepeat: true },
       { id: 'cut', label: 'Cut', keys: 'Ctrl+X', hint: 'The chosen shapes go to the clipboard; Paste puts them back in the same place, here or in another letter', when: () => (onFontTab ? 'Works on shapes while drawing a letter' : !g ? noGlyph : drawing && pointSel.size && !g.components?.length ? true : 'Select a shape first'), run: () => {
         const own = shown.glyphs[current].contours; const those = contoursOfSelection(own, pointSel); if (!those.length) return; const gone = new Set(those.map(i => own[i]));
+      { id: 'copy-svg', label: 'Copy as SVG', hint: 'The letter as you see it, to paste into Illustrator, Inkscape, Figma or a web page', when: svgWhen, run: () => copyAsSvg(targets()) },
         navigator.clipboard?.writeText(shownName(g)).catch(() => {}); setCopied({ kind: 'contours', contours: those.map(i => own[i]), upm: project.upm, from: `${docKey}:${current}` });
         editContours(cs => cs.filter(c => !gone.has(c)), `Cut ${plural(those.length, 'shape')}`); setPointSel(new Set());
       }, noRepeat: true },
@@ -1094,7 +1113,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     zoom: (z) => setZoomTo({ z }), search: () => setPalette(true), full: () => patchUi(u => ({ full: !u.full })), panel: togglePanel,
     // the font map: a click shows the letter (in the tab in front when that is only a look), a double click, Ctrl or middle click gives it a tab of its own
     pick: (gid) => (!isGlyphTab(tab) && (tab.text || '').includes('/?') ? (setCurrent(gid), setGridSelState(new Set([gid])), setTab(tab.id, { activeIdx: undefined, view: null })) : openGlyph(gid)),
-    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
+    open: openGlyph, own: (gid) => openGlyph(gid, true), files: (files, gid) => openPictures(files, gid), add: () => setDialog('add'), draw: openGlyph, copySvg: (gid) => copyAsSvg([gid]), saveSvg: (gid) => saveSvg([gid]), empty: (gid) => { const it = project.glyphs[gid]; if (it) apply(p => emptyGlyph(p, gid).project, `Emptied ${glyphWord(project, it) || it.name}`); },
     previewText: (previewText) => patchUi({ previewText }), previewClose: () => patchUi({ preview: false }),
     marks: () => openTab('features', { page: 'marks' }), trace: tracePictureNow, photo: () => openPictures([], current), guides: (writing) => patchUi(u => ({ display: { ...u.display, writing } })), manage: () => openTab('info', { page: 'masters' }),
   });
@@ -1175,7 +1194,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       </div>}
 
       <div className={cn('flex-1 min-h-0 flex relative', phone && 'flex-col')}>
-        {!full && mapShown && tab.type === 'text' && <FontMapPanel onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
+        {!full && mapShown && tab.type === 'text' && <FontMapPanel onCopySvg={steady.copySvg} onSaveSvg={steady.saveSvg} onEmpty={steady.empty} project={readShown} order={order} current={current} onPick={steady.pick} onOpen={steady.own} onFiles={steady.files} onAdd={steady.add} />}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <main className="flex-1 min-w-0 min-h-0 bg-white dark:bg-gray-950"><div id="studio-view" role="tabpanel" aria-label={tabLabel(tab)} className="h-full">{area === 'draw' ? <Held live={live}>{body}</Held> : <AreaShell area={area} tab={tab} project={project} clusters={hasClusters} onPages={() => openSheet('pages')} onPart={(x) => openTab(x.type, x.page ? { page: x.page } : {})}
             head={tab.type === 'forms' ? <ScriptPick project={project} tab={tab} onPick={(script) => setTab(tab.id, { script })} /> : null}><Held live={live}>{body}</Held></AreaShell>}</div></main>

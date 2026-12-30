@@ -570,6 +570,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
+- **Letters as SVG** (`studio/letterSvg.js`): *Copy as SVG* and *Download as SVG* for the open letter or the chosen ones, as they are seen: `forFontAt` for layers and designs, `colorDrawing`
+  for colours and gradients, the frame from `exactBounds`. Several are one picture on the clipboard and a ZIP as a download.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the

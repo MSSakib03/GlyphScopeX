@@ -10,8 +10,8 @@ vi.mock('../src/fontlab/projectStore', () => ({
   loadProject: async (id) => { if (store.broken.has(id)) throw new Error('the record can’t be read'); return store.recs.get(id); },
   saveProject: async (rec, { at } = {}) => { if (store.full) throw Object.assign(new Error(''), { name: 'QuotaExceededError' }); expect(store.recs.has(rec.id)).toBe(false); const r = { ...rec, updatedAt: at }; store.recs.set(r.id, r); return r; },
 }));
-const { backUpAll, bringBack, projectsIn, freeName, backupFileName } = await import('../src/studio/backup.js');
-const { zipWriter, zipEntries, crc32 } = await import('../src/utils/zipParts.js');
+const { backUpAll, bringBack, projectsIn, backupFileName } = await import('../src/studio/backup.js');
+const { zipWriter, zipEntries, crc32, freeName } = await import('../src/utils/zipParts.js');
 const { createFont } = await import('../src/fontlab/engine/newFont.js');
 const { compileProject, openProject } = await import('../src/fontlab/engine/project.js');
 const { setOutline } = await import('../src/fontlab/engine/edits.js');
