@@ -55,3 +55,11 @@ describe('writing', () => {
     const all = await Promise.allSettled(Array.from({ length: 9 }, () => call('files:begin', place.id))); expect(all.filter(r => r.status === 'fulfilled')).toHaveLength(3);
   });
 });
+
+describe('the names in a font', () => {
+  it('that say the same bytes over and over do not hold the app', async () => {
+    const count = 20000; const size = 12 + 16 + 6 + count * 12; const b = Buffer.alloc(size); b.writeUInt32BE(0x00010000, 0); b.writeUInt16BE(1, 4); b.write('name', 12, 'latin1'); b.writeUInt32BE(28, 20); b.writeUInt32BE(size - 28, 24); b.writeUInt16BE(count, 30); b.writeUInt16BE(6, 32);
+    for (let i = 0; i < count; i++) { const r = 34 + i * 12; b.writeUInt16BE(3, r); b.writeUInt16BE(1, r + 2); b.writeUInt16BE(0x409, r + 4); b.writeUInt16BE(1, r + 6); b.writeUInt16BE(65534, r + 8); }
+    const t = Date.now(); const [face] = await namesInBytes(b); expect(face.records).toEqual([]); expect(Date.now() - t).toBeLessThan(1500);
+  }, 120000);
+});

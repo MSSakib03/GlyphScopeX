@@ -5,13 +5,15 @@ const SFNT = new Set([0x00010000, 0x4F54544F, 0x74727565]); // TrueType, OTTO, '
 const TTC = 0x74746366;
 
 const utf16 = (b) => { let s = ''; for (let i = 0; i + 1 < b.length; i += 2) s += String.fromCharCode(b.readUInt16BE(i)); return s; };
-/** The records of a `name` table: [{ id, platform, language, value }]. */
+const MOST_NAMES = 4 * 1024 * 1024; // bytes of names in one file: records may all point at the same long text
+/** The records of a `name` table: [{ id, platform, language, value }]; none when they are too long to be meant. */
 const readRecords = (t) => {
   if (t.length < 6) return [];
   const count = t.readUInt16BE(2); const from = t.readUInt16BE(4); const out = [];
+  let sum = 0;
   for (let i = 0; i < count && 18 + i * 12 <= t.length; i++) {
     const r = 6 + i * 12; const [platform, , language, id, size, at] = [0, 2, 4, 6, 8, 10].map(o => t.readUInt16BE(r + o));
-    const b = t.subarray(from + at, from + at + size); if (b.length < size) continue;
+    const b = t.subarray(from + at, from + at + size); if (b.length < size) continue; sum += size; if (sum > MOST_NAMES) return [];
     out.push({ id, platform, language, value: (platform === 1 ? b.toString('latin1') : utf16(b)).replace(/\0/g, '') });
   }
   return out;
