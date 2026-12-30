@@ -58,6 +58,13 @@ const planOf = (m, lap) => ({ ...penPlan({ stems: { x: m.pen.x, y: m.pen.y }, to
 // (`lap`, barLap: the ends of a thicker headline lie further over each other)
 const shiftOf = (g, pen, lap) => (g.advance > 0 ? pen.dx - lap(g.name).left : -pen.dx); const wideOf = (g, pen, lap) => { if (!(g.advance > 0)) return g.advance; const { left, right } = lap(g.name); return Math.max(1, r(g.advance + 2 * pen.dx - left - right)); };
 const written = (p, g, m, lap) => { const plan = planOf(m, lap); const made = penGlyph(p, g, plan, { points: true }); return { contours: made ? made.contours : thickerOutline(g.contours, plan, g), advance: wideOf(g, m.pen, lap) }; };
+/** For a letter in the master `name` that the pen wrote and nobody corrected: (contours, advance) → what the pen writes there of such an outline of the main one. Null for every other letter. `drawing`: the letter there as drawn. */
+export const penWriter = (p) => {
+  const laps = new Map(); return (g, name, drawing) => {
+    const m = (sourceOf(p).masters || []).find(x => x.name === name); const key = g.meta?.penMade?.[name]; if (!m?.pen || key === undefined || key !== shapeKey(drawing)) return null;
+    return (contours, advance) => { if (!laps.has(name)) laps.set(name, barLap(p, m.pen.ratio)); return written(p, { ...g, contours, advance }, m, laps.get(name)); };
+  };
+};
 const inkless = (g) => !g || g.removed || g.components?.length || !g.contours?.length;
 /** Write the drawings of a master `name` with its pen (`pen`: { ratio, dx, x, y, top }). */
 export const penMaster = (p, name, pen) => {
