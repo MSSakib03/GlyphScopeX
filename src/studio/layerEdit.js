@@ -9,6 +9,8 @@ import { addLayer, layersOf, newLayers, canDrawOn, hiddenShapes, inkOf, lockedSh
 import { keyOf } from '../fontlab/editorOps';
 import { setOutline } from '../fontlab/engine/edits';
 import { masterAsProject } from '../fontlab/engine/masters';
+import { inkOff } from '../fontlab/engine/conjunctBuilder';
+import { shippedContours } from '../fontlab/engine/layerOps';
 import { editMaster, sameOutline as sameDrawing } from './commands';
 
 const inkLayers = (g) => layersOf(g).filter(l => l.kind === 'ink');
@@ -21,6 +23,17 @@ export const layerInHand = (g, chosen = null) => (g ? layersOf(g).find(l => l.id
 export const pictureInHand = (g, chosen = null) => { const all = g ? layersOf(g).filter(l => l.kind === 'picture') : []; return all.find(l => l.id === chosen) || all.findLast(l => !l.hide) || all[all.length - 1] || null; };
 /** Why a layer takes no change now, in words; null when it does. */
 export const whyNot = (l) => (!l ? null : l.lock ? 'This layer is locked.' : l.hide ? 'This layer is hidden.' : null);
+/**
+ * What to say after layer `l` was merged into `b` below it (`was` and `now`: the letter before and after) when the letter is another
+ * one in the font for it; null when it looks as it did there.
+ */
+export const mergeNote = (was, l, b, now) => {
+  if (l?.kind !== 'ink' || b?.kind !== 'ink') return null; const [a, z] = [shippedContours(was), shippedContours(now)];
+  if (!a.length && !z.length) return null; if (a.length && z.length && inkOff(a, z) < 0.001) return null;
+  if (l.out && !b.out) return 'Merged. The layer below is left out of the font, so these shapes are left out now too.';
+  if (!l.out && b.out) return l.mode === 'add' ? 'Merged. The layer was left out of the font; its shapes are part of the letter now.' : 'Merged. The layer was left out of the font; it has changed the letter now.';
+  return l.mode === 'cut' ? 'Merged. It was cut out of the layer below only: the layers further down are whole again.' : l.mode === 'keep' ? 'Merged. It was worked into the layer below only: the layers further down are whole again.' : null;
+};
 /** Whether the letter is one ink layer and that one is in hand: then a change of its outline is a change of the letter, as it always was. */
 export const oneLayer = (g, l) => l?.kind === 'ink' && inkLayers(g).length === 1;
 

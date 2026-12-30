@@ -16,6 +16,7 @@ import { drawnInMasters } from './generators';
 import { drawnSince, shapeKey } from './variants';
 import { drawnOf, headedBase } from './headStyle';
 import { toolUnderDesigns } from './designs';
+import { lateDesigns } from './lateDesigns';
 import { refreshConjuncts } from './conjunctBuilder';
 import { masterGlyph } from './masters';
 
@@ -28,8 +29,8 @@ const linedLetter = (g) => g.unicodes.some(cp => LINED.has(scriptOf(cp)) && /\p{
 const bandCache = new WeakMap();
 // what each letter's outline says about it: most changes leave these letters as they are
 const topsOf = new WeakMap();
-const letterTops = (g, upm) => {
-  const cs = headedBase(g) || g.contours; const had = topsOf.get(cs); if (had && had.advance === g.advance && had.upm === upm) return had.seen;
+const letterTops = (g, upm, before = null) => {
+  const cs = before || headedBase(g) || g.contours; const had = topsOf.get(cs); if (had && had.advance === g.advance && had.upm === upm) return had.seen;
   const seen = []; for (let k = 1; k < 10; k++) inkSpans(cs, 'y', (g.advance * k) / 10).forEach(([a, b]) => { if (b - a < upm * 0.2 && a > upm * 0.2) seen.push([a, b]); });
   topsOf.set(cs, { advance: g.advance, upm, seen }); return seen;
 };
@@ -38,7 +39,8 @@ let lastBand = { upm: 0, tops: [], out: null };
 export const headlineBand = (p) => {
   if (bandCache.has(p.glyphs)) return bandCache.get(p.glyphs);
   const letters = []; for (const g of p.glyphs) { if (inked(g) && linedLetter(g)) letters.push(g); if (letters.length === 24) break; }
-  const tops = letters.map(g => letterTops(g, p.upm)); const same = lastBand.upm === p.upm && lastBand.tops.length === tops.length && tops.every((t, i) => t === lastBand.tops[i]);
+  const late = lateDesigns(p); const at = late && new Map(p.glyphs.map((g, i) => [g, i])); // (a hollow letter has two lines where its headline was: read as it was before)
+  const tops = letters.map(g => letterTops(g, p.upm, late?.letter(at.get(g))?.contours)); const same = lastBand.upm === p.upm && lastBand.tops.length === tops.length && tops.every((t, i) => t === lastBand.tops[i]);
   if (same) { bandCache.set(p.glyphs, lastBand.out); return lastBand.out; }
   const seen = tops.flat();
   let out = null;
@@ -56,7 +58,8 @@ const bandsOf = new WeakMap(); // glyphs → master → its headline
 export const bandIn = (p, master = null) => {
   if (!master) return headlineBand(p);
   const m = bandsOf.get(p.glyphs) || bandsOf.set(p.glyphs, new Map()).get(p.glyphs);
-  if (!m.has(master)) m.set(master, headlineBand({ upm: p.upm, glyphs: p.glyphs.map((g, i) => { if (!g.meta?.masters?.[master]) return g; const { contours, advance } = masterGlyph(p, i, master); return { ...g, contours: headedBase(g, master) || contours, advance, meta: undefined }; }) }));
+  const late = m.has(master) ? null : lateDesigns(p); let n = 0; const beforeLast = (g, i) => { if (!late || !inked(g) || !linedLetter(g) || n++ >= 24) return null; const e = late.letter(i); return e && (e.masters[master] || (g.meta?.masters?.[master] ? null : e)); };
+  if (!m.has(master)) m.set(master, headlineBand({ upm: p.upm, glyphs: p.glyphs.map((g, i) => { const was = beforeLast(g, i); if (was) return { ...g, ...was, meta: undefined }; if (!g.meta?.masters?.[master]) return g; const { contours, advance } = masterGlyph(p, i, master); return { ...g, contours: headedBase(g, master) || contours, advance, meta: undefined }; }) }));
   return m.get(master);
 };
 

@@ -14,6 +14,7 @@ import { sameShape, setMasterGlyph } from './masters';
 import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
 import { barLap } from './sidesAfterStroke';
+import { cleanNibs } from './strokeWidths';
 import { designedBase } from './designs';
 
 const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
@@ -34,7 +35,7 @@ const lineTo = (l, to) => l.map(([x, y, ...more]) => { const [a, b] = to(x, y); 
 /** A piece written again with the plan's pen: strokes by their lines, what is no stroke point by point. */
 export const thickerPiece = (it, plan, g) => {
   const to = (x, y) => plan.at(g, x, y); if (it.kind === 'join') return { ...it, at: undefined, items: it.items.map(x => thickerPiece(x, plan, g)), ...(it.base && { base: thickerOutline(it.base, plan, g) }) };
-  return it.kind !== 'stroke' ? null : { ...it, at: undefined, size: Math.max(2, r(it.size * plan.ratio)), line: lineTo(it.line, to), ...(it.raw && { raw: lineTo(it.raw, to) }) };
+  return it.kind !== 'stroke' ? null : { ...it, at: undefined, size: Math.max(2, r(it.size * plan.ratio)), line: lineTo(it.line, to), ...(it.raw && { raw: lineTo(it.raw, to) }), ...(it.nibs && { nibs: cleanNibs(it.nibs).map(o => (o.size == null ? o : { ...o, size: one(o.size * plan.ratio) })) }) }; // (widths set by hand along it are as much thicker)
 };
 /** An outline that is no stroke, as much thicker, point for point. */
 export const thickerOutline = (cs, plan, g) => growPoints(cs, plan.grow).map(c => c.map((q) => { const [x, y] = plan.edge(g, q.x, q.y); return { ...q, x: r(x), y: r(y) }; }));

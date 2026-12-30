@@ -2,6 +2,7 @@
 // (pieces.js) and the figure is filled in. While a newer one is worked out the last one stands.
 import { startTransition, useEffect, useRef, useState } from 'react';
 import { breath, inOneGo, inPieces } from '../fontlab/engine/pieces';
+import { shapes } from '../fontlab/engine/shapeWorker';
 
 /** Once the page has been painted. */
 export const afterPaint = () => new Promise((go) => { if (typeof requestAnimationFrame !== 'function' || document.hidden) { setTimeout(go, 0); return; } requestAnimationFrame(() => go()); }).then(breath);
@@ -14,7 +15,7 @@ export const useStages = (last) => {
 };
 
 /**
- * @param make   () => a generator (its yields are the places to stop at), or null for nothing to do
+ * @param make   () => a generator (its yields are the places to stop at, or jobs for the worker: pieces.js `asks`), or null for nothing to do
  * @param about  the things the figure depends on, as for useMemo
  * @param part   show what the generator yields too, as it grows
  * @returns {[value, ready: boolean]}  value: undefined until there is one; ready: whether it is of the things as they are now
@@ -28,7 +29,7 @@ export const useWorked = (make, about, { part = false } = {}) => {
       await afterPaint(); if (off) return;
       try {
         const gen = makeRef.current(); if (!gen) { setGot({ value: undefined, about }); return; }
-        const value = await inPieces(gen, { stop, step: part ? (v) => { if (!off) setGot({ value: v, about: null }); } : null }); if (!off) setGot({ value, about });
+        const value = await inPieces(gen, { stop, run: shapes.run, step: part ? (v) => { if (!off) setGot({ value: v, about: null }); } : null }); if (!off) setGot({ value, about });
       } catch (err) { if (!off) setGot({ err }); }
     })();
     return () => { off = true; };

@@ -561,7 +561,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
   (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
-  (`engine/layersKept.js`, for headline styles too).
+  (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
+  Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
+  keeps what designs made of an outline, so that the same is not made twice).
+  A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
+  other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
+  cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
+  and the Headline page say so before a design or a style is put on (`studio/StopsNote.jsx`).
 - **Conjuncts from letters** (`engine/conjunctBuilder.js`, `ConjunctTab.jsx`): `meta.conjunct` keeps
   the text, the preset and each part's place, size, turn, flip and cut. The letters are taken as the font has them, without a layer that is
   cut out or left out (`inkChanged` in `engine/layerOps.js` tells when that changed). `buildConjunct` makes the
@@ -725,7 +731,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Long work in pieces** (`engine/pieces.js`): a generator yields after each letter and the page draws and answers in
   between; the same generator run in one go gives the same result. `useWorked.js` is the hook for a figure on a page, `Held.jsx`
   shows a new page once it is ready, `perFont.js` keeps an answer about a whole font as long as its glyphs are the same,
-  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms.
+  `components/nearView.js` fills only the cards near the screen. The aim is that nothing holds the page for more than 50 ms. A generator may also hand
+  a job to the worker (it yields `{ ask }` and is given the answer); run all at once it does the job itself.
 - **After a change** (`afterChange.js`): the changed letter is on the page at once; conjuncts, headline styles and marks that hang on
   it follow in pieces and belong to the same undo step. `engine/lockedLayers.js` runs there too and gives a locked layer its drawing
   back, whatever changed it, and `engine/equal.js` lets a change that changes nothing be no step.
