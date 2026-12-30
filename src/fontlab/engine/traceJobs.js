@@ -5,6 +5,7 @@ import { preparePicture, toMask, despeckle, scanQuality, toGrey, findSkew } from
 import { traceOutline } from './traceOutline';
 import { traceCentre } from './traceCentre';
 import { sheetFrom, traceSheet } from './traceSheet';
+import { segmentSheet } from './imageTrace';
 
 /** The place of a picture when none is given: its own pixels as units, y up from its bottom edge. */
 const own = (w, h) => ({ x: 0, y: 0, width: w, height: h });
@@ -50,6 +51,9 @@ export const traceJobs = {
 
   /** { prep: { mask, grey, width, height, level }, text, rtl, trace, ... } → the letters of a picture that is ready (see sheetFrom). Tells its progress. */
   letters: ({ prep, ...o }, onProgress) => sheetFrom(prep, { ...o, onProgress }),
+
+  /** { mask, width, height, direction } → a page of columns, or of square characters, cut into boxes (see segmentSheet). */
+  columns: ({ mask, width, height, direction }) => segmentSheet(mask, width, height, { direction, square: true }),
 };
 
 /** The buffers of every typed array in an answer, to hand them to the page without copying. */
