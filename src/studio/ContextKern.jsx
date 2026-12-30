@@ -69,7 +69,7 @@ const ContextKern = ({ project, gids, frame, onValue, onStep, onRemove = null, a
         <span className="w-8 text-right text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{at >= 0 ? `${at + 1}/${total}` : 'new'}</span>
       </div>
       <div className="flex flex-wrap items-end justify-center gap-x-4 gap-y-2">
-        {still.gaps.map(gap => (
+        {(still.rtl ? [...still.gaps].reverse() : still.gaps).map(gap => ( // (as they stand in the drawing)
           <div key={gap.at} className="text-center" onFocus={() => setPicked(gap.at)}>
             <span className="block mb-0.5 text-[11px] text-gray-600 dark:text-gray-300">{still.mark ? `Between ${l} and ${r}` : gap.at ? `After ${m}` : `Before ${m}`}{gap.pair !== 0 && <span className="text-gray-500 dark:text-gray-400"> (pair {signed(gap.pair)})</span>}</span>
             <NumberField value={gap.value} onChange={v => put(gap.at, v)} ariaLabel={`Room ${nameGap(gap.at)}`} className="justify-center" inputClassName={cn('!mt-0 w-20 text-center !text-base !py-1 font-semibold', tall, gap.value < 0 ? 'text-brand-700 dark:text-brand-300' : gap.value > 0 && 'text-amber-700 dark:text-amber-400')} />

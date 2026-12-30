@@ -22,6 +22,10 @@ describe('three glyphs on the Kerning page', () => {
     const p = setKernIn(await boxFont('beng'), 'uni0995', 'uni09C1', 'uni09A4', [-30, -5]); const html = page(p, ['uni0995', 'uni09C1', 'uni09A4']);
     expect(html.match(/role="slider"/g)).toHaveLength(1); expect(html).toContain('aria-valuenow="-35"'); expect(html).toContain('Between uni0995 and uni09A4'); expect(html).not.toContain('the other gap');
   });
+  it('has the numbers as the gaps stand, right to left too', async () => {
+    const html = page(await boxFont('arab'), ['uni0627', 'uni060C', 'uni0644']); expect(html.indexOf('After uni060C')).toBeGreaterThan(-1); expect(html.indexOf('After uni060C')).toBeLessThan(html.indexOf('Before uni060C'));
+    const left = page(await boxFont('latn'), ['T', 'period', 'A']); expect(left.indexOf('After period')).toBeGreaterThan(left.indexOf('Before period'));
+  });
   it('lists them, and the page offers the list', async () => {
     const p = setKernIn(await boxFont('latn'), 'T', 'period', 'A', [-40, 15]); const idOf = new Map(p.glyphs.map((g, i) => [g.name, i])); const html = plain(<ThreeList project={p} rows={threeRows(p)} picked={null} frame={frame} idOf={idOf} threeOf={threeOf} charOf={() => null} onPick={noop} onRemove={noop} />);
     expect(html).toContain('−40'); expect(html).toContain('+15'); expect(plain(<KerningTab project={p} apply={noop} />)).toContain('<option value="three">Three letters</option>');

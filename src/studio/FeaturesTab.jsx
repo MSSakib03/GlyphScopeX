@@ -65,6 +65,8 @@ const madeOf = ({ rules, pairs, marks, lookups }) => {
   const parts = [plural(rules, 'rule'), plural(pairs, 'kerning pair'), ...(marks ? [plural(marks, 'group of marks', 'groups of marks')] : []), ...(lookups ? [plural(lookups, 'lookup')] : [])];
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 };
+/** The numbers beside the code: text in one piece (an element for each of thousands of lines is slow to lay out), and those of lines at fault by themselves. */
+const lineNumbers = (count, bad) => { const out = []; let run = ''; for (let n = 1; n <= count; n++) { const end = n < count ? '\n' : ''; if (bad.has(n)) { if (run) out.push(run); out.push(n); run = end; } else run += `${n}${end}`; } if (run) out.push(run); return out; };
 const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
   const code = useMemo(() => projectToFea(project), [project]);
   const text = draft ?? code;
@@ -102,8 +104,8 @@ const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
           <Button size="sm" variant="outline" onClick={() => download(`${fileBase}.fea`, text)}><Download size={14} /> Save .fea</Button>
         </>}>
         <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 overflow-hidden">
-          <div aria-hidden="true" style={CODE_FONT} className="select-none py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-500 dark:text-gray-400 border-r border-gray-200 dark:border-gray-800">
-            {Array.from({ length: lines }, (_, i) => <div key={i} className={bad.has(i + 1) ? 'text-red-500 font-semibold' : ''}>{i + 1}</div>)}
+          <div aria-hidden="true" style={CODE_FONT} className="select-none whitespace-pre py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-500 dark:text-gray-400 border-r border-gray-200 dark:border-gray-800">
+            {lineNumbers(lines, bad).map((x, i) => (typeof x === 'string' ? x : <span key={i} className="text-red-500 font-semibold">{x}</span>))}
           </div>
           <textarea value={text} onChange={(e) => setDraft(e.target.value, draft === null ? code : base)} spellCheck={false} aria-label="Feature code"
             placeholder={'@vowels = [a e i o u];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n\nfeature kern {\n  pos A V -60;\n} kern;'}
