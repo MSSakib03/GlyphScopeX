@@ -9,6 +9,7 @@ import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 import { isJoinedText, splitScriptRuns } from '../src/utils/scriptRuns.js';
 import ProofPage from '../src/studio/ProofPage.jsx';
 import { openProject } from '../src/fontlab/engine/project.js';
+import { parseEditText } from '../src/editor/textLine.js';
 import { spacedFeatures, spacedMarkup, spacedPieces } from '../src/utils/typeTester.js';
 
 const cps = (s) => [...new Set(Array.from(s, c => c.codePointAt(0)))];
@@ -63,5 +64,13 @@ describe('letter spacing in the Type Tester', () => {
   it('is said on the Proof page too, for a font of such a script', async () => {
     const page = async (t) => renderToString(<ProofPage project={await openProject(await font(t), { parseCff: (b) => opentype.parse(b) })} family="F" />);
     expect(await page('سلامكتب')).toContain('Letter spacing is not used here'); expect(await page('Hamburg')).not.toContain('Letter spacing is not used here');
+  });
+});
+
+describe('a line of text to draw in', () => {
+  it('keeps what stands after a slash in Bangla, as in every other script', () => {
+    const names = new Map([['ক', 3], ['A', 1]]);
+    for (const t of ['এবং/অথবা', '৫/৭', '১/২ কাপ']) expect(parseEditText(t, names)).toEqual([{ type: 'text', text: t }]);
+    expect(parseEditText('/ক /A', names)).toEqual([{ type: 'glyph', gid: 3, name: 'ক' }, { type: 'glyph', gid: 1, name: 'A' }]);
   });
 });

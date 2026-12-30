@@ -35,7 +35,7 @@ export const parseEditText = (text, names, current = null) => {
     const ch = s[i];
     if (ch === '/' && s[i + 1] === '?') { flush(); out.push({ type: 'glyph', gid: current, name: '?' }); i += 2; if (s[i] === ' ') i++; continue; }
     const m = ch === '/' ? /^\/([^\s/]+)/u.exec(s.slice(i)) : null; // (in another script it is a name when the font has a glyph called so)
-    if (m && (/[A-Za-z0-9_.\-\u0980-\u09FF]/.test(s[i + 1]) || names.has(m[1]))) {
+    if (m && (/[A-Za-z0-9_.-]/.test(s[i + 1]) || names.has(m[1]))) {
       flush();
       out.push({ type: 'glyph', gid: names.has(m[1]) ? names.get(m[1]) : null, name: m[1] });
       i += m[0].length;
