@@ -638,6 +638,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   .notdef marks it broken. The fix makes a
   glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
   it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
+- **Licence** (`engine/licence.js`, `LicenceChoice` in Info): a choice sets the copyright line, the licence, its address and the embedding value in
+  one step; `licenceEntries` puts the text in every ZIP that holds a font. The official texts are in `data/licences`, word for word; CC0 is only linked to.
 - **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project
   (and in `GSXr` when saved). Each group becomes a MarkBasePos or MarkMarkPos lookup in
   abvm/blwm/mark or abvm/blwm/mkmk, after the font's own lookups, so it wins for the pairs it

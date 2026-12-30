@@ -16,6 +16,7 @@ import { getName } from './engine/tables/name';
 import { sanitizeFileName, plural } from '../utils/utils';
 import { sampleTexts } from '../utils/specimen';
 import { clearGlyphs, decompose } from './engine/edits';
+import { licenceEntries } from './engine/licence';
 
 /** Glyphs marked "not in downloads" are left out; glyphs built from them get their outlines instead. */
 export const withoutHidden = (project) => {
@@ -152,6 +153,7 @@ export const buildWebKit = async (project, { stem = defaultFileStem(project), hi
   const blob = await zipFiles([
     { fileName: `${stem}.woff2`, buffer: woff2 }, { fileName: `${stem}.woff`, buffer: woff },
     { fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) }, { fileName: 'index.html', buffer: new TextEncoder().encode(html) },
+    ...await licenceEntries(project),
     ...(log ? [{ fileName: 'FONTLOG.txt', buffer: new TextEncoder().encode(`${log}\n`) }] : []),
   ]);
   return { blob, fileName: `${stem}-webfont.zip` };
@@ -173,6 +175,7 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
     css += `@font-face {\n  font-family: "${cssText(family)}";\n  src: url("${linkTo(fileName)}") format("woff2");\n  font-weight: ${project.os2.usWeightClass || 400};\n  font-style: ${/italic|oblique/i.test(name) ? 'italic' : 'normal'};\n  font-display: swap;\n}\n`;
   }
   if (web) files.push({ fileName: `${stem}.css`, buffer: new TextEncoder().encode(css) });
+  if (styles.length) files.push(...await licenceEntries(styles[0].project));
   return { blob: await zipFiles(files), fileName: `${stem}-family.zip` };
 };
 
@@ -193,7 +196,7 @@ export const buildUfoZip = async (project) => {
   const [{ default: JSZip }, { projectToUfo }] = await Promise.all([import('jszip'), import('./engine/ufo'), readyForFont(project)]);
   const { folder, files, notes } = projectToUfo(project);
   const zip = new JSZip();
-  files.forEach(f => zip.file(f.path, f.data));
+  files.forEach(f => zip.file(f.path, f.data)); (await licenceEntries(project)).forEach(f => zip.file(f.fileName, f.buffer));
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   return { blob, fileName: `${folder.replace(/\.ufo$/, '')}.ufo.zip`, notes };
 };

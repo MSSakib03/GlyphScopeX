@@ -5,6 +5,7 @@ import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits
 import { getName, MAX_NAME } from './engine/tables/name';
 import { FS } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
+import LicenceChoice from './LicenceChoice';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const NAME_FIELDS = [
@@ -105,6 +106,8 @@ const InfoForm = ({ project, apply }) => {
         </div>
         <p className="text-[11px] text-gray-500 dark:text-gray-400">Embedding says what the licence allows apps and PDFs to do with the font. Change it only if the font’s licence lets you.</p>
       </div>
+
+      <LicenceChoice project={project} apply={apply} />
 
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Credits and licence</h3>
