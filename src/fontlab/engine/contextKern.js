@@ -78,6 +78,8 @@ export const contextLookups = (p) => {
     return [...(plain.length ? [{ sets: [l, plain, r], marked, value: [before, after] }] : []), ...(over.length ? [{ sets: [l, over, r], marked: true, value: [before + after, 0] }] : [])];
   });
   const meet = (a, b) => a.sets.every((s, i) => { const o = new Set(b.sets[i]); return s.some(n => o.has(n)); });
+  // (a group can hold a mark beside its letters: what meets it goes in the lookups it is in, for only in one lookup does the plainest act alone)
+  for (let on = rows.filter(x => x.marked); on.length;) { const more = rows.filter(x => !x.marked && on.some(y => meet(x, y))); more.forEach((x) => { x.marked = true; }); on = more; }
   const taken = new Set((p.design.lookups || []).map(l => l.name)); const name = () => { let k = 1; while (taken.has(`kern_context_${k}`)) k++; taken.add(`kern_context_${k}`); return `kern_context_${k}`; };
   return [false, true].flatMap((marked) => {
     const mine = rows.filter(x => x.marked === marked); const filter = marked ? [...new Set(marks(mine.flatMap(x => x.sets.flat())))].sort((a, b) => here.get(a) - here.get(b)) : null;
