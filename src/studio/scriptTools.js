@@ -9,7 +9,7 @@ import { hasJoiningLetters } from '../fontlab/engine/joining';
 import { CLUSTER_FORM, conjunctGlyph, formsWaiting, makeClusterForms, missingJoiners, testConjuncts } from '../fontlab/engine/conjuncts';
 import { putGlyph } from '../fontlab/engine/edits';
 import { keepLocked } from '../fontlab/engine/lockedLayers';
-import { setEnds } from '../fontlab/engine/live';
+import { changePieces, setEnds } from '../fontlab/engine/live';
 import { plural } from '../utils/utils';
 import { compileProject } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
@@ -104,6 +104,9 @@ export const runTool = (apply, tool, label, then, opts) => {
 export const staying = (p, made, gids) => { const back = new Set(keepLocked(p, made).kept.map(k => k.gid)); return gids.filter(i => !back.has(i)); };
 /** Ends or corners (`how`, as setEnds takes it) on many letters, where `spotsOf(glyph)` finds a place for one. { project, n }: `n` letters have them now. */
 export const endsOnMany = (p, gids, spotsOf, how) => { const got = []; const project = gids.reduce((q, i) => { const list = spotsOf(q.glyphs[i]); if (!list.length) return q; got.push(i); return setEnds(q, i, list, how); }, p); return { project, n: staying(p, project, got).length }; };
+
+/** The strokes of many letters changed by `fn` (as changePieces takes it). { project, n }: `n` letters have it now. */
+export const strokesOfMany = (p, gids, fn) => { const project = changePieces(p, gids, fn); return { project, n: staying(p, project, gids.filter(i => project.glyphs[i] !== p.glyphs[i])).length }; };
 
 // Commands that belong to some scripts only: offered in a font that has letters of one of them
 const VIRAMA_SCRIPTS = SCRIPTS.filter(s => s.virama).map(s => s.id);

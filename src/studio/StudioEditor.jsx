@@ -32,7 +32,7 @@ import { hasMasters, mastersOf, nameNow, masterAsProject, masterProjects } from 
 import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
-import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
+import { scriptOfGroup, commandOffered, pictureNameFor, staying } from './scriptTools';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
@@ -843,7 +843,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => {
         let res = null; const done = apply((p) => { res = resolveMetrics(p); return res.project; }, 'Updated spacing links'); if (!res) return;
         if (res.problems.length) toast.error(res.problems[0].message);
-        if (done) toast.success(`${plural(res.changed.length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
+        if (done) toast.success(`${plural(staying(project, res.project, res.changed).length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
         else if (!res.problems.length) toast(project.glyphs.some(x => !x.removed && Object.values(x.meta?.metrics || {}).some(isLink)) ? 'Every linked glyph is up to date.' : 'No glyph has a spacing link yet. Type one, such as n or o+10, in the Left, Right or Width field of a glyph.', { id: 'links', duration: 6000 });
       } },
     ]);
@@ -1221,7 +1221,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
-      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} at={doc.past[doc.past.length - 1]?.at} nextAt={doc.future[0]?.at} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
       {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
