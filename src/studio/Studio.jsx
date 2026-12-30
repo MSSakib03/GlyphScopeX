@@ -118,6 +118,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     onRequestDone?.();
     const there = () => startTransition(() => setArriving(false)); // (with the project, which comes the same way: else the start page shows, and is a step, before it)
     if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
+    if (request.files) { setScreen(null); openOwn(request.files).finally(there); return; }
     const entry = fontList.find(f => f.id === request.fontId);
     if (!entry) { there(); return; }
     setScreen(null);
@@ -163,7 +164,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
   };
 
   /** Open what was picked or dropped: one project or font in the editor, and say what was left out. */
-  const openFiles = async (files) => {
+  const openFiles = async (files, { own = false } = {}) => { // (`own`: a project opened from outside the app, which may be here already)
     const fonts = files.filter(f => /\.(ttf|otf|woff2?|ttc|otc)$/i.test(f.name));
     const zips = files.filter(f => /\.(zip|ufoz|glyphs)$/i.test(f.name));
     const gsx = files.filter(f => /\.(gsx|json)$/i.test(f.name));
@@ -191,7 +192,12 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       setBusy('file');
       try {
         const { readGsxFile } = await import('./gsxFile');
-        const { project, name, sourceName, original, lostOriginal, versions, lostVersions } = await readGsxFile(gsx[0], { parseCff });
+        const got = await readGsxFile(gsx[0], { parseCff }); const { project, name, sourceName, original, lostOriginal, versions, lostVersions } = got;
+        if (own) {
+          const known = await api.refreshList(); const { sameHere } = await import('./backup'); const here = await sameHere(got, name, known);
+          if (here) { await openSaved(here); return; }
+          if (known.some(p => p.name === name)) toast(`There is another project “${name}” here, with other work in it. This is the one from the file.`, { id: 'studio-own', duration: 8000 });
+        }
         const opened = await api.openProjectObject(project, { name, sourceName: original ? sourceName || gsx[0].name : gsx[0].name, original });
         if (opened && versions.length) await addVersions(opened.id, versions).catch(err => toast.error(`The kept versions of this font could not be stored: ${err?.message || err}`));
         if (opened && lostVersions) toast.error(`${plural(lostVersions, 'kept version')} in this file ${lostVersions === 1 ? 'is' : 'are'} damaged and could not be read.`, { id: 'studio-versions' });
@@ -215,6 +221,9 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       finally { setBusy(false); }
     }
   };
+
+  /** Projects from a double click in Windows, one after another: the last one stays open, the others are in the list. */
+  const openOwn = async (files) => { for (const f of files) await openFiles([f], { own: true }); };
 
   /** A kept project as a .gsx file, without opening it. */
   const download = async (id) => {

@@ -40,6 +40,13 @@ export const projectsIn = async (blob) => { try { const all = await zipEntries(b
 
 const sameBytes = (a, b) => { if (!a || !b) return !a && !b; const [x, y] = [new Uint8Array(a), new Uint8Array(b)]; if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
 
+/** The id of the project of this device with this name (or that name with "from backup") that holds just what a .gsx file does, or null. `got`: from `readGsxFile`. */
+export const sameHere = async (got, name, known) => {
+  const original = got.original && sameBytes(got.original, got.bytes) ? got.bytes : got.original;
+  for (const p of known.filter(x => x.name === name || x.name.startsWith(`${name} (from backup`))) { const rec = await loadProject(p.id).catch(() => null); if (rec && sameBytes(rec.bytes, got.bytes) && sameBytes(rec.original, original)) return p.id; }
+  return null;
+};
+
 /**
  * The projects of a backup, each as a project of its own. One that was here before with the same name and the same content is left as it is; one of a
  * name that is taken by other work gets a name that tells where it is from.
@@ -53,8 +60,7 @@ export const bringBack = async (entries, known, { parseCff, onStep = null } = {}
     onStep?.(i + 1, entries.length); await breath(); const label = entries[i].name.replace(/^.*\//, '').replace(/\.gsx$/i, '');
     try {
       const got = await readGsxFile(await entries[i].read(), { parseCff, pause: breather() }); const { project, bytes } = got; const name = got.name || label;
-      const original = got.original && sameBytes(got.original, bytes) ? bytes : got.original; let same = false;
-      for (const p of known.filter(x => x.name === name || x.name.startsWith(`${name} (from backup`))) { const rec = await loadProject(p.id).catch(() => null); if (rec && sameBytes(rec.bytes, bytes) && sameBytes(rec.original, original)) { same = p.id; break; } }
+      const original = got.original && sameBytes(got.original, bytes) ? bytes : got.original; const same = await sameHere(got, name, known);
       // (the project counts, whatever becomes of its versions)
       const kept = async (task) => { try { if (got.versions.length) await task(); if (got.lostVersions) throw new Error('some are damaged in the file'); } catch (err) { console.error(err); partly.push({ name, why: why(err) }); } };
       if (same) { here++; await kept(() => addMissing(same, got.versions)); continue; }

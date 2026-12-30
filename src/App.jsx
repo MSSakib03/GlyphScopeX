@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
+import { desktop } from './desktop/desktop';
 import ToastRoom from './ToastRoom';
 import { messagePlace } from './studio/messagePlace';
 import { useLive } from './studio/liveStore';
@@ -2248,6 +2249,20 @@ ${samples}
     if (id === 'overview') { if (navOf(viewMode) !== 'overview') goToView('overview'); return; }
     if (viewMode !== id) goToView(id);
   };
+  // The desktop app: projects opened by a double click go to the Studio, and the automatic backup looks now and then whether one is due
+  const openOwnRef = useRef(null);
+  useEffect(() => { openOwnRef.current = (files) => { setLabRequest(r => ({ files: [...(r?.files || []), ...files] })); if (viewMode !== 'lab') goToView('lab'); }; });
+  useEffect(() => {
+    const d = desktop(); if (!d) return undefined;
+    const take = async () => {
+      const got = await d.opened.take().catch((err) => { console.error(err); return []; });
+      got.filter(f => f.error).forEach(f => toast.error(`${f.name} could not be opened: ${f.error.message}`));
+      const files = got.filter(f => !f.error).map(f => Object.assign(new File([f.bytes], f.name), { place: f.place, stamp: f.stamp })); if (files.length) openOwnRef.current(files);
+    };
+    take(); const deaf = d.opened.on(take); let stop = () => {}; let gone = false;
+    import('./desktop/autoBackup').then((m) => { if (!gone) stop = m.startAutoBackup({ onFault: (words) => toast.error(`The automatic backup was not made whole: ${words}. The Studio’s first page has its settings.`, { id: 'auto-backup', duration: 12000 }) }); }).catch(err => console.error(err));
+    return () => { gone = true; deaf(); stop(); };
+  }, []);
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };

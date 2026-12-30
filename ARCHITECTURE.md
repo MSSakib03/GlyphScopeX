@@ -767,6 +767,26 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - New windows are denied and `http(s)` links open in the system browser; navigation is limited to
   the app's own page (packaged) or the dev server origin.
 - Every permission is refused except `clipboard-sanitized-write`. Quits on last window close (not on macOS).
+- A second start hands the `.gsx` it was given to the window that is there. Windows opens `.gsx` files with the app (`fileAssociations`; the
+  installer sets it, the portable exe and the ZIP don't).
+
+**What the page may ask of the computer** goes through `desktop/preload.js`: `window.desktop` with a few named calls and nothing else.
+`desktop/bridge.js` answers them; it takes calls from the app's own page only, checks every argument, and never takes a path: the page knows a
+file by a number that main gave it when the person chose the file in a dialog or opened it by a double click.
+
+| Module | Work |
+|---|---|
+| `desktop/store.js`, `writer.js` | What is remembered between two starts (`desktop.json` in the app's data folder); files written beside their place and put there when whole, half ones cleared at the next start |
+| `desktop/places.js` | The files the person chose, by number |
+| `desktop/backup.js` | The automatic backup: names, the newest ones and the last of each of seven days kept; only files that it wrote and nobody changed are removed, and none while a project can't be read |
+| `desktop/trialFonts.js`, `windowsFonts.js`, `fontNames.js` | A font on trial in the other programs: per person, in the font folder and the `Fonts` key of HKCU, by one fixed PowerShell script that gets its data as JSON on stdin. Refused unless every name says "Trial" and no installed font has it. What a crash left is known by its file name |
+| `desktop/installedFonts.js` | The fonts of the computer, read by name; the page asks for one by number |
+
+In the page `src/desktop/desktop.js` says whether the app is there (`desktop()` is null in a browser; `setDesktop` stands in for tests). Beside it:
+`trialFont.js` / `TrialFonts.jsx` (Export › Try on this computer), `autoBackup.js` / `BackupPanel.jsx` (first page of the Studio), `installedFonts.js` /
+`FontsHere.jsx` (in Chrome and Edge by `queryLocalFonts`), `ownFileWriter.js` (saving to one's own file) and `DesktopHint.jsx`, the line that leads
+from a browser to the app. `release.js` holds the version that can do all this (`DESKTOP_SINCE`): the hints show once `version` in `package.json` is
+that or later, so raising it for the release brings them out.
 
 Scripts in `package.json`:
 

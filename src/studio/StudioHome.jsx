@@ -7,6 +7,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Plus, LoaderCircle, FilePen, FolderOpen, Combine, Spline, Layers, MoreHorizontal, Trash2, Copy, Download, Archive, Pencil, PenTool, BookOpen, Brush, GraduationCap } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
+import BackupPanel from '../desktop/BackupPanel';
+import FontsHere from '../desktop/FontsHere';
+import { canListFonts } from '../desktop/installedFonts';
+import TrialFonts from '../desktop/TrialFonts';
 import { menuKeys, useDismiss, useMenuFocus } from './useDismiss';
 
 const when = (t) => {
@@ -111,6 +115,8 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = 
           </button>
           <input ref={fileRef} type="file" multiple hidden accept=".ttf,.otf,.woff,.woff2,.ttc,.otc,.zip,.ufoz,.glyphs,.gsx,.json" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
         </div>
+        {canListFonts() && <div className="-mt-5 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><FontsHere onFiles={onOpenFiles} disabled={!!busy} /><span>{t('Open a font that is installed here, without looking for its file.')}</span></div>}
+        <TrialFonts quiet className="-mt-4" />
 
         <section>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3">
@@ -118,6 +124,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = 
             {projects.length > 0 && <Button size="sm" variant="secondary" className="ml-auto" onClick={onBackUp} disabled={!!busy} aria-busy={busy === 'backup' || undefined} title={t('Every project in one ZIP, to keep on a drive or on another device. Open the ZIP here to bring them back.')}>{busy === 'backup' ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />} {busy === 'backup' && many ? t('Backing up {n} of {of}…', many) : t('Back up all')}</Button>}
           </div>
           {projects.length > 0 && <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">{t('Projects are kept on this device only. A backup keeps them safe if this device is lost or its data is cleared.')}</p>}
+          {projects.length > 0 && <BackupPanel className="-mt-1 mb-4" />}
           {projects.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {projects.map(pr => (
