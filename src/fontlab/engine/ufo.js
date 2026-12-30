@@ -11,8 +11,8 @@
 
 import { breath, breather } from './pieces';
 import { followAll } from './follow';
-import { pickScript, readLayout } from './layoutMerge';
-import { readCoverage } from './layout';
+import { pickScript, readGdef, readLayout } from './layoutMerge';
+import { readClassDef, readCoverage } from './layout';
 import { Reader } from './binary';
 import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
@@ -227,7 +227,7 @@ const KEYWORDS = new Set(['anchor', 'anonymous', 'by', 'contour', 'cursive', 'de
 export const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
 const feaClass = (names) => (names.length === 1 ? names[0] : `[${names.join(' ')}]`);
 
-/** The font's substitutions (GSUB lookup types 1–4 and chained contexts of format 3) as feature code. */
+/** The font's substitutions (GSUB lookup types 1–6) as feature code. */
 export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const bytes = p.raw.GSUB;
   if (!bytes) return { text: '', skipped: 0, systems: [] };
@@ -240,20 +240,36 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (q) => v.getUint16(q);
   const cov = (q) => readCoverage(bytes, q);
-  const lookupFlag = (flag) => { const f = []; if (flag & 1) f.push('RightToLeft'); if (flag & 2) f.push('IgnoreBaseGlyphs'); if (flag & 4) f.push('IgnoreLigatures'); if (flag & 8) f.push('IgnoreMarks'); return f.length ? `  lookupflag ${f.join(' ')};\n` : ''; };
+  let marks = null; const gdef = () => { if (!marks) { try { marks = readGdef(p.raw.GDEF); } catch { marks = { markAttach: new Map(), markSets: [] }; } } return marks; };
+  const lookupFlag = ({ flag, markSet }) => { const f = []; if (flag & 1) f.push('RightToLeft'); if (flag & 2) f.push('IgnoreBaseGlyphs'); if (flag & 4) f.push('IgnoreLigatures'); if (flag & 8) f.push('IgnoreMarks');
+    if (flag & 0xFF10) f.push(`${flag & 0x10 ? 'UseMarkFilteringSet' : 'MarkAttachmentType'} [${seenMarks({ flag, markSet }).map(g => feaGlyph(p.glyphs[g].name)).join(' ')}]`); return f.length ? `  lookupflag ${f.join(' ')};\n` : ''; };
+  /** The marks a lookup sees, when it goes by a set of them or by their class for attaching. */
+  const seenMarks = ({ flag, markSet }) => (flag & 0x10 ? gdef().markSets[markSet] || [] : [...gdef().markAttach].filter(([, c]) => c === flag >> 8).map(([g]) => g)).filter(g => here(g));
+
+  // (glyphs that were deleted: a rule goes with one it needs, a class goes on without it, as in the font that is built; a compiler refuses their names)
+  const here = (g) => !!p.glyphs[g] && !p.glyphs[g].removed;
 
   // the rules of one subtable, or null when it can't be written
   const ruleLines = (type, st) => {
     let bad = false;
     const name = (gid) => { const n = feaGlyph(p.glyphs[gid]?.name || ''); if (!n) bad = true; return n; };
-    const out = []; const fmt = u16(st);
+    const out = []; const fmt = u16(st); let size = 0;
+    const cls = (gids) => feaClass(gids.map(name));
+    // a rule in context, with the lookups it calls (`count` of them from byte `q`, or as many as stand there); false when one of those can't be written
+    const chain = (back, input, ahead, q, count) => {
+      if (count === undefined) { count = u16(q); q += 2; } const recs = Array.from({ length: count }, (_, k) => ({ at: u16(q + k * 4), lookup: u16(q + 2 + k * 4) })); if (recs.some(r => !writable(r.lookup))) return false;
+      [back, input, ahead] = [back, input, ahead].map(l => l.map(gids => gids.filter(here))); if ([...back, ...input, ...ahead].some(l => !l.length)) return true;
+      const inputs = input.map((gids, k) => `${cls(gids)}'${recs.filter(r => r.at === k).map(r => ` lookup L${r.lookup}`).join('')}`);
+      // no result at all: this place is left as it is, and later rules don't get to it
+      out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`); recs.forEach(r => deps.get(cur).add(r.lookup)); return true;
+    };
     if (type === 1) {
-      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); out.push(`sub ${name(g)} by ${name(to)};`); });
+      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); if (here(g) && here(to)) out.push(`sub ${name(g)} by ${name(to)};`); });
     } else if (type === 2 || type === 3) {
       cov(st + u16(st + 2)).forEach((g, i) => {
         const seq = st + u16(st + 6 + i * 2); const n = u16(seq);
-        const list = Array.from({ length: n }, (_, k) => name(u16(seq + 2 + k * 2)));
-        if (!list.length) { bad = true; return; }
+        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { bad = true; return; }
+        const to = all.filter(here); if (!here(g) || !to.length || (type === 2 && to.length < n)) return; const list = to.map(name);
         out.push(type === 2 ? `sub ${name(g)} by ${list.join(' ')};` : `sub ${name(g)} from [${list.join(' ')}];`);
       });
     } else if (type === 4) {
@@ -261,7 +277,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
         const set = st + u16(st + 6 + i * 2);
         for (let k = 0, n = u16(set); k < n; k++) {
           const lig = set + u16(set + 2 + k * 2); const cc = u16(lig + 2);
-          const parts = [name(g), ...Array.from({ length: cc - 1 }, (_, j) => name(u16(lig + 4 + j * 2)))];
+          const from = [g, ...Array.from({ length: cc - 1 }, (_, j) => u16(lig + 4 + j * 2))]; if (![...from, u16(lig)].every(here)) continue; const parts = from.map(name);
           out.push(`sub ${parts.join(' ')} by ${name(u16(lig))};`);
         }
       });
@@ -269,13 +285,24 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
       let q = st + 2;
       const read = () => { const n = u16(q); const list = Array.from({ length: n }, (_, k) => cov(st + u16(q + 2 + k * 2))); q += 2 + n * 2; return list; };
       const back = read().reverse(); const input = read(); const ahead = read();
-      const recs = Array.from({ length: u16(q) }, (_, k) => ({ at: u16(q + 2 + k * 4), lookup: u16(q + 4 + k * 4) }));
-      const cls = (gids) => (gids.length ? feaClass(gids.map(name)) : (bad = true, ''));
-      if (recs.some(r => !writable(r.lookup))) return null;
-      const inputs = input.map((gids, k) => `${cls(gids)}'${recs.filter(r => r.at === k).map(r => ` lookup L${r.lookup}`).join('')}`);
-      // no result at all: this place is left as it is, and later rules don't get to it
-      out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`);
-      recs.forEach(r => deps.get(cur).add(r.lookup));
+      if (!chain(back, input, ahead, q)) return null;
+    } else if (type === 5 && fmt === 3) {
+      const n = u16(st + 2); if (!chain([], Array.from({ length: n }, (_, k) => cov(st + u16(st + 6 + k * 2))), [], st + 6 + n * 2, u16(st + 4))) return null;
+    } else if (type === 5 || type === 6) {
+      // rules by the glyph they begin with (format 1), or by its class (2): each a rule of its own, in the order they are tried
+      const first = cov(st + u16(st + 2)); const by = [4, 6, 8].map(k => (fmt === 2 && (type === 6 || k === 4) ? (u16(st + k) ? readClassDef(bytes, st + u16(st + k)) : new Map()) : null)); const sets = st + (fmt === 1 ? 4 : type === 6 ? 10 : 6);
+      const members = new Map(); const of = (k, c) => { if (fmt === 1) return [c]; const key = `${k} ${c}`; if (!members.has(key)) members.set(key, p.glyphs.flatMap((g, i) => (here(i) && (by[k].get(i) || 0) === c ? [i] : []))); return members.get(key); };
+      const [B, I, A] = type === 6 ? [0, 1, 2] : [0, 0, 0];
+      for (let c = 0, n = u16(sets); c < n; c++) {
+        const set = u16(sets + 2 + c * 2); if (!set) continue; const begin = fmt === 1 ? [first[c]] : first.filter(g => (by[I].get(g) || 0) === c); if (!begin.length) continue;
+        for (let k = 0, m = u16(st + set); k < m; k++) {
+          let q = st + set + u16(st + set + 2 + k * 2); const list = (n) => { const l = Array.from({ length: n }, (_, j) => u16(q + j * 2)); q += n * 2; return l; }; const count = () => { q += 2; return u16(q - 2); };
+          let back = []; let rest; let ahead = []; let recs;
+          if (type === 6) { back = list(count()).reverse(); rest = list(count() - 1); ahead = list(count()); } else { const n5 = count(); recs = count(); rest = list(n5 - 1); }
+          const sides = [back.map(x => of(B, x)), [begin, ...rest.map(x => of(I, x))], ahead.map(x => of(A, x))]; if (sides.flat().some(l => !l.length)) continue;
+          if (!chain(...sides, q, recs) || (size += sides.flat(2).length) > 60000) return null;
+        }
+      }
     } else return null;
     return bad ? null : out;
   };
@@ -285,8 +312,8 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     cache.set(li, null); // a lookup that calls itself is not written
     const look = L.lookups[li];
     let lines = [];
-    // mark attachment classes and mark filtering sets have no place in plain feature code here
-    if (look.flag & 0xFF10) lines = null;
+    // (both a class and a set, or marks without a name for code: not to be written)
+    if (look.flag & 0xFF10) { const seen = seenMarks(look); if (!seen.length || seen.some(g => !feaGlyph(p.glyphs[g].name)) || ((look.flag & 0x10) && look.flag >> 8)) lines = null; }
     const saved = cur; cur = li; deps.set(li, new Set());
     for (const st of lines ? look.subtables : []) { const r = ruleLines(look.type, st); if (r === null) { lines = null; break; } lines.push(...r); }
     cur = saved;
@@ -304,7 +331,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     const lines = cache.get(li);
     if (!lines) { skipped++; blocks.push(`# lookup ${li} (type ${L.lookups[li].type}) is kept in the font's own GSUB under data/, not written here\n`); return; }
     deps.get(li)?.forEach(emit);
-    blocks.push(`lookup L${li} {\n${lookupFlag(L.lookups[li].flag)}${lines.map(l => `  ${l}\n`).join('')}} L${li};\n`);
+    blocks.push(`lookup L${li} {\n${lookupFlag(L.lookups[li])}${lines.map(l => `  ${l}\n`).join('')}} L${li};\n`);
   };
   L.lookups.forEach((_, li) => emit(li));
 
