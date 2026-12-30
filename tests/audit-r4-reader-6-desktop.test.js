@@ -48,4 +48,10 @@ describe('writing', () => {
     const real = fs.writeFileSync; vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(fs, 'writeFileSync').mockImplementation((f, ...a) => { if (String(f).includes('userData')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return real(f, ...a); });
     win = { filePath: path.join(dir, 'out/K.gsx') }; const place = await call('files:choose', 'K'); const token = await call('files:begin', place.id); await call('write:piece', token, bytes('one')); expect((await call('write:end', token, 3, { whole: true })).size).toBe(3); expect(fs.readdirSync(path.join(dir, 'out'))).toEqual(['K.gsx']);
   });
+  it('that began just as the page went is given up too', async () => {
+    win = { filePath: path.join(dir, 'out/K.gsx') }; const place = await call('files:choose', 'K');
+    for (let i = 0; i < 5; i++) { const begun = call('files:begin', place.id).catch(() => {}); bridge.pageGone(); await begun; }
+    await vi.waitFor(() => expect(fs.readdirSync(path.join(dir, 'out'))).toEqual([])); expect(await call('files:begin', place.id)).toMatch(/^[0-9a-f]{24}$/);
+    const all = await Promise.allSettled(Array.from({ length: 9 }, () => call('files:begin', place.id))); expect(all.filter(r => r.status === 'fulfilled')).toHaveLength(3);
+  });
 });
