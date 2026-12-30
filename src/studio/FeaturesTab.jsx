@@ -2,13 +2,14 @@
 // chosen on the left: rules, feature code, classes, marks, glyph classes and carets, the shaping
 // trace and the shaping test (clusters of every virama script, joining forms).
 
-import React, { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Check, Download, RotateCcw, AlertTriangle, Plus, Trash2, Play } from 'lucide-react';
+import { Check, Download, RotateCcw, AlertTriangle, FolderOpen, Plus, Trash2, Play } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { getHarfBuzz } from '../utils/hb';
-import { projectToFea, fontToFea, parseFea, applyFea } from '../fontlab/engine/fea';
+import { projectToFea, fontToFea, parseFea, applyFea, filesMissing, joinFiles, joinIncludes, readingFea } from '../fontlab/engine/fea';
+import { inPieces } from '../fontlab/engine/pieces';
 import { traceShape } from '../fontlab/engine/trace';
 import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, makeClusterForms, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
@@ -47,7 +48,7 @@ const Card = ({ title, text, children, actions }) => (
   <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
     {(title || actions) && (
       <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">{title && <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>}{text && <p className="text-xs text-gray-500 dark:text-gray-400">{text}</p>}</div>
+        <div className="min-w-0 flex-1 max-sm:basis-full">{title && <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>}{text && <p className="text-xs text-gray-500 dark:text-gray-400">{text}</p>}</div>
         {actions}
       </div>
     )}
@@ -60,26 +61,51 @@ const Card = ({ title, text, children, actions }) => (
 // ---------------------------------------------------------------------------
 // `draft`: code that is not applied yet. It stays in the tab, so looking at another page keeps it;
 // `base` is the code it was begun from, to tell when rules or kerning were changed elsewhere since.
+const madeOf = ({ rules, pairs, marks, lookups }) => {
+  const parts = [plural(rules, 'rule'), plural(pairs, 'kerning pair'), ...(marks ? [plural(marks, 'group of marks', 'groups of marks')] : []), ...(lookups ? [plural(lookups, 'lookup')] : [])];
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+};
+/** The numbers beside the code: text in one piece (an element for each of thousands of lines is slow to lay out), and those of lines at fault by themselves. */
+const lineNumbers = (count, bad) => { const out = []; let run = ''; for (let n = 1; n <= count; n++) { const end = n < count ? '\n' : ''; if (bad.has(n)) { if (run) out.push(run); out.push(n); run = end; } else run += `${n}${end}`; } if (run) out.push(run); return out; };
 const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
   const code = useMemo(() => projectToFea(project), [project]);
   const text = draft ?? code;
   const behind = draft !== null && base !== null && base !== code;
-  const parsed = useMemo(() => (draft === null ? null : parseFea(draft, project)), [draft, project]);
+  // short code is read at once, long code in pieces, so that typing is never held up; until then the last answer stays, and Apply waits
+  const [read, setRead] = useState(null); const long = draft?.length > 4000; const short = useMemo(() => (draft === null || long ? null : parseFea(draft, project)), [draft, long, project]);
+  const parsed = draft === null ? null : short || read?.parsed || null; const fresh = !!short || (!!parsed && read.draft === draft && read.project === project);
+  useEffect(() => {
+    if (!long) return undefined;
+    let live = true; inPieces(readingFea(draft, project), { stop: () => !live }).then((r) => { if (live && r) setRead({ draft, project, parsed: r }); });
+    return () => { live = false; };
+  }, [draft, long, project]);
   const own = useMemo(() => fontToFea(project), [project]);
   const lines = text.split('\n').length;
   const bad = new Set(parsed?.problems.map(p => p.line) || []);
   const save = () => {
-    if (apply((p) => applyFea(p, parsed), `Features from code: ${plural(parsed.counts.rules, 'rule')}, ${plural(parsed.counts.pairs, 'kerning pair')}`) === false) return;
+    if (apply((p) => applyFea(p, parsed), `Features from code: ${madeOf(parsed.counts)}`) === false) return;
     setDraft(null);
-    toast.success(`${plural(parsed.counts.rules, 'rule')} and ${plural(parsed.counts.pairs, 'kerning pair')} in the font.`);
+    toast.success(`${madeOf(parsed.counts)} in the font.`);
+  };
+  const picker = useRef(null);
+  const open = async (list) => {
+    if (!list.length) return; const files = Object.fromEntries(await Promise.all(list.map(async f => [f.name, await f.text()])));
+    // files that the code here asks for are put in; others are what is worked on next
+    const asked = draft === null ? [] : filesMissing(draft).map(n => n.split(/[\\/]/).pop()); const wanted = Object.keys(files).some(n => asked.includes(n));
+    const next = wanted ? joinIncludes(draft, files) : joinFiles(files); setDraft(next, draft === null || !wanted ? code : base);
+    const left = filesMissing(next); if (left.length) toast.error(`The code also asks for ${left.join(', ')}. Open ${left.length === 1 ? 'it' : 'them'} too.`);
   };
   return (
     <div className="space-y-4">
-      <Card title="Your features as code" text="Your rules, classes and kerning in OpenType feature code (.fea, as in FontLab, Glyphs and FontForge). Edit or paste code; Apply replaces your rules, kerning and classes. The font’s own features stay as they are."
-        actions={<Button size="sm" variant="outline" onClick={() => download(`${fileBase}.fea`, text)}><Download size={14} /> .fea</Button>}>
+      <Card title="Your features as code" text="Your rules, classes, kerning and marks in OpenType feature code (.fea, as in FontLab, Glyphs and FontForge). Edit, paste or open code; Apply replaces your rules, kerning, classes and lookups, and your marks when the code has any. The font’s own features stay as they are."
+        actions={<>
+          <input ref={picker} type="file" multiple accept=".fea,.fec,.txt" aria-label="Feature files" className="hidden" onChange={(e) => { const list = [...e.target.files]; e.target.value = ''; open(list); }} />
+          <Button size="sm" variant="outline" title="Open a .fea file. Choose the files it includes at the same time." onClick={() => picker.current?.click()}><FolderOpen size={14} /> Open .fea</Button>
+          <Button size="sm" variant="outline" onClick={() => download(`${fileBase}.fea`, text)}><Download size={14} /> Save .fea</Button>
+        </>}>
         <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 overflow-hidden">
-          <div aria-hidden="true" style={CODE_FONT} className="select-none py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-500 dark:text-gray-400 border-r border-gray-200 dark:border-gray-800">
-            {Array.from({ length: lines }, (_, i) => <div key={i} className={bad.has(i + 1) ? 'text-red-500 font-semibold' : ''}>{i + 1}</div>)}
+          <div aria-hidden="true" style={CODE_FONT} className="select-none whitespace-pre py-2 pl-2 pr-1.5 text-right text-[11px] leading-5 text-gray-500 dark:text-gray-400 border-r border-gray-200 dark:border-gray-800">
+            {lineNumbers(lines, bad).map((x, i) => (typeof x === 'string' ? x : <span key={i} className="text-red-500 font-semibold">{x}</span>))}
           </div>
           <textarea value={text} onChange={(e) => setDraft(e.target.value, draft === null ? code : base)} spellCheck={false} aria-label="Feature code"
             placeholder={'@vowels = [a e i o u];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n\nfeature kern {\n  pos A V -60;\n} kern;'}
@@ -87,14 +113,15 @@ const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
         </div>
         {parsed && (
           <div className="space-y-1 text-xs">
-            <p className="text-gray-600 dark:text-gray-300">{plural(parsed.counts.rules, 'rule')} and {plural(parsed.counts.pairs, 'kerning pair')} in this code.</p>
+            <p className="text-gray-600 dark:text-gray-300">{madeOf(parsed.counts)} in this code.{parsed.counts.lookups > 0 && ' A lookup does more than the other pages can show: it acts in the font as it is written, and is changed here.'}</p>
+            {!parsed.anchors && project.anchors?.length > 0 && <p className="text-gray-600 dark:text-gray-300">This code places no marks, so your marks stay where they are.</p>}
             {parsed.problems.slice(0, 12).map((p, i) => <p key={i} className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> Line {p.line}: {p.message}</p>)}
             {parsed.problems.length > 12 && <p className="text-amber-700 dark:text-amber-300">and {(parsed.problems.length - 12).toLocaleString()} more</p>}
           </div>
         )}
-        {behind && <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> <span>Your rules, kerning or classes were changed on another page after you began typing here. Applying this code takes those changes away. To keep them, copy your new lines, press Undo my typing and paste them in.</span></p>}
+        {behind && <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> <span>Your rules, kerning, classes or marks were changed on another page after you began typing here. Applying this code takes those changes away. To keep them, copy your new lines, press Undo my typing and paste them in.</span></p>}
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant={behind ? 'danger' : 'primary'} disabled={!parsed} onClick={save}><Check size={14} /> {behind ? 'Apply and drop the newer changes' : bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
+          <Button size="sm" variant={behind ? 'danger' : 'primary'} disabled={!fresh} onClick={save}><Check size={14} /> {behind ? 'Apply and drop the newer changes' : bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
           <Button size="sm" variant="ghost" disabled={draft === null} onClick={() => setDraft(null)}><RotateCcw size={14} /> Undo my typing</Button>
         </div>
       </Card>

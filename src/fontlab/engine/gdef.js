@@ -66,11 +66,11 @@ const caretListBytes = (entries) => {
  * @returns {Uint8Array|null} null when there is no room for them
  */
 export const gdefWithLists = (gdef, lists) => {
-  const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength); const minor = v.getUint16(2); const head = minor >= 3 ? 18 : minor >= 2 ? 14 : 12;
-  const w = new Writer(gdef.length + 1024); w.bytes(gdef.subarray(0, head)); const at = {};
+  const v = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength); const minor = v.getUint16(2); const had = minor >= 3 ? 18 : minor >= 2 ? 14 : 12; const head = lists[12] && had < 14 ? 14 : had;
+  const w = new Writer(gdef.length + 1024); w.bytes(gdef.subarray(0, had)); if (head > had) { w.u16(0); w.setU16(2, 2); } const at = {};
   Object.entries(lists).forEach(([k, bytes]) => { w.pad(2); at[k] = w.pos; w.bytes(bytes); });
-  w.pad(4); const by = w.pos - head; w.bytes(gdef.subarray(head));
-  const offsets = (head >= 14 ? [4, 6, 8, 10, 12] : [4, 6, 8, 10]).map(k => [k, at[k] ?? (v.getUint16(k) && v.getUint16(k) + by)]);
+  w.pad(4); const by = w.pos - had; w.bytes(gdef.subarray(had));
+  const offsets = (head >= 14 ? [4, 6, 8, 10, 12] : [4, 6, 8, 10]).map(k => [k, at[k] ?? (k < had && v.getUint16(k) && v.getUint16(k) + by)]);
   if (offsets.some(([, o]) => o > 0xFFFF)) return null;
   offsets.forEach(([k, o]) => w.setU16(k, o)); if (head === 18 && v.getUint32(14)) w.setU32(14, v.getUint32(14) + by);
   return w.toBytes();
@@ -94,6 +94,15 @@ export const gdefWithDesign = (p, gdef) => {
   // the font's own carets stay in the ligatures that got none here
   const all = carets.length ? [...carets, ...[...readGdef(gdef).carets].filter(([gid]) => p.glyphs[gid] && !p.glyphs[gid].removed && !p.glyphs[gid].meta?.carets).map(([gid, list]) => ({ gid, carets: list }))].sort((a, b) => a.gid - b.gid) : [];
   return gdefWithLists(base, { 4: classDefBytes(classes), ...(all.length && { 8: caretListBytes(all) }) });
+};
+
+/** GDEF with more sets of marks behind its own, for lookups that look past every mark but those (codeLookups.js). Without a GDEF the classes come from the characters. */
+export const gdefWithSets = (p, gdef, sets) => {
+  let base = gdef; const lists = {};
+  if (!base || base.length < 12) { const w = new Writer(12); w.u16(1).u16(0).u16(0).u16(0).u16(0).u16(0); base = w.toBytes(); lists[4] = classDefBytes(charClasses(p)); }
+  const all = [...readGdef(gdef).markSets, ...sets]; const w = new Writer(256); w.u16(1).u16(all.length); const rec = all.map(() => { const at = w.pos; w.u32(0); return at; });
+  all.forEach((set, i) => { w.setU32(rec[i], w.pos); const s = [...set].sort((a, b) => a - b); w.u16(1).u16(s.length); s.forEach(g => w.u16(g)); });
+  return gdefWithLists(base, { ...lists, 12: w.toBytes() }) || gdef;
 };
 
 /** Read a GDEF's ligature carets: gid → x positions (format 1 values only; others are skipped). */

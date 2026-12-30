@@ -28,6 +28,12 @@ const standIns = (p) => {
 };
 /** A glyph and what it stands in for, step by step, the glyph itself first (two forms that stand in for each other end it). */
 const lineOf = (of, name) => { const line = [name]; for (let up = of.get(name); up !== undefined && !line.includes(up); up = of.get(up)) line.push(up); return line; };
+/** A letter → the forms that stand in for it. */
+export const formsOf = (p) => { const of = standIns(p); const out = new Map(); of.forEach((_, form) => lineOf(of, form).slice(1).forEach(n => (out.get(n) || out.set(n, []).get(n)).push(form))); return out; };
+/** The glyph names of a group; a kerning group only has those that are in it first (a file can have a glyph in two of one side). */
+export const inGroup = (p, name) => { const side = /^@kern[12]\./.exec(name)?.[0]; const list = groupsOf(p)[name] || []; return side ? list.filter(x => groupOf(p, x, side) === name) : list; };
+/** What a new pair of two glyphs is kept under: their kerning groups, where they have them, else the letters themselves (a form that stands in for a letter goes with it). */
+export const widePair = (p, left, right) => { const of = standIns(p); return [[left, leftGroup], [right, rightGroup]].map(([n, group]) => { const name = lineOf(of, n).pop(); return group(p, name) || name; }); };
 /** Which of two pairs decides, where forms stand in for letters: the fewer steps up to the letters the sooner, then the glyphs before their groups; lower wins. */
 const stepRank = (i, j, rank) => ((i + j) * 64 + i) * 4 + rank;
 export const pairKey = (l, r) => `${l}|${r}`;
@@ -152,9 +158,8 @@ export const rankOf = (key) => { const [l, r] = key.split('|'); return (l.starts
 
 /** Set a pair's value (0 removes it, or stays as 0 where a wider pair or the font's own would show through). By default the key that decides the pair now is changed (an exception stays one); a new pair goes on the glyphs' groups when they have them. */
 export const setKern = (p, left, right, value, { exception = false } = {}) => {
-  const of = standIns(p); const wide = (n, group) => { const name = lineOf(of, n).pop(); return group(p, name) || name; };
   const now = exception ? pairKey(left, right) : projectKern(p, left, right).key;
-  const [l, r] = now ? now.split('|') : [wide(left, leftGroup), wide(right, rightGroup)];
+  const [l, r] = now ? now.split('|') : widePair(p, left, right);
   const kerning = { ...(sourceOf(p).kerning || {}) };
   const key = pairKey(l, r);
   kerning[key] = Math.round(value) || 0;
@@ -177,7 +182,7 @@ export const setKerns = (p, items, pairOf) => {
   items.forEach((item) => {
     const pair = pairOf(q, item); if (!pair) return; const [left, right, value] = pair; const v = Math.round(value) || 0;
     if (!v) { q = setKern(q, left, right, 0); kerning = null; return; }
-    const of = standIns(q); const key = projectKern(q, left, right).key || pairKey(...[[left, leftGroup], [right, rightGroup]].map(([n, group]) => { const name = lineOf(of, n).pop(); return group(q, name) || name; }));
+    const key = projectKern(q, left, right).key || pairKey(...widePair(q, left, right));
     if (!kerning) { kerning = { ...(sourceOf(q).kerning || {}) }; q = setKerning(q, kerning); }
     kerning[key] = v;
   });
@@ -187,11 +192,8 @@ export const setKerns = (p, items, pairOf) => {
 /** Every pair as glyph ids, groups expanded, the more specific pair winning: Map left → [[right, value]]. Pairs of 0 only with `zeros`. */
 export const flattenKerning = (p, { zeros = false } = {}) => {
   const k = sourceOf(p).kerning || {};
-  const groups = groupsOf(p);
   const ids = idsOf(p);
-  // (a file can have a glyph in two groups of one side: the first counts, as in kernFor)
-  const inGroup = (n) => { const side = /^@kern[12]\./.exec(n)?.[0]; return side ? (groups[n] || []).filter(x => groupOf(p, x, side) === n) : groups[n] || []; };
-  const expand = (n) => (n.startsWith('@') ? inGroup(n) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
+  const expand = (n) => (n.startsWith('@') ? inGroup(p, n) : [n]).map(x => ids.get(x)).filter(x => x !== undefined);
   const best = new Map(); // "l,r" → [rank, value]
   Object.entries(k).forEach(([key, v]) => {
     const [l, r] = key.split('|');
@@ -215,10 +217,11 @@ export const flattenKerning = (p, { zeros = false } = {}) => {
 
 export const hasKerning = (p) => Object.keys(sourceOf(p).kerning || {}).length > 0;
 
-/** Take kerning groups away together with the pairs that use them. */
+/** Take kerning groups away together with the pairs (and the rooms of three glyphs) that use them. */
 export const dropKernGroup = (p, name) => {
   const { [name]: _, ...groups } = groupsOf(p);
-  return setSource(p, { groups, kerning: Object.fromEntries(Object.entries(sourceOf(p).kerning || {}).filter(([k]) => !k.split('|').includes(name))) });
+  const without = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !k.split('|').includes(name))); const { kernIn } = sourceOf(p);
+  return setSource(p, { groups, kerning: without(sourceOf(p).kerning), ...(kernIn && { kernIn: without(kernIn) }) });
 };
 
 /**

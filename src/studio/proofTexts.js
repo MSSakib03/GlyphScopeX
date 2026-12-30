@@ -78,6 +78,11 @@ export const PROOF_VIEWS = [
   { id: 'beside', label: 'Beside another font' },
   { id: 'words', label: 'Words' },
 ];
+/** How the font is seen: on a coarse screen, and where reading is hard. */
+export const LOOK_VIEWS = [
+  { id: 'pixels', label: 'Small on screen' },
+  { id: 'legible', label: 'Legibility' },
+];
 export const WATERFALL = [96, 72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 8];
 /** Font units as a CSS length for letter and word spacing: 50 units of a 1000-unit font are 0.05em. */
 export const unitsToEm = (units, upm) => `${+(units / upm).toFixed(4)}em`;

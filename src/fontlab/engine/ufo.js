@@ -22,8 +22,10 @@ import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta, openContour, packContour } from './source';
 import { forFont } from './layerOps';
 import { isSlanted } from './slantedGuides';
-import { projectToFea, parseFea, applyFea, systemsOf } from './fea';
+import { projectToFea, parseFea, applyFea, codeAnchors, systemsOf } from './fea';
+import { lookupsHere } from './codeLookups';
 import { setKerning } from './kerning';
+import { asCode, takeContexts } from './contextKern';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
@@ -325,7 +327,11 @@ const rulesToFea = (p) => {
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
   const here = (r) => (r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : !['sub', 'alt'].includes(r.kind) || [...r.input, ...(r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output])].every(has) ? r : null);
   const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(here).filter(Boolean);
-  return rules.length ? `# added in GlyphScopeX\n${projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {} } }, { systems: false })}` : '';
+  const lookups = lookupsHere(asCode(p)); if (!rules.length && !lookups.some(l => l.items)) return '';
+  // the kerning and the anchors stand in files of their own: the mark tells font compilers to put them in beside positions written here
+  let code = projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {}, kernIn: undefined, lookups } }, { systems: false, marks: false });
+  ['kern', 'mark', 'mkmk', 'abvm', 'blwm', 'curs'].forEach((tag) => { code = code.replace(new RegExp(`^feature ${tag} \\{$`, 'm'), '$&\n  # Automatic Code'); });
+  return `# added in GlyphScopeX\n${code}`;
 };
 
 /** A path without its "." and ".." steps. */
@@ -333,19 +339,19 @@ export const tidyPath = (path) => { const out = []; path.split(/[\\/]/).forEach(
 /**
  * Feature code with the files it includes put in.
  * @param {(name: string, from: string) => { text: string, dir: string }|null} find  an included file; `from` is the folder of the one that asks
- * @returns {{ code: string, places: string[], missing: { line: number, message: string }[] }} places: where each line came from
+ * @returns {{ code: string, places: string[], asked: number[], missing: { line: number, message: string }[] }} places: where each line came from; asked: the line of `text` it stands for
  */
-const withIncludes = (text, find) => {
-  const code = []; const places = []; const missing = [];
-  const add = (src, name, dir, depth) => src.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
-    const put = (s) => { code.push(s); places.push(`${name ? `${name} ` : ''}line ${i + 1}`); };
+export const withIncludes = (text, find) => {
+  const asked = []; const code = []; const places = []; const missing = [];
+  const add = (src, name, dir, depth, top = 0) => src.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
+    const put = (s) => { code.push(s); asked.push(top || i + 1); places.push(`${name ? `${name} ` : ''}line ${i + 1}`); };
     const m = /^(.*?)\binclude\s*\(([^)]*)\)\s*;?(.*)$/.exec(l.replace(/#.*$/, '')); if (!m) { put(l); return; }
     put(m[1]); const want = m[2].trim(); const got = depth < 8 ? find(want, dir) : null;
-    if (got) add(got.text, want, got.dir, depth + 1); else missing.push({ line: code.length, message: `The file ${want} is not here.` });
+    if (got) add(got.text, want, got.dir, depth + 1, top || i + 1); else missing.push({ line: code.length, message: `The file ${want} is not here.` });
     if (m[3].trim()) put(m[3]);
   });
   add(text, '', '', 0);
-  return { code: code.join('\n'), places, missing };
+  return { code: code.join('\n'), places, asked, missing };
 };
 /** What feature code held that could not be read, as one note. `places` names the lines (see withIncludes). */
 export const feaNote = (problems, places = null) => {
@@ -777,7 +783,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
       return null;
     });
     coded = parseFea(code, p); const kerned = Object.keys(kerning).length && Object.keys(coded.kerning).length;
-    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules };
+    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules, ...((coded.lookups.length || p.design?.lookups || p.design?.kernIn) && { design: { ...sourceOf(p), lookups: coded.lookups.length ? coded.lookups : undefined, kernIn: undefined } }) };
     notes.push(...feaNote([...missing, ...coded.problems].sort((a, b) => a.line - b.line), places));
     if (kerned) notes.push('The kerning written in the feature code was left out: the one in kerning.plist is used.');
   }
@@ -790,9 +796,12 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     }
     if (Object.keys(found.kerning).length || Object.keys(found.groups).length || p.design) p = setKerning(setSource({ ...p, design }, { groups: found.groups }), found.kerning);
     p.anchors = anchorsFromGlyphs(order, glifs);
+    // (marks on letters, or on marks, placed in the feature code: other apps make none of those from the anchors of the glyphs then)
+    if (coded?.anchors) p.anchors = codeAnchors(p, coded);
     p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
+  if (coded) p = takeContexts(p); // (now that its kerning groups are there)
   return { project: p, notes };
 };
 

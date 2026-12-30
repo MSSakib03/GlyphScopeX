@@ -8,9 +8,10 @@
 
 import { readXml, readGlif, readPlist, partsToProject, anchorsFromGlyphs, joinsFromGlyphs, feaNote, tidyPath, drawnOut } from './ufo';
 import { reverseContour, transformContours, applyPoint } from './outline';
-import { parseFea, applyFea } from './fea';
+import { parseFea, applyFea, codeAnchors } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
+import { takeContexts } from './contextKern';
 import { addMaster, sameShape, setMasterGlyph } from './masters';
 import { matchContours, sameStarts } from './matchmaker';
 import { needsDrawing } from './drawn';
@@ -399,8 +400,9 @@ export const glyphsToProject = async (text, deps) => {
     ...list(doc.classes).filter(c => String(c.disabled) !== '1').map(c => `@${c.name} = [${String(c.code || '').trim()}];`),
     ...list(doc.features).filter(f => String(f.disabled) !== '1').map(f => { const tag = f.tag || f.name; return tag ? `feature ${tag} {\n${f.code || ''}\n} ${tag};` : ''; }),
   ].join('\n');
+  let coded = null;
   if (fea.trim()) {
-    const parsed = parseFea(fea, p);
+    const parsed = parseFea(fea, p); coded = parsed;
     p = applyFea(p, { ...parsed, kerning: {}, groups: {} });
     notes.push(...feaNote(parsed.problems));
   }
@@ -417,9 +419,14 @@ export const glyphsToProject = async (text, deps) => {
     return kerning; // (a pair of 0 counts: it is an exception from what its groups have)
   };
   if (v3 && doc.kerningRTL && Object.keys(doc.kerningRTL).length) notes.push('Right-to-left kerning (kerningRTL) was left out; kern those pairs again in a text tab.');
-  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...groups } }), kernOf(main));
+  const kernMain = kernOf(main); const kernCode = coded && Object.keys(coded.kerning).length > 0; const byCode = kernCode && !Object.keys(kernMain).length;
+  if (kernCode && !byCode) notes.push('The kerning written in the feature code was left out: the one of the master is used.');
+  p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...(byCode && coded.groups), ...groups } }), byCode ? coded.kerning : kernMain);
+  p = takeContexts(p);
   const placed = withPartAnchors(glifs);
   p.anchors = anchorsFromGlyphs(ord, placed);
+  // (marks on letters, or on marks, placed in the feature code take the place of those from anchors)
+  if (coded?.anchors) p.anchors = codeAnchors(p, coded);
   p = joinsFromGlyphs(p, placed); const whole = p;
   if (counts.noExport?.length) {
     const ids = new Set(counts.noExport);
