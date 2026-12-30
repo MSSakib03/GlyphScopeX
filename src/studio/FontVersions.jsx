@@ -13,6 +13,7 @@ import { compareFonts, nextFontVersion, shownGlyph } from '../fontlab/engine/fon
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { MAX_FONT_VERSIONS, addVersions, dropVersions, listVersions, loadVersion, renameVersionOf, roomFor } from '../fontlab/versionStore';
 import GlyphThumb from './GlyphThumb';
+import { glyphWord } from './glyphWords';
 import { parseCff, saveFault } from './useProjectDoc';
 import { dialogBody, dialogFit, fieldCls } from './styles';
 import { useEscape } from './toolHelpers';
@@ -30,13 +31,15 @@ const keepNow = async (doc, project, name, { auto = false } = {}) => {
 };
 
 const Pair = ({ item, now, then, onOpen }) => {
-  const side = (p, gid, label) => { const d = gid === null ? null : shownGlyph(p, gid); return <span className="block min-w-0"><span className="block h-20 rounded bg-gray-50 dark:bg-gray-950">{d && <GlyphThumb {...d} label={`${item.name}, ${label}`} className="w-full h-20" />}</span><span className="block text-[11px] text-center text-gray-600 dark:text-gray-400">{d ? label : 'Not there'}</span></span>; };
+  const [a, b] = [item.then === null ? null : shownGlyph(then, item.then), item.now === null ? null : shownGlyph(now, item.now)]; const fit = { contours: [...(a?.contours || []), ...(b?.contours || [])], advance: Math.max(a?.advance || 0, b?.advance || 0) };
+  const word = glyphWord(b ? now : then, b ? now.glyphs[item.now] : then.glyphs[item.then]);
+  const side = (d, label) => <span className="block min-w-0"><span className="block h-20 rounded bg-gray-50 dark:bg-gray-950">{d && <GlyphThumb {...d} fit={fit} label={`${word}, ${label}`} className="w-full h-20" />}</span><span className="block text-[11px] text-center text-gray-600 dark:text-gray-400">{d ? label : 'Not there'}</span></span>;
   const text = item.kind === 'new' ? 'Came since' : item.kind === 'gone' ? 'Not in the font now' : `Other ${item.what.map(w => WHAT[w] || w).join(', ')}`;
   return (
     <li data-changed={item.name} className="rounded-lg border border-gray-200 dark:border-gray-800 p-2">
-      <div className="grid grid-cols-2 gap-1">{side(then, item.then, 'Then')}{side(now, item.now, 'Now')}</div>
-      <div className="mt-1 flex items-center gap-1 text-xs"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-gray-900 dark:text-white">{item.name}</span><span className="block truncate text-[11px] text-gray-600 dark:text-gray-400" title={text}>{text}</span></span>
-        {item.now !== null && <button type="button" onClick={() => onOpen(item.now)} aria-label={`Open ${item.name}`} className="shrink-0 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">Open</button>}</div>
+      <div className="grid grid-cols-2 gap-1">{side(a, 'Then')}{side(b, 'Now')}</div>
+      <div className="mt-1 flex items-center gap-1 text-xs"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-gray-900 dark:text-white" title={item.name}>{word}{word !== item.name && <span className="font-normal text-gray-600 dark:text-gray-400"> · {item.name}</span>}</span><span className="block truncate text-[11px] text-gray-600 dark:text-gray-400" title={text}>{text}</span></span>
+        {item.now !== null && <button type="button" onClick={() => onOpen(item.now)} aria-label={`Open ${word}`} className="shrink-0 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">Open</button>}</div>
     </li>
   );
 };
