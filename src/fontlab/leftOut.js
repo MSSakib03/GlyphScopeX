@@ -2,6 +2,7 @@
 
 const KINDS = [
   [/^some of the kerning/, () => 'part of the kerning (it has too many pairs)'],
+  [/^kerning that moves letters up or down/, () => 'kerning that moves letters up or down (it has too many pairs)'],
   [/^mark lookup \d+, which/, () => 'the places of some marks (there are too many)'],
   [/^mark lookup/, () => 'the places of some marks on their letters'],
   [/^rules in context that only (.*) has,/, (m) => `kerning of three letters and other rules in context that only ${m[1]} has (there are too many)`],
