@@ -287,7 +287,7 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
             <Button size="sm" onClick={makeGroup} disabled={!sides.left && !sides.right} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Plus size={14} /> Make</Button>
             <Button size="sm" variant="outline" onClick={autoGroups} title="À Á Â … kern like A" className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10"><Wand2 size={14} /> Accented letters</Button>
           </div>
-          <Button size="sm" variant="outline" onClick={sideGroups} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 max-w-full !whitespace-normal text-left" title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bangla…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
+          <Button size="sm" variant="outline" onClick={sideGroups} className="max-md:min-h-10 [@media(pointer:coarse)]:min-h-10 max-w-full !whitespace-normal text-left" title="Letters of one script whose sides have the same shape: H I N M on the left, ب ت ث in Arabic, ক ফ in Bengali…"><Wand2 size={14} /> By the shape of the sides (any script)</Button>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">Group glyphs whose sides have the same shape{eg.latin ? ': the left sides of O C G Q, the right sides of O D Q' : `, such as ${eg.group.join(' ')} where their sides are alike`}.</p>
         </div>
         <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">

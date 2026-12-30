@@ -37,7 +37,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, availabl
         </label>
         {badRangeTokens(state.ranges).length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not a range: {badRangeTokens(state.ranges).join(', ')}</p>}
         <div className="flex flex-wrap gap-1.5">
-          {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bangla (Bengali)', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
+          {[['Basic Latin', '0020-007E'], ['Latin-1', '00A0-00FF'], ['Bengali', '0980-09FF'], ['Punctuation', '2000-206F'], ['Currency', '20A0-20CF']].map(([label, r]) => (
             <button key={label} type="button" onClick={() => setState(p => ({ ...p, ranges: p.ranges.includes(r) ? p.ranges : [p.ranges.trim(), r].filter(Boolean).join(', ') }))} className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-brand-100 dark:hover:bg-brand-900/40">+ {label}</button>
           ))}
         </div>
@@ -56,7 +56,7 @@ export const SubsetDialog = ({ state, setState, onConfirm, targetCount, availabl
       </CheckboxOption>
     )}
     <CheckboxOption checked={state.dropHinting} onChange={(v) => setState(p => ({ ...p, dropHinting: v }))}><span className="flex-1"><span className="font-medium">Remove hinting</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">Smaller files; fine for most web use</span></span></CheckboxOption>
-    <p className="text-[11px] text-gray-500 dark:text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bangla keep working.</p>
+    <p className="text-[11px] text-gray-500 dark:text-gray-400">Made with HarfBuzz: shaping rules, ligatures, kerning and font names are kept, so complex scripts such as Bengali keep working.</p>
   </ExportOptionsModal>
 );
 

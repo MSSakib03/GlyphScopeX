@@ -317,7 +317,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
     toast.success(formsMade(project, res));
   };
   if (!options.length) {
-    return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bangla, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
+    return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bengali, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
   }
   return (
     <Card title="Shaping test" text={mode === 'joining' ? 'Shapes every joining letter at the start, middle and end of a word and lists the forms that come out as the lone letter. Make them to get the glyphs (copies of the letter, ready to redraw) and their rules.' : 'Types each cluster with the font and shows the ones that don’t join: a visible virama or a dotted circle. Make one to get its glyph and rule at once.'}

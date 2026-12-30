@@ -1,6 +1,7 @@
 // Strokes changed together: what the Brush's own sliders do to the stroke painted last (D82), the smoothing of every
 // stroke of a letter (D30), and the strokes that were painted with an earlier form of a brush (D81).
 
+import { brushNow } from './brushSet';
 import { livePieces } from './live';
 
 /** The step of a "Smooth" slider in units: 20 steps from "as drawn" to very smooth, whatever the units of the em. */
@@ -34,7 +35,7 @@ const texts = new WeakMap();
 /** What a brush paints, as text: its name and description do not matter, and an amount of 0 is the same as none. */
 const paints = (b) => { let t = texts.get(b); if (t === undefined) { const { name: _n, about: _a, group: _g, own: _o, ...rest } = b; Object.keys(rest).forEach((k) => { if (rest[k] === undefined || rest[k] === null || rest[k] === 0) delete rest[k]; }); t = JSON.stringify(Object.keys(rest).sort().map(k => [k, rest[k]])); texts.set(b, t); } return t; };
 /** Whether a stroke was painted with this brush as it was earlier: the same brush by its name, with other settings. */
-export const isEarlier = (item, brush) => item?.kind === 'stroke' && !!item.brush && !!brush && item.brush.id === brush.id && (item.brush.name || '') === (brush.name || '') && paints(item.brush) !== paints(brush);
+export const isEarlier = (item, brush) => item?.kind === 'stroke' && !!item.brush && !!brush && item.brush.id === brush.id && brushNow(item.brush.name) === brushNow(brush.name) && paints(item.brush) !== paints(brush);
 const strokesIn = (list) => (list || []).flatMap(it => (it.kind === 'join' ? it.items : it.kind === 'stroke' ? [it] : []));
 /** The letters with strokes of an earlier form of the brush in hand: { here (strokes of glyph `gid`), all, gids }. */
 export const earlierStrokes = (p, brush, gid = -1) => {

@@ -149,7 +149,7 @@ const keyedControl = (t) => !!t?.matches?.('button,a,input,select,textarea,summa
 const r = Math.round;
 /** Whether the only pointer is a finger: no keys are named there. */
 const noKeys = () => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
-/** The name of a mark place without its script: “Bangla (Bengali): reph” is “reph” on the letter. */
+/** The name of a mark place without its script: “Bengali: reph” is “reph” on the letter. */
 const shortAnchor = (name) => String(name).replace(/^.*:\s+(?=\S)/, '');
 const LINE_HELP = 'Type text; /name for a glyph, /? for the current one';
 const PAINT = ['brush', 'pencil', 'eraser', 'stroke'];

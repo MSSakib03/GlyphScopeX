@@ -115,10 +115,10 @@ export const layoutEditText = (runs, project, layout, between = null) => {
 export const TEXT_PRESETS = [
   { label: 'Current glyph between n and o', text: 'nn/?nn oo/?oo', script: 'latn' },
   { label: 'Current glyph between H and O', text: 'HH/?HH OO/?OO', script: 'latn' },
-  { label: 'Bangla: between ক and ব', text: 'ক/?ক ব/?ব', script: 'beng' },
-  { label: 'Bangla: with vowel signs', text: '/?া /?ি /?ী /?ু /?ে /?ো', script: 'beng' },
-  { label: 'Bangla: conjunct test', text: 'ক্ষ ক্ত ন্ত স্ত ত্র দ্ধ ঙ্গ ঞ্চ ক্র প্র র্ক র্ম ক্য', script: 'beng' },
-  { label: 'Bangla words', text: 'আমার সোনার বাংলা আমি তোমায় ভালোবাসি', script: 'beng' },
+  { label: 'Bengali: between ক and ব', text: 'ক/?ক ব/?ব', script: 'beng' },
+  { label: 'Bengali: with vowel signs', text: '/?া /?ি /?ী /?ু /?ে /?ো', script: 'beng' },
+  { label: 'Bengali: conjunct test', text: 'ক্ষ ক্ত ন্ত স্ত ত্র দ্ধ ঙ্গ ঞ্চ ক্র প্র র্ক র্ম ক্য', script: 'beng' },
+  { label: 'Bengali words', text: 'আমার সোনার বাংলা আমি তোমায় ভালোবাসি', script: 'beng' },
   { label: 'Latin pangram', text: 'The quick brown fox jumps over the lazy dog', script: 'latn' },
   { label: 'Spacing: lowercase', text: 'nnannbnncnndnnennfnngnnhnninnjnnknnlnnmnn', script: 'latn' },
   { label: 'Spacing: capitals', text: 'HHAHHBHHCHHDHHEHHFHHGHHIHHJHHKHHLHHMHH', script: 'latn' },
@@ -129,8 +129,8 @@ export const TEXT_PRESETS = [
 // Presets of the font's own scripts
 // ---------------------------------------------------------------------------
 const LATIN_MORE = TEXT_PRESETS.filter(x => x.script === 'latn' && !x.label.startsWith('Current glyph'));
-const BANGLA_CONJUNCTS = TEXT_PRESETS.find(x => x.label === 'Bangla: conjunct test').text;
-const BANGLA_WORDS = TEXT_PRESETS.find(x => x.label === 'Bangla words').text;
+const BANGLA_CONJUNCTS = TEXT_PRESETS.find(x => x.label === 'Bengali: conjunct test').text;
+const BANGLA_WORDS = TEXT_PRESETS.find(x => x.label === 'Bengali words').text;
 const shortName = (name) => name.replace(/\s*\(.*\)$/, '');
 const between = (a, b) => `${a}${a}/?${a}${a} ${b}${b}/?${b}${b}`;
 /** The scripts a font has letters of: the one it is made for first, then by how many letters. */
@@ -143,7 +143,7 @@ const scriptsWithLetters = (p, main) => {
 /**
  * Lines to try a font with, of the scripts it has and of no other: the letter in hand between the
  * script's key letters, with its vowel signs, in conjuncts where the script makes them, in words and
- * in a line to read (scriptProfiles.js). A Tamil font is not offered a Bangla line.
+ * in a line to read (scriptProfiles.js). A Tamil font is not offered a Bengali line.
  * @returns {{ label: string, text: string, script: string }[]}
  */
 export const presetsFor = (p) => presetsKept(p, mainScriptOf(p));
@@ -165,7 +165,7 @@ const presetsKept = perFont((p, main) => {
     else {
       // (only what the font can set: a Japanese font has not every character of a Chinese line)
       const whole = (w) => [...w].every(ch => there(ch) || /[\s\u200c\u200d]/.test(ch)); const words = prof.words.filter(whole);
-      if (id === 'Beng') { put(id, 'Bangla words', BANGLA_WORDS); put(id, 'Bangla: words with conjuncts', words.join(' ')); return; }
+      if (id === 'Beng') { put(id, 'Bengali words', BANGLA_WORDS); put(id, 'Bengali: words with conjuncts', words.join(' ')); return; }
       put(id, `${name} words`, (words.length ? words : first.slice(0, 4)).join(' ')); if (whole(prof.line.replace(/[,.،。、]/g, ''))) put(id, say('a line to read'), prof.line);
     }
   });

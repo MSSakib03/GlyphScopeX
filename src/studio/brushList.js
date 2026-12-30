@@ -39,8 +39,8 @@ const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0
 /** Whether a brush answers what was typed: every word is in its name, what it is for, or its group. */
 export const brushMatches = (b, query, group = '') => {
   const words = fold(query).split(/\s+/).filter(Boolean); if (!words.length) return true;
-  const hay = fold(`${b.name} ${b.about || ''} ${group || b.group || ''}`);
-  return words.every(w => hay.includes(w));
+  const hay = fold(`${b.name} ${b.about || ''} ${group || b.group || ''}`); const also = /\bbengali\b/.test(hay) ? `${hay} bangla` : hay; // (either name of the script finds its pens)
+  return words.every(w => also.includes(w));
 };
 /** The groups with only the brushes that answer the search; groups left empty are dropped. */
 export const searchBrushes = (groups, query) => (fold(query).trim() ? groups.map(g => ({ ...g, brushes: g.brushes.filter(b => brushMatches(b, query, g.title)) })).filter(g => g.brushes.length) : groups);
@@ -130,7 +130,7 @@ export const withPenWay = (b, way) => {
 /** The brush as a pen that knows its barrel uses it: a flat nib that keeps its angle is turned by the hand; every other brush as it is. */
 export const forBarrel = (b, known) => (known && hasFlatNib(b) && penWay(b) === 'stay' ? withPenWay(b, 'pen') : b);
 /** The angles offered beside the dial: [degrees, what hand it is]. */
-export const NIB_ANGLES = [[30, '30°', 'Roman and most Latin book hands'], [45, '45°', 'Italic, blackletter and thuluth'], [55, '55°', 'Naskh: everyday Arabic'], [135, '135°', 'Bangla and Devanagari: the reverse of a Latin pen']];
+export const NIB_ANGLES = [[30, '30°', 'Roman and most Latin book hands'], [45, '45°', 'Italic, blackletter and thuluth'], [55, '55°', 'Naskh: everyday Arabic'], [135, '135°', 'Bengali and Devanagari: the reverse of a Latin pen']];
 /** An angle from where the pointer is on the dial (dx to the right, dy down, from its middle); `step`: degrees it goes in. */
 export const angleOnDial = (dx, dy, step = 1) => { if (Math.hypot(dx, dy) < 1e-6) return null; const a = edgeAngle((Math.atan2(-dy, dx) * 180) / Math.PI); const to = Math.round(a / step) * step; return to >= 180 ? 0 : to; };
 

@@ -147,7 +147,7 @@ const ScriptsPage = ({ project, apply }) => {
         </div>
         {inFont.length > 0 && <p className="text-xs text-gray-500 dark:text-gray-400">In the font: {inFont.map(([id, n]) => `${SCRIPT_BY_ID[id].name} ${n}`).join(' · ')}{inFont.some(([id]) => !chosen.includes(id)) && <> · <button type="button" className="text-brand-700 dark:text-brand-300 hover:underline" onClick={() => setScripts([...chosen, ...inFont.map(([id]) => id).filter(id => !chosen.includes(id) && id !== 'Zsym')])}>add them all</button></>}</p>}
       </Card>
-      <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bangla and Gurmukhi letters; East Asian fonts get the em box on their own.">
+      <Card title="Guides" text="Lines in the drawing view that points snap to. The headline is the top bar of Devanagari, Bengali and Gurmukhi letters; East Asian fonts get the em box on their own.">
         <div className="flex items-end gap-2">
           <NumberField label="Headline" value={settings.headline} onChange={(v) => save({ headline: v }, 'Changed the headline')} className="w-28" />
           {settings.headline !== undefined && <button type="button" onClick={() => save({ headline: undefined }, 'Removed the headline')} aria-label="Remove the headline" className="pb-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-red-600">Remove</button>}
