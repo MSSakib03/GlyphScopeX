@@ -1493,7 +1493,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top, far: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
   };
   // which touches are meant (touchGuard.js)
-  const guard = useRef(newGuard()); const told1 = useRef(false); const told2 = useRef(false);
+  const guard = useRef(newGuard()); const told1 = useRef(false); const told2 = useRef(false); const told3 = useRef(false);
   const touchOf = (e) => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, type: e.pointerType || 'mouse', size: Math.max(e.width || 0, e.height || 0) });
   const twoPlaces = () => [...touches.current.values()].slice(0, 2).map((q) => { const at = local({ clientX: q.x, clientY: q.y }); return { x: at.gx, y: at.gy }; });
   // A finger held still asks for the menu of what lies under it. Not every browser says so by itself (a phone's long press
@@ -1648,6 +1648,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       cancelDrag();
       if (tappedTwice) { guard.current = { ...guard.current, tap: null }; fitNow(); return; }
       if (why === 'short' && kind === 'brush' && !told1.current) { told1.current = true; tip('dot', tr('For a dot, hold a moment. Two taps fit the letter in the window.')); }
+      if (why === 'short' && kind === 'eraser' && !told3.current) { told3.current = true; tip('rub', tr('To rub out, hold a moment or rub a little.')); }
       return;
     }
     if (STROKES.includes(kind)) { strokeMade(); const l = drag.current?.pts; palmMark.current = drag.current?.touch && l?.length ? { t: performance.now(), gid: current, far: Math.max(...l.map(q => Math.hypot(q.x - l[0].x, q.y - l[0].y))) } : null; }
