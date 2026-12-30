@@ -7,6 +7,7 @@ import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, styleName, isVariable } from './engine/project';
 import { applyBatch, familyExtent, EMBEDDING, BATCH_NAMES } from './engine/batch';
 import { buildFontFile, defaultFileStem, zipFiles } from './labExport';
+import { licencesOf } from './engine/licence';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 import { useOpenProjects, revOf } from './useOpenProjects';
 
@@ -81,7 +82,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
       };
       let pathops = null;
       if (overlaps) { pathops = await import('./engine/pathops'); await pathops.loadPathOps(); }
-      const files = []; const report = []; const taken = new Set();
+      const files = []; const report = []; const taken = new Set(); const licensed = [];
       for (let i = 0; i < fonts.length; i++) {
         const f = fonts[i];
         setBusy(`${f.entry.name}: ${i + 1} of ${fonts.length}`);
@@ -96,7 +97,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
         if (hint === 'auto') changes = [...changes, 'hinting added'];
         if (hint === 'none') changes = [...changes, 'hinting removed'];
         const stem = sanitizeFileName(defaultFileStem(project)) || 'font';
-        const made = [];
+        const made = []; licensed.push({ project, stem });
         for (const format of formats) {
           let name = `${stem}.${format}`; let k = 2;
           while (taken.has(name.toLowerCase())) name = `${stem}-${k++}.${format}`; // Windows and Mac ignore case
@@ -108,7 +109,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
         report.push({ name: f.entry.name, changes, files: made, skipped: [overlaps && variable ? 'overlaps (variable font)' : null, hinting === 'auto' && variable ? 'hinting (variable font)' : null].filter(Boolean) });
       }
       setBusy('Making the ZIP…');
-      const blob = await zipFiles(files);
+      const blob = await zipFiles([...files, ...await licencesOf(licensed)]);
       const zipName = `${sanitizeFileName(newFamily || firstFamily || 'fonts').replace(/\s+/g, '-')}-fonts.zip`;
       saveAs(blob, zipName);
       const openFormat = formats.includes('ttf') ? 'ttf' : formats[0];

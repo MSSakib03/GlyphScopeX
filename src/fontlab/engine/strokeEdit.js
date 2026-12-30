@@ -8,6 +8,7 @@ import { newId, openLine, packLine } from './live';
 import { withHandOf } from './aids';
 import { steady } from './curveFit';
 import { modelled } from './modelLine';
+import { brushNow } from './brushSet';
 import { brushStops, isNewBrush, readBrush } from './brushes';
 import { usualPace } from './nibMoves';
 import { nibSizeFor, nibStops } from './strokeOutline';
@@ -173,7 +174,7 @@ const angleOf = (x, y) => { const d = (Math.atan2(y, x) * 180) / Math.PI; return
 
 // --- going on from an end --------------------------------------------------------------------------------------
 
-const sameBrush = (a, b) => JSON.stringify(a?.nib ?? a) === JSON.stringify(b?.nib ?? b) && a?.name === b?.name;
+const sameBrush = (a, b) => JSON.stringify(a?.nib ?? a) === JSON.stringify(b?.nib ?? b) && brushNow(a?.name) === brushNow(b?.name);
 /** The end of a stroke a new one may go on from: { item, end: 'start' | 'end', x, y, d }; null when none is within `reach` of p. Only strokes of the same brush and width: one pen that was lifted and set down again. */
 export const endNear = (strokes, p, reach, { brush, size }) => {
   let best = null;

@@ -18,6 +18,7 @@ import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
 import { getName, plainLetters } from './tables/name';
 import { readUvs, writeUvs } from './tables/cmap';
+import { vendorTag } from './tables/os2';
 import { reverseContour, transformContours } from './outline';
 import { setSource, sourceOf, encodeSourceData, applySourceData, cleanMeta, openContour, packContour } from './source';
 import { forFont } from './layerOps';
@@ -870,7 +871,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   const os2 = { ulUnicodeRange: unicodeRangeWords(cps), ulCodePageRange: codePageWords(cps) };
   if (info.openTypeOS2WeightClass) os2.usWeightClass = info.openTypeOS2WeightClass;
   if (info.openTypeOS2WidthClass) os2.usWidthClass = info.openTypeOS2WidthClass;
-  if (info.openTypeOS2VendorID) os2.achVendID = String(info.openTypeOS2VendorID).slice(0, 4).padEnd(4, ' ');
+  if (vendorTag(info.openTypeOS2VendorID)) os2.achVendID = vendorTag(info.openTypeOS2VendorID);
   if (Array.isArray(info.openTypeOS2FamilyClass)) os2.sFamilyClass = ((info.openTypeOS2FamilyClass[0] & 255) << 8) | (info.openTypeOS2FamilyClass[1] & 255);
   if (Array.isArray(info.openTypeOS2Type)) os2.fsType = info.openTypeOS2Type.reduce((s, b) => s | (1 << b), 0);
   if (Array.isArray(info.openTypeOS2Panose) && info.openTypeOS2Panose.length === 10) os2.panose = info.openTypeOS2Panose;

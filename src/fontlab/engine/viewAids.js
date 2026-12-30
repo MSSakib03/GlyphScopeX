@@ -90,6 +90,8 @@ export const inflectionMarks = (contours) => {
   return out;
 };
 
+/** Whether the drawing keeps to the grid now: only to one that is shown. */
+export const gridHolds = (aids, display) => !!aids?.gridSnap && !!display?.grid;
 /** The cell of the grid in units: the size the person set, or a twentieth of the em. */
 export const gridCellOf = (aids, upm) => (aids?.gridCell > 0 ? aids.gridCell : Math.max(5, Math.round(upm / 20)));
 /** The nearest crossing of the grid. `lean(y)`: how far the upright lines have moved at a height (the grid of an italic leans with it). */

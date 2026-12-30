@@ -2,8 +2,9 @@
 // chosen on the left: rules, feature code, classes, marks, glyph classes and carets, the shaping
 // trace and the shaping test (clusters of every virama script, joining forms).
 
-import React, { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { Check, Download, RotateCcw, AlertTriangle, FolderOpen, Plus, Trash2, Play } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -11,7 +12,7 @@ import { getHarfBuzz } from '../utils/hb';
 import { projectToFea, fontToFea, parseFea, applyFea, filesMissing, joinFiles, joinIncludes, readingFea } from '../fontlab/engine/fea';
 import { inPieces } from '../fontlab/engine/pieces';
 import { traceShape } from '../fontlab/engine/trace';
-import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, makeClusterForms, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
+import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { hasJoiningLetters, makeJoiningForms } from '../fontlab/engine/joining';
 import { SCRIPT_BY_ID, mainScriptOf } from '../fontlab/engine/scripts';
@@ -23,6 +24,7 @@ import { shownProject } from '../fontlab/engine/nastaliq';
 import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import { groupEdge } from './kernPairs';
+import { clusterForms, formsMade } from './scriptTools';
 
 const isKernGroup = (n) => n.startsWith('@kern1.') || n.startsWith('@kern2.');
 const Thumb = ({ project, gid, size, title }) => (gid < 0 ? null : (
@@ -34,8 +36,8 @@ import { fieldCls, labelCls } from './styles';
 import { useSlices } from './windowed';
 import { oneCode } from '../editor/glyphSearch';
 
-const RulesMode = lazy(() => import('../fontlab/RulesMode'));
-const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
+const RulesMode = lazyPart(() => import('../fontlab/RulesMode'));
+const AnchorsMode = lazyPart(() => import('../fontlab/AnchorsMode'));
 
 const CODE_FONT = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace' };
 const download = (name, text) => {
@@ -337,13 +339,13 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
   const makeAll = () => apply(p => makeJoiningForms(p, results.filter(r => r.status === 'broken').map(r => r.cp)).project, 'Made the missing joining forms');
   const formKind = mode && mode !== 'joining' ? (CLUSTER_FORM[mode] || 'below') : null;
   const makeForms = () => {
-    const res = makeClusterForms(project, mode);
+    const res = clusterForms(project, mode);
     if (!res.rules) { toast.error('Every consonant has its form already.'); return; }
-    apply(() => res.project, `Made ${res.kind} forms of ${plural(res.rules, 'consonant')}`);
-    toast.success(`${plural(res.added, 'glyph')} made, each a copy of its letter: redraw them in the Font tab, then test again.`);
+    apply(() => res.project, `Made ${formKind === 'own' ? 'conjunct' : formKind} forms`);
+    toast.success(formsMade(project, res));
   };
   if (!options.length) {
-    return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bangla, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
+    return <Card title="Shaping test" text="This font has no letters that join through a virama (Devanagari, Bengali, Tamil, Khmer, Myanmar, Sinhala, Javanese…) or into joining forms (Arabic, Syriac, N’Ko, Mongolian…). Add some, and their test appears here." />;
   }
   return (
     <Card title="Shaping test" text={mode === 'joining' ? 'Shapes every joining letter at the start, middle and end of a word and lists the forms that come out as the lone letter. Make them to get the glyphs (copies of the letter, ready to redraw) and their rules.' : 'Types each cluster with the font and shows the ones that don’t join: a visible virama or a dotted circle. Make one to get its glyph and rule at once.'}
@@ -361,7 +363,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
             <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
             {mode !== 'joining' && <span className="text-gray-500 dark:text-gray-400">{counts.missing} wait for a drawing</span>}
             {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
-            {formKind && formKind !== 'visible' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeForms} title={formKind === 'half' ? 'A half form for each consonant (with the rule that uses it before another consonant), so every pair shapes' : 'A form under the line for each consonant (with its rule), so every pair stacks'}>Make {formKind} forms for every consonant</Button>}
+            {formKind && formKind !== 'visible' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeForms} title={formKind === 'half' ? 'A half form for each consonant (with the rule that uses it before another consonant), so every pair shapes' : formKind === 'own' ? 'The forms some letters take beside others, with their rules' : 'A form under the line for each consonant (with its rule), so every pair stacks'}>{formKind === 'own' ? 'Make the conjunct forms' : `Make ${formKind} forms for every consonant`}</Button>}
             <label className="ml-auto flex items-center gap-1.5 text-gray-600 dark:text-gray-300"><input type="checkbox" checked={show === 'all'} onChange={(e) => setShow(e.target.checked ? 'all' : 'problems')} className="rounded text-brand-600" /> Show all</label>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">

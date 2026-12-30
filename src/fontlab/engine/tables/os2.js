@@ -2,6 +2,9 @@
 
 import { Reader, Writer } from '../binary';
 
+/** A vendor ID as the table holds it: four signs of plain Latin, filled up with spaces. Null when what was typed has none. */
+export const vendorTag = (text) => { const s = String(text ?? '').replace(/[^\x20-\x7E]/g, '').trim().slice(0, 4); return s ? s.padEnd(4, ' ') : null; };
+
 export const readOS2 = (bytes) => {
   const r = new Reader(bytes);
   const o = {

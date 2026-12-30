@@ -11,7 +11,7 @@
 import { Writer } from './binary';
 import { readLayout, readGdef } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
-import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptOf, scriptOfName } from './scripts';
+import { DAGESH_LEFT, SCRIPT_BY_ID, consonantsOf, extremeWords, scriptKey, scriptOf, scriptOfName } from './scripts';
 import { charClasses, classDefBytes, gdefWithLists } from './gdef';
 import { addNamed, joinsPastMarks } from './joining';
 import { inkBounds, resolveContours } from './project';
@@ -357,7 +357,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
   // the accents that Latin, Greek and Cyrillic share go in one set of groups
   const placed = new Set((p.anchors || []).filter(c => c.id.startsWith('auto-European-')).flatMap(c => c.auto?.scripts || []));
   const europe = ids.some(id => EUROPE.includes(id)) ? EUROPE.filter(id => ids.includes(id) || placed.has(id)) : [];
-  const sets = [...(europe.length ? [{ key: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
+  const sets = [...(europe.length ? [{ key: 'European', name: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: scriptKey(id), name: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
   let known = new Set(); const inFont = (n) => p.glyphs.some(g => !g.removed && g.name === n);
   /** A group with these marks on these letters, its points worked out; what was set by hand in it is kept. */
   const put = (id, group, its, letters) => {
@@ -372,7 +372,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     q = withClass(q, id, c => ({ ...c, auto: { ...c.auto, scripts: group.auto.scripts }, ...own, marks: keep('marks', names), bases: keep('bases', on) }));
     q = autoPlaceAnchors(q, id, inkOf, { side: group.auto.side }); if (hand) q = withClass(q, id, c => withHand(q, c, hand));
   };
-  sets.forEach(({ key, ids: list }) => {
+  sets.forEach(({ key, name: called, ids: list }) => {
     const found = list.map(id => scriptMarksAndBases(q, id)); known = new Set(found.flatMap(f => [...f.above, ...f.below, ...f.inside, ...f.bases]));
     const all = (what) => [...new Set(found.flatMap(f => f[what]))];
     // the dotted circle and the kashida carry marks too
@@ -384,7 +384,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     Object.entries(spots).forEach(([spot, names]) => {
       const id = `auto-${key}-${spot}-base`; const has = (q.anchors || []).some(c => c.id === id); if (!names.length || !letters.length || (since && !has && then[spot].length && had(sidesOf[spot]))) return;
       names.forEach(n => apart.add(n)); marks += names.length; if (!counted) { bases += letters.length; counted = true; }
-      put(id, { name: `${key}: ${SPOT_NAMES[spot]}`, kind: 'base', auto: { scripts: list, side: sidesOf[spot], place: spot } }, names, letters);
+      put(id, { name: `${called}: ${SPOT_NAMES[spot]}`, kind: 'base', auto: { scripts: list, side: sidesOf[spot], place: spot } }, names, letters);
     });
     ['above', 'below', 'inside'].forEach((side) => {
       const names = all(side).filter(n => !apart.has(n)); const under = all(side).filter(n => !latin || !apart.has(n)); // (a sign goes on a ra-phala as on any mark, an accent over the o of ơ and not on its horn)
@@ -394,7 +394,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
         const id = `auto-${key}-${side}-${kind}`;
         // (a dagesh used to be among the marks above)
         if (since && !(q.anchors || []).some(c => c.id === id) && had(side) && !(side === 'inside' && (p.anchors || []).some(c => c.auto && names.some(n => c.marks[n])))) return;
-        put(id, { name: `${key}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, auto: { scripts: list, side } }, names, on);
+        put(id, { name: `${called}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, auto: { scripts: list, side } }, names, on);
       });
     });
   });

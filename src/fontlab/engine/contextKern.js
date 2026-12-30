@@ -75,17 +75,19 @@ export const contextLookups = (p) => {
     const sets = key.split('|').map(n => sideOf(p, n, forms).filter(x => here.has(x))); if (sets.some(s => !s.length)) return []; const [before, after] = all[key]; const [l, m, r] = sets;
     // (a class between can hold signs with room of their own and marks: each as it is)
     const over = any ? marks(m) : []; const plain = m.filter(n => !over.includes(n)); const marked = any && marks([...l, ...r]).length > 0;
-    return [...(plain.length ? [{ sets: [l, plain, r], marked, value: [before, after] }] : []), ...(over.length ? [{ sets: [l, over, r], marked: true, value: [before + after, 0] }] : [])];
+    return [...(plain.length ? [{ key, sets: [l, plain, r], marked, value: [before, after] }] : []), ...(over.length ? [{ key, sets: [l, over, r], marked: true, value: [before + after, 0] }] : [])];
   });
   const meet = (a, b) => a.sets.every((s, i) => { const o = new Set(b.sets[i]); return s.some(n => o.has(n)); });
+  // (a group can hold a mark beside its letters: what meets it goes in the lookups it is in, for only in one lookup does the plainest act alone)
+  for (let on = rows.filter(x => x.marked); on.length;) { const more = rows.filter(x => !x.marked && on.some(y => meet(x, y))); more.forEach((x) => { x.marked = true; }); on = more; }
   const taken = new Set((p.design.lookups || []).map(l => l.name)); const name = () => { let k = 1; while (taken.has(`kern_context_${k}`)) k++; taken.add(`kern_context_${k}`); return `kern_context_${k}`; };
   return [false, true].flatMap((marked) => {
     const mine = rows.filter(x => x.marked === marked); const filter = marked ? [...new Set(marks(mine.flatMap(x => x.sets.flat())))].sort((a, b) => here.get(a) - here.get(b)) : null;
     return [0, 1].flatMap((gap) => {
       const items = mine.flatMap((x, i) => {
         // (nothing here, where a wider one below has something: said, so that it does not act)
-        const v = x.value[gap]; if (!v && !mine.slice(i + 1).some(y => y.value[gap] && meet(x, y))) return []; const [l, m, r] = x.sets;
-        return [{ k: 'chain', back: gap ? [l] : [], input: [gap ? m : l], look: gap ? [r] : [m, r], ...(v ? { do: [[{ value: rtl(l[0], r[0]) ? [v, 0, v, 0] : [0, 0, v, 0] }]] } : { ignore: true }) }];
+        const v = x.value[gap]; const held = p.design.kernHeld?.includes(x.key); if (!v && !held && !mine.slice(i + 1).some(y => y.value[gap] && meet(x, y))) return []; const [l, m, r] = x.sets;
+        return [{ k: 'chain', back: gap ? [l] : [], input: [gap ? m : l], look: gap ? [r] : [m, r], ...(v || held ? { do: [[{ value: rtl(l[0], r[0]) ? [v, 0, v, 0] : [0, 0, v, 0] }]] } : { ignore: true }) }];
       });
       return items.some(i => !i.ignore) ? [{ name: name(), table: 'GPOS', ...(any && !marked && { flag: 8 }), ...(marked && { filter }), uses: [{ feature: 'kern' }], items }] : [];
     });
@@ -95,21 +97,32 @@ export const contextLookups = (p) => {
 export const lookupsOf = (p) => { const own = p.design?.lookups || []; return hasContexts(p) ? [...own, ...contextLookups(p)] : own; };
 /** The project with its rooms as lookups of code: for what knows only those. */
 export const asCode = (p) => (hasContexts(p) ? { ...put(p, {}), design: { ...put(p, {}).design, lookups: lookupsOf(p) } } : p);
+/** The rooms a variable font needs a rule for in every master: those of the project, and those it had when a master with a table of its own came (`sinces`). */
+export const roomsToHold = (p, sinces) => {
+  const all = Object.keys({ ...contextsOf(p), ...Object.assign({}, ...sinces.map(s => s?.kernIn)) }); if (!sinces.some(Boolean) || !all.length) return []; const forms = formsOf(p); const ids = idsOf(p);
+  return all.filter(key => key.split('|').every(n => sideOf(p, n, forms).some(x => ids.has(x))));
+};
+/** The project with a rule for each of these, also where it is nothing by now: only what every master has can vary. */
+export const withRoomsHeld = (p, keys) => {
+  if (!keys.length) return p; const forms = formsOf(p); const ids = idsOf(p); const rooms = { ...contextsOf(p) };
+  keys.forEach((key) => { rooms[key] ||= kernInFor(p, ...key.split('|').map(n => sideOf(p, n, forms).find(x => ids.has(x)))).value; }); const q = put(p, rooms); return { ...q, design: { ...q.design, kernHeld: keys } };
+};
 /** Without the lookups and rooms that place glyphs (for a master whose table has them). */
 export const withoutPositions = (p) => { const own = p.design?.lookups || []; const left = own.filter(l => tableOf(l) === 'GSUB'); const q = hasContexts(p) ? put(p, {}) : p; return left.length === own.length ? q : { ...q, design: { ...q.design, lookups: left } }; };
 
 /**
  * What a master with a table of its own gets of the positions of code and the rooms: what came since the master did (`since`:
  * what the project had then); what was there before is in its table, as that has it. `own`: whether its table kerns in context.
- * Without that every room of the project acts there too; with it, by as much as the room was changed.
+ * Without that every room of the project acts there too; with it, by as much as the room was changed. `hold`: rooms to have a rule for in any case (roomsToHold).
  */
-export const positionsSince = (p, since, own) => {
+export const positionsSince = (p, since, own, hold = []) => {
   const mine = p.design?.lookups || []; const had = new Set((since?.lookups || []).map(l => JSON.stringify(l))); const fresh = mine.filter(l => tableOf(l) === 'GPOS' && !had.has(JSON.stringify(l)));
   const called = new Set(); const call = (l) => (l.items || []).forEach(i => (i.do || []).flat().forEach((c) => { if (!c.lookup || called.has(c.lookup)) return; called.add(c.lookup); mine.filter(x => x.name === c.lookup).forEach(call); })); fresh.forEach(call);
   const lookups = !fresh.some(l => l.items) ? mine.filter(l => tableOf(l) === 'GSUB') : mine.flatMap(l => (tableOf(l) === 'GSUB' || fresh.includes(l) ? [l] : called.has(l.name) ? [{ ...l, uses: [] }] : []));
-  const now = contextsOf(p); if (!own) return { lookups, kernIn: now }; const then = since?.kernIn || {}; if (JSON.stringify(now) === JSON.stringify(then)) return { lookups, kernIn: {} };
+  const now = contextsOf(p); if (!own) return hold.length ? { lookups, kernIn: withRoomsHeld(p, hold).design.kernIn, kernHeld: hold } : { lookups, kernIn: now }; const then = since?.kernIn || {}; if (!hold.length && JSON.stringify(now) === JSON.stringify(then)) return { lookups, kernIn: {} };
   const forms = formsOf(p); const was = put(p, then); const first = (key) => key.split('|').map(n => sideOf(p, n, forms)[0]); const kernIn = {};
-  Object.keys({ ...then, ...now }).forEach((key) => { const at = first(key); if (at.some(n => !n)) return; const [a, b] = [now[key] || kernInFor(p, ...at).value, then[key] || kernInFor(was, ...at).value]; kernIn[key] = [a[0] - b[0], a[1] - b[1]]; });
+  [...new Set([...Object.keys({ ...then, ...now }), ...hold])].forEach((key) => { const at = first(key); if (at.some(n => !n)) return; const [a, b] = [now[key] || kernInFor(p, ...at).value, then[key] || kernInFor(was, ...at).value]; kernIn[key] = [a[0] - b[0], a[1] - b[1]]; });
+  if (hold.length) return { lookups, kernIn, kernHeld: hold };
   return { lookups, kernIn: Object.values(kernIn).some(v => v.some(Boolean)) ? kernIn : {} };
 };
 
@@ -121,18 +134,23 @@ export const positionsSince = (p, since, own) => {
 export const takeContexts = (p, kept = {}, before = {}) => {
   const all = p.design?.lookups || []; const back = () => (Object.keys(kept).length ? put(p, { ...contextsOf(p), ...kept }) : p); const key = (s) => [...s].sort().join(' ');
   const one = (i) => i.k === 'chain' && i.input.length === 1 && (i.back.length ? i.back.length === 1 && i.look.length === 1 : i.look.length === 2) && (i.ignore || (i.do?.length === 1 && i.do[0].length === 1 && !!i.do[0][0].value));
-  const fits = (l) => l.items && tableOf(l) === 'GPOS' && l.uses.length === 1 && l.uses[0].feature === 'kern' && !l.uses[0].in && !l.uses[0].not && l.items.every(one); const mine = all.filter(fits); if (!mine.length) return back();
+  const fits = (l) => l.items && tableOf(l) === 'GPOS' && l.uses.length === 1 && l.uses[0].feature === 'kern' && !l.uses[0].in && !l.uses[0].not && l.items.every(one); const fitting = all.filter(fits); if (!fitting.length) return back();
   const forms = formsOf(p); const by = new Map(); Object.keys(sourceOf(p).groups || {}).forEach((n) => { const k = `${/^@kern[12]\./.exec(n)?.[0] || '@'}${key(sideOf(p, n, forms))}`; if (!by.has(k)) by.set(k, n); });
   // a set is a glyph (with the forms that stand in for it), or a class: a kerning group of its side for the letters
-  const nameOf = (s, side) => s.find(n => key(sideOf(p, n, forms)) === key(s)) || by.get(`${side}${key(s)}`) || by.get(`@${key(s)}`); const kernIn = {};
+  const nameOf = (s, side) => { const all = key(s); return s.find((n) => { const one = sideOf(p, n, forms); return one.length === s.length && key(one) === all; }) || by.get(`${side}${all}`) || by.get(`@${all}`); };
   const named = new Map(Object.keys(before).map(k => [k.split('|').map(n => key(sideOf(p, n, forms))).join('|'), k]));
-  for (const i of mine.flatMap(l => l.items)) {
-    const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = named.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return back();
-    const to = (kernIn[contextKey(...names)] ||= [0, 0]); if (!i.ignore) to[gap] = i.do[0][0].value[2];
-  }
-  const { lookups: _, ...design } = p.design; void _; const left = all.filter(l => !mine.includes(l)); const q = put({ ...p, design: { ...design, ...(left.length && { lookups: left }) } }, kernIn);
   const said = (list) => JSON.stringify(list.map(l => [l.flag || 0, l.attach || null, l.filter ? key(l.filter) : null, l.items.map(i => [i.back.map(key), key(i.input[0]), i.look.map(key), i.ignore ? null : i.do[0][0].value])]));
-  return said(contextLookups(q)) === said(mine) ? put(q, { ...kernIn, ...kept }) : back();
+  const taken = (mine) => {
+    const kernIn = {};
+    for (const i of mine.flatMap(l => l.items)) {
+      const gap = i.back.length; const sets = gap ? [i.back[0], i.input[0], i.look[0]] : [i.input[0], ...i.look]; const old = named.get(sets.map(key).join('|')); const names = old ? old.split('|') : sets.map((s, n) => nameOf(s, ['@kern1.', '@', '@kern2.'][n])); if (names.some(n => !n)) return null;
+      const to = (kernIn[contextKey(...names)] ||= [0, 0]); if (!i.ignore) to[gap] = i.do[0][0].value[2];
+    }
+    const { lookups: _, ...design } = p.design; void _; const left = all.filter(l => !mine.includes(l)); const q = put({ ...p, design: { ...design, ...(left.length && { lookups: left }) } }, kernIn);
+    return said(contextLookups(q)) === said(mine) ? put(q, { ...kernIn, ...kept }) : null;
+  };
+  // (other code of three glyphs beside them stays code, and does not keep the rooms from being known by their names)
+  const ours = fitting.filter(l => /^kern_context_\d+$/.test(l.name)); return taken(fitting) || (ours.length && ours.length < fitting.length && taken(ours)) || back();
 };
 
 /** Three glyphs as their kerning stands: { mark, pairs: [before, after], value: [before, after], key }. With a mark between (`mark`) the two letters meet: their pair is `pairs[0]`. */

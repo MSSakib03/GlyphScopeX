@@ -58,10 +58,13 @@ const cleanEnd = (e) => {
 };
 
 /** A brush in the new form with every part present and in range. */
+const RENAMED = { 'Bangla reed pen': 'Bengali reed pen', 'Bangla text pen': 'Bengali text pen' };
+/** The name of a brush as it is called now: strokes and settings kept from before may have the older one. */
+export const brushNow = (name) => RENAMED[name] || String(name ?? '');
 export const cleanRecord = (b) => {
   const g = b && typeof b === 'object' ? b : {};
   const out = {
-    version: 2, id: String(g.id ?? 'own'), name: String(g.name ?? ''), ...(g.group ? { group: String(g.group) } : {}), about: String(g.about ?? ''),
+    version: 2, id: String(g.id ?? 'own'), name: brushNow(g.name), ...(g.group ? { group: String(g.group) } : {}), about: String(g.about ?? ''),
     nib: cleanNib(g.nib), moves: cleanMoves(g.moves), ends: { entry: cleanEnd(g.ends?.entry), exit: cleanEnd(g.ends?.exit) },
     hairs: g.hairs && Number(g.hairs.count) >= 2 ? { count: Math.round(num(g.hairs.count, 2, 8, 4)), spread: num(g.hairs.spread, 0.1, 1, 0.8), drop: num(g.hairs.drop, 0, 1, 0.5), seed: Math.round(num(g.hairs.seed, 0, 9999, 1)) } : null,
     rough: num(g.rough, 0, 1, 0), grain: num(g.grain, 0.15, 4, 0.6),
@@ -127,8 +130,8 @@ const S = 'Pens of the script'; const N = 'Broad nibs'; const P = 'Pointed and b
 
 const SET = [
   // --- pens of the script: the angle is where each hand holds its pen
-  { id: 'bangla-reed', group: S, name: 'Bangla reed pen', about: 'A flat reed at 135°, the reverse of a Latin pen: thick bowls, a firm headline. Turn the angle to your own hand.', nib: flatNib(135, 0.1), least: 0.05 },
-  { id: 'slant', group: S, name: 'Bangla text pen', about: 'A softer pen with little thick and thin, for Bangla to be read small', nib: { shape: 'rect', thinness: 0.55, round: 0.75, angle: 140 }, moves: [press(0.9, 1.08)] },
+  { id: 'bangla-reed', group: S, name: 'Bengali reed pen', about: 'A flat reed at 135°, the reverse of a Latin pen: thick bowls, a firm headline. Turn the angle to your own hand.', nib: flatNib(135, 0.1), least: 0.05 },
+  { id: 'slant', group: S, name: 'Bengali text pen', about: 'A softer pen with little thick and thin, for Bengali to be read small', nib: { shape: 'rect', thinness: 0.55, round: 0.75, angle: 140 }, moves: [press(0.9, 1.08)] },
   { id: 'deva-reed', group: S, name: 'Devanagari reed pen', about: 'A flat reed at 135°: headline and stem come out alike, thin from upper left to lower right', nib: flatNib(135, 0.1, { slant: 8 }), least: 0.05 },
   { id: 'reed', group: S, name: 'Qalam, naskh', about: 'The reed pen of everyday Arabic at about 55°, lifted to a point at the end of a stroke', nib: flatNib(55, 0.12, { slant: 12 }), ends: { entry: { kind: 'nib' }, exit: { kind: 'point', length: 0.9, tip: 0.1 } }, least: 0.05 },
   { id: 'thuluth', group: S, name: 'Qalam, thuluth', about: 'A wide reed at 45° for large, stately Arabic, with fine tails', nib: flatNib(45, 0.09, { slant: 12 }), ends: { entry: { kind: 'nib' }, exit: { kind: 'point', length: 1.4, tip: 0.07 } }, least: 0.045 },

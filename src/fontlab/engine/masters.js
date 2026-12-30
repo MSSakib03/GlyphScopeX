@@ -4,7 +4,7 @@
 // previewed at any point between them, and build a variable font.
 
 import { positionLookups, scaleLookups } from './codeLookups';
-import { positionsSince, withoutPositions } from './contextKern';
+import { positionsSince, roomsToHold, withRoomsHeld, withoutPositions } from './contextKern';
 import { sourceOf, setSource, metaOf, setMeta } from './source';
 import { resolveContours, drawnOut, familyName, styleName, withoutDamaged } from './project';
 import { transformContours } from './outline';
@@ -488,7 +488,7 @@ const joinNumbers = (joins) => new Map([...joins].map(([n, c]) => [n, ENDS.flatM
  * `q` (the project as the master `m` draws it) with that master's own kerning, marks and joins, and what was
  * changed in the project since. For a variable font: `own`, the master's table as it came, with all its pairs and the places and joins that replace its own.
  */
-const layoutOf = (q, m) => {
+const layoutOf = (q, m, hold = []) => {
   const names = m.layout.glyphs; const has = new Set(names.filter(Boolean)); const { since = null } = m.layout; let { glyphs } = q;
   let GPOS = m.layout.GPOS ? toBytes(m.layout.GPOS) : null; const there = { glyphs: names.map(name => ({ name })), raw: { GPOS } };
   const cps = new Map(q.glyphs.filter(g => !g.removed).map(g => [g.name, g.unicodes])); there.glyphs = names.map(n => ({ name: n, unicodes: cps.get(n) || [] }));
@@ -506,7 +506,7 @@ const layoutOf = (q, m) => {
   }
   const pairs = new Map([...own, ...changed]); const kerning = Object.fromEntries([...(GPOS ? changed : pairs)].map(([key, v]) => [key.replace(' ', '|'), v]));
   // positions of code and rooms of three glyphs: what came since, on top of its own table (without that table, all of them)
-  const layout = readLayout(there.raw.GPOS, 'GPOS'); const extra = positionsSince(q, since, layout.features.some(f => f.tag === 'kern' && f.lookups.some(i => layout.lookups[i]?.type >= 7))); const ours = positionLookups({ design: extra }).length > 0 || some(extra.kernIn);
+  const layout = readLayout(there.raw.GPOS, 'GPOS'); const extra = positionsSince(q, since, layout.features.some(f => f.tag === 'kern' && f.lookups.some(i => layout.lookups[i]?.type >= 7)), hold); const ours = positionLookups({ design: extra }).length > 0 || some(extra.kernIn);
   const byName = new Map(q.glyphs.map(g => [g.name, g])); const raws = !ours ? there.raw : { ...there.raw, GPOS: positionsOf({ ...q, glyphs: names.map(n => byName.get(n) || { name: n, unicodes: [], contours: [], advance: 0, removed: true }), raw: { GDEF: null, GPOS: there.raw.GPOS }, anchors: [], rules: [], design: { groups: sourceOf(q).groups, ...extra } }).GPOS };
   const project = { ...setSource(q, { ...(GPOS && extra), kerning, kernOver: true, kernAdds: undefined }), glyphs, anchors, rules: (q.rules || []).filter(x => x.kind !== 'kern'), raw: { ...raw, ...(GPOS && { GPOS }) } };
   return { project, own: { glyphs: there.glyphs, raw: raws, kerning: pairs, places: groups, joins: joinNumbers(joins) } };
@@ -597,10 +597,10 @@ export const buildFromMasters = (made, { family = variableFamily(familyName(made
   const spots = info.all.map(m => (m.main ? p.anchors : anchorsThere(p, m.name)));
   if (p !== whole || info.masters.some((m, i) => m.layout || !same(spots[i + 1], p.anchors))) {
     // kerning, marks and joins of every master vary together, so those of the project go into the tables first
-    const { GPOS, GDEF } = positionsOf(p); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
+    const hold = roomsToHold(p, info.all.map(m => m.layout?.since)); const { GPOS, GDEF } = positionsOf(withRoomsHeld(p, hold)); const { kern, ...rest } = p.raw; // eslint-disable-line no-unused-vars
     projects[0] = { ...setSource(withoutPositions(p), { kerning: {} }), raw: { ...rest, ...(GPOS && { GPOS }), ...(GDEF && { GDEF }) }, anchors: [], rules: (p.rules || []).filter(x => x.kind !== 'kern'), glyphs: p.glyphs.map(g => (g.meta?.curs ? { ...g, meta: { ...g.meta, curs: undefined } } : g)) };
     const joins = p.glyphs.some(g => g.meta?.curs) && ((q) => ({ joins: joinNumbers(joinsThere(q, null, new Map())) }));
-    layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m).own : m.main ? projects[0] : { ...projects[0], ...(spots[i] !== p.anchors && { glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }), ...(joins && joins(projects[i])) }));
+    layouts = info.all.map((m, i) => (m.layout ? layoutOf({ ...projects[i], anchors: spots[i] }, m, hold).own : m.main ? projects[0] : { ...projects[0], ...(spots[i] !== p.anchors && { glyphs: projects[i].glyphs, raw: { ...projects[0].raw, ...positionsOf({ ...projects[i], anchors: spots[i] }) } }), ...(joins && joins(projects[i])) }));
   }
   const axes = movingAxes(info.axes).map(a => ({ tag: a.tag, name: a.name, min: a.min, default: a.default, max: a.max }));
   const place = (l) => axes.map(a => l[a.tag] ?? a.default).join(); const styles = sourceOf(p).styles || [];

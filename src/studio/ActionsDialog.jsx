@@ -18,6 +18,7 @@ import { resolveContours } from '../fontlab/engine/project';
 import { targetGlyphs, useEscape } from './toolHelpers';
 import { letterOrder } from './glyphSets';
 import { runInMasters } from './masterTools';
+import { staying } from './scriptTools';
 import GlyphThumb from './GlyphThumb';
 import { READY_SETS } from './readyScripts';
 import { fieldCls, labelCls } from './styles';
@@ -94,7 +95,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
     const label = list.length === 1 ? actionById(list[0].id).label : 'Actions';
     const done = apply((p) => (p === project ? res.project : runInMasters(p, list, ids, whole === project ? p : whole).project), label);
     if (!done) { draft = { steps: [], name: '' }; onClose(); return; } // (every letter has a locked layer: said by itself)
-    const msg = t('Changed {n}. Undo takes it back.', { n: plural(res.changed.length, 'glyph') });
+    const msg = t('Changed {n}. Undo takes it back.', { n: plural(staying(project, res.project, res.changed).length, 'glyph') });
     const lost = res.lost.length ? t(res.lost.length === 1 ? '{n} no longer fits the other masters, so it will not vary: {list}. Info › Masters shows it.' : '{n} no longer fit the other masters, so they will not vary: {list}. Info › Masters shows them.', { n: plural(res.lost.length, 'glyph'), list: `${res.lost.slice(0, 8).map(i => project.glyphs[i].name).join(', ')}${res.lost.length > 8 ? '…' : ''}` }) : '';
     // which of the other masters it was done in: a Bold left upright beside a slanted Regular should be no surprise
     const others = res.also?.length ? t('Done in {list} too.', { list: res.also.join(', ') }) : res.not?.length && res.changed.some(i => project.glyphs[i].meta?.masters) ? t(res.not.length === 1 ? '{list} was left as it was: show it at the bottom of a text tab to do the same there.' : '{list} were left as they were: show each at the bottom of a text tab to do the same there.', { list: res.not.join(', ') }) : '';

@@ -53,9 +53,9 @@ describe('a glyph is called by its letter', () => {
     expect(sides).toContain('Show the sides of A'); expect(sides).toContain('\u0628 at the start'); expect(sides).not.toMatch(/Show the sides of uni0/);
   });
   it('an anchor row shows what tells it from the others, not the script they all share', () => {
-    const all = ['Bangla (Bengali): above', 'Bangla (Bengali): below', 'Bangla (Bengali): reph'];
+    const all = ['Bengali: above', 'Bengali: below', 'Bengali: reph'];
     expect(all.map(n => anchorWord(n, all))).toEqual(['above', 'below', 'reph']);
-    expect(anchorWord('Bangla (Bengali): above', [...all, 'Arabic: above'])).toBe('Bangla: above'); expect(anchorWord('top', ['top', 'bottom'])).toBe('top');
+    expect(anchorWord('Bengali: above', [...all, 'Arabic: above'])).toBe('Bengali: above'); expect(anchorWord('top', ['top', 'bottom'])).toBe('top');
   });
 });
 

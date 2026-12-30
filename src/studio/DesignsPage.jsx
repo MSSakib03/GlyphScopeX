@@ -18,7 +18,11 @@ import { Row } from './pageBits';
 import { runTool } from './scriptTools';
 import DesignLine from './DesignLine';
 import { surprise, surpriseText } from './surprise';
+import StopsNote from './StopsNote';
+import { stopsWith, useStops } from './stopsVarying';
 import { breath } from '../fontlab/engine/pieces';
+import { lateDesigns } from '../fontlab/engine/lateDesigns';
+import { mastersOf } from '../fontlab/engine/masters';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { sampleFor } from './proofTexts';
 import { lacksIn, wordsHolding } from './wordBank';
@@ -83,11 +87,11 @@ const Control = ({ c, value, usual, onChange }) => {
   );
 };
 
-const DesignCard = ({ design, script, project, bare, ready, usual, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName }) => {
+const DesignCard = ({ design, script, project, bare, ready, usual, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName, stops = null, mainName = '', onNear = null }) => {
   const t = useT(); const on = !!now; const same = on && JSON.stringify(cleanSettings(design, now)) === JSON.stringify(settings); const presets = design.presets?.[script] || (script ? null : design.presets?.[mainScriptOf(project)]) || [];
   const set = (patch) => setSettings(design.id, { ...settings, ...patch }); const controls = (design.controls || []).filter(c => !c.when || c.when(settings)); const mine = busy?.id === design.id;
   return (
-    <section data-design={design.id} data-on={on ? 'yes' : 'no'} className={cn('rounded-lg border bg-white dark:bg-gray-900 p-3 space-y-2.5 flex flex-col', on ? 'border-brand-400 dark:border-brand-600 ring-1 ring-brand-500/20' : 'border-gray-200 dark:border-gray-800')}>
+    <section data-design={design.id} data-on={on ? 'yes' : 'no'} onPointerEnter={onNear} onPointerDown={onNear} onFocus={onNear} className={cn('rounded-lg border bg-white dark:bg-gray-900 p-3 space-y-2.5 flex flex-col', on ? 'border-brand-400 dark:border-brand-600 ring-1 ring-brand-500/20' : 'border-gray-200 dark:border-gray-800')}>
       <div>
         <div className="flex items-start gap-2"><h3 className="flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-white">{t(design.name)}</h3>{on && <span className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 px-1.5 py-0.5 text-[11px] font-medium"><Check size={10} /> {t('On')}</span>}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{t(design.about)}</p>
@@ -103,6 +107,7 @@ const DesignCard = ({ design, script, project, bare, ready, usual, settings, set
         </>}
         {mine && <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400" role="status">{Math.round(busy.part * 100)}%</span>}
       </div>
+      <StopsNote got={stops} main={mainName} />
     </section>
   );
 };
@@ -121,23 +126,32 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
   const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
   // the words at the top show the design that was touched last, over those that are on; "Surprise me" lays two or three at once
   const [trial, setTrial] = useState(null); const [turn, setTurn] = useState(1); const [typed, setTyped] = useState(null); const tried = trial ? trial.ids.filter(id => JSON.stringify(on[id] && cleanSettings(DESIGN_BY_ID[id], on[id], pen)) !== JSON.stringify(all[id])).map(id => ({ id, settings: all[id] })) : [];
+  // in a font with masters: the letters that would no longer vary are counted for the card the hand is at, else for what is tried at the top
+  const [near, setNear] = useState(null); const nearList = near && ['outline', 'pen'].includes(DESIGN_BY_ID[near].how) && JSON.stringify(on[near] && cleanSettings(DESIGN_BY_ID[near], on[near], pen)) !== JSON.stringify(all[near]) ? [{ id: near, settings: all[near] }] : []; const stopsOf = useStops(project, nearList.length ? nearList : tried, { ready, busy: !!busy }); const mainName = useMemo(() => mastersOf(project).mainName, [project]);
   const usual = useMemo(() => { const words = sampleFor(project).words.filter(w => !lacksIn(project, w)); if (words.length > 1) return words.slice(0, 3).join(' '); const own = controlLetters(main).flatMap((c) => { const w = wordsHolding(project, c, { most: 1 }); return [...w.start, ...w.middle].filter(x => !lacksIn(project, x)); }); if (own.length) return [...new Set(own)].slice(0, 3).join(' '); return bare.glyphs.filter((g, i) => i && !g.removed && g.contours?.length && g.unicodes.some(c => /\p{L}/u.test(String.fromCodePoint(c)))).slice(0, 7).map(g => String.fromCodePoint(g.unicodes[0])).join(''); }, [project, main, bare]);
   const roll = () => { const n = (turn * 7919 + 13) % 100003; const got = surprise(project, n); if (!got.length) return; setTurn(x => x + 1); setChosen(c => ({ ...c, ...Object.fromEntries(got.map(x => [x.id, x.settings])) })); setTrial({ ids: got.map(x => x.id), chance: true }); };
-  const useAll = () => { const list = tried; const next = list.reduce((q, x) => noteDesign(q, x.id, x.settings), project); inSteps('all', next, (p, made) => withDesigns(list.reduce((q, x) => noteDesign(q, x.id, x.settings), p), null, made), `Designs: ${surpriseText(list)}`, (r) => { setTrial(null); said(r); }); };
+  const useAll = () => { const list = tried; const next = list.reduce((q, x) => noteDesign(q, x.id, x.settings), project); inSteps('all', next, (p, made) => withDesigns(list.reduce((q, x) => noteDesign(q, x.id, x.settings), p), null, made), `Designs: ${surpriseText(list)}`, (r, stops) => { setTrial(null); said(r, stops); }, list); };
   const forget = () => { setChosen((c) => { const n = { ...c }; trial.ids.forEach((id) => { delete n[id]; }); return n; }); setTrial(null); };
   const pageOf = (id) => pages.find(p => p.id === id);
 
   // Outline designs are worked out a few letters at a time, then put on the font in one step that can be undone.
-  const inSteps = async (id, next, finish, label, done) => {
-    setBusy({ id, part: 0 }); await new Promise(ok => setTimeout(ok, 30));
+  const press = useRef(0);
+  const inSteps = async (id, next, finish, label, done, list = null) => { // (`list`: the designs that are put on)
+    const mine = ++press.current; let known = list && stopsOf(list)?.gids; setBusy({ id, part: 0 }); await new Promise(ok => setTimeout(ok, 30));
     try {
       const start = project; const d = drawnOf(next); const put = designMaker(d, designsOn(next)); const ids = d.glyphs.flatMap((g, i) => (i && !g.removed && (g.contours?.length || g.meta?.designed) ? [i] : []));
       const made = await putBy(shapes.run, put, ids, { signal: gone.current.signal, onStep: part => setBusy({ id, part }) }); if (!made || !live.current) return;
+      // what the conjuncts and the headline style make of a hollow letter takes long: the worker makes it first (lateDesigns.js), and it is there when the step is made
+      if (lateDesigns(next)) { const gids = await stopsWith(start, next, made, { stop: () => !live.current, run: shapes.run, all: true }); if (!live.current) return; if (list) known = gids; }
       // letters changed meanwhile are worked out again from what they are now
-      runTool(apply, p => finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k]))), label, done);
+      runTool(apply, p => finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k]))), label, (r) => {
+        done(r, known || []); if (!list || known || !r.changed) return; // (put on before the looking was through: said after it)
+        stopsWith(start, next, made, { stop: () => !live.current || press.current !== mine, run: shapes.run }).then((gids) => { if (gids?.length && live.current && press.current === mine) toast(stopsText(gids.length), { id: 'design-stops', duration: 8000 }); }).catch(err => console.error(err));
+      });
     } catch { toast.error(t('That design could not be made.'), { id: 'design' }); } finally { if (live.current) setBusy(null); }
   };
-  const said = (r) => (r.changed ? toast.success(`${plural(r.changed, 'glyph')} changed`, { id: 'design' }) : toast(t('It is on, but there is nothing for it to change in the letters drawn so far.'), { id: 'design', duration: 6000 }));
+  const stopsText = (n) => `${plural(n, 'letter')} no longer ${n === 1 ? 'varies' : 'vary'} between the masters`;
+  const said = (r, stops = []) => (r.changed ? toast.success(`${plural(r.changed, 'glyph')} changed${stops.length ? `. ${stopsText(stops.length)}` : ''}`, { id: 'design', ...(stops.length && { duration: 8000 }) }) : toast(t('It is on, but there is nothing for it to change in the letters drawn so far.'), { id: 'design', duration: 6000 }));
   // designs that redraw outlines (the guided settings and the made forms change no letter)
   const outlineOn = Object.keys(on).some(id => ['outline', 'pen'].includes(DESIGN_BY_ID[id]?.how));
   // serifs are put on first, and stroke ends are shaped after them: then it is the serif that is flared or gets the ball
@@ -145,7 +159,7 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
   const onUse = (d, s) => {
     if (d.how === 'guided') { runTool(apply, p => putDesign(p, d.id, s), `Design: ${d.name}`, () => { const n = guidesOfDesign(project, d.id, s).length; toast.success(n ? `Setting noted, ${plural(n, 'guide')} laid` : t('Setting noted.'), { id: 'design' }); }); return; }
     if (d.how === 'make') { runTool(apply, p => putDesign(p, d.id, s), `Design: ${d.name}`, r => (r.made ? toast.success(`${plural(r.made, 'form')} ready to draw`, { id: 'design' }) : toast(t('The font has none of those letters, or the forms are already there.'), { id: 'design' }))); return; }
-    inSteps(d.id, noteDesign(project, d.id, s), (p, made) => putDesign(p, d.id, s, made), `Design: ${d.name}`, said);
+    inSteps(d.id, noteDesign(project, d.id, s), (p, made) => putDesign(p, d.id, s, made), `Design: ${d.name}`, said, [{ id: d.id, settings: s }]);
   };
   const onDrop = (d) => {
     setChosen((c) => { const next = { ...c }; delete next[d.id]; return next; });
@@ -173,13 +187,14 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
           <span role="status" className="flex-1 min-w-[10rem] text-xs text-gray-700 dark:text-gray-200">{tried.length ? <><span className="font-medium">{surpriseText(tried)}</span>: {t('shown here only, not in the font yet')}</> : active ? t('Your words with the designs that are on. Move any slider to try one here first.') : t('Your words as drawn. Move any slider below to try a design here first.')}</span>
           <input value={typed ?? usual} onChange={e => setTyped(e.target.value)} dir="auto" spellCheck={false} aria-label={t('Words to try designs on')} className={cn(fieldCls, tall, '!w-44 max-sm:!w-full')} />
         </div>
+        <StopsNote got={stopsOf(tried)} main={mainName} />
       </div>}
       {endsHideSerifs && <p className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-ends-serifs>{t('Stroke ends and Serifs are both on. The serifs are put on first, and Stroke ends then shapes the serifs, not the stems: use one of the two, or set Stroke ends to Flat.')}</p>}
       {count.stale > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"><span className="flex-1 min-w-[12rem]">{plural(count.stale, 'letter')} {t('drawn on since the designs were put on: they show what you drew.')}</span><Button size="sm" variant="secondary" className={tall} disabled={!!busy} onClick={again}>{t('Put the designs on them')}</Button></div>}
       {shown.map(g => (
         <section key={g.id} aria-label={t(g.name)} data-group={g.id}>
           <div className="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t(g.name)}</h2>{g.script && <ScriptLine project={project} id={g.script} apply={apply} />}</div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} usual={defaultsOf(d, pen)} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} usual={defaultsOf(d, pen)} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} stops={near === d.id ? stopsOf(nearList) : null} mainName={mainName} onNear={() => setNear(d.id)} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
         </section>
       ))}
       {!shown.length && <p className="text-sm text-gray-600 dark:text-gray-400">{t('No design matches that. Try another word, or a script’s name.')}</p>}

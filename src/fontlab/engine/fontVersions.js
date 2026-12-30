@@ -36,6 +36,8 @@ export const fontParts = (p) => { const s = sourceOf(p); const { axes, all } = m
   Masters: () => [axes, all.map(m => [m.name, m.location, !!m.adjust])],
 }; };
 export const byName = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; };
+/** What helps in drawing and is never in the font: going back brings the old ones, so a change of them is told too. */
+const aids = (p) => { const s = sourceOf(p); return [s.guides || [], s.notes || '', s.fontlog || '', p.glyphs.flatMap((g) => { const m = g.meta; if (g.removed || !m) return []; const it = [m.note || '', m.guides || [], m.background || [], (m.layers || []).filter(l => l.kind === 'sketch').map(l => l.contours || [])]; return it.some(x => x.length) ? [[g.name, ...it]] : []; }).sort((u, v) => (u[0] < v[0] ? -1 : 1))]; };
 
 /**
  * @param now, then  two projects
@@ -44,7 +46,7 @@ export const byName = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => {
  */
 export const compareFonts = function* (now, then) {
   const [a, b] = [byName(now), byName(then)]; const letters = []; const total = a.size + b.size; let done = 0;
-  const masters = mastersOf(now).masters.filter(m => !m.adjust && mastersOf(then).masters.some(x => x.name === m.name)).map(m => m.name);
+  const masters = mastersOf(now).masters.filter(m => mastersOf(then).masters.some(x => x.name === m.name)).map(m => m.name);
   for (const [name, i] of a) {
     const j = b.get(name); yield ++done / total;
     if (j === undefined) { letters.push({ name, kind: 'new', now: i, then: null, what: [] }); continue; }
@@ -53,12 +55,15 @@ export const compareFonts = function* (now, then) {
     if (r(g.advance) !== r(h.advance)) what.push('width');
     if ([...g.unicodes].sort().join() !== [...h.unicodes].sort().join()) what.push('code');
     if (colours(g) !== colours(h)) what.push('colour');
-    masters.forEach((m) => { const [u, v] = [masterGlyph(now, i, m), masterGlyph(then, j, m)]; if ((u.own || v.own) && (r(u.advance) !== r(v.advance) || outline(u.contours) !== outline(v.contours) || steady(u.parts?.map(c => [r(c.dx), r(c.dy)])) !== steady(v.parts?.map(c => [r(c.dx), r(c.dy)])))) what.push(`in ${m}`); });
+    masters.forEach((m) => { if (!g.meta?.masters?.[m] && !h.meta?.masters?.[m]) return; const [u, v] = [masterGlyph(now, i, m), masterGlyph(then, j, m)]; if ((u.own || v.own) && (r(u.advance) !== r(v.advance) || outline(u.contours) !== outline(v.contours) || steady(u.parts?.map(c => [r(c.dx), r(c.dy)])) !== steady(v.parts?.map(c => [r(c.dx), r(c.dy)])))) what.push(`in ${m}`); });
     if (what.length) letters.push({ name, kind: 'changed', now: i, then: j, what });
   }
   for (const [name, j] of b) { yield ++done / total; if (!a.has(name)) letters.push({ name, kind: 'gone', now: null, then: j, what: [] }); }
   const other = []; const [u, v] = [fontParts(now), fontParts(then)];
   for (const word of Object.keys(u)) { yield 1; if (steady(u[word]()) !== steady(v[word]())) other.push(word); }
+  // (a master that came from a font of its own has that font's kerning and mark places; its letters are told by their names, so a new name of one is no change here)
+  const own = (p) => mastersOf(p).masters.filter(m => masters.includes(m.name)).map(m => [m.name, m.layout?.GPOS, m.layout?.since]).sort((x, y) => (x[0] < y[0] ? -1 : 1)); yield 1; if (steady(own(now)) !== steady(own(then))) other.push('Kerning or marks of another master');
+  yield 1; if (steady(aids(now)) !== steady(aids(then))) other.push('Guides, sketches and notes');
   return { letters, other };
 };
 

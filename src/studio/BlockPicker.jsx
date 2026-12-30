@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { Search, Check } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { UNICODE_BLOCKS, assignedIn, blockCoverage, blockOf, blockRangeLabel, scriptOfBlock } from '../fontlab/engine/unicodeBlocks';
-import { scriptName } from '../fontlab/engine/scripts';
+import { scriptAnswers } from '../fontlab/engine/scripts';
 import { fieldCls } from './styles';
 import { useT } from '../fontlab/i18n';
 
@@ -34,7 +34,7 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
     const typed = q.trim().normalize('NFC');
     const hexM = /^(?:u\+|0x)?([0-9a-f]{2,6})$/i.exec(k);
     const cpBlock = hexM ? blockOf(parseInt(hexM[1], 16)) : /^\P{M}?\p{M}*$/u.test(typed) && typed.codePointAt(0) > 0x7F ? blockOf(typed.codePointAt(0)) : null;
-    return rows.filter(r => r.block === cpBlock || r.block.name.toLowerCase().includes(k) || scriptName(scriptOfBlock(r.block)).toLowerCase().includes(k));
+    return rows.filter(r => r.block === cpBlock || r.block.name.toLowerCase().includes(k) || scriptAnswers(scriptOfBlock(r.block), k));
   }, [rows, q]);
   const on = new Set(selected);
   return (

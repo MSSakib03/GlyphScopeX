@@ -22,6 +22,7 @@ import { readyForFont } from '../fontlab/engine/layerOps';
 import { decodeFontFile } from '../utils/fontLoader';
 import { fieldCls, labelCls } from './styles';
 import { breath } from '../fontlab/engine/pieces';
+import { staying } from './scriptTools';
 
 const parseCff = (b) => opentype.parse(b);
 const AXES = Object.entries(AXIS_NAMES);
@@ -108,16 +109,17 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
   /** Match the glyphs that differ in a master, or only `gids`, then built from their letters whatever stands there. */
   const matchAll = async (m, gids = null) => {
     const id = 'match-points'; const list = (gids || status[m].differs).filter(gid => !project.glyphs[gid].components?.length); const say = (i) => toast.loading(`Matching the points of ${m}… ${Math.round((i / Math.max(1, list.length)) * 100)}%`, { id }); setBusy(true); say(0); await new Promise((ok) => { setTimeout(ok, 30); });
-    if (!live.current) { toast.dismiss(id); return; } let fixed = 0; const made = []; const why = {}; const built = gids ? 0 : status[m].differs.length - list.length;
-    const one = (p, gid) => { const g = p.glyphs[gid]; if (!g || g.name !== project.glyphs[gid].name || !g.meta?.masters?.[m]) return p; const r = matchGlyph(p, gid, m, { anyway: !!gids }); if (r.ok) fixed++; else (why[r.why] ||= []).push(gid); if (r.made) made.push(g.meta.conjunct.text); return r.project; };
+    if (!live.current) { toast.dismiss(id); return; } let good = []; const made = []; const why = {}; const built = gids ? 0 : status[m].differs.length - list.length;
+    const one = (p, gid) => { const g = p.glyphs[gid]; if (!g || g.name !== project.glyphs[gid].name || !g.meta?.masters?.[m]) return p; const r = matchGlyph(p, gid, m, { anyway: !!gids }); if (r.ok) good.push(gid); else (why[r.why] ||= []).push(gid); if (r.made) made.push([gid, g.meta.conjunct.text]); return r.project; };
     try {
       // a few at a time, so that the page goes on (many conjuncts take a few seconds)
       let done = project; let from = performance.now();
       for (let i = 0; i < list.length; i++) { done = one(done, list[i]); if (performance.now() - from > 12) { say(i + 1); await breath(); if (!live.current) { toast.dismiss(id); return; } from = performance.now(); } }
-      apply((p) => { if (p === project) return done; fixed = 0; made.length = 0; Object.keys(why).forEach(k => delete why[k]); return list.reduce(one, p); }, `Matched the points of ${m}`); // (changed meanwhile: from what it is now)
+      const stay = (p, next) => { good = staying(p, next, good); const has = new Set(staying(p, next, made.map(x => x[0]))); made.splice(0, made.length, ...made.filter(x => has.has(x[0]))); return next; };
+      apply((p) => { if (p === project) return stay(p, done); good = []; made.length = 0; Object.keys(why).forEach(k => delete why[k]); return stay(p, list.reduce(one, p)); }, `Matched the points of ${m}`); // (changed meanwhile: from what it is now)
       setLeft(Object.keys(why).length ? { m, why } : null);
     } catch (err) { console.error(err); toast.error(`That didn’t work: ${err?.message || err}`, { id }); return; } finally { setBusy(false); }
-    setTimeout(() => toast(`${plural(fixed, 'glyph')} of ${gids ? list.length : status[m].differs.length} now match.${made.length ? ` ${plural(made.length, 'conjunct')} ${made.length === 1 ? 'was' : 'were'} built again: ${made.slice(0, 8).join(' ')}${made.length > 8 ? '…' : ''}` : ''}${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { id, duration: built || made.length ? 8000 : 4000 }), 0);
+    setTimeout(() => toast(`${plural(good.length, 'glyph')} of ${gids ? list.length : status[m].differs.length} now match.${made.length ? ` ${plural(made.length, 'conjunct')} ${made.length === 1 ? 'was' : 'were'} built again: ${made.slice(0, 8).map(x => x[1]).join(' ')}${made.length > 8 ? '…' : ''}` : ''}${built ? ` ${plural(built, 'glyph')} ${built === 1 ? 'is' : 'are'} built from other parts there: build ${built === 1 ? 'it' : 'them'} from the same parts in both.` : ''}`, { id, duration: built || made.length ? 8000 : 4000 }), 0);
   };
   const unmatched = left && status[left.m] ? Object.entries(left.why).map(([k, l]) => [k, l.filter(gid => status[left.m].differs.includes(gid))]).filter(([, l]) => l.length) : []; // (those mended since are gone)
   const labelOf = (i) => { const g = project.glyphs[i]; return g.meta?.conjunct?.text || (g.unicodes[0] > 32 ? String.fromCodePoint(g.unicodes[0]) : g.name); };

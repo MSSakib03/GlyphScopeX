@@ -1,8 +1,9 @@
 // The Studio (/studio): make and edit fonts. Its home page, the ways to start a font, and the
 // editor window.
 
-import React, { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
 import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
@@ -22,10 +23,10 @@ import { metricsForScripts } from '../fontlab/engine/scripts';
 import { trail } from './trail';
 import { plural } from '../utils/utils';
 
-const NewFontWizard = lazy(() => import('./NewFontWizard'));
-const MergeBuilder = lazy(() => import('../fontlab/MergeBuilder'));
-const VariableBuilder = lazy(() => import('../fontlab/VariableBuilder'));
-const BatchBuilder = lazy(() => import('../fontlab/BatchBuilder'));
+const NewFontWizard = lazyPart(() => import('./NewFontWizard'));
+const MergeBuilder = lazyPart(() => import('../fontlab/MergeBuilder'));
+const VariableBuilder = lazyPart(() => import('../fontlab/VariableBuilder'));
+const BatchBuilder = lazyPart(() => import('../fontlab/BatchBuilder'));
 
 // (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
 
@@ -140,7 +141,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       keepStorage({ pressed: true });
       const [{ backUpAll, backupFileName }, { saveAs }] = await Promise.all([import('./backup'), import('file-saver')]);
       const { blob, count, failed, partly } = await backUpAll(projects, { onStep: (n, of) => setMany({ n, of }) });
-      if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it outside this browser: on a drive, or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
+      if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it on a drive or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
       if (failed.length) toast.error(`Not in the backup, since ${failed.length === 1 ? 'it' : 'they'} could not be read: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (partly.length) toast.error(`In the backup without their kept versions, which could not be read: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (!blob) toast.error('There are no projects on this device to back up.', { id: 'studio-backup' });
@@ -155,6 +156,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       if (added.length) await api.addToList(added);
       const was = here ? `${plural(here, 'project')} ${here === 1 ? 'was' : 'were'} here already, just the same` : '';
       if (added.length) toast.success(`${plural(added.length, 'project')} brought back.${was ? ` ${was}.` : ''}`, { id: 'studio-backup', duration: 7000 }); else if (was) toast(`Nothing to bring back: ${was}.`, { id: 'studio-backup', duration: 7000 });
+      if (entries.torn) toast.error('This ZIP is damaged or was not copied to its end. There may have been more projects in it than the ones found. If you can, copy or download it again.', { id: 'studio-backup-torn', duration: 15000 });
       if (failed.length) toast.error(`Could not be brought back: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (partly.length) toast.error(`Not all kept versions of these came back: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
     } finally { setMany(null); }

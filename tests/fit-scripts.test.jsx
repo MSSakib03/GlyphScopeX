@@ -21,7 +21,7 @@ describe('text presets come from the font’s own scripts (H2-035)', () => {
   it('offers a Tamil, Thai, Japanese or Arabic font lines of its own script and none of Bangla or Latin', () => {
     [['ta', ['Taml']], ['th', ['Thai']], ['ja', ['Hira', 'Kana', 'Hani']], ['ar', ['Arab']], ['hi', ['Deva']]].forEach(([key, own]) => {
       const list = presetsFor(F[key]); expect(list.length, key).toBeGreaterThan(2);
-      list.forEach((x) => { expect(x.label, key).not.toMatch(/Bangla|Latin|between n and o|capitals/); expect([...scriptsOfText(x.text)].filter(id => !own.includes(id)), `${key} ${x.label}`).toEqual([]); });
+      list.forEach((x) => { expect(x.label, key).not.toMatch(/Bengali|Bangla|Latin|between n and o|capitals/); expect([...scriptsOfText(x.text)].filter(id => !own.includes(id)), `${key} ${x.label}`).toEqual([]); });
       // each sets only what the font has
       const has = new Set(F[key].glyphs.flatMap(g => g.unicodes)); list.forEach((x) => { expect([...x.text.replace(/\/\?/g, '')].filter(ch => !has.has(ch.codePointAt(0)) && !/[\s\u200c\u200d]/.test(ch)), `${key} ${x.label}`).toEqual([]); });
     });

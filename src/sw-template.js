@@ -30,7 +30,9 @@ self.addEventListener('message', (event) => {
   if (event.data === 'store') event.ports[0]?.postMessage(CACHE); // so a page can tell whether it is of this version
 });
 
-const own = (req) => caches.match(req, { ignoreSearch: true });
+// (nothing is kept under an address with a query, so it is taken off here: with `ignoreSearch` the browser opens every kept file to
+// compare its address, for each file a page asks for, and that takes seconds on a busy computer)
+const own = (req) => caches.match(/[?#]/.test(req.url) ? req.url.split(/[?#]/)[0] : req);
 const isGuide = (req) => GUIDES.some((f) => new URL(f, self.location.href).pathname === new URL(req.url).pathname);
 /** A guide that could not be had when this version was installed is kept once it comes. */
 const keepGuide = async (req, res) => {
@@ -63,6 +65,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') { event.respondWith(page(req)); return; }
-  // Files of the build never change under one name: the kept copy first
-  event.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)));
+  // Files of the build never change under one name: the kept copy first; and the network where the store can't be read
+  event.respondWith(own(req).catch(() => null).then((hit) => hit || fetch(req)));
 });

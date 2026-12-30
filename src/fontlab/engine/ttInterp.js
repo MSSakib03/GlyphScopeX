@@ -13,6 +13,9 @@ const mulDiv = (a, b, c) => { if (!c) return 0x7FFFFFFF; const p = a * b; const 
 const scaled = (a, scale) => mulDiv(a, scale, 0x10000);
 const pixRound = (x) => (x + 32) & ~63; const pixFloor = (x) => x & ~63;
 const TOUCH_X = 1; const TOUCH_Y = 2;
+const MOST_STEPS = 1000000; // what one program may do; an instruction that goes over many points or bytes counts for more than one
+const MOST_PARTS = 2000; // glyphs one glyph may be put together from, parts of parts counted each time
+const FAR = 16; // ems a point can be moved: a program that sends one further is at fault, and its picture would fill the memory
 
 /** One set of points: `cur` as moved so far, `org` as scaled, `orus` in units. */
 const zoneOf = (n) => ({ n, curX: new Int32Array(n), curY: new Int32Array(n), orgX: new Int32Array(n), orgY: new Int32Array(n), orusX: new Int32Array(n), orusY: new Int32Array(n), on: new Uint8Array(n), touch: new Uint8Array(n), ends: [] });
@@ -42,7 +45,8 @@ const DEFAULTS = () => ({ rp0: 0, rp1: 0, rp2: 0, pv: [F2, 0], fv: [F2, 0], dv: 
 const run = (x, code) => {
   const { storage, cvt, functions, defs, mono } = x; const g = { ...x.GS, rp0: 0, rp1: 0, rp2: 0, pv: [F2, 0], fv: [F2, 0], dv: [F2, 0], loop: 1, round: ROUNDERS.grid, gep0: 1, gep1: 1, gep2: 1 };
   const empty = zoneOf(0); const zoneBy = (i) => { if (i === 0) return x.twilight; if (i === 1) return x.zone || empty; throw new Error('No such zone.'); };
-  let zp0 = zoneBy(1); let zp1 = zp0; let zp2 = zp0; const stack = []; let steps = 0;
+  let zp0 = zoneBy(1); let zp1 = zp0; let zp2 = zp0; const stack = []; let steps = 0; let passed = 0;
+  const spend = (n) => { steps += n; if (steps > MOST_STEPS) throw new Error('The instructions never end.'); };
   // heights only, as today's rasterisers do, unless the font asks for ClearType's own ways (INSTCTRL 3)
   let compat = !mono && !(x.GS.control & 4); let iupX = false; let iupY = false;
   const pop = () => { if (!stack.length) throw new Error('Too few values on the stack.'); return stack.pop(); }; const push = (v) => { if (stack.length > 65000) throw new Error('Too many values on the stack.'); stack.push(v | 0); };
@@ -71,7 +75,7 @@ const run = (x, code) => {
 
   const interpolateUntouched = (alongX) => {
     if (compat) { if (iupX && iupY) return; if (alongX) iupX = true; else iupY = true; }
-    const z = x.zone; if (!z) return; const mask = alongX ? TOUCH_X : TOUCH_Y; const cur = alongX ? z.curX : z.curY; const org = alongX ? z.orgX : z.orgY; const orus = alongX ? z.orusX : z.orusY;
+    const z = x.zone; if (!z) return; spend(z.n >> 3); const mask = alongX ? TOUCH_X : TOUCH_Y; const cur = alongX ? z.curX : z.curY; const org = alongX ? z.orgX : z.orgY; const orus = alongX ? z.orusX : z.orusY;
     const between = (p1, p2, r1, r2) => {
       if (p1 > p2 || r1 >= z.n || r2 >= z.n) return; let [a, b] = [r1, r2]; if (orus[a] > orus[b]) [a, b] = [b, a]; const [o1, o2, c1, c2] = [org[a], org[b], cur[a], cur[b]]; const [u1, u2] = [orus[a], orus[b]]; const [d1, d2] = [c1 - o1, c2 - o2];
       const scale = c1 === c2 || u1 === u2 ? null : Math.trunc((c2 - c1) * 0x10000 / (u2 - u1) + Math.sign(c2 - c1) * 0.5);
@@ -96,10 +100,10 @@ const run = (x, code) => {
   const exec = (bytes, depth) => {
     if (depth > 60) throw new Error('Functions call each other too deep.');
     let ip = 0;
-    const skip = () => { const op = bytes[ip]; if (op === 0x40) ip += 2 + (bytes[ip + 1] || 0); else if (op === 0x41) ip += 2 + 2 * (bytes[ip + 1] || 0); else if (op >= 0xB0 && op <= 0xB7) ip += 2 + (op - 0xB0); else if (op >= 0xB8 && op <= 0xBF) ip += 3 + 2 * (op - 0xB8); else ip++; };
+    const skip = () => { if (++passed % 8 === 0) spend(1); const op = bytes[ip]; if (op === 0x40) ip += 2 + (bytes[ip + 1] || 0); else if (op === 0x41) ip += 2 + 2 * (bytes[ip + 1] || 0); else if (op >= 0xB0 && op <= 0xB7) ip += 2 + (op - 0xB0); else if (op >= 0xB8 && op <= 0xBF) ip += 3 + 2 * (op - 0xB8); else ip++; };
     const jump = (from, by) => { if (by === 0) throw new Error('A jump to itself.'); ip = from + by; if (ip < 0 || ip > bytes.length) throw new Error('A jump out of the program.'); };
     while (ip < bytes.length) {
-      if (++steps > 1000000) throw new Error('The instructions never end.');
+      spend(1);
       const start = ip; const op = bytes[ip++];
       if (op >= 0xE0) { // MIRP
         const c = pop(); const p = pop(); if (!has(zp1, p) || c + 1 < 0 || c >= cvt.length || !has(zp0, g.rp0)) throw new Error('A point or value that is not there.');
@@ -152,17 +156,17 @@ const run = (x, code) => {
         case 0x22: stack.length = 0; break;
         case 0x23: { const a = pop(); const b = pop(); push(a); push(b); break; }
         case 0x24: push(stack.length); break;
-        case 0x25: case 0x26: { const k = pop(); if (k <= 0 || k > stack.length) throw new Error('Too few values on the stack.'); if (op === 0x25) push(stack[stack.length - k]); else push(stack.splice(stack.length - k, 1)[0]); break; }
+        case 0x25: case 0x26: { const k = pop(); if (k <= 0 || k > stack.length) throw new Error('Too few values on the stack.'); spend(k >> 6); if (op === 0x25) push(stack[stack.length - k]); else push(stack.splice(stack.length - k, 1)[0]); break; }
         case 0x27: { const a = pop(); const b = pop(); at(zp1, a); at(zp0, b); const d = Math.trunc(proj(zp0.curX[b] - zp1.curX[a], zp0.curY[b] - zp1.curY[a]) / 2); move(zp1, a, d); move(zp0, b, -d); break; }
         case 0x29: { const p = at(zp0, pop()); if (g.fv[0]) zp0.touch[p] &= ~TOUCH_X; if (g.fv[1]) zp0.touch[p] &= ~TOUCH_Y; break; }
-        case 0x2A: case 0x2B: { const f = pop(); const n = op === 0x2A ? pop() : 1; const body = functions.get(f); if (!body) throw new Error('A function that is not there.'); for (let k = 0; k < n; k++) exec(body, depth + 1); break; }
+        case 0x2A: case 0x2B: { const f = pop(); const n = op === 0x2A ? pop() : 1; const body = functions.get(f); if (!body) throw new Error('A function that is not there.'); for (let k = 0; k < n; k++) { spend(1); exec(body, depth + 1); } break; }
         case 0x2C: { const f = pop(); if (x.inGlyph) throw new Error('A function made inside a glyph.'); const from = ip; while (ip < bytes.length && bytes[ip] !== 0x2D) skip(); functions.set(f, bytes.subarray(from, ip)); ip++; break; }
         case 0x2D: return;
         case 0x2E: case 0x2F: { const p = at(zp0, pop()); const d = op & 1 ? (() => { const c = curOf(zp0, p); return g.round(c) - c; })() : 0; move(zp0, p, d); g.rp0 = p; g.rp1 = p; break; }
         case 0x30: case 0x31: interpolateUntouched(op === 0x31); break;
         case 0x32: case 0x33: { const { dx, dy } = refShift(op); each((p) => { if (has(zp2, p)) shiftBy(zp2, p, dx, dy, true); }); break; }
-        case 0x34: case 0x35: { const c = pop(); const { z, p, dx, dy } = refShift(op); const ends = zp2.ends; if (c < 0 || c >= Math.max(ends.length, 1)) throw new Error('A contour that is not there.'); const from = c ? ends[c - 1] + 1 : 0; const to = g.gep2 === 0 ? zp2.n - 1 : ends[c] ?? -1; for (let i = from; i <= to; i++) if (!(z === zp2 && p === i)) shiftBy(zp2, i, dx, dy, true); break; }
-        case 0x36: case 0x37: { const n = pop(); if (n > 1) throw new Error('No such zone.'); const { z, p, dx, dy } = refShift(op); const to = g.gep2 === 0 ? zp2.n : zp2.ends.length ? zp2.ends[zp2.ends.length - 1] + 1 : 0; for (let i = 0; i < to; i++) if (!(z === zp2 && p === i)) shiftBy(zp2, i, dx, dy, false); break; }
+        case 0x34: case 0x35: { const c = pop(); const { z, p, dx, dy } = refShift(op); const ends = zp2.ends; if (c < 0 || c >= Math.max(ends.length, 1)) throw new Error('A contour that is not there.'); const from = c ? ends[c - 1] + 1 : 0; const to = g.gep2 === 0 ? zp2.n - 1 : ends[c] ?? -1; spend(Math.max(0, to - from) >> 3); for (let i = from; i <= to; i++) if (!(z === zp2 && p === i)) shiftBy(zp2, i, dx, dy, true); break; }
+        case 0x36: case 0x37: { const n = pop(); if (n > 1) throw new Error('No such zone.'); const { z, p, dx, dy } = refShift(op); const to = g.gep2 === 0 ? zp2.n : zp2.ends.length ? zp2.ends[zp2.ends.length - 1] + 1 : 0; spend(to >> 3); for (let i = 0; i < to; i++) if (!(z === zp2 && p === i)) shiftBy(zp2, i, dx, dy, false); break; }
         case 0x38: { // SHPIX
           const d = pop(); const dx = dot(d, 0, [g.fv[0], 0]); const dy = dot(d, 0, [g.fv[1], 0]); const twilight = g.gep0 === 0 || g.gep1 === 0 || g.gep2 === 0;
           each((p) => { if (!has(zp2, p)) return; if (compat) { if (twilight || (!(iupX && iupY) && ((x.composite && g.fv[1]) || (zp2.touch[p] & TOUCH_Y)))) shiftBy(zp2, p, 0, dy, true); } else shiftBy(zp2, p, dx, dy, true); }); break;
@@ -231,7 +235,7 @@ const run = (x, code) => {
         case 0x7D: g.round = ROUNDERS.down; break;
         case 0x7E: case 0x7F: pop(); break;
         case 0x80: each((p) => { if (compat && iupX && iupY) return; if (x.zone && has(x.zone, p)) x.zone.on[p] ^= 1; }); break;
-        case 0x81: case 0x82: { const to = pop(); const from = pop(); if (!(compat && iupX && iupY) && x.zone) { at(x.zone, to); at(x.zone, from); for (let i = from; i <= to; i++) x.zone.on[i] = op === 0x81 ? 1 : 0; } break; }
+        case 0x81: case 0x82: { const to = pop(); const from = pop(); if (!(compat && iupX && iupY) && x.zone) { at(x.zone, to); at(x.zone, from); spend(Math.max(0, to - from) >> 3); for (let i = from; i <= to; i++) x.zone.on[i] = op === 0x81 ? 1 : 0; } break; }
         case 0x85: case 0x8D: pop(); break;
         case 0x86: case 0x87: { const a = pop(); const b = pop(); at(zp1, b); at(zp2, a); g.dv = lineVector(op, b, a, zp1, zp2, 'org'); g.pv = lineVector(op, b, a, zp1, zp2, 'cur'); break; }
         case 0x88: { const want = pop(); push((want & 1 ? (mono ? 35 : 40) : 0) | (!mono && (want & 64) ? 1 << 13 : 0) | (!mono && (want & 1024) ? 1 << 17 : 0) | (!mono && (want & 2048) ? 1 << 18 : 0) | (!mono && (want & 4096) ? 1 << 19 : 0)); break; }
@@ -300,10 +304,12 @@ export const hintedFont = (tables) => {
       zone.curX[n - 4] = pixRound(zone.curX[n - 4]); zone.curX[n - 3] = pixRound(zone.curX[n - 3]); zone.curY[n - 2] = pixRound(zone.curY[n - 2]); zone.curY[n - 1] = pixRound(zone.curY[n - 1]);
       if (!ins?.length) return true;
       const before = [zone.curX.slice(), zone.curY.slice(), zone.on.slice()]; const [s, c] = [storage.slice(), cvt.slice()];
-      const x = { ...shared, zone, composite, inGlyph: true, ownStorage: true }; try { run(x, ins); } catch (e) { trouble ||= e.message; zone.curX.set(before[0]); zone.curY.set(before[1]); zone.on.set(before[2]); }
+      const x = { ...shared, zone, composite, inGlyph: true, ownStorage: true }; try { run(x, ins); if ([[zone.curX, before[0]], [zone.curY, before[1]]].some(([now, was]) => now.some((v, i) => Math.abs(v - was[i]) > FAR * 64 * ppem))) throw new Error('A point is sent far away.'); } catch (e) { trouble ||= e.message; zone.curX.set(before[0]); zone.curY.set(before[1]); zone.on.set(before[2]); }
       storage.set(s); cvt.set(c); return x.compat !== false;
     };
+    let loaded = 0;
     const load = (gid, depth = 0) => {
+      if (++loaded > MOST_PARTS) { trouble ||= 'Too many parts in one glyph.'; return { x: [], y: [], on: [], ends: [], phantoms: Array(4).fill([0, 0]) }; }
       const g = glyph(gid); const s = (v) => scaled(v, scale); const phantomOf = [[g.xMin - bearing(gid), 0], [g.xMin - bearing(gid) + advance(gid), 0], [0, top], [0, bottom]];
       if (!g.parts) {
         const n = g.x.length; const z = zoneOf(n + 4); z.ends = g.ends; for (let i = 0; i < n + 4; i++) { const [px, py] = i < n ? [g.x[i], g.y[i]] : phantomOf[i - n]; z.orusX[i] = px; z.orusY[i] = py; z.curX[i] = s(px); z.curY[i] = s(py); if (i < n) z.on[i] = g.on[i]; }
@@ -322,7 +328,7 @@ export const hintedFont = (tables) => {
       return out;
     };
     const made = new Map();
-    return { failed, glyph: (gid) => { if (!made.has(gid)) { trouble = null; const q = load(gid); const by = q.phantoms[0][0]; made.set(gid, { x: Int32Array.from(q.x, v => v - by), y: Int32Array.from(q.y), on: Uint8Array.from(q.on), ends: q.ends, ...(trouble && { failed: trouble }) }); } return made.get(gid); } };
+    return { failed, glyph: (gid) => { if (!made.has(gid)) { trouble = null; loaded = 0; const q = load(gid); const by = q.phantoms[0][0]; made.set(gid, { x: Int32Array.from(q.x, v => v - by), y: Int32Array.from(q.y), on: Uint8Array.from(q.on), ends: q.ends, ...(trouble && { failed: trouble }) }); } return made.get(gid); } };
   };
   return { at: size, hinted: !!(fpgm?.length || prep?.length) };
 };

@@ -2,9 +2,11 @@
 // same text beside another font, and the script's own words to try, with letter and word spacing to
 // test a looser or tighter setting without changing the font.
 
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyPart } from '../components/lazyPart';
 import { Upload, X } from 'lucide-react';
 import { cn } from '../utils/utils';
+import { isJoinedText } from '../utils/scriptRuns';
 import { Button } from '../components/UIComponents';
 import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
@@ -14,7 +16,7 @@ import ProofRange from './ProofRange';
 import { LOOK_VIEWS, PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } from './proofTexts';
 
 const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
-const PixelPage = lazy(() => import('./PixelPage')); const LegibilityPage = lazy(() => import('./LegibilityPage'));
+const PixelPage = lazyPart(() => import('./PixelPage')); const LegibilityPage = lazyPart(() => import('./LegibilityPage'));
 const DOWNWARDS = { id: 'down', label: 'Downwards' };
 const paper = 'rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-50';
 
@@ -26,6 +28,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const sample = useMemo(() => sampleFor(project), [project]);
   const lacking = useMemo(() => writerOf(project), [project]);
   const [view, setView] = useState(startView);
+  const undrawn = useMemo(() => (view === 'legible' ? writerOf(project, { drawn: true }) : null), [project, view]); // (an empty letter looks like no other)
   const inLine = ['waterfall', 'pixels', 'legible'].includes(view); // (these set one line)
   const [line, setLine] = useState(null); const [para, setPara] = useState(null);
   const [size, setSize] = useState(22); const [leading, setLeading] = useState(150);
@@ -39,7 +42,8 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
   const dir = sample.rtl ? 'rtl' : 'auto';
-  const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
+  const joined = isJoinedText(['paragraph', 'beside', 'down'].includes(view) ? body : text); // (browsers leave such writing unspaced, or tear it)
+  const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter && !joined ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
   const theirs = { ...mine, fontFamily: other.family ? `"${other.family.replace(/["\\]/g, '')}", sans-serif` : 'sans-serif' };
   const lacks = lacking(['paragraph', 'beside', 'down'].includes(view) ? body : text);
   const letters = useMemo(() => [...new Set(sample.words.join(''))].filter(c => /\p{L}/u.test(c) && !lacking(c).length).slice(0, 80), [sample, lacking]);
@@ -59,13 +63,14 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
           {view !== 'waterfall' && <ProofRange label="Line height" value={leading} onChange={setLeading} min={90} max={250} suffix="%" />}
           <ProofRange label="Letter spacing" value={letter} onChange={setLetter} min={-100} max={300} />
           <ProofRange label="Word spacing" value={word} onChange={setWord} min={-200} max={600} />
+          {joined && <p className="sm:col-span-2 text-[11px] text-gray-500 dark:text-gray-400">Letter spacing is not used here: the letters of this script join, and a gap would tear its words apart.</p>}
         </div>
       )}
       {inLine && <>
         <label className="block"><span className={labelCls}>The line</span><input {...keep} value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
         {help}</>}
       {view === 'pixels' && <Suspense fallback={null}><PixelPage project={project} text={text} rtl={sample.rtl} /></Suspense>}
-      {view === 'legible' && <Suspense fallback={null}><LegibilityPage script={sample.script} text={text} dir={dir} style={{ fontFamily: mine.fontFamily }} lacking={lacking} /></Suspense>}
+      {view === 'legible' && <Suspense fallback={null}><LegibilityPage script={sample.script} text={text} dir={dir} style={{ fontFamily: mine.fontFamily }} lacking={undrawn} /></Suspense>}
       {view === 'waterfall' && <>
         <div className={cn(paper, 'divide-y divide-gray-200 dark:divide-gray-800 overflow-hidden')} aria-label="Waterfall">
           {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}

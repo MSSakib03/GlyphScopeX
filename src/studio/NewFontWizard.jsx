@@ -10,7 +10,7 @@ import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { metricsOf } from '../fontlab/engine/newFont';
 import { familyName } from '../fontlab/engine/project';
-import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
+import { SCRIPTS, SCRIPT_BY_ID, metricsForScripts, scriptAnswers, scriptName, scriptsOfText } from '../fontlab/engine/scripts';
 import { TARGET_SETS, LANGUAGES, targetSet, largerSet, languageName } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
 import { kindOfTypes } from './typeFacts';
@@ -158,12 +158,12 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    const langs = LANGUAGES.filter(l => l.name.toLowerCase().includes(q) || l.code.toLowerCase() === q || languageName(l.code, l.code).toLowerCase().includes(q) || scriptName(l.script).toLowerCase().includes(q))
+    const langs = LANGUAGES.filter(l => l.name.toLowerCase().includes(q) || l.code.toLowerCase() === q || languageName(l.code, l.code).toLowerCase().includes(q) || scriptAnswers(l.script, q))
       // the language named first, then those whose name starts so, then the rest (matched by their script)
       .map(l => { const n = l.name.toLowerCase(); return [n === q || l.code === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3, l]; })
       .sort((a, b) => a[0] - b[0]).slice(0, 24)
       .map(([rank, l]) => ({ rank, id: `lang:${l.code}`, label: l.name, own: languageName(l.code, l.code), script: scriptName(l.script) }));
-    const scr = SCRIPTS.filter(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q).map(s => ({ id: `script:${s.id}`, label: `${s.name}: every character`, own: s.sample.split(' ')[0], script: 'Script' }));
+    const scr = SCRIPTS.filter(s => scriptAnswers(s.id, q) || s.id.toLowerCase() === q).map(s => ({ id: `script:${s.id}`, label: `${s.name}: every character`, own: s.sample.split(' ')[0], script: 'Script' }));
     // a whole script after the languages called by name, before those only written in it
     return [...langs.filter(l => l.rank < 3), ...scr, ...langs.filter(l => l.rank === 3)];
   }, [query]);
@@ -348,7 +348,7 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
                   {t('Worked out from the scripts you chose')}: {scripts.map(scriptName).join(', ') || 'Latin'}.
-                  {metrics.headline ? ` ${t('The headline is where the top bar of Devanagari, Bangla and Gurmukhi letters sits; the Studio draws it as a line and snaps to it.')}` : ''}
+                  {metrics.headline ? ` ${t('The headline is where the top bar of Devanagari, Bengali and Gurmukhi letters sits; the Studio draws it as a line and snaps to it.')}` : ''}
                 </p>
               </div>
             </div>

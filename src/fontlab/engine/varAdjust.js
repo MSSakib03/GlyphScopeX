@@ -103,11 +103,14 @@ const placesOf = (gpos, L, names, shared, idOf) => {
       const ids = [r.before, r.input, r.after].map(list => list.map(setId)); if (ids.flat().includes(null)) return; // about glyphs that not every master has
       const rule = `${listed[i]}:${ids.map(x => x.join(' ')).join('|')}`;
       if (!r.calls.length) places.set(nth(`${rule}@`), { lookup: null, at: null });
-      r.calls.forEach((c) => { const type = L.lookups[c.lookup]?.type; if (ADJUSTS.has(type)) places.set(nth(`${rule}@${c.place} ${type}`), { lookup: c.lookup, at: c.at }); });
+      r.calls.forEach((c) => { const type = L.lookups[c.lookup]?.type; if (ADJUSTS.has(type)) places.set(nth(`${rule}@${c.place} ${type}`), { lookup: c.lookup, at: c.at, rule: i }); });
     });
   });
   return places;
 };
+
+/** The values of two lookups that both act on a place. */
+const together = (a, b) => { if (!a || !b) return null; const vals = new Map(a.vals); b.vals.forEach((v, g) => { const had = vals.get(g); vals.set(g, had ? had.map((n, k) => n + v[k]) : v); }); return { vals, bits: [a.bits[0] | b.bits[0], a.bits[1] | b.bits[1]] }; };
 
 const deviceAt = (w, from, at, inner, had) => { if (!had.has(inner)) { had.set(inner, w.pos - from); w.u16(0).u16(inner).u16(0x8000); } w.setU16(at, had.get(inner)); };
 /** The bits of a value record: the kinds of numbers it names, and one more for each that varies. */
@@ -177,6 +180,13 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
 
   const sites = new Map(); // the default's lookups → where they act
   places[main].forEach((site, key) => { if (site.lookup !== null) (sites.get(site.lookup) || sites.set(site.lookup, []).get(site.lookup)).push({ ...site, key }); });
+  // a master can say more of a place than the default: a change of a room of three glyphs is a rule of its own, on top of the one in the master's table. What it adds goes with the last of the default's
+  const more = places.map(() => new Map()); const nextOf = (key) => key.replace(/#(\d+)$/, (_, n) => `#${Number(n) + 1}`);
+  places.forEach((x, m) => m !== main && places[main].forEach((site, key) => {
+    if (site.lookup === null || L.lookups[site.lookup].type !== 1 || !key.includes('#') || places[main].has(nextOf(key)) || !x.has(key)) return;
+    const acting = new Set([x.get(key).rule]); const list = []; for (let k = nextOf(key); x.has(k); k = nextOf(k)) { const { lookup, rule } = x.get(k); if (!acting.has(rule)) { acting.add(rule); list.push(lookup); } x.delete(k); } // (of two in one lookup the first acts alone)
+    if (list.length) more[m].set(key, list);
+  }));
   if (places.some((x, m) => m !== main && [...x.keys()].some(k => !places[main].has(k)))) out.skipped.push('position adjustments that the default font does not have');
   sites.forEach((list, i) => {
     const look = L.lookups[i]; const own = valuesOf(main, i); const name = `position lookup ${i + 1}`;
@@ -184,8 +194,8 @@ export const varyingAdjustments = (projects, main, rowFor, still) => {
     const KEEP = 'as it is'; const made = new Map(); // which lookup of each master it is → what that gives
     const tableFor = (site) => {
       const joined = (m) => (look.type === 3 && m !== main && projects[m].joins) || null; const twins = places.map((x, m) => (m === main ? i : x.get(site.key)?.lookup ?? (joined(m) ? -2 : -1))); if (twins.includes(-1)) return null;
-      const id = twins.join(); if (made.has(id)) return made.get(id);
-      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0] } : valuesOf(m, j))); if (all.some(x => !x)) return null;
+      const id = twins.map((j, m) => [j, ...(more[m].get(site.key) || [])].join('+')).join(); if (made.has(id)) return made.get(id);
+      const all = twins.map((j, m) => (j === -2 ? { vals: new Map(), bits: [0, 0] } : [j, ...(more[m].get(site.key) || [])].map(k => valuesOf(m, k)).reduce(together))); if (all.some(x => !x)) return null;
       const zero = own.vals.size ? [...own.vals.values()][0].map(() => (look.type === 3 ? null : 0)) : Array(look.type === 2 ? 8 : 4).fill(0);
       const rows = []; let varies = 0; const text = [];
       new Set(all.flatMap(x => [...x.vals.keys()])).forEach((key) => {

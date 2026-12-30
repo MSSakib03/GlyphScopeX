@@ -18,6 +18,7 @@ import { cornerMarks, resizeCorner } from '../fontlab/engine/cornerMarks';
 import { Panel, IconBtn } from './ui';
 import NumberField from './NumberField';
 import { curlByKey } from './sliderScale';
+import { endsOnMany, runTool } from './scriptTools';
 import { fieldCls } from './styles';
 
 const btn = 'px-2 py-1 rounded-md text-[11px] font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40';
@@ -54,7 +55,7 @@ const Corners = ({ project, apply, current, pointSel, gridSel, onFontTab, widest
   const mine = (x) => { if (x.components?.length) return []; const live = new Set(livePieces(x).filter(q => q.item.kind !== 'ends').flatMap(q => q.idx)); return (trap ? findCrotches : findCorners)(x.contours, { least: unit * 0.6 }).filter(([c]) => !live.has(c)); }; /* (a stroke has the ends its brush gives it) */ const spots = onFontTab ? [] : mine(g); const picked = (!onFontTab && !trap && ['round', 'cut'].includes(kind) && !own.trim() ? [...spots, ...findCrotches(g.contours, { least: unit * 0.6 }).filter(([c, i]) => !spots.some(s => s[0] === c && s[1] === i) && !livePieces(g).some(q => q.item.kind !== 'ends' && q.idx.includes(c)))] : spots).filter(([c, i]) => pointSel.has(`${c}:${i}`)); /* (chosen by hand, a corner that turns inwards may be rounded too) */ const unknown = !!own.trim() && !names.has(own.trim());
   const how = { end: own.trim() ? `glyph:${own.trim()}` : kind, size, corner: true, unit }; const has = livePieces(g).filter(x => x.item.kind === 'ends' && x.item.ends.some(e => e.corner));
   const put = (list) => apply(p => setEnds(p, current, list, how), 'Set the corners');
-  const putAll = () => { const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : [])); let n = 0; apply(p => gids.reduce((q, i) => { const list = mine(q.glyphs[i]); if (!list.length) return q; n++; return setEnds(q, i, list, how); }, p), 'Set the corners of every letter'); setTimeout(() => toast(n ? `${plural(n, 'glyph')} changed` : t('No corners were found.'), { id: 'ends' }), 0); };
+  const putAll = () => { const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : [])); runTool(apply, p => endsOnMany(p, gids, mine, how), 'Set the corners of every letter', ({ n }) => toast(n ? `${plural(n, 'glyph')} changed` : t('No corners were found.'), { id: 'ends' })); };
   // the corners whose points are chosen, or else all of them, take the size
   const chosen = marks.filter(m => m.points.some(k => pointSel.has(k)));
   const resize = (v) => { setSize(v); if (chosen.length) apply(p => chosen.reduce((q, m) => resizeCorner(q, current, m.id, m.i, v), p), 'Changed the corners', { merge: true }); else if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' && it.ends.some(e => e.corner) ? { ...it, ends: it.ends.map(e => (e.corner ? { ...e, size: v } : e)) } : it)), 'Changed the corners', { merge: true }); };
@@ -96,8 +97,8 @@ const Ends = ({ project, apply, current, pointSel, gridSel = null, onFontTab = f
   const put = (list, id = use) => apply(p => setEnds(p, current, list, { end: id, size, flip, level }), id ? 'Set the ends of strokes' : 'Removed ends of strokes');
   const putAll = () => {
     const gids = gridSel?.size > 1 ? [...gridSel] : project.glyphs.flatMap((x, i) => (!x.removed && x.contours?.length && x.unicodes.some(cp => /[\p{L}\p{N}]/u.test(String.fromCodePoint(cp))) ? [i] : []));
-    let n = 0; apply(p => gids.reduce((q, i) => { const list = q.glyphs[i].components?.length ? [] : seenEnds(q.glyphs[i], widest); if (!list.length) return q; n++; return setEnds(q, i, list, { end: use, size, flip, level }); }, p), 'Set the ends of every stroke');
-    setTimeout(() => (n ? toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }) : toast(t('No ends of strokes were found.'), { id: 'ends' })), 0);
+    runTool(apply, p => endsOnMany(p, gids, x => (x.components?.length ? [] : seenEnds(x, widest)), { end: use, size, flip, level }), 'Set the ends of every stroke',
+      ({ n }) => (n ? toast.success(`${plural(n, 'glyph')} changed`, { id: 'ends' }) : toast(t('No ends of strokes were found.'), { id: 'ends' })));
   };
   const has = endsOn(g);
   const resize = (patch) => { if (has.length) apply(p => changePieces(p, [current], it => (it.kind === 'ends' ? { ...it, ends: it.ends.map(e => (e.corner ? e : { ...e, ...patch })) } : it)), 'Changed the ends', { merge: true }); };

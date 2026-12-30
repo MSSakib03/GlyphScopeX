@@ -53,31 +53,46 @@ export const zipWriter = (when = new Date()) => {
 
 /**
  * What a ZIP holds: [{ name, size, read }], where `read()` gives the bytes of that one file as a Blob.
- * Throws when the file is not a ZIP, or was not copied to its end.
+ * Throws when the file is not a ZIP, was not copied to its end, or has a damaged list of its files. With `rescue` the files that
+ * can still be found in it are given instead, and the list has `torn`: there may have been more.
  */
-export const zipEntries = async (blob) => {
-  const broken = () => new Error('the ZIP is damaged or was not copied to its end');
+export const zipEntries = async (blob, { rescue = false } = {}) => {
   const tailAt = Math.max(0, blob.size - 65557); const tail = new DataView(await blob.slice(tailAt).arrayBuffer());
   let e = tail.byteLength - 22; while (e >= 0 && tail.getUint32(e, true) !== 0x06054B50) e--;
-  if (e < 0) throw broken();
-  const [size, from] = [tail.getUint32(e + 12, true), tail.getUint32(e + 16, true)];
-  if (from + size > blob.size) throw broken();
-  const dir = new DataView(await blob.slice(from, from + size).arrayBuffer()); const out = [];
-  for (let i = 0; i + 46 <= dir.byteLength && dir.getUint32(i, true) === 0x02014B50;) {
+  const [count, size, from] = e < 0 ? [0, 0, 0] : [tail.getUint16(e + 10, true), tail.getUint32(e + 12, true), tail.getUint32(e + 16, true)];
+  const whole = e >= 0 && from + size <= blob.size; if (!whole && !rescue) throw broken();
+  const dir = new DataView(await blob.slice(from, whole ? from + size : from).arrayBuffer()); const out = []; let seen = 0;
+  for (let i = 0; i + 46 <= dir.byteLength && dir.getUint32(i, true) === 0x02014B50; seen++) {
     const [method, crc, packed, full, n, x, c, at] = [dir.getUint16(i + 10, true), dir.getUint32(i + 16, true), dir.getUint32(i + 20, true), dir.getUint32(i + 24, true), dir.getUint16(i + 28, true), dir.getUint16(i + 30, true), dir.getUint16(i + 32, true), dir.getUint32(i + 42, true)];
+    if (i + 46 + n > dir.byteLength) break;
     const name = new TextDecoder().decode(new Uint8Array(dir.buffer, i + 46, n)); i += 46 + n + x + c;
-    const read = async () => {
-      const top = new DataView(await blob.slice(at, at + 30).arrayBuffer()); if (top.byteLength < 30 || top.getUint32(0, true) !== 0x04034B50) throw broken();
-      const start = at + 30 + top.getUint16(26, true) + top.getUint16(28, true); let data = blob.slice(start, start + packed);
-      if (method === 8) {
-        if (canUnpack()) { try { data = await through(data, new DecompressionStream('deflate-raw')); } catch { throw broken(); } }
-        else { const { default: JSZip } = await import('jszip'); const f = (await JSZip.loadAsync(await blob.arrayBuffer())).file(name); if (!f) throw broken(); data = await f.async('blob'); }
-      } else if (method) throw new Error('the ZIP is packed in a way that can’t be read here');
-      let sum = 0; for (let k = 0; k < data.size; k += PIECE) { sum = crc32(new Uint8Array(await data.slice(k, k + PIECE).arrayBuffer()), sum); await breath(); }
-      if (sum !== crc) throw broken();
-      return data;
-    };
-    if (!name.endsWith('/')) out.push({ name, size: full, read });
+    if (!name.endsWith('/')) out.push({ name, size: full, read: reader(blob, { name, method, crc, packed, at }) });
   }
-  return out;
+  if (whole && seen === count) return out;
+  if (!rescue) throw broken();
+  const found = await strewn(blob); const names = new Set(found.map(f => f.name));
+  return Object.assign([...found, ...out.filter(f => !names.has(f.name))], { torn: true });
+};
+
+const broken = () => new Error('the ZIP is damaged or was not copied to its end');
+/** The files of a ZIP one after another by the head each has of its own, as far as they can be followed. */
+const strewn = async (blob) => {
+  const out = [];
+  for (let at = 0; ;) {
+    const top = new DataView(await blob.slice(at, at + 30).arrayBuffer()); if (top.byteLength < 30 || top.getUint32(0, true) !== 0x04034B50 || top.getUint16(6, true) & 8) return out; // (bit 3: how long the file is stands behind it)
+    const [method, crc, packed, size, n, x] = [top.getUint16(8, true), top.getUint32(14, true), top.getUint32(18, true), top.getUint32(22, true), top.getUint16(26, true), top.getUint16(28, true)];
+    const name = new TextDecoder().decode(await blob.slice(at + 30, at + 30 + n).arrayBuffer()); if (!name.endsWith('/')) out.push({ name, size, read: reader(blob, { name, method, crc, packed, at }) });
+    at += 30 + n + x + packed;
+  }
+};
+const reader = (blob, { name, method, crc, packed, at }) => async () => {
+  const top = new DataView(await blob.slice(at, at + 30).arrayBuffer()); if (top.byteLength < 30 || top.getUint32(0, true) !== 0x04034B50) throw broken();
+  const start = at + 30 + top.getUint16(26, true) + top.getUint16(28, true); let data = blob.slice(start, start + packed);
+  if (method === 8) {
+    if (canUnpack()) { try { data = await through(data, new DecompressionStream('deflate-raw')); } catch { throw broken(); } }
+    else { const { default: JSZip } = await import('jszip'); const f = (await JSZip.loadAsync(await blob.arrayBuffer())).file(name); if (!f) throw broken(); data = await f.async('blob'); }
+  } else if (method) throw new Error('the ZIP is packed in a way that can’t be read here');
+  let sum = 0; for (let k = 0; k < data.size; k += PIECE) { sum = crc32(new Uint8Array(await data.slice(k, k + PIECE).arrayBuffer()), sum); await breath(); }
+  if (sum !== crc) throw broken();
+  return data;
 };

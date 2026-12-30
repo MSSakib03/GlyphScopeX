@@ -8,7 +8,7 @@ import { styleName, resolveContours } from './project';
 import { getName, uniqueName } from './tables/name';
 import { flatDeltas } from './gvar';
 import { exactBounds } from './outline';
-import { FS } from './tables/os2';
+import { FS, vendorTag } from './tables/os2';
 
 const recommended = (p, opts) => checkProject(p, opts).filter(i => i.severity !== 'info' && i.fixes?.length);
 /** Every recommended fix Check offers, one after the other, each worked out on the font as it is by then: one can solve another, or bring one up (new characters want their Unicode range). */
@@ -111,7 +111,7 @@ export const applyBatch = (p, ops) => {
   if (ops.spacing) { q = sameLineSpacing(q, ops.spacing, ops.spacing.upm || p.upm); changes.push('line spacing'); }
   // the unique name holds the version and the vendor, so it is written after both
   const unique = getName(q.names, 3) === uniqueName(q, getName(q.names, 6));
-  if (ops.vendor?.trim()) { q = setOS2(q, { achVendID: ops.vendor.trim().slice(0, 4).padEnd(4, ' ') }); changes.push('vendor'); }
+  if (vendorTag(ops.vendor)) { q = setOS2(q, { achVendID: vendorTag(ops.vendor) }); changes.push('vendor'); }
   if (ops.version !== undefined && ops.version !== '' && Number.isFinite(Number(ops.version))) {
     const v = Math.max(0, Number(ops.version));
     q = setNames(setHead(q, { fontRevision: v }), { 5: `Version ${v.toFixed(3)}` });

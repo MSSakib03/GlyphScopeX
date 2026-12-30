@@ -5,9 +5,10 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
@@ -32,7 +33,7 @@ import { hasMasters, mastersOf, nameNow, masterAsProject, masterProjects } from 
 import { buildableCharacters, buildFromRecipe, detectComposites, lacksOfAccents, toComponents, waitingAccents } from '../fontlab/engine/recipes';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_BY_ID, mainScriptOf, spacingText } from '../fontlab/engine/scripts';
-import { scriptOfGroup, commandOffered, pictureNameFor } from './scriptTools';
+import { scriptOfGroup, commandOffered, pictureNameFor, staying } from './scriptTools';
 import { countDrawn, drawnText } from '../fontlab/engine/counts';
 import { blockByName } from '../fontlab/engine/unicodeBlocks';
 import { useCompiledFont, verticalFrame, charOf } from '../fontlab/labUtils';
@@ -75,7 +76,7 @@ import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { GridHold, VIEW_AIDS, aidOn } from './viewAids';
-import { gridCellOf } from '../fontlab/engine/viewAids';
+import { gridCellOf, gridHolds } from '../fontlab/engine/viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
@@ -112,6 +113,7 @@ import { layersOf, addLayer, onGlyph } from '../fontlab/engine/layers';
 import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
+import { afterTrace } from './traceFlow';
 import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
@@ -120,20 +122,21 @@ import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
 import { startTour } from './tour';
-const ImportDrawing = lazy(() => import('./ImportDrawing'));
-const HandsDialog = lazy(() => import('./HandsDialog'));
-const FontVersions = lazy(() => import('./FontVersions')); const SinceExportDialog = lazy(() => import('./SinceExport'));
-const ActionsDialog = lazy(() => import('./ActionsDialog'));
-const ScriptDialog = lazy(() => import('./ScriptDialog'));
-const GenerateDialog = lazy(() => import('./GenerateDialog'));
+const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
+const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
+const FontVersions = lazyPart(() => import('./FontVersions'), { kind: 'window' });
+const SinceExportDialog = lazyPart(() => import('./SinceExport'), { kind: 'window' });
+const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
+const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
+const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
-const InfoTab = lazy(() => import('./InfoTab'));
-const DesignTab = lazy(() => import('./DesignTab'));
-const FormsTab = lazy(() => import('./FormsTab'));
-const StylesTab = lazy(() => import('./StylesTab'));
-const FeaturesTab = lazy(() => import('./FeaturesTab'));
-const CheckMode = lazy(() => import('../fontlab/CheckMode'));
+const InfoTab = lazyPart(() => import('./InfoTab'));
+const DesignTab = lazyPart(() => import('./DesignTab'));
+const FormsTab = lazyPart(() => import('./FormsTab'));
+const StylesTab = lazyPart(() => import('./StylesTab'));
+const FeaturesTab = lazyPart(() => import('./FeaturesTab'));
+const CheckMode = lazyPart(() => import('../fontlab/CheckMode'));
 
 const FIXED_TABS = [
   { id: 'progress', type: 'progress', label: 'Progress', icon: ListChecks },
@@ -246,7 +249,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
-  const gridHold = useMemo(() => ({ snap: !!ui.aids?.gridSnap, cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, project.upm, setAids]);
+  const gridHold = useMemo(() => ({ snap: gridHolds(ui.aids, ui.display), cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, ui.display, project.upm, setAids]);
   const setHands = useCallback((patch) => patchUi(u => ({ hands: { ...(u.hands || HANDS), ...patch } })), [patchUi]); const hands = ui.hands || HANDS;
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
@@ -561,7 +564,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const copyAsSvg = async (picked) => {
     const ids = inRow(picked); const one = ids.length === 1 && seen.glyphs[ids[0]]; const m = import('./letterSvg');
     try { await (await m).copySvg(m.then(x => x.makeSvg(seen, ids, svgOpts))); toast.success(`Copied ${one ? glyphWord(project, one) || one.name : plural(ids.filter(showsInk).length, 'letter')} as SVG.`, { id: 'copy' }); }
-    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'The browser did not allow copying. Use File › Download as SVG.', { id: 'copy' }); }
+    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'Copying is not allowed here. Use File › Download as SVG.', { id: 'copy' }); }
   };
   const saveSvg = async (picked) => {
     const ids = inRow(picked);
@@ -884,7 +887,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'links', label: 'Update spacing links', hint: 'Glyphs linked to others (n, o+10) follow them', run: () => {
         let res = null; const done = apply((p) => { res = resolveMetrics(p); return res.project; }, 'Updated spacing links'); if (!res) return;
         if (res.problems.length) toast.error(res.problems[0].message);
-        if (done) toast.success(`${plural(res.changed.length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
+        if (done) toast.success(`${plural(staying(project, res.project, res.changed).length, 'glyph')} moved to where the spacing links say.`, { id: 'links' });
         else if (!res.problems.length) toast(project.glyphs.some(x => !x.removed && Object.values(x.meta?.metrics || {}).some(isLink)) ? 'Every linked glyph is up to date.' : 'No glyph has a spacing link yet. Type one, such as n or o+10, in the Left, Right or Width field of a glyph.', { id: 'links', duration: 6000 });
       } },
     ]);
@@ -944,7 +947,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'show-pill', label: 'Buttons beside a selection', hint: 'Copy, flip, cut and delete next to what is chosen on the canvas', checked: pillOn(ui.display), run: () => patchUi(u => ({ display: { ...u.display, pill: !pillOn(u.display) } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
-      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: !!ui.aids?.gridSnap, run: () => { const gridSnap = !ui.aids?.gridSnap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
+      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: gridHold.snap, run: () => { const gridSnap = !gridHold.snap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-mirror', label: 'Mirror drawing', keys: 'X', checked: !!g?.meta?.mirror, when: () => (tab.type === 'text' && g ? true : noGlyph), run: () => { const on = !g.meta?.mirror; applyShown((p) => { const it = p.glyphs[current]; return setMeta(p, [current], { mirror: on ? { x: middleOfInk(it.contours)?.x ?? Math.round(shownAdvance(p, it) / 2), y: null } : undefined }); }, on ? 'Set the mirror' : 'Took the mirror away'); }, noRepeat: true },
@@ -1266,7 +1269,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         </div>
       )}</SideDock>}
 
-      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} of={doc.past[doc.past.length - 1] || null} />}
+      {drawing && g && !dialog && <CanvasSays letter={shownName(g)} shapes={(seen.glyphs[current] || g).contours.length} points={(seen.glyphs[current] || g).contours.reduce((n, c) => n + c.length, 0)} tool={TOOLS.find(x => x.id === ui.tool)?.name || ''} chosen={pointSel.size} past={doc.past.length} future={doc.future.length} last={doc.past[doc.past.length - 1]?.label || ''} next={doc.future[0]?.label || ''} at={doc.past[doc.past.length - 1]?.at} nextAt={doc.future[0]?.at} of={doc.past[doc.past.length - 1] || null} />}
       {/* status bar */}
       {strip1 && <PhoneWords advice={ui.display?.advice !== false && !master} project={shown} gid={current} family={shownCompiled.family || compiled.family} />}
       {strip1 && <PhoneStrip tool={ui.tool} mode={tab.mode || 'draw'} onTool={steady.tool} onOut={steady.out} onMore={openSheet} strip={hands.strip} left={hands.left} />}
@@ -1306,7 +1309,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {dialog === 'trace-sheet' && <TraceSheetDialog project={project} apply={apply} onOpenGlyph={(gid) => openGlyph(gid)} onClose={() => setDialog(null)} onLineUp={() => openTab('design', { page: 'wall' })} />}
       {pictures && (
         <PicturesDialog project={pictures.gid !== null ? seen : project} apply={pictures.gid !== null ? applySeen : apply} applyMeta={apply} files={pictures.files} gid={pictures.gid} trace={pictures.trace || null} main={project} master={tab.type === 'text' ? master : null} hand={layerPick} tab={tab} onClose={() => setPictures(null)}
-          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => ({ tool: traced ? 'points' : 'image', ...(traced ? { display: { ...u.display, weak: true } } : {}) })); /* (what the trace could not get right is named on it) */ openGlyph(gid); }} />
+          onDone={(gid, { traced, count }) => { setPictures(null); if (tab.type === 'conjunct') return; if (count > 1) { patchUi({ active: 'font' }); return; } if (traced) setPointSel(new Set()); patchUi(u => afterTrace(u, { traced, small: phone || low })); openGlyph(gid); }} />
       )}
       {dialog === 'versions' && <Suspense fallback={null}><FontVersions doc={doc} onClose={() => setDialog(null)} onOpen={(gid) => { setDialog(null); openGlyph(gid); }} restore={(p, label) => applyDoc(now => keepExportNote(now, { ...p, id: now.id }), label, { over: true })} /></Suspense>}
       {dialog === 'since' && <Suspense fallback={null}><SinceExportDialog project={project} apply={apply} onClose={() => setDialog(null)} /></Suspense>}

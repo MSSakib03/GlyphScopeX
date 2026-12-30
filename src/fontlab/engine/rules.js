@@ -525,6 +525,8 @@ export const RULES_TAG = 'GSXr';
 // they stay so (`kernAdds`, `adds: true`) to keep their look.
 const decoded = (bytes) => readSaved(bytes).data;
 export const decodeRules = (bytes) => { const d = decoded(bytes); return Array.isArray(d.rules) ? d.rules.map(r => (r.kind === 'kern' && r.adds === undefined ? { ...r, adds: true } : r)) : []; };
-export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors : []; };
+/** A group of marks made for a script by itself, under the name the script has now (the Bengali script was called something else once); its id stays. */
+const nameNow = (c) => { const s = c?.auto && SCRIPT_BY_ID[c.auto.scripts?.[0]]; return s?.was && String(c.name).startsWith(`${s.was}: `) ? { ...c, name: s.name + c.name.slice(s.was.length) } : c; };
+export const decodeAnchors = (bytes) => { const d = decoded(bytes); return Array.isArray(d.anchors) ? d.anchors.map(nameNow) : []; };
 /** Source data (version 3): font-wide `design` and per-glyph `meta` by glyph name. */
 export const decodeSourceData = (bytes) => { const d = decoded(bytes); return { design: d.design && !d.design.kernOver && Object.keys(d.design.kerning || {}).length ? { ...d.design, kernAdds: true } : d.design || null, meta: d.meta || null }; };

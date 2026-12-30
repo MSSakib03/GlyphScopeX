@@ -21,14 +21,14 @@ import { refit, steady } from './curveFit';
 import { MOTIFS, patternAlong, patternPieces } from './motifs';
 import { boundsOfContours, contoursToPath, reverseContour, signedArea } from './outline';
 // brush engine 2 (see the end of this file)
-import { BRUSH_GROUPS, BRUSH_SET, brushById, cleanRecord, isNewBrush, readBrush } from './brushSet';
+import { BRUSH_GROUPS, BRUSH_SET, brushById, brushNow, cleanRecord, isNewBrush, readBrush } from './brushSet';
 import { usualPace } from './nibMoves';
 import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokePolys } from './strokeOutline';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
   { id: 'round', name: 'Round pen', about: 'One thickness everywhere, round ends', ...PLAIN },
-  { id: 'slant', name: 'Slanted pen', about: 'A little thick and thin: Bangla, Devanagari and their neighbours', ...PLAIN, thin: 54, angle: -28 },
+  { id: 'slant', name: 'Slanted pen', about: 'A little thick and thin: Bengali, Devanagari and their neighbours', ...PLAIN, thin: 54, angle: -28 },
   { id: 'broad', name: 'Broad pen', about: 'A flat nib at 30°: Latin, Cyrillic, Greek, Gothic', ...PLAIN, thin: 14, angle: 30, edge: 10 },
   { id: 'reed', name: 'Reed pen', about: 'The qalam: heavy level strokes for Arabic, Urdu, Persian, Hebrew', ...PLAIN, thin: 16, angle: 62, edge: 25, start: 6, end: 22 },
   { id: 'pointed', name: 'Pointed pen', about: 'Copperplate: hairlines up, swelling strokes down', ...PLAIN, pressure: 70, least: 10, swell: 85, start: 12, end: 18 },
@@ -75,7 +75,7 @@ export const saveOwnBrush = (name, brush, store = store0()) => {
 /** Take an own brush away; gives the ones that are left. */
 export const removeOwnBrush = (id, store = store0()) => { write(store, KEY, listOwnBrushes(store).filter(b => b.id !== id)); return listOwnBrushes(store); };
 /** The brush used last, kept between visits: { brush, size (share of the em) }. */
-export const lastBrush = (store = store0()) => { const v = read(store, LAST, null); return v?.brush ? { brush: { ...cleanBrush(v.brush), name: String(v.brush.name || '') }, size: Number(v.size) || null } : null; };
+export const lastBrush = (store = store0()) => { const v = read(store, LAST, null); return v?.brush ? { brush: { ...cleanBrush(v.brush), name: brushNow(v.brush.name || '') }, size: Number(v.size) || null } : null; };
 export const keepBrush = (brush, size, store = store0()) => write(store, LAST, { brush, size });
 
 /**

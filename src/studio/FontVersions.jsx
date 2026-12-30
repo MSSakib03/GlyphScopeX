@@ -7,14 +7,14 @@ import { Check, History, Pencil, RotateCcw, Save, Trash2, X } from 'lucide-react
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
-import { compiling, openProject } from '../fontlab/engine/project';
-import { breather, inPieces } from '../fontlab/engine/pieces';
+import { inPieces } from '../fontlab/engine/pieces';
 import { compareFonts, nextFontVersion, shownGlyph } from '../fontlab/engine/fontVersions';
 import { readyForFont } from '../fontlab/engine/layerOps';
-import { MAX_FONT_VERSIONS, addVersions, dropVersions, listVersions, loadVersion, renameVersionOf, roomFor } from '../fontlab/versionStore';
+import { MAX_FONT_VERSIONS, dropVersions, listVersions, renameVersionOf } from '../fontlab/versionStore';
 import GlyphThumb from './GlyphThumb';
 import { glyphWord } from './glyphWords';
-import { parseCff, saveFault } from './useProjectDoc';
+import { saveFault } from './useProjectDoc';
+import { keepBefore, keepNow, openVersion } from './versionTools';
 import { dialogBody, dialogFit, fieldCls } from './styles';
 import { useEscape } from './toolHelpers';
 
@@ -22,13 +22,6 @@ const PAGE = 48; // letters shown at first, and more with each press
 const when = (at) => { try { return new Date(at).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 const icon = 'w-8 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 shrink-0 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800';
 const WHAT = { drawing: 'drawing', width: 'width', code: 'character', colour: 'colours' };
-
-/** Keep the project as a version. Null when there is no room for one more. */
-const keepNow = async (doc, project, name, { auto = false } = {}) => {
-  const room = roomFor(await listVersions(doc.id)); if (!room) return null;
-  const bytes = await inPieces(compiling(project, { forStorage: true })); const [made] = await addVersions(doc.id, [{ name, at: Date.now(), auto, glyphs: project.glyphs.filter(g => !g.removed).length, bytes }]);
-  if (room.length) await dropVersions(room); return made;
-};
 
 const Pair = ({ item, now, then, onOpen }) => {
   const [a, b] = [item.then === null ? null : shownGlyph(then, item.then), item.now === null ? null : shownGlyph(now, item.now)]; const fit = { contours: [...(a?.contours || []), ...(b?.contours || [])], advance: Math.max(a?.advance || 0, b?.advance || 0) };
@@ -68,7 +61,7 @@ const FontVersions = ({ doc, restore, onOpen, onClose }) => {
     (async () => {
       try {
         let old = then?.id === picked ? then.project : null; setShare(0);
-        if (!old) { const bytes = await loadVersion(picked); if (!bytes) throw new Error('this version is no longer on this device'); const { damaged: _, ...p } = await openProject(bytes, { parseCff, pause: breather() }); old = doc.original ? { ...p, opened: true } : p; if (off) return; setThen({ id: picked, project: old }); }
+        if (!old) { old = await openVersion(picked, !!doc.original); if (off) return; setThen({ id: picked, project: old }); }
         await Promise.all([readyForFont(project), readyForFont(old)]); if (off) return;
         const res = await inPieces(compareFonts(project, old), { stop: () => off, step: v => !off && setShare(v) }); if (res && !off) setDiff({ id: picked, of: project, ...res });
       } catch (err) { if (!off) { fail(err); setPicked(null); } }
@@ -80,7 +73,7 @@ const FontVersions = ({ doc, restore, onOpen, onClose }) => {
     setBusy('back');
     try {
       // (Undo brings it back while the project is open; kept as a version it can be found next week as well)
-      const kept = await keepNow(doc, project, `Before “${v.name}” was put back`, { auto: true }); if (!kept) toast(`What the font was is in Undo only: ${MAX_FONT_VERSIONS} versions are kept already.`, { id: 'font-room' });
+      const why = await keepBefore(doc, project, v.name); if (why) toast(`What the font was is in Undo only: ${why}.`, { id: 'font-room', duration: 8000 });
       if (restore(then.project, `Back to the version “${v.name}”`)) toast.success(`The font is as in “${v.name}” again. Undo takes that back.`, { id: 'font-versions', duration: 6000 });
       onClose();
     } catch (err) { fail(err); if (alive.current) setBusy(''); }

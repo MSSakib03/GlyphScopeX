@@ -10,7 +10,7 @@ import { RUB_TIPS, leadsOf } from '../fontlab/engine/rubTips';
 import { rubShows } from './rubAway';
 
 // [degrees, on the button, what it is for]
-const SLANTS = [[30, '30°', 'The slant of a Latin pen'], [45, '45°', 'Halfway'], [135, '135°', 'The slant of a Bangla or Devanagari pen']]; const TURNS = [[0, '0°', 'Level: straight cuts across upright stems'], [45, '45°', 'On its corner']];
+const SLANTS = [[30, '30°', 'The slant of a Latin pen'], [45, '45°', 'Halfway'], [135, '135°', 'The slant of a Bengali or Devanagari pen']]; const TURNS = [[0, '0°', 'Level: straight cuts across upright stems'], [45, '45°', 'On its corner']];
 const Tick = ({ name, checked, onChange, label, title }) => <label {...{ [`data-eraser-${name}`]: '' }} className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 shrink-0" title={title}><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-brand-600" />{label}</label>;
 
 /** `parts`: each in a panel of its own (the Tool tab), or one after the other (the sheet of a phone). */
