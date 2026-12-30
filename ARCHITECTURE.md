@@ -477,6 +477,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   page and File have *Share* beside the download. A file that took long to build asks for one more press; a kind the browser refuses is downloaded and not offered again on that device.
 - **Checks for Google Fonts** (`engine/googleChecks.js`, `fontlab/GoogleChecks.jsx`): a list of its own under the problems, off until switched on (kept on the device). Each check reads only the
   font, gives an issue as `checkProject` does (`IssueCard.jsx` draws both) and has a fix where one of the edits does it. *Report* writes all that Problems tells into one HTML page (`fontlab/checkReport.js`).
+- **Ready scripts and sets of steps** (`studio/readyScripts.js`): ten scripts and five sets of actions, first in the lists of the Script and the Actions windows. `tests/ready-scripts.test.js` runs each on Kolmi.
 - **Save to a file** (`studio/ownFile.js`, `studio/useOwnFile.jsx`, `utils/fileWriter.js`): in browsers with the File System Access API the project is saved into one `.gsx` of the
   person's own, the same each time (Ctrl+S). `fileWriter.js` is the only place that touches the disk, with six calls that another writer can take over (`setFileWriter`). A write is all or nothing, a
   file that something else changed since is asked about, and the browser's store stays the main place. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.

@@ -19,6 +19,7 @@ import { targetGlyphs, useEscape } from './toolHelpers';
 import { letterOrder } from './glyphSets';
 import { runInMasters } from './masterTools';
 import GlyphThumb from './GlyphThumb';
+import { READY_SETS } from './readyScripts';
 import { fieldCls, labelCls } from './styles';
 
 const GROUPS = [...new Set(ACTIONS.map(a => a.group))];
@@ -122,7 +123,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
       </span>
     ), { duration: 10000 });
   };
-  const loadSet = (name) => { const s = sets.find(x => x.name === name); if (!s) return; setSteps(s.steps.map(st => makeStep(st.id, st.settings))); setSetName(s.name); };
+  const loadSet = (v) => { const s = v.startsWith('rd:') ? READY_SETS[Number(v.slice(3))] : sets.find(x => `my:${x.name}` === v); if (!s) return; setSteps(s.steps.map(st => makeStep(st.id, st.settings))); setSetName(s.name); };
   const exportSet = () => {
     const name = setName.trim() || 'Actions';
     saveAs(new Blob([actionSetToJson({ name, steps: plain() })], { type: 'application/json' }), `${name.replace(/[^\w\u0080-\uffff -]+/g, '_')}.json`);
@@ -172,9 +173,10 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
           {/* the steps */}
           <div className="md:overflow-y-auto custom-scrollbar p-3 space-y-2 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label={t('Saved action sets')} value="" onChange={(e) => loadSet(e.target.value)} className={cn(fieldCls, 'w-auto')} disabled={!sets.length}>
-                <option value="">{sets.length ? t('Open a saved set…') : t('No saved sets yet')}</option>
-                {sets.map(s => <option key={s.name} value={s.name}>{s.name} ({s.steps.length})</option>)}
+              <select aria-label={t('Ready and saved sets')} value="" onChange={(e) => loadSet(e.target.value)} className={cn(fieldCls, 'w-auto')}>
+                <option value="">{t('Ready and saved sets…')}</option>
+                <optgroup label={t('Ready to use')}>{READY_SETS.map((s, i) => <option key={s.name} value={`rd:${i}`}>{t(s.name)}</option>)}</optgroup>
+                {sets.length > 0 && <optgroup label={t('Saved')}>{sets.map(s => <option key={s.name} value={`my:${s.name}`}>{s.name} ({s.steps.length})</option>)}</optgroup>}
               </select>
               <input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder={t('Name of this set')} aria-label={t('Name of this set')} className={cn(fieldCls, 'flex-1 min-w-[8rem]')} />
               <Button size="xs" variant="secondary" onClick={saveSet} disabled={!setName.trim() || !steps.length} title={t('Save these steps under this name')}><Save size={12} /> {t('Save')}</Button>
