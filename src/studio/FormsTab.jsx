@@ -25,7 +25,7 @@ import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
-import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { placeMarks, placingMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import ConjunctStyles from './ConjunctStyles';
 import MakeFrom from './MakeFrom';
@@ -331,7 +331,7 @@ const Marks = ({ project, apply, script, family, onAnchors, onOpen }) => {
   return (
     <>
     <Card title={t('Where vowel signs and accents sit')} text={t('Every letter gets a place above and below, and every mark a point that lands on it. Open a letter with the Anchor tool to move one.')}>
-      <Button size="sm" disabled={!can} onClick={() => runTool(apply, p => placeMarks(p, [script]), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`))}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
+      <Button size="sm" disabled={!can} onClick={async () => { const made = await inPieces(placingMarks(project, [script])); runTool(apply, p => (p === project ? made : placeMarks(p, [script])), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`)); }}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
       {!can && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a letter and a mark of this script first.')}</p>}
       {classes.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{classes.map(c => <li key={c.id}>{c.name}: {plural(Object.keys(c.bases).length, 'letter')}, {plural(Object.keys(c.marks || {}).length, 'mark')}</li>)}</ul>}
       {any && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}

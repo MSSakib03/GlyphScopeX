@@ -14,7 +14,7 @@ import { REFORMED } from '../fontlab/engine/malayalam';
 import { targetSet, linkNukta } from './glyphSets';
 import { makingConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
-import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { placingMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { breath, inPieces } from '../fontlab/engine/pieces';
 
@@ -84,7 +84,7 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   let forms = 0; for (const id of formScripts) { await breath(); const res = makeClusterForms(p, id, { essential: true }); p = res.project; forms += res.added; }
   if (forms) notes.push(plural(forms, 'half or below form'));
   await breath(); const marked = scriptsWithMarks(p);
-  if (marked.length) p = placeMarks(p, marked).project;
+  if (marked.length) p = (await inPieces(placingMarks(p, marked))).project;
   await breath();
   // the lines of its script that the font's own lines do not show, as guides on the canvas
   if (kind !== 'icons' && scripts.length) { const before = sourceOf(p).settings?.guides?.length || 0; p = withStartGuides(p); const laid = (sourceOf(p).settings?.guides?.length || 0) - before; if (laid) notes.push(`${plural(laid, 'guide')} for the lines of ${SCRIPT_BY_ID[mainScriptOf(p)]?.name || 'the script'}`); }

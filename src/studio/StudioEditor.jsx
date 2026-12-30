@@ -4,7 +4,7 @@
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
-import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { placeMarks, placingMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import React, { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -880,11 +880,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'tab-features', label: hasClusters ? 'Features: ligatures, marks, conjuncts' : 'Features', names: ['Features and conjuncts'], run: () => openTab('features') },
       { id: 'tab-kerning', label: 'Kerning: pairs, sides, collisions', run: () => openTab('kerning') },
       '-',
-      { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: () => {
+      { id: 'place-marks', label: 'Place the marks on every letter', hint: 'Accents, vowel signs, tone marks, harakat: above, below and on top of each other. They follow the letters as you draw; move one by hand and it stays.', run: async () => {
         const ids = scriptsWithMarks(project);
         if (!ids.length) { toast.error('The font has no marks with letters to sit on yet.'); return; }
-        const res = placeMarks(project, ids);
-        apply(() => res.project, 'Placed the marks');
+        let res = await inPieces(placingMarks(project, ids));
+        apply((p) => { if (p !== project) res = placeMarks(p, ids); return res.project; }, 'Placed the marks'); // (changed meanwhile: worked out again)
         toast.success(`${plural(res.marks, 'mark')} placed on ${plural(res.bases, 'letter')}.`);
       } },
       { id: 'vert-forms', label: 'Make vertical forms (Chinese, Japanese, Korean)', hint: '、。「」ー… turned or moved for vertical text, with their vert rules', run: () => {
