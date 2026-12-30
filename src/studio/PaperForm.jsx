@@ -26,6 +26,7 @@ import { PDF_ACCEPT, isPdf, pdfPicture } from './pdfFile';
 import { ruleLines } from './practice';
 import { putTake, putTraced } from './tracedGlyph';
 import SheetWall from './SheetWall';
+import { staying } from './scriptTools';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 /** The characters a form can hold: letters in the order they are drawn in, those that are still empty first. Marks that stand on a letter have no width to write in. */
@@ -55,7 +56,9 @@ const PaperForm = ({ project, apply, onOpen }) => {
       }
       missed.forEach((m, i) => toast.error(m, { id: `form-${i}`, duration: 9000 })); if (!got.size) { if (!missed.length) toast(t('No cell has writing in it.')); return; }
       const put = (p0) => [...got].reduce((p, [ch, contours]) => { const cp = ch.codePointAt(0); let q = p; let gid = q.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(cp)); const added = gid < 0; if (added) ({ project: q, gid } = putGlyph(q, { unicodes: [cp] })); return putTake(q, gid, (x, i) => putTraced(x, i, contours, { cp, added }), hasInk(q, q.glyphs[gid]) ? 'new' : 'replace', { name: 'From the sheet' }).project; }, p0);
-      apply(put, `Read ${plural(got.size, 'letter')} from a form`); toast.success(`${plural(got.size, 'letter')} read from the paper.`); setWall([...got.keys()]);
+      const after = put(project); const at = new Map([...got.keys()].map(ch => [after.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(ch.codePointAt(0))), ch])); const read = staying(project, after, [...at.keys()]).map(i => at.get(i));
+      apply(put, `Read ${plural(got.size, 'letter')} from a form`); if (!read.length) return; // (every one has a locked layer and stayed as it was: `apply` said so)
+      toast.success(`${plural(read.length, 'letter')} read from the paper.`); setWall(read);
     } catch (err) { console.error(err); toast.error(err?.message || t('Could not read the picture.')); } finally { setBusy(null); }
   };
   const wallGids = (wall || []).map(ch => project.glyphs.findIndex(g => !g.removed && g.unicodes?.includes(ch.codePointAt(0)))).filter(i => i > 0);

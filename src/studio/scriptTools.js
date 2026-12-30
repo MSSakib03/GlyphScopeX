@@ -6,7 +6,11 @@ import { sameProject } from '../fontlab/engine/equal';
 import { SCRIPTS, SCRIPT_BY_ID, mainScriptOf, scriptOf } from '../fontlab/engine/scripts';
 import { perFont } from '../fontlab/engine/perFont';
 import { hasJoiningLetters } from '../fontlab/engine/joining';
-import { CLUSTER_FORM, conjunctGlyph, formsWaiting, testConjuncts } from '../fontlab/engine/conjuncts';
+import { CLUSTER_FORM, conjunctGlyph, formsWaiting, makeClusterForms, missingJoiners, testConjuncts } from '../fontlab/engine/conjuncts';
+import { putGlyph } from '../fontlab/engine/edits';
+import { keepLocked } from '../fontlab/engine/lockedLayers';
+import { setEnds } from '../fontlab/engine/live';
+import { plural } from '../utils/utils';
 import { compileProject } from '../fontlab/engine/project';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { sameOutline } from './commands';
@@ -76,15 +80,30 @@ export const mayReplace = async (t, p, made) => {
 };
 /** What a script calls the way it joins consonants. */
 export const clusterKind = (id) => CLUSTER_FORM[id] || 'below';
+/** The forms consonants take in clusters (makeClusterForms), with the signs they are typed with where the font lacks them: without those no rule could be written. */
+export const clusterForms = (p, script, o) => makeClusterForms(missingJoiners(p, script).reduce((q, cp) => putGlyph(q, { unicodes: [cp], advance: 0 }).project, p), script, o);
+/** What was made, in words: some forms begin as copies of their letters, the others are empty. `res`: the answer of clusterForms for `p`. */
+export const formsMade = (p, res) => {
+  const made = res.project.glyphs.filter((g, i) => !g.removed && !g.unicodes.length && (!p.glyphs[i] || p.glyphs[i].removed)); const bare = made.filter(g => !g.components?.length && !g.contours?.length).length; const copies = made.length - bare;
+  if (!made.length) return `${plural(res.rules, 'rule')} made for forms that were there. Test again.`;
+  const what = !bare ? (copies === 1 ? 'a copy of its letter, to be redrawn' : 'each a copy of its letter, to be redrawn') : !copies ? 'empty, to be drawn' : `${copies} ${copies === 1 ? 'copy of a letter' : 'copies of letters'}, to be redrawn, and ${bare} empty, to be drawn`;
+  return `${plural(made.length, 'form')} made: ${what}. Then test again.`;
+};
 
 /**
  * Change the project with a tool that gives { project, … }, and tell the page what it did (`then`
  * gets the tool's answer). When the tool fails, or what it made was given back (a locked layer), apply has said why and `then` is left out.
+ * A `changed` that is a number is told without the letters that were given back.
  */
 export const runTool = (apply, tool, label, then, opts) => {
   let r; let was; const done = apply((p) => { r = undefined; was = p; r = tool(p); return r.project; }, label, opts);
-  setTimeout(() => { if (r && (done !== false || sameProject(was, r.project))) then?.(r); }, 0);
+  setTimeout(() => { if (r && (done !== false || sameProject(was, r.project))) then?.(typeof r.changed === 'number' && done !== false ? { ...r, changed: Math.max(0, r.changed - keepLocked(was, r.project).kept.length) } : r); }, 0);
 };
+
+/** Of the letters a tool changed, those that stay changed: `apply` gives the ones with a locked layer back, and says so. */
+export const staying = (p, made, gids) => { const back = new Set(keepLocked(p, made).kept.map(k => k.gid)); return gids.filter(i => !back.has(i)); };
+/** Ends or corners (`how`, as setEnds takes it) on many letters, where `spotsOf(glyph)` finds a place for one. { project, n }: `n` letters have them now. */
+export const endsOnMany = (p, gids, spotsOf, how) => { const got = []; const project = gids.reduce((q, i) => { const list = spotsOf(q.glyphs[i]); if (!list.length) return q; got.push(i); return setEnds(q, i, list, how); }, p); return { project, n: staying(p, project, got).length }; };
 
 // Commands that belong to some scripts only: offered in a font that has letters of one of them
 const VIRAMA_SCRIPTS = SCRIPTS.filter(s => s.virama).map(s => s.id);

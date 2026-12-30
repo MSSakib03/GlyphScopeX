@@ -22,6 +22,7 @@ import { sheetLetters } from './toolHelpers';
 import { wordOf } from './glyphWords';
 import PartEnds from './PartEnds';
 import ImportDrawing from './ImportDrawing';
+import { runTool, staying } from './scriptTools';
 
 /** `main`: the main master is the one shown (a letter follows a shared part there; the other masters have drawings only). */
 const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, main = true }) => {
@@ -72,8 +73,8 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, mai
   const share = () => { let made = null; apply((p) => { const res = makePart(p, current, picked, sharedName); made = res.name; return res.project; }, `Made a part of ${wordOf(project, current)}`); setSharedName(''); setTimeout(() => { if (made) toast.success(t('“{n}” is a part now. Type the letters it goes into below; they follow when it is redrawn.', { n: made.replace(/^part\./, '') }), { id: 'part' }); }, 0); };
   const spread = (part) => {
     const { letters } = sheetLetters(project, into[part.name] || ''); const gids = [...new Set(letters)].map(c => project.glyphs.findIndex(x => !x.removed && x.unicodes.includes(c.codePointAt(0)))).filter(i => i > 0); if (!gids.length) { toast(t('Type letters the font has.'), { id: 'part' }); return; }
-    let res = null; const like = part.used.includes(current) ? current : part.used[0] ?? null; apply((p) => { res = putPartIn(p, part.name, gids, like); return res.project; }, `Used ${part.label} in ${plural(gids.length, 'letter')}`); setInto(s => ({ ...s, [part.name]: '' }));
-    setTimeout(() => { if (res) toast[res.changed.length ? 'success' : 'error'](res.changed.length ? `${part.label} stands in ${res.changed.map(i => wordOf(project, i)).join(' ')} now.${res.changed.length < gids.length ? ' The others have it already, or are built of other letters.' : ''}` : t('They have it already, or are built of other letters.'), { id: 'part' }); }, 0);
+    const like = part.used.includes(current) ? current : part.used[0] ?? null; setInto(s => ({ ...s, [part.name]: '' }));
+    runTool(apply, (p) => { const res = putPartIn(p, part.name, gids, like); return { ...res, now: staying(p, res.project, res.changed) }; }, `Used ${part.label} in ${plural(gids.length, 'letter')}`, ({ changed, now }) => { toast[now.length ? 'success' : 'error'](now.length ? `${part.label} stands in ${now.map(i => wordOf(project, i)).join(' ')} now.${changed.length < gids.length ? ' The others have it already, or are built of other letters.' : ''}` : t('They have it already, or are built of other letters.'), { id: 'part' }); });
   };
   const [importing, setImporting] = useState(false);
 
