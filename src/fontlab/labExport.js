@@ -189,6 +189,16 @@ export const buildDesignspaceZip = async (project, fontOf) => {
   return { blob: await zipFiles([...files.map(f => ({ fileName: f.path, buffer: f.data })), ...await licenceEntries(project)]), fileName, notes };
 };
 
+/**
+ * The files of the source, for a folder: a UFO, or with other masters a UFO each and the .designspace; the licence beside them.
+ * @returns {Promise<{ files: { path: string, data: string|Uint8Array }[], notes: string[] }>}
+ */
+export const ufoFiles = async (project, fontOf) => {
+  const [{ projectToUfo }, { projectToDesignspace }, { mastersOf }] = await Promise.all([import('./engine/ufo'), import('./engine/designspace'), import('./engine/masters'), readyForFont(project)]);
+  const { files, notes } = mastersOf(project).masters.length ? await inPieces(projectToDesignspace(project, fontOf)) : projectToUfo(project);
+  return { files: [...files, ...(await licenceEntries(project)).map(f => ({ path: f.fileName, data: f.buffer }))], notes };
+};
+
 /** Several files in one ZIP. */
 export const zipFiles = async (files) => {
   const { default: JSZip } = await import('jszip');

@@ -1,7 +1,7 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks, Share2 } from 'lucide-react';
+import { X, Globe, Monitor, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks, Share2, FolderSync } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { shareOut } from '../components/shareOut';
 import { canShareFile } from '../utils/shareFile';
@@ -49,8 +49,8 @@ const NOTED = new Set(['web', 'ttf', 'otf', 'woff2', 'ufo']); // a specimen or a
 const KIND = { web: ['font.zip', 'application/zip'], ttf: ['font.ttf', 'font/ttf'], otf: ['font.otf', 'font/otf'], woff2: ['font.woff2', 'font/woff2'], specimen: ['font.html', 'text/html'], try: ['font.zip', 'application/zip'], ufo: ['font.zip', 'application/zip'] };
 const ALL = '*'; // every master, as one variable font
 
-/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn; `apply` changes the project (the font log); `onExported(project, file name)`: a file was made of it. */
-const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null, first = null, apply = null, onExported = null }) => {
+/** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn; `apply` changes the project (the font log); `onExported(project, file name)`: a file was made of it; `ufoFolder`: as useUfoFolder.jsx gives it. */
+const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, onDraw = null, first = null, apply = null, onExported = null, ufoFolder = null }) => {
   const main = doc.project;
   const { masters, mainName } = useMemo(() => mastersOf(main), [main]);
   const [which, setWhich] = useState(''); // the main master, another one by its name, or ALL
@@ -130,6 +130,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     finally { setBusy(false); }
   };
 
+  const writeFolder = async (other) => { setBusy('folder'); try { if (await ufoFolder.write(doc, other)) onClose(); } finally { setBusy(false); } };
   const saveProject = () => import('./gsxFile').then(m => m.downloadGsx(doc)).then(onClose).catch(err => toast.error(`The project could not be downloaded: ${err?.message || err}`));
 
   return (
@@ -180,6 +181,15 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                 {!joined && <HintingField project={project} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' ? 'ttf' : preset} />}
                 {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
                 {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
+              </div>
+            )}
+            {preset === 'ufo' && ufoFolder?.can && (
+              <div data-ufo-folder className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-2 text-xs text-gray-600 dark:text-gray-400">
+                <p><span className="font-semibold text-gray-800 dark:text-gray-100">Into a folder, for Git.</span> The UFO as files, one for each letter{masters.length ? ', with all masters' : ''}. From then on only what changed is written, and files that did not come from here are left alone.</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => writeFolder(false)}><FolderSync size={14} /> {ufoFolder.folder ? <span className="truncate max-w-[14rem]">Update “{ufoFolder.folder.name}”</span> : 'Choose a folder…'}</Button>
+                  {ufoFolder.folder && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => writeFolder(true)}>Another folder…</Button>}
+                </div>
               </div>
             )}
             {!blank && <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-1.5 text-xs">

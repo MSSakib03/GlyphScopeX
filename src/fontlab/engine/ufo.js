@@ -508,6 +508,15 @@ export const usableNames = (p) => {
   return { project: q, renamed };
 };
 
+/** JSON with a line for each entry, two levels down: a change of one letter is a change of one line, for people and for Git. */
+const lined = (v, deep = 2) => {
+  if (!deep || !v || typeof v !== 'object') return JSON.stringify(v);
+  const items = Array.isArray(v) ? v.map(x => lined(x, deep - 1) ?? 'null') : Object.entries(v).flatMap(([k, x]) => { const t = lined(x, deep - 1); return t === undefined ? [] : [`${JSON.stringify(k)}:${t}`]; });
+  const [a, b] = Array.isArray(v) ? '[]' : '{}'; return items.length ? `${a}\n${items.join(',\n')}\n${b}` : a + b;
+};
+/** The source data that goes along. When a file was last made of the project is no matter of the font. */
+const sourceData = (p) => { const s = encodeSourceData(p); return s.design?.exported ? { ...s, design: { ...s.design, exported: undefined } } : s; };
+
 /**
  * A project as UFO 3 files.
  * @returns {{ folder: string, files: { path: string, data: string|Uint8Array }[], notes: string[] }}
@@ -614,11 +623,11 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.featuresHash': textHash(fea),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
-    'com.glyphscopex.source': JSON.stringify(encodeSourceData(p)),
-    'com.glyphscopex.layered': Object.keys(whole).length ? JSON.stringify(whole) : undefined,
-    'com.glyphscopex.conjuncts': Object.keys(looks).length ? JSON.stringify(looks) : undefined,
-    'com.glyphscopex.rules': JSON.stringify(p.rules || []),
-    'com.glyphscopex.anchors': JSON.stringify(p.anchors || []),
+    'com.glyphscopex.source': lined(sourceData(p)),
+    'com.glyphscopex.layered': Object.keys(whole).length ? lined(whole, 1) : undefined,
+    'com.glyphscopex.conjuncts': Object.keys(looks).length ? lined(looks, 1) : undefined,
+    'com.glyphscopex.rules': lined(p.rules || [], 1),
+    'com.glyphscopex.anchors': lined(p.anchors || [], 1),
   }));
   return { folder, files, notes };
 };
