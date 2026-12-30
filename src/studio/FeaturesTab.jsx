@@ -8,7 +8,8 @@ import { Check, Download, RotateCcw, AlertTriangle, FolderOpen, Plus, Trash2, Pl
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { getHarfBuzz } from '../utils/hb';
-import { projectToFea, fontToFea, parseFea, applyFea, filesMissing, joinFiles, joinIncludes } from '../fontlab/engine/fea';
+import { projectToFea, fontToFea, parseFea, applyFea, filesMissing, joinFiles, joinIncludes, readingFea } from '../fontlab/engine/fea';
+import { inPieces } from '../fontlab/engine/pieces';
 import { traceShape } from '../fontlab/engine/trace';
 import { testConjuncts, testJoining, makeConjunct, clusterScriptsOf, clusterList, makeClusterForms, CLUSTER_FORM } from '../fontlab/engine/conjuncts';
 import { conjunctGlyph, makeConjuncts } from '../fontlab/engine/conjunctBuilder';
@@ -47,7 +48,7 @@ const Card = ({ title, text, children, actions }) => (
   <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
     {(title || actions) && (
       <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">{title && <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>}{text && <p className="text-xs text-gray-500 dark:text-gray-400">{text}</p>}</div>
+        <div className="min-w-0 flex-1 max-sm:basis-full">{title && <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>}{text && <p className="text-xs text-gray-500 dark:text-gray-400">{text}</p>}</div>
         {actions}
       </div>
     )}
@@ -68,7 +69,14 @@ const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
   const code = useMemo(() => projectToFea(project), [project]);
   const text = draft ?? code;
   const behind = draft !== null && base !== null && base !== code;
-  const parsed = useMemo(() => (draft === null ? null : parseFea(draft, project)), [draft, project]);
+  // short code is read at once, long code in pieces, so that typing is never held up; until then the last answer stays, and Apply waits
+  const [read, setRead] = useState(null); const long = draft?.length > 4000; const short = useMemo(() => (draft === null || long ? null : parseFea(draft, project)), [draft, long, project]);
+  const parsed = draft === null ? null : short || read?.parsed || null; const fresh = !!short || (!!parsed && read.draft === draft && read.project === project);
+  useEffect(() => {
+    if (!long) return undefined;
+    let live = true; inPieces(readingFea(draft, project), { stop: () => !live }).then((r) => { if (live && r) setRead({ draft, project, parsed: r }); });
+    return () => { live = false; };
+  }, [draft, long, project]);
   const own = useMemo(() => fontToFea(project), [project]);
   const lines = text.split('\n').length;
   const bad = new Set(parsed?.problems.map(p => p.line) || []);
@@ -111,7 +119,7 @@ const CodePage = ({ project, apply, fileBase, draft, base, setDraft }) => {
         )}
         {behind && <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle size={12} className="shrink-0 mt-0.5" /> <span>Your rules, kerning, classes or marks were changed on another page after you began typing here. Applying this code takes those changes away. To keep them, copy your new lines, press Undo my typing and paste them in.</span></p>}
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant={behind ? 'danger' : 'primary'} disabled={!parsed} onClick={save}><Check size={14} /> {behind ? 'Apply and drop the newer changes' : bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
+          <Button size="sm" variant={behind ? 'danger' : 'primary'} disabled={!fresh} onClick={save}><Check size={14} /> {behind ? 'Apply and drop the newer changes' : bad.size ? `Apply and leave out ${plural(bad.size, 'line')}` : 'Apply'}</Button>
           <Button size="sm" variant="ghost" disabled={draft === null} onClick={() => setDraft(null)}><RotateCcw size={14} /> Undo my typing</Button>
         </div>
       </Card>
