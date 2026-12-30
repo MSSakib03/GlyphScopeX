@@ -179,6 +179,16 @@ export const buildFamilyZip = async (styles, { family, format = 'ttf', hinting =
   return { blob: await zipFiles(files), fileName: `${stem}-family.zip` };
 };
 
+/**
+ * All masters of the project as a UFO each, with a .designspace beside them, in one ZIP.
+ * @returns {Promise<{ blob: Blob, fileName: string, notes: string[] }>}
+ */
+export const buildDesignspaceZip = async (project, fontOf) => {
+  const [{ projectToDesignspace }] = await Promise.all([import('./engine/designspace'), readyForFont(project)]);
+  const { files, fileName, notes } = await inPieces(projectToDesignspace(project, fontOf));
+  return { blob: await zipFiles([...files.map(f => ({ fileName: f.path, buffer: f.data })), ...await licenceEntries(project)]), fileName, notes };
+};
+
 /** Several files in one ZIP. */
 export const zipFiles = async (files) => {
   const { default: JSZip } = await import('jszip');

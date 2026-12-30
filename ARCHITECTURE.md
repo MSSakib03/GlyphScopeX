@@ -633,13 +633,15 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
 - **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
   `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
+- **Masters as sources** (`engine/designspace.js`, `buildDesignspaceZip`): every master as a UFO and a `.designspace` with axes, maps, sources and
+  instances, in one ZIP; adjustment masters are layers of the main UFO. `engine/glyphsFile.js` reads it back with the same drawings, kerning and axes.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
   each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
   .notdef marks it broken. The fix makes a
-  glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
-  it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
 - **Licence** (`engine/licence.js`, `LicenceChoice` in Info): a choice sets the copyright line, the licence, its address and the embedding value in
   one step; `licenceEntries` puts the text in every ZIP that holds a font. The official texts are in `data/licences`, word for word; CC0 is only linked to.
+  glyph from the glyphs the font leaves (hasanta left out) and a `pres` rule on those glyphs, so
+  it also covers conjuncts the font half joins; a dotted circle gets a rule on the typed letters.
 - **Mark positions** (`engine/anchors.js`): anchor groups kept by glyph name in the project
   (and in `GSXr` when saved). Each group becomes a MarkBasePos or MarkMarkPos lookup in
   abvm/blwm/mark or abvm/blwm/mkmk, after the font's own lookups, so it wins for the pairs it

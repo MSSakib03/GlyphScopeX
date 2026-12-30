@@ -235,7 +235,7 @@ export const carryEdit = (before, after, other) => {
 };
 
 /** The place on an axis that a value stands for: straight from master to master, or along the axis's map ([value, place] pairs from a designspace), whose ends and default stay where they are, as in the font (buildAvar). */
-const placeOn = (a, v) => {
+export const placeOn = (a, v) => {
   const bends = (a.map || []).filter(([u, d]) => u > a.min && u < a.max && u !== a.default && d >= a.min && d <= a.max); if (!bends.length) return v;
   const map = [...new Map([a.min, a.default, a.max].map(u => [u, u])), ...bends].sort((x, y) => x[0] - y[0]); const i = map.findIndex(([u]) => u >= v);
   if (i < 0) return v;
@@ -524,7 +524,7 @@ export const anchorsBack = (p, there, now) => (now || []).map((c) => {
 
 const VARYING = ['fvar', 'gvar', 'avar', 'STAT', 'HVAR', 'VVAR', 'MVAR', 'cvar'];
 /** A variable font as its default style alone. */
-const withoutAxes = (p) => {
+export const withoutAxes = (p) => {
   if (!p.raw.fvar) return p;
   const raw = Object.fromEntries(Object.entries(p.raw).filter(([t]) => !VARYING.includes(t)).map(([t, b]) => [t, ['GSUB', 'GPOS', 'GDEF'].includes(t) ? plainTable(b, t) : b]));
   return { ...p, raw, gvarInfo: null, glyphs: p.glyphs.map(g => (g.vars ? { ...g, vars: null } : g)) };

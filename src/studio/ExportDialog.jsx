@@ -19,7 +19,7 @@ import HintingField from './HintingField';
 import { defaultHinting, hintingChoices } from './hinting';
 import { findOverlaps, pathOpsReady } from '../fontlab/engine/pathops';
 import { useWorked } from './useWorked';
-import { buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
+import { buildDesignspaceZip, buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
 
@@ -102,9 +102,9 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
-      const font = joined ? buildFromMasters(main).project : project;
+      const font = joined && preset !== 'ufo' ? buildFromMasters(main).project : project;
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
-      if (preset === 'ufo') { const { blob, fileName, notes } = await buildUfoZip(project); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      if (preset === 'ufo') { const { blob, fileName, notes } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); saveAs(blob, fileName); if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
       else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); const { blob, fileName } = await buildSpecimenPage(out, { stem: name, hinting: hints }); saveAs(blob, fileName); }
       else if (preset === 'web') { const { blob, fileName } = await buildWebKit(out, { stem: name, hinting: hints, compact: true }); saveAs(blob, fileName); }
       else {
@@ -155,10 +155,10 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
                   <select value={which} onChange={(e) => { setWhich(e.target.value); setTyped(e.target.value ? null : last.stem || null); }} className={cn(fieldCls, 'mt-0.5')}>
                     <option value="">{mainName} (main)</option>
                     {masters.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-                    <option value={ALL}>All of them: one variable font</option>
+                    <option value={ALL}>{preset === 'ufo' ? 'All of them: a UFO each, and a .designspace' : 'All of them: one variable font'}</option>
                   </select>
                 </label>
-                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{joined && preset === 'ufo' ? 'One ZIP: every master with its kerning, and a .designspace that says where on the axes each one sits. The Studio opens it again too.' : joined || (!which && variable) ? 'Apps can pick every master, and every style between them, from this one file.' : `The file holds ${which || mainName} only. ${[mainName, ...masters.map(m => m.name)].filter(n => n !== (which || mainName)).join(', ')} can be downloaded on ${masters.length === 1 ? 'its' : 'their'} own, or all together as a variable font: choose it here.`}</p>
               </div>
             )}
             {preset !== 'ufo' && (
@@ -183,9 +183,8 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {empty > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /> {plural(empty, 'character')} still {empty === 1 ? 'has' : 'have'} no drawing{preset === 'ufo' ? '.' : leaveOut ? `; ${empty === 1 ? 'it is' : 'they are'} left out of the file, and apps show ${empty === 1 ? 'it' : 'them'} in another font.` : `; ${empty === 1 ? 'it shows as a blank space' : 'they show as blank spaces'} in text.`}</div>}
               <div data-count="drawn" className="text-gray-600 dark:text-gray-400">{drawnLine(tally)}.</div>
               {slots > 0 && preset !== 'ufo' && <div data-slots={slots} className="text-gray-600 dark:text-gray-400">{slots === 1 ? 'One conjunct, form or ligature' : `${slots.toLocaleString()} conjuncts, forms and ligatures`} (glyphs without a character of their own) not drawn yet {slots === 1 ? 'is' : 'are'} left out of the file: {goesIn} of {plural(live.length, 'glyph')} {goesIn === 1 ? 'goes' : 'go'} in.{goesIn < 20 && live.length > 100 ? ' The rest of the font is still to draw.' : ''}</div>}
-              {stay > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}
+              {stay > 0 && preset !== 'ufo' && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(stay, 'glyph')} {stay === 1 ? 'stays' : 'stay'} as in {mainName} in every style: {stay === 1 ? 'its' : 'their'} points differ between the masters, or no other master has {stay === 1 ? 'it' : 'them'}. Info › Masters shows {stay === 1 ? 'it' : 'them'}.</span></div>}
               {copies.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(copies.length, 'form')} {copies.length === 1 ? 'is' : 'are'} not drawn yet (empty, or only a small copy of the letter): {copies.slice(0, 6).map(f => f.label).join(', ')}{copies.length > 6 ? '…' : ''}. Text with {copies.length === 1 ? 'it' : 'them'} looks wrong until you draw {copies.length === 1 ? 'it' : 'them'}.</span></div>}
-              {joined && preset === 'ufo' && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> A UFO holds one master. Download each master as its own UFO.</div>}
               {oldName && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>It is still called {familyName(main)}, like the font it was made from. A computer that has {familyName(main)} may go on showing that one. {onInfo ? <button type="button" className="underline" onClick={() => onInfo('names')}>Give it another name</button> : 'Give it another name in Font info.'}</span></div>}
               {forms.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(forms.length, 'glyph')} your rules put in the text {forms.length === 1 ? 'has' : 'have'} no drawing yet: {forms.slice(0, 6).map(g => g.meta?.conjunct?.text || g.name).join(', ')}{forms.length > 6 ? '…' : ''}. The letters stay as they are until {forms.length === 1 ? 'it is' : 'they are'} drawn.</span></div>}
               {begun.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400" data-begun><AlertTriangle size={14} className="shrink-0" /><span>{plural(begun.length, 'form')} {begun.length === 1 ? 'is' : 'are'} still as made for you, not yet shaped by hand: {begun.slice(0, 6).map(f => f.name).join(', ')}{begun.length > 6 ? '…' : ''}. {begun.length === 1 ? 'It goes' : 'They go'} into the font as {begun.length === 1 ? 'it is' : 'they are'}.</span></div>}
@@ -199,7 +198,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable || (joined && preset === 'ufo')}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
+          <Button onClick={go} disabled={busy || (blank && preset !== 'ufo') || otfVariable}><Download size={15} /> {busy ? 'Building…' : errors.length ? 'Download anyway' : 'Download'}</Button>
         </div>
       </DialogPanel>
     </div>
