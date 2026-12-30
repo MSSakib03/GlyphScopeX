@@ -54,7 +54,7 @@ export const removePoints = (contours, sel) => {
   contours.forEach((c, ci) => {
     const mine = by.get(ci); if (!mine) { out.push(c); return; }
     const ons = mine.filter(pi => c[pi]?.on).sort((a, b) => b - a); const all = c.filter(p => p.on).length;
-    if (ons.length >= all) { removed += all; return; } // every point of it: the shape goes
+    if (all ? ons.length >= all : mine.length >= c.length) { removed += all || 1; return; } // every point of it: the shape goes (a round shape of TrueType can be all control points)
     if (!ons.length && cubicOnly(c)) { const left = drawIn(c, mine); drawn ||= left !== c; out.push(left); return; }
     if (!cubicOnly(c)) { const left = deletePoints([c], new Set(mine.map(pi => keyOf(0, pi)))); removed += ons.length; drawn ||= left[0] !== c; out.push(...left); return; }
     let now = c; let stuck = 0;
