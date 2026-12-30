@@ -56,6 +56,19 @@ describe('writing', () => {
   });
 });
 
+describe('a font on trial', () => {
+  it('leaves no value without a file when Windows took it but its answer never came', async () => {
+    const font = await trialOf('Kolmi'); const { change } = windows; let n = 0; windows.change = async (what) => { const got = await change(what); if (!n++) throw new Error('no answer'); return got; };
+    try { await expect(call('trial:put', font)).rejects.toThrow('no answer'); } finally { windows.change = change; }
+    expect(registry).toEqual({}); expect(fs.readdirSync(trialFolder)).toEqual([]);
+  });
+  it('keeps the file while its value may still stand, so that it can be taken away', async () => {
+    const font = await trialOf('Kolmi'); const { change } = windows; let n = 0; windows.change = async (what) => { if (!n++) await change(what); throw Object.assign(new Error('no answer'), { unsure: true }); };
+    try { await expect(call('trial:put', font)).rejects.toThrow('no answer'); } finally { windows.change = change; }
+    const { fonts } = await call('trial:list'); expect(fonts).toHaveLength(1); expect((await call('trial:take', [fonts[0].id])).fonts).toEqual([]); expect(registry).toEqual({}); expect(fs.readdirSync(trialFolder)).toEqual([]);
+  });
+});
+
 describe('the names in a font', () => {
   it('that say the same bytes over and over do not hold the app', async () => {
     const count = 20000; const size = 12 + 16 + 6 + count * 12; const b = Buffer.alloc(size); b.writeUInt32BE(0x00010000, 0); b.writeUInt16BE(1, 4); b.write('name', 12, 'latin1'); b.writeUInt32BE(28, 20); b.writeUInt32BE(size - 28, 24); b.writeUInt16BE(count, 30); b.writeUInt16BE(6, 32);

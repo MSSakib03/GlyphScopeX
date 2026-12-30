@@ -43,8 +43,8 @@ const ascii = (s) => s.replace(/[^\x20-\x7E]/g, c => `\\u${c.charCodeAt(0).toStr
 const run = (ask) => new Promise((resolve, reject) => {
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const child = execFile(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT], { windowsHide: true, timeout: 60000, maxBuffer: 1 << 25, encoding: 'utf8' }, (err, out, wrong) => {
-    if (err) { reject(new Error(/TAKEN/.test(wrong) ? 'another font stands under this name already' : `Windows did not take it (${String(wrong || err.message).split('\n')[0].trim().slice(0, 160)})`)); return; }
-    try { const got = JSON.parse(out); resolve({ told: !!got.told, own: [].concat(got.own || []), machine: [].concat(got.machine || []) }); } catch { reject(new Error('Windows gave no answer that could be read')); }
+    if (err) { reject(Object.assign(new Error(/TAKEN/.test(wrong) ? 'another font stands under this name already' : `Windows did not take it (${String(wrong || err.message).split('\n')[0].trim().slice(0, 160)})`), { unsure: !!err.killed })); return; } // (stopped halfway: it may have been done)
+    try { const got = JSON.parse(out); resolve({ told: !!got.told, own: [].concat(got.own || []), machine: [].concat(got.machine || []) }); } catch { reject(Object.assign(new Error('Windows gave no answer that could be read'), { unsure: true })); }
   });
   child.stdin.on('error', () => {}); child.stdin.end(ascii(JSON.stringify(ask)));
 });

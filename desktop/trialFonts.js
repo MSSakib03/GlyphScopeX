@@ -60,8 +60,12 @@ const makeTrialFonts = ({ folder, windows, installed }) => {
       const before = await swept(); const old = before.fonts.filter(x => same(x.family) === same(f.family) && same(x.style) === same(f.style));
       const id = crypto.randomBytes(8).toString('hex'); const file = path.join(folder(), `GlyphScopeX-trial-${id}.${bytes[0] === 0x4F ? 'otf' : 'ttf'}`);
       await fs.promises.mkdir(folder(), { recursive: true });
-      let told; let own; try { await fs.promises.writeFile(file, bytes, { flag: 'wx' }); ({ told, own } = await windows.change({ take: old.map(x => x.value), put: { name: `${f.full || `${f.family} ${f.style}`} (TrueType)`, file } })); }
-      catch (err) { await fs.promises.rm(file, { force: true }).catch(() => {}); throw err; }
+      const value = { name: `${f.full || `${f.family} ${f.style}`} (TrueType)`, file }; let told; let own;
+      try { await fs.promises.writeFile(file, bytes, { flag: 'wx' }); ({ told, own } = await windows.change({ take: old.map(x => x.value), put: value })); }
+      catch (err) {
+        // its value may stand all the same: no value may be left without its file. Where that can't be made sure, the file stays, and the list shows it to be taken away
+        const clear = await windows.change({ take: [value] }).then(() => true, () => !err.unsure); if (clear) await fs.promises.rm(file, { force: true }).catch(() => {}); throw err;
+      }
       return { ...shown(await swept(own)), id, told, again: old.length > 0 };
     }),
     /** Take away the fonts of these numbers, or all of them (null). */
