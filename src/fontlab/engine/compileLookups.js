@@ -101,7 +101,9 @@ const pairSubtables = (items) => {
   const out = [];
   partsOf(items).forEach((list) => {
     const { single, tables } = pairTables(list);
-    if (single.size) out.push(...pairsApart(single));
+    // (where a table has values for second glyphs, a pair in it uses its second glyph up, and that one is not looked at with the glyph
+    // behind it: the pairs without such a value stand in a table of their own)
+    [true, false].forEach((both) => { const some = new Map([...single].map(([l, m]) => [l, new Map([...m].filter(([, v]) => !!v[1] === both))]).filter(([, m]) => m.size)); if (some.size) out.push(...pairsApart(some)); });
     tables.forEach((t) => {
       const whole = pairsByClass(t.lefts, t.rights, (i, j) => t.cells.get(`${i},${j}`)); if (whole) { out.push(whole); return; }
       for (let i = 0; i < t.lefts.length; i += 40) { const some = pairsByClass(t.lefts.slice(i, i + 40), t.rights, (a, j) => t.cells.get(`${a + i},${j}`)); if (!some) throw new Error('Too many classes in one kerning lookup (it is over 64 KB).'); out.push(some); }

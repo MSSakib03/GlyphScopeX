@@ -40,3 +40,8 @@ it('what is written for the old tag of an Indic script alone stays out of the ne
   // (where the new one has nothing, text programs take the old one)
   expect(named(read(fonts.beng, 'languagesystem DFLT dflt; languagesystem beng dflt; languagesystem bng2 dflt;\nfeature psts { script beng; sub uni0995 by ka.alt; } psts;'), 'ক')).toBe('ka.alt');
 });
+
+it('a pair that moves its second glyph leaves the kerning of the others beside it', () => {
+  const p = fonts.latn; const bare = shaperOf(hb, compileProject(p))('AVA').map(g => g[1]); const q = read(p, 'feature dist { pos A V -40; pos V A -30; pos T <-10 0 -10 0> a <5 0 5 0>; } dist;');
+  expect(shaperOf(hb, compileProject(q))('AVA').map((g, i) => g[1] - bare[i])).toEqual([-40, -30, 0]);
+});
