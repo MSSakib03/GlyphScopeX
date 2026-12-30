@@ -3,11 +3,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const KIND = /\.(plist|glif|fea|designspace|txt|json|bin)$/i;
+const KIND = /\.(plist|glif|fea|designspace|txt|bin)$/i;
+const LIST = 'glyphscopex-files.json'; // the list of what was written (folderSync.js), the only JSON: in such files other programs keep what they run (package.json, tasks.json)
 const PART = '~glyphscopex.gsx-part'; // a file on its way: one name, so that one a crash left is written over the next time
 const MOST = 256 * 1024 * 1024;
 /** Whether a path of the page stays in the folder and is a file of ours to write. (Windows cuts dots and spaces off the end of a name, and gives some names to devices.) */
-const goodPath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 1000 && KIND.test(p) && !/[\\:*?"<>|]/.test(p) && ![...p].some(c => c < ' ')
+const goodPath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 1000 && (KIND.test(p) || p === LIST) && !/[\\:*?"<>|]/.test(p) && ![...p].some(c => c < ' ')
   && p.split('/').every(s => s && !/[. ]$/.test(s) && !/^\.git$/i.test(s) && !/^git~\d+$/i.test(s) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s));
 
 const gone = () => Object.assign(new Error('the folder is not there'), { code: 'ENOENT' });

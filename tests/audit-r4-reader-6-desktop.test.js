@@ -1,0 +1,37 @@
+// The desktop app's side of its calls, read a second time: what a page that means harm, a full disk, a slow Windows or a crash could still do.
+// All in a folder of the test's own; Windows itself is stood in for.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import * as opentype from 'opentype.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTestFontBuffer } from './fixture.js';
+import { openProject } from '../src/fontlab/engine/project';
+import { renameFamily } from '../src/fontlab/engine/edits';
+import { buildFontFile } from '../src/fontlab/labExport';
+import { asTrial } from '../src/desktop/trialFont';
+
+const require = createRequire(import.meta.url);
+const { startBridge } = require('../desktop/bridge.js'); const { namesInBytes } = require('../desktop/fontNames.js');
+
+let dir; let ids; let win; let registry; let bridge; let trialFolder;
+const listed = () => ({ own: Object.entries(registry).map(([name, file]) => ({ name, file })), machine: [] });
+const windows = { list: async () => listed(), change: async ({ take = [], put }) => { take.forEach((t) => { if (registry[t.name] === t.file) delete registry[t.name]; }); if (put) registry[put.name] = put.file; return { told: true, ...listed() }; } };
+const start = () => {
+  ids = {}; bridge = startBridge({ app: { getPath: (n) => path.join(dir, n), getVersion: () => '9' }, ipcMain: { handle: (n, fn) => { ids[n] = fn; } }, dialog: { showSaveDialog: async () => win, showOpenDialog: async () => win }, shell: {}, trusted: () => true, getWindow: () => null, platform: 'win32', places: { trialFolder, fontFolders: [path.join(dir, 'fonts-all'), trialFolder], windows } });
+};
+const call = async (name, ...a) => { const { value, error } = await ids[`desktop:${name}`]({}, ...a); if (error) throw Object.assign(new Error(error.message), { name: error.name }); return value; };
+const bytes = (s) => new Uint8Array(Buffer.from(s));
+const trialOf = async (family) => { const p = renameFamily(await openProject(makeTestFontBuffer(), { parseCff: x => opentype.parse(x) }), family, 'Regular'); return new Uint8Array(await buildFontFile(asTrial(p, await call('trial:name', family, 0)))); };
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-desk6-')); for (const d of ['documents', 'userData', 'fonts-all', 'fonts-own', 'out']) fs.mkdirSync(path.join(dir, d)); trialFolder = path.join(dir, 'fonts-own'); win = { canceled: true }; registry = {}; start(); });
+afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+describe('a folder for the UFO', () => {
+  const chosen = async () => { win = { filePaths: [path.join(dir, 'out')] }; return (await call('folder:choose')).id; };
+  it('takes no JSON but the list of the app: other programs run what stands in theirs', async () => {
+    const id = await chosen(); fs.writeFileSync(path.join(dir, 'out/package.json'), '{}');
+    for (const p of ['.vscode/tasks.json', 'package.json', 'K.ufo/x.json', 'sub/glyphscopex-files.json']) { await expect(call('folder:write', id, p, bytes('x')), p).rejects.toThrow(); await expect(call('folder:read', id, p), p).rejects.toThrow(); await expect(call('folder:remove', id, p), p).rejects.toThrow(); }
+    expect(fs.readFileSync(path.join(dir, 'out/package.json'), 'utf8')).toBe('{}'); expect(await call('folder:write', id, 'glyphscopex-files.json', bytes('x'))).toBe(true);
+  });
+});
