@@ -28,7 +28,7 @@ export const TONE = {
 };
 
 /** Some glyphs as text, the first `most` of them. A number the font has no glyph for (undone since the list was made) shows nothing. */
-export const lettersOf = (p, gids, most = 40) => gids.slice(0, most).map(i => (p.glyphs[i] ? charOf(p.glyphs[i]) : '')).filter(Boolean).join(' ') + (gids.length > most ? ' …' : '');
+export const lettersOf = (p, gids, most = 40) => gids.slice(0, most).map(i => (p.glyphs[i] ? charOf(p.glyphs[i]) || p.glyphs[i].meta?.conjunct?.text || '' : '')).filter(Boolean).join(' ') + (gids.length > most ? ' …' : '');
 
 /** SVG path data of a glyph (font units, y up), memoised per glyph object. */
 const pathCache = new WeakMap();
