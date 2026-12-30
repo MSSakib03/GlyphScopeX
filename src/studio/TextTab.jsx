@@ -60,7 +60,7 @@ import { curlHandles, pullCurl } from './strokeCurve';
 import { HANDLE_OFF, dotNib, evenWidth, handlesOf, nibLines, restyled, takesWidths, widenAt, widthMarks, widthsSet } from './strokeWidth';
 import { straightStroke, meantStraight } from '../fontlab/engine/curveFit';
 import { shapeAt, selectionBox, boxHandles, scaleByHandle, scaleFromMiddle, rotateByDrag, resizeImage } from '../fontlab/engine/canvasOps';
-import { curvatureComb, worstBumps, directionMarks, inflectionMarks, gridLines, gridCellOf, gridShown, onGrid } from '../fontlab/engine/viewAids';
+import { curvatureComb, worstBumps, directionMarks, inflectionMarks, gridLines, gridCellOf, gridHolds, gridShown, onGrid } from '../fontlab/engine/viewAids';
 import { SOLID_EVENT } from './holdSolid';
 import { beginLetter, beginningOf } from '../fontlab/engine/beginFrom';
 import { parentOf } from './drawingOrder';
@@ -657,7 +657,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     return { xs: [...names.keys()], names };
   };
   // The grid holds every place that no line, guide, ruler or point near it has caught (Ctrl in a drag lets go of it as of them)
-  const cell = gridCellOf(aids, project.upm); const gridOn = !!aids.gridSnap && mode === 'draw';
+  const cell = gridCellOf(aids, project.upm); const gridOn = gridHolds(aids, display) && mode === 'draw';
   const toGrid = (x, y, caught = {}, way = null) => {
     if (!gridOn || snapOff.current) return { x, y };
     const at = caught.sy || way === 'x' ? y : onGrid(x, y, cell).y; return { x: caught.sx || way === 'y' ? x : onGrid(x, at, cell, v => leanAt(project, v)).x, y: at };

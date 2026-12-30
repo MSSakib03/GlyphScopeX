@@ -70,7 +70,7 @@ import { fitPasted } from './toolHelpers';
 import StudioToolbar, { PhoneStrip, ToolSheet } from './StudioToolbar';
 import { TOOLS, LINE_TOOLS, keysForCanvas, onlyClicked } from './tools';
 import { GridHold, VIEW_AIDS, aidOn } from './viewAids';
-import { gridCellOf } from '../fontlab/engine/viewAids';
+import { gridCellOf, gridHolds } from '../fontlab/engine/viewAids';
 import { keepAuto } from '../fontlab/engine/versions';
 import { HANDS, pillOn, readHands } from './hands';
 import TouchTips from './TouchTips';
@@ -238,7 +238,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
-  const gridHold = useMemo(() => ({ snap: !!ui.aids?.gridSnap, cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, project.upm, setAids]);
+  const gridHold = useMemo(() => ({ snap: gridHolds(ui.aids, ui.display), cell: gridCellOf(ui.aids, project.upm), own: ui.aids?.gridCell > 0, set: setAids }), [ui.aids, ui.display, project.upm, setAids]);
   const setHands = useCallback((patch) => patchUi(u => ({ hands: { ...(u.hands || HANDS), ...patch } })), [patchUi]); const hands = ui.hands || HANDS;
   const [gridPicked, setGridSelState] = useState(() => new Set(ui.current !== null ? [ui.current] : []));
   const [pointSel, setPointSel] = useState(() => new Set());
@@ -928,7 +928,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       ...VIEW_AIDS.map(a => ({ id: `show-${a.key}`, label: a.name, names: VIEW_WORDS[a.key] || [], hint: a.about, checked: aidOn(a, ui.display, ui.tool), run: () => patchUi(u => ({ display: { ...u.display, [a.key]: !aidOn(a, u.display, u.tool) } })), noRepeat: true })),
       { id: 'show-pill', label: 'Buttons beside a selection', hint: 'Copy, flip, cut and delete next to what is chosen on the canvas', checked: pillOn(ui.display), run: () => patchUi(u => ({ display: { ...u.display, pill: !pillOn(u.display) } })), noRepeat: true },
       { id: 'snap', label: 'Snap to lines and points', keys: 'Alt+S', checked: ui.snap, run: () => patchUi(u => ({ snap: !u.snap })), noRepeat: true },
-      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: !!ui.aids?.gridSnap, run: () => { const gridSnap = !ui.aids?.gridSnap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
+      { id: 'grid-snap', label: 'Snap to the grid', names: ['Grid', 'Pixel grid'], keys: 'Alt+G', hint: 'Points, handles and shapes keep to the crossings of the grid; the size of a cell is set where the grid is switched on', checked: gridHold.snap, run: () => { const gridSnap = !gridHold.snap; setAids({ gridSnap }); toast(gridSnap ? tr('Snapping to a grid of {n} units', { n: gridHold.cell }) : tr('The grid no longer holds'), { id: 'cmd-why' }); }, noRepeat: true },
       { id: 'aid-tidy', label: `Tidy shapes: ${(ui.aids || AIDS).tidy}`, names: ['Tidy shapes'], keys: 'Q', hint: 'Off, gentle, exact: strokes become true lines, arcs and circles', checked: (ui.aids || AIDS).tidy !== 'off', run: () => { const tidy = nextTidy((ui.aids || AIDS).tidy); setAids({ tidy }); toast(`Tidy shapes: ${tidy}`, { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-rulers', label: 'Draw along the rulers', keys: 'Shift+R', checked: (ui.aids || AIDS).rulers, run: () => { const rulers = !(ui.aids || AIDS).rulers; setAids({ rulers }); toast(rulers ? 'Strokes follow the rulers' : 'The rulers are put away', { id: 'aid' }); }, noRepeat: true },
       { id: 'aid-mirror', label: 'Mirror drawing', keys: 'X', checked: !!g?.meta?.mirror, when: () => (tab.type === 'text' && g ? true : noGlyph), run: () => { const on = !g.meta?.mirror; applyShown((p) => { const it = p.glyphs[current]; return setMeta(p, [current], { mirror: on ? { x: middleOfInk(it.contours)?.x ?? Math.round(shownAdvance(p, it) / 2), y: null } : undefined }); }, on ? 'Set the mirror' : 'Took the mirror away'); }, noRepeat: true },
