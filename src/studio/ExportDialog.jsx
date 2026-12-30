@@ -34,7 +34,7 @@ const PRESETS = [
   { id: 'woff2', label: 'One WOFF2', icon: FileType, text: 'The smallest file for the web.' },
   { id: 'specimen', label: 'A specimen page', icon: FileText, text: 'One HTML file with the font inside: sizes, text, every character. To open, send or print.' },
   { id: 'try', label: 'To try in apps', icon: ListChecks, text: 'The font (TTF), a sample text in its scripts, also as a Word document, and a checklist for Windows, Mac, Android and Word, in a ZIP.' },
-  { id: 'here', label: 'Try on this computer', icon: MonitorCheck, text: 'Word and the other programs here have the font at once, and you take it away again with one press.' },
+  { id: 'here', label: 'Try on this computer', icon: MonitorCheck, text: 'Word and the other programs of this computer get the font at once, and you take it away again with one press.' },
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
@@ -160,7 +160,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               <Save size={17} className="shrink-0 mt-0.5 text-gray-500 dark:text-gray-400" />
               <span><span className="block text-sm font-medium text-gray-900 dark:text-white">Project file (.gsx)</span><span className="hidden md:block text-[11px] text-gray-600 dark:text-gray-400">To keep the project elsewhere, or move it to another computer.</span></span>
             </button>
-            <p className="md:hidden col-span-2 px-2.5 pb-1 text-xs text-gray-600 dark:text-gray-400">{PRESETS.find(p => p.id === preset).text}</p>
+            {!onlyHint && <p className="md:hidden col-span-2 px-2.5 pb-1 text-xs text-gray-600 dark:text-gray-400">{PRESETS.find(p => p.id === preset).text}</p>}
           </div>
           <div className="p-4 space-y-4">
             {blank && <div data-blank className="flex gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle size={14} className="shrink-0" /><span>Nothing is drawn yet, so the font would have no letters. Draw one or more first{onDraw && first > 0 ? <>: <button type="button" className="underline font-medium" onClick={() => onDraw(first)}>Draw a letter</button></> : '.'}</span></div>}

@@ -42,7 +42,7 @@ describe('in a browser', () => {
   });
   it('a plain line says what the app does, and where it is', async () => {
     setReleased(true); expect(home()).toContain('Automatic backup'); expect(home()).toContain(RELEASES); expect(home()).toContain('version 2.1.0'); expect(home()).toContain('Get the app'); expect(home()).not.toContain('It is for computers with Windows');
-    agent(PHONE); expect(home()).toContain('It is for computers with Windows'); kept.set('gsx-export-p1', '{"preset":"here"}'); const page = await exportOf(); expect(page).toContain('data-desktop-hint'); expect(page).not.toContain('Put it on this computer'); expect(page).not.toContain('Before you');
+    agent(PHONE); expect(home()).toContain('It is for computers with Windows'); kept.set('gsx-export-p1', '{"preset":"here"}'); const page = await exportOf(); expect(page).toContain('data-desktop-hint'); expect(page).not.toContain('Put it on this computer'); expect(page).not.toContain('Before you'); expect(page.match(/take it away again/g)).toHaveLength(2); // (in the list, which a phone doesn’t show, and in the hint)
   });
   it('the app itself never shows the hint', () => { setReleased(true); agent(`${WIN} Electron/39`); expect(html(<BackupPanel />)).toBe(''); });
 });
