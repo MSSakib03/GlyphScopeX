@@ -75,7 +75,7 @@ export const contextLookups = (p) => {
     const sets = key.split('|').map(n => sideOf(p, n, forms).filter(x => here.has(x))); if (sets.some(s => !s.length)) return []; const [before, after] = all[key]; const [l, m, r] = sets;
     // (a class between can hold signs with room of their own and marks: each as it is)
     const over = any ? marks(m) : []; const plain = m.filter(n => !over.includes(n)); const marked = any && marks([...l, ...r]).length > 0;
-    return [...(plain.length ? [{ sets: [l, plain, r], marked, value: [before, after] }] : []), ...(over.length ? [{ sets: [l, over, r], marked: true, value: [before + after, 0] }] : [])];
+    return [...(plain.length ? [{ key, sets: [l, plain, r], marked, value: [before, after] }] : []), ...(over.length ? [{ key, sets: [l, over, r], marked: true, value: [before + after, 0] }] : [])];
   });
   const meet = (a, b) => a.sets.every((s, i) => { const o = new Set(b.sets[i]); return s.some(n => o.has(n)); });
   // (a group can hold a mark beside its letters: what meets it goes in the lookups it is in, for only in one lookup does the plainest act alone)
@@ -86,8 +86,8 @@ export const contextLookups = (p) => {
     return [0, 1].flatMap((gap) => {
       const items = mine.flatMap((x, i) => {
         // (nothing here, where a wider one below has something: said, so that it does not act)
-        const v = x.value[gap]; if (!v && !mine.slice(i + 1).some(y => y.value[gap] && meet(x, y))) return []; const [l, m, r] = x.sets;
-        return [{ k: 'chain', back: gap ? [l] : [], input: [gap ? m : l], look: gap ? [r] : [m, r], ...(v ? { do: [[{ value: rtl(l[0], r[0]) ? [v, 0, v, 0] : [0, 0, v, 0] }]] } : { ignore: true }) }];
+        const v = x.value[gap]; const held = p.design.kernHeld?.includes(x.key); if (!v && !held && !mine.slice(i + 1).some(y => y.value[gap] && meet(x, y))) return []; const [l, m, r] = x.sets;
+        return [{ k: 'chain', back: gap ? [l] : [], input: [gap ? m : l], look: gap ? [r] : [m, r], ...(v || held ? { do: [[{ value: rtl(l[0], r[0]) ? [v, 0, v, 0] : [0, 0, v, 0] }]] } : { ignore: true }) }];
       });
       return items.some(i => !i.ignore) ? [{ name: name(), table: 'GPOS', ...(any && !marked && { flag: 8 }), ...(marked && { filter }), uses: [{ feature: 'kern' }], items }] : [];
     });
@@ -97,21 +97,32 @@ export const contextLookups = (p) => {
 export const lookupsOf = (p) => { const own = p.design?.lookups || []; return hasContexts(p) ? [...own, ...contextLookups(p)] : own; };
 /** The project with its rooms as lookups of code: for what knows only those. */
 export const asCode = (p) => (hasContexts(p) ? { ...put(p, {}), design: { ...put(p, {}).design, lookups: lookupsOf(p) } } : p);
+/** The rooms a variable font needs a rule for in every master: those of the project, and those it had when a master with a table of its own came (`sinces`). */
+export const roomsToHold = (p, sinces) => {
+  const all = Object.keys({ ...contextsOf(p), ...Object.assign({}, ...sinces.map(s => s?.kernIn)) }); if (!sinces.some(Boolean) || !all.length) return []; const forms = formsOf(p); const ids = idsOf(p);
+  return all.filter(key => key.split('|').every(n => sideOf(p, n, forms).some(x => ids.has(x))));
+};
+/** The project with a rule for each of these, also where it is nothing by now: only what every master has can vary. */
+export const withRoomsHeld = (p, keys) => {
+  if (!keys.length) return p; const forms = formsOf(p); const ids = idsOf(p); const rooms = { ...contextsOf(p) };
+  keys.forEach((key) => { rooms[key] ||= kernInFor(p, ...key.split('|').map(n => sideOf(p, n, forms).find(x => ids.has(x)))).value; }); const q = put(p, rooms); return { ...q, design: { ...q.design, kernHeld: keys } };
+};
 /** Without the lookups and rooms that place glyphs (for a master whose table has them). */
 export const withoutPositions = (p) => { const own = p.design?.lookups || []; const left = own.filter(l => tableOf(l) === 'GSUB'); const q = hasContexts(p) ? put(p, {}) : p; return left.length === own.length ? q : { ...q, design: { ...q.design, lookups: left } }; };
 
 /**
  * What a master with a table of its own gets of the positions of code and the rooms: what came since the master did (`since`:
  * what the project had then); what was there before is in its table, as that has it. `own`: whether its table kerns in context.
- * Without that every room of the project acts there too; with it, by as much as the room was changed.
+ * Without that every room of the project acts there too; with it, by as much as the room was changed. `hold`: rooms to have a rule for in any case (roomsToHold).
  */
-export const positionsSince = (p, since, own) => {
+export const positionsSince = (p, since, own, hold = []) => {
   const mine = p.design?.lookups || []; const had = new Set((since?.lookups || []).map(l => JSON.stringify(l))); const fresh = mine.filter(l => tableOf(l) === 'GPOS' && !had.has(JSON.stringify(l)));
   const called = new Set(); const call = (l) => (l.items || []).forEach(i => (i.do || []).flat().forEach((c) => { if (!c.lookup || called.has(c.lookup)) return; called.add(c.lookup); mine.filter(x => x.name === c.lookup).forEach(call); })); fresh.forEach(call);
   const lookups = !fresh.some(l => l.items) ? mine.filter(l => tableOf(l) === 'GSUB') : mine.flatMap(l => (tableOf(l) === 'GSUB' || fresh.includes(l) ? [l] : called.has(l.name) ? [{ ...l, uses: [] }] : []));
-  const now = contextsOf(p); if (!own) return { lookups, kernIn: now }; const then = since?.kernIn || {}; if (JSON.stringify(now) === JSON.stringify(then)) return { lookups, kernIn: {} };
+  const now = contextsOf(p); if (!own) return hold.length ? { lookups, kernIn: withRoomsHeld(p, hold).design.kernIn, kernHeld: hold } : { lookups, kernIn: now }; const then = since?.kernIn || {}; if (!hold.length && JSON.stringify(now) === JSON.stringify(then)) return { lookups, kernIn: {} };
   const forms = formsOf(p); const was = put(p, then); const first = (key) => key.split('|').map(n => sideOf(p, n, forms)[0]); const kernIn = {};
-  Object.keys({ ...then, ...now }).forEach((key) => { const at = first(key); if (at.some(n => !n)) return; const [a, b] = [now[key] || kernInFor(p, ...at).value, then[key] || kernInFor(was, ...at).value]; kernIn[key] = [a[0] - b[0], a[1] - b[1]]; });
+  [...new Set([...Object.keys({ ...then, ...now }), ...hold])].forEach((key) => { const at = first(key); if (at.some(n => !n)) return; const [a, b] = [now[key] || kernInFor(p, ...at).value, then[key] || kernInFor(was, ...at).value]; kernIn[key] = [a[0] - b[0], a[1] - b[1]]; });
+  if (hold.length) return { lookups, kernIn, kernHeld: hold };
   return { lookups, kernIn: Object.values(kernIn).some(v => v.some(Boolean)) ? kernIn : {} };
 };
 
