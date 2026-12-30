@@ -593,6 +593,23 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
   formats are applied while each file is built, and the files go out in one ZIP.
+- **Feature code** (`engine/fea.js` writes, `engine/feaRead.js` reads, `engine/feaNames.js` has the names both go by):
+  reading groups the statements into lookups as font compilers do (by kind and lookup flag, script and language), then settles each
+  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written in
+  `design.lookups` (`engine/codeLookups.js`; the data is described at its top, `engine/compileLookups.js` makes the tables): lookups called from rules in context, contextual
+  and single positions, value records, joins, marks with flags of their own, positions for one language, reverse rules. `rules.js` builds both in the order of the code (`inCodeOrder`), and
+  `withoutPositions` leaves the positions to a master's own table. Renaming, scaling, saving, UFO and deleted glyphs go through `codeLookups.js`.
+  Each block of a feature counts by itself, a named lookup starts with no flag, and statements of one kind that follow each other are one lookup,
+  in which the first that fits a place acts alone (`actApart` tells when a lookup for each rule does the same).
+  Wider than other compilers on purpose: a feature reaches every script of the font, named by a `languagesystem` or not, and plain
+  pairs look past marks, which the written code says with `lookupflag IgnoreMarks`. A pair of classes that an earlier one hides is named (`pairsShadowed`).
+  `include` is put in when the files are opened together (`joinFiles`, `joinIncludes`). `tests/fea-lookups.test.js` holds what HarfBuzz makes of
+  the same code compiled by fontTools, in Latin, Bengali and Arabic script.
+- **Kerning of three glyphs** (`engine/contextKern.js`; on the Kerning page `ContextKern.jsx`, `kernThree.js`): the room two letters need
+  when a sign stands between them, on top of their pairs, in `design.kernIn` as `'left|between|right': [before, after]` by glyph or group name.
+  `contextLookups` makes it into lookups of code (`kern_context_1` …, behind the kerning), so building, feature code and UFO have one way for both:
+  what builds or writes takes `lookupsOf(p)` or `asCode(p)`, never `design.lookups` alone. `takeContexts` knows such lookups again in code that is read, and only
+  those that would come out the same. A mark between has no room of its own: all of it is between the letters. `kernFlags.js` tells marks.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
   from the font's mark attachment and the project's groups, kerning.plist from `readKerning` and
   kern rules, features.fea with GSUB lookup types 1–4 and chained format 3 written as named
@@ -611,6 +628,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
   small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+- **Small sizes in pixels** (`engine/ttInterp.js`, `engine/raster.js`, `engine/pixelLine.js`; the Proof page's `PixelPage.jsx`): the font is built as it
+  would be downloaded, its instructions are run and the outlines turned into greys by exact areas, 9 to 24 px, with hints and without.
+  The interpreter rounds as FreeType's version 40 does (only heights are fitted; widths stay as drawn); instructions at fault leave the glyph unhinted.
+  `tests/fixtures/pixels.json` holds what FreeType draws of two small fonts.
+- **Legibility** (`LegibilityPage.jsx`, `lookAlikes.js`): the proof line blurred, small and pale, and the letters of the script that are
+  surely taken for each other, side by side. `greyFor` turns a contrast ratio into a grey.
 - **Outline operations** (`engine/pathops.js`): Skia PathKit (WebAssembly, its source and WASM
   in a lazy chunk) for union, difference, intersection and simplify under the non-zero rule.
   Results are rounded to units, slivers from rounding dropped, and directions set for TrueType.

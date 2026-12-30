@@ -3,6 +3,7 @@
 // the scripts' own profiles instead once those hold proof texts.
 
 import { SCRIPT_BY_ID, extremeWords, mainScriptOf } from '../fontlab/engine/scripts';
+import { needsDrawing } from '../fontlab/engine/drawn';
 import { profileOf } from '../fontlab/engine/scriptProfiles';
 import { langIn, textLine, textWords } from '../fontlab/engine/scriptTexts';
 
@@ -59,9 +60,9 @@ export const sampleFor = (project) => {
   return { script, rtl: sc?.dir === 'rtl', line: own?.line || fallback, paragraph: own?.paragraph || (list.words.length ? [fallback, ...Array.from({ length: Math.ceil(list.words.length / 7) }, (_, i) => list.words.slice(i * 7, i * 7 + 7).join(gap))].join(gap ? '. ' : ' ') : Array.from({ length: 12 }, () => fallback).join(' ')), words };
 };
 
-/** For each word, whether the font can write it: every character has a glyph. */
-export const writerOf = (project) => {
-  const has = new Set(project.glyphs.flatMap(g => (g.removed ? [] : g.unicodes)));
+/** For each word, whether the font can write it: every character has a glyph (`drawn`: one that does not wait for its drawing). */
+export const writerOf = (project, { drawn = false } = {}) => {
+  const has = new Set(project.glyphs.flatMap(g => (g.removed || (drawn && needsDrawing(g, project)) ? [] : g.unicodes)));
   return (text) => [...new Set(text)].filter(c => !/[\s\u200B-\u200F\u2060]/.test(c) && !has.has(c.codePointAt(0)));
 };
 
@@ -77,6 +78,11 @@ export const PROOF_VIEWS = [
   { id: 'paragraph', label: 'Paragraph' },
   { id: 'beside', label: 'Beside another font' },
   { id: 'words', label: 'Words' },
+];
+/** How the font is seen: on a coarse screen, and where reading is hard. */
+export const LOOK_VIEWS = [
+  { id: 'pixels', label: 'Small on screen' },
+  { id: 'legible', label: 'Legibility' },
 ];
 export const WATERFALL = [96, 72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 8];
 /** Font units as a CSS length for letter and word spacing: 50 units of a 1000-unit font are 0.05em. */

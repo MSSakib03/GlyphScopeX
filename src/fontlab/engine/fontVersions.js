@@ -45,8 +45,8 @@ export const compareFonts = function* (now, then) {
   for (const [name, j] of b) { yield ++done / total; if (!a.has(name)) letters.push({ name, kind: 'gone', now: null, then: j, what: [] }); }
   const [s, t] = [sourceOf(now), sourceOf(then)]; const other = []; const differ = (word, u, v) => { if (steady(u) !== steady(v)) other.push(word); };
   const rules = (p, kern) => (p.rules || []).filter(x => (x.kind === 'kern') === kern); const names = (p) => p.names.map(n => [n.platformID, n.languageID, n.nameID, n.value]).filter(n => typeof n[3] === 'string').sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
-  yield 1; differ('Kerning', [filled(s.kerning), filled(s.groups), rules(now, true)], [filled(t.kerning), filled(t.groups), rules(then, true)]);
-  yield 1; differ('Features', rules(now, false), rules(then, false)); yield 1; differ('Marks', now.anchors || [], then.anchors || []);
+  yield 1; differ('Kerning', [filled(s.kerning), filled(s.groups), filled(s.kernIn), rules(now, true)], [filled(t.kerning), filled(t.groups), filled(t.kernIn), rules(then, true)]);
+  yield 1; differ('Features', [rules(now, false), s.lookups || []], [rules(then, false), t.lookups || []]); yield 1; differ('Marks', now.anchors || [], then.anchors || []);
   differ('Names and licence', [names(now), getName(now.names, 13)], [names(then), getName(then.names, 13)]);
   const line = (p) => [p.hhea.ascender, p.hhea.descender, p.hhea.lineGap, p.os2.sTypoAscender, p.os2.sTypoDescender, p.os2.sTypoLineGap, p.os2.usWinAscent, p.os2.usWinDescent]; differ('Line spacing', line(now), line(then));
   differ('Settings', settings(now), settings(then)); differ('Colours', s.palettes || [], t.palettes || []);

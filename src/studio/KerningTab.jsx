@@ -22,6 +22,9 @@ import PairView, { PairDrawing } from './PairView';
 import { typingIn } from './commands';
 import { autoPair } from '../fontlab/engine/autoSides';
 import { kernFor, setKern, setKerning, glyphNamesIn } from '../fontlab/engine/kerning';
+import { dropContext, kernInFor, setKernIn } from '../fontlab/engine/contextKern';
+import ContextKern, { ThreeList } from './ContextKern';
+import { threeOf, threeRows } from './kernThree';
 import { fieldCls } from './styles';
 import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
@@ -184,16 +187,29 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
     }
     return list;
   }, [kerning, own, ownShown, q, sort, charOfName, idOf, groups, kind, bySide]);
+  // three letters: a room of their own where a sign stands between two (typed as "T . A", or picked in their list)
+  const three = kind === 'three'; const words = q.trim().split(/\s+/).filter(Boolean);
+  const trio = useMemo(() => { const s = q.trim(); const parts = /\s/.test(s) ? s.split(/\s+/) : [...s].length === 3 && /[^A-Za-z0-9*]/.test(s) && !idOf.has(s) ? [...s] : []; const ids = parts.map(x => idOf.get(x)); return parts.length === 3 && ids.every(i => i !== undefined) ? ids : null; }, [q, idOf]);
+  const threes = useMemo(() => {
+    const is = (name, f) => f === '*' || name === f || charOfName.get(name) === f || show(name).toLowerCase() === f.toLowerCase() || (idOf.has(f) && idOf.get(f) === idOf.get(name)) || (name.startsWith('@') && (src.groups?.[name] || []).some(n => n === f || charOfName.get(n) === f));
+    return three || trio ? threeRows(project).filter(x => trio || words.every((f, i) => i > 2 || is([x.left, x.between, x.right][i], f))) : [];
+  }, [project, three, trio, words.join(' '), charOfName, idOf, src.groups]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trioNames = trio && trio.map(i => project.glyphs[i].name); const trioKey = trio && kernInFor(project, ...trioNames).key; const trioAt = trioKey ? threes.findIndex(x => x.key === trioKey) : -1;
+  const lookAt = (gids) => look(gids.map(i => searchWord(project, i)).join(' '));
+  const stepThree = (d) => { const next = threes[Math.max(0, Math.min(threes.length - 1, trioAt + d))]; const gids = next && threeOf(project, next, idOf); if (gids) lookAt(gids); };
+  const [onlyThree, setOnlyThree] = useState(false); const wordsOf = (names) => names.map(n => charOfName.get(n) || show(n)).join(' ');
+  const setThree = (value, held = undefined) => { apply(p => setKernIn(p, ...trioNames, value, { exception: onlyThree && !!trioKey?.includes('@') }), `Kerned ${wordsOf(trioNames)}`, held); onSay?.(`${wordsOf(trioNames)}: ${value.join(', ')}`); };
+  const removeThree = (key) => apply(p => dropContext(p, key), 'Removed a room of three glyphs');
   const valueOf = (x) => (x.own ? kernFor(project, x.left, x.right).value : x.value);
 
   // the pair shown large: the row picked, or two characters typed in the search that have none yet
   const frame = useMemo(() => verticalFrame(project), [project]);
   const gidsOf = (row) => { const at = rowNames(project, row, groups, n => idOf.has(n)); if (!at) return null; const [l, r] = at.map(n => idOf.get(n)); return { left: l, right: r, rtl: pairRtl(project, l, r) }; };
   const showRowText = (x) => { const [l, r] = rowNames(project, x, groups, n => idOf.has(n)) || [x.left, x.right]; onShowPair(`${sample(l)}${sample(r)}`.replace(/\s+$/, '')); };
-  const typed = (() => { const s = q.trim(); const parts = s.includes(' ') ? s.split(/\s+/) : [...s]; if (parts.length !== 2 || (parts.includes('*') && rows.length)) return null; const [l, r] = parts.map(x => idOf.get(x)); return l === undefined || r === undefined ? null : { left: l, right: r }; })();
+  const typed = trio || three ? null : (() => { const s = q.trim(); const parts = s.includes(' ') ? s.split(/\s+/) : [...s]; if (parts.length !== 2 || (parts.includes('*') && rows.length)) return null; const [l, r] = parts.map(x => idOf.get(x)); return l === undefined || r === undefined ? null : { left: l, right: r }; })();
   // (two glyphs typed whose value comes from a class are shown themselves, not the first letters of the class; the class's row is marked)
   const { row, at: shownAt } = shownRow(project, rows, picked, typed);
-  const pair = row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: pairRtl(project, typed.left, typed.right), value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
+  const pair = trio || three ? null : row ? gidsOf(row) && { ...gidsOf(row), value: valueOf(row) } : typed ? { ...typed, rtl: pairRtl(project, typed.left, typed.right), value: kernFor(project, project.glyphs[typed.left].name, project.glyphs[typed.right].name).value } : null;
   const { box: listBox, onScroll: listScroll, show: showRow, ...seen } = useWindow(rows.length, ROW, { head: 30, over: 4 });
   const stage = useSlices(3, typeof document === 'undefined' ? 3 : 1); // the pair first, then the list, then the groups: three short pieces of work instead of a long one
   /** For screen readers: the pair one stepped to, or its new value. */
@@ -239,12 +255,12 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
           <div className="relative flex-1 min-w-[9rem] max-w-sm">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={q} onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pair) { e.preventDefault(); pairBox.current?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } }} placeholder={`Find or start a pair: ${eg.pair.join('')}, ${eg.pair[0]} * or * ${eg.pair[1]}`} aria-label="Find a pair" title="Enter: on to the pair, where the arrow keys kern it" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
+            <input value={q} onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (pair || trio)) { e.preventDefault(); pairBox.current?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); (trio || three ? stepThree : step)(e.key === 'ArrowDown' ? 1 : -1); } }} placeholder={`Find or start a pair: ${eg.pair.join('')}, ${eg.pair[0]} * or * ${eg.pair[1]}; three: ${eg.pair[0]} . ${eg.pair[1]}`} aria-label="Find a pair" title="Enter: on to the pair, where the arrow keys kern it" className={cn(fieldCls, 'pl-7 max-md:h-10 [@media(pointer:coarse)]:h-10')} />
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order" className={cn(fieldCls, 'w-32 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="pair">By pair</option><option value="value">By value</option></select>
-          {!ownShown && <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of pair" className={cn(fieldCls, 'w-36 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="all">All pairs</option><option value="classes">With a class</option><option value="glyphs">Two glyphs</option><option value="exceptions">Exceptions</option></select>}
+          {!ownShown && <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of pair" className={cn(fieldCls, 'w-36 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="all">All pairs</option><option value="classes">With a class</option><option value="glyphs">Two glyphs</option><option value="exceptions">Exceptions</option><option value="three">Three letters</option></select>}
           {own.length > 0 && <select value={ownShown ? 'own' : 'made'} onChange={(e) => setListOwn(e.target.value === 'own')} aria-label="Which pairs" title="A pair you change replaces the font’s own" className={cn(fieldCls, 'w-40 max-md:h-10 [@media(pointer:coarse)]:h-10')}><option value="made">Made here</option><option value="own">The font’s own</option></select>}
-          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{plural(rows.length, 'pair')}{ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}{reading && ' · reading the font’s own pairs…'}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{trio || three ? `${plural(threes.length, 'room')} of three` : plural(rows.length, 'pair')}{!trio && !three && ownShown && ownCount > own.length && ` in the first ${own.length.toLocaleString()} of ${ownCount.toLocaleString()}`}{reading && ' · reading the font’s own pairs…'}</span>
         </div>
         {spacing.how !== 'kern' && stage > 1 && <p className="px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 text-xs text-gray-700 dark:text-gray-200" data-spacing-rule>{t(spacing.text)}</p>}
         {check.length > 0 && stage > 1 && (
@@ -254,10 +270,14 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
           </div>
         )}
         {pair && !proposed && <PairView words={pairWords} boxRef={pairBox} project={project} pair={pair} gids={wordGids} word={word} onWord={setWord} onKernPair={kernPair} onPickPair={pickPair} from={fromClass} only={only} onOnly={setOnly} onValue={v => setPair(v)} onAuto={autoOne} onStep={step} at={shownAt} total={rows.length} />}
+        {trio && !proposed && <ContextKern key={trio.join()} boxRef={pairBox} project={project} gids={trio} frame={frame} onValue={setThree} onStep={stepThree} onRemove={trioKey ? () => removeThree(trioKey) : null} at={trioAt} total={threes.length} from={trioKey?.includes('@') ? trioKey.split('|').map(show).join(' ') : null} only={onlyThree} onOnly={setOnlyThree} nameOf={i => charOfName.get(project.glyphs[i].name) || project.glyphs[i].name} />}
         {proposed && taught && <p role="status" className="px-4 pt-2 text-xs text-gray-700 dark:text-gray-200">{taught}</p>}
         {proposed && <KernProposals project={project} frame={frame} list={proposed.list} total={proposed.total} mode={proposed.mode} onMode={(mode) => keepProposed({ ...proposed, mode })} onAccept={takeProposals} onReject={leaveProposals} onClose={() => keepProposed(null)} onShow={x => onShowPair(`${sample(project.glyphs[x.left].name)}${sample(project.glyphs[x.right].name)}`.replace(/\s+$/, ''))} stale={proposed.stale} note={proposalNote(project, proposed.names.map(n => idOf.get(n)).filter(i => i !== undefined))} charOf={(n) => charOfName.get(n)} rtlOf={(l, r) => pairRtl(project, l, r)} />}
         <div ref={listBox} onScroll={listScroll} className={cn('flex-1 max-lg:flex-none max-lg:max-h-[60vh] overflow-y-auto custom-scrollbar', proposed && 'hidden')}>
-          {!rows.length ? (
+          {trio || three ? (threes.length
+            ? <ThreeList project={project} rows={threes} picked={trioKey} frame={frame} idOf={idOf} threeOf={threeOf} charOf={n => charOfName.get(n)} onPick={(x, gids) => lookAt(gids)} onRemove={removeThree} />
+            : <p className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{trio ? 'Change a value above and these three join the list.' : `Two letters can need another room when a sign stands between them. Type the three above with spaces, such as ${eg.pair[0]} . ${eg.pair[1]}`}</p>
+          ) : !rows.length ? (
             <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400 space-y-3">
               <p>{typed && pair?.value ? 'This pair has a value already: from the font itself, or from a group. Change it above and it joins the list.' : typed ? 'A new pair: change its value above and it joins the list.' : ownShown || Object.keys(kerning).length ? 'No pair matches.' : own.length ? `The font has ${plural(ownCount, 'kerning pair')} of its own, and none made here yet. They stay as they are; a pair you change replaces the font’s.` : 'No kerning yet. Let the Studio propose the pairs that need it (nothing is changed until you take them), or type two letters above.'}</p>
               {!typed && !ownShown && !Object.keys(kerning).length && <div className="flex flex-wrap justify-center gap-2">{own.length > 0 && <Button variant="outline" onClick={() => setListOwn(true)}>List the font’s own pairs</Button>}<Button onClick={() => autoKern()} disabled={atWork} className="lg:hidden"><Wand2 size={15} /> {atWork ? t('Measuring…') : t('Propose kerning')}</Button></div>}
