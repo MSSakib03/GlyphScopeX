@@ -19,6 +19,8 @@ export const shownGlyph = (p, gid) => ({ contours: resolveContours(forFontAt(p, 
 const colours = (g) => (g.meta?.colorLayers?.length ? steady(g.meta.colorLayers) : '');
 /** Numbers a person sets for the font as a whole (those that are worked out from the letters are left out). */
 const settings = (p) => [p.upm, p.post?.italicAngle, p.post?.underlinePosition, p.post?.underlineThickness, ...['usWeightClass', 'usWidthClass', 'fsType', 'fsSelection', 'sxHeight', 'sCapHeight', 'panose'].map(k => p.os2[k])];
+/** What helps in drawing and is never in the font: going back brings the old ones, so a change of them is told too. */
+const aids = (p) => { const s = sourceOf(p); return [s.guides || [], s.notes || '', s.fontlog || '', p.glyphs.flatMap((g) => { const m = g.meta; if (g.removed || !m) return []; const it = [m.note || '', m.guides || [], m.background || [], (m.layers || []).filter(l => l.kind === 'sketch').map(l => l.contours || [])]; return it.some(x => x.length) ? [[g.name, ...it]] : []; }).sort((u, v) => (u[0] < v[0] ? -1 : 1))]; };
 const byName = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !m.has(g.name)) m.set(g.name, i); }); return m; };
 
 /**
@@ -28,7 +30,7 @@ const byName = (p) => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!g
  */
 export const compareFonts = function* (now, then) {
   const [a, b] = [byName(now), byName(then)]; const letters = []; const total = a.size + b.size; let done = 0;
-  const masters = mastersOf(now).masters.filter(m => !m.adjust && mastersOf(then).masters.some(x => x.name === m.name)).map(m => m.name);
+  const masters = mastersOf(now).masters.filter(m => mastersOf(then).masters.some(x => x.name === m.name)).map(m => m.name);
   for (const [name, i] of a) {
     const j = b.get(name); yield ++done / total;
     if (j === undefined) { letters.push({ name, kind: 'new', now: i, then: null, what: [] }); continue; }
@@ -37,7 +39,7 @@ export const compareFonts = function* (now, then) {
     if (r(g.advance) !== r(h.advance)) what.push('width');
     if ([...g.unicodes].sort().join() !== [...h.unicodes].sort().join()) what.push('code');
     if (colours(g) !== colours(h)) what.push('colour');
-    masters.forEach((m) => { const [u, v] = [masterGlyph(now, i, m), masterGlyph(then, j, m)]; if ((u.own || v.own) && (r(u.advance) !== r(v.advance) || outline(u.contours) !== outline(v.contours) || steady(u.parts?.map(c => [r(c.dx), r(c.dy)])) !== steady(v.parts?.map(c => [r(c.dx), r(c.dy)])))) what.push(`in ${m}`); });
+    masters.forEach((m) => { if (!g.meta?.masters?.[m] && !h.meta?.masters?.[m]) return; const [u, v] = [masterGlyph(now, i, m), masterGlyph(then, j, m)]; if ((u.own || v.own) && (r(u.advance) !== r(v.advance) || outline(u.contours) !== outline(v.contours) || steady(u.parts?.map(c => [r(c.dx), r(c.dy)])) !== steady(v.parts?.map(c => [r(c.dx), r(c.dy)])))) what.push(`in ${m}`); });
     if (what.length) letters.push({ name, kind: 'changed', now: i, then: j, what });
   }
   for (const [name, j] of b) { yield ++done / total; if (!a.has(name)) letters.push({ name, kind: 'gone', now: null, then: j, what: [] }); }
@@ -48,6 +50,9 @@ export const compareFonts = function* (now, then) {
   differ('Names and licence', [names(now), getName(now.names, 13)], [names(then), getName(then.names, 13)]);
   const line = (p) => [p.hhea.ascender, p.hhea.descender, p.hhea.lineGap, p.os2.sTypoAscender, p.os2.sTypoDescender, p.os2.sTypoLineGap, p.os2.usWinAscent, p.os2.usWinDescent]; differ('Line spacing', line(now), line(then));
   differ('Settings', settings(now), settings(then)); differ('Colours', s.palettes || [], t.palettes || []);
+  // (a master that came from a font of its own has that font's kerning and mark places; its letters are told by their names, so a new name of one is no change here)
+  const own = (p) => mastersOf(p).masters.filter(m => masters.includes(m.name)).map(m => [m.name, m.layout?.GPOS, m.layout?.since]).sort((u, v) => (u[0] < v[0] ? -1 : 1)); yield 1; differ('Kerning or marks of another master', own(now), own(then));
+  yield 1; differ('Guides, sketches and notes', aids(now), aids(then));
   const place = (p) => [mastersOf(p).axes, mastersOf(p).all.map(m => [m.name, m.location, !!m.adjust])]; differ('Masters', place(now), place(then));
   return { letters, other };
 };
