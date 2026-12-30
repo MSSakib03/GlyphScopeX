@@ -35,8 +35,8 @@ export const backUpAll = async (known, { onStep = null } = {}) => {
 };
 
 const isGsx = (e) => /\.gsx$/i.test(e.name) && !/(^|\/)(__MACOSX\/|\._)/.test(e.name);
-/** The project files in a ZIP, or null when it holds none (a UFO, a designspace…) or can't be read as a ZIP. */
-export const projectsIn = async (blob) => { try { const list = (await zipEntries(blob)).filter(isGsx); return list.length ? list : null; } catch { return null; } };
+/** The project files in a ZIP, or null when it holds none (a UFO, a designspace…) or can't be read as a ZIP. `torn` on the list: the ZIP is damaged or was cut off, these are the ones still found in it. */
+export const projectsIn = async (blob) => { try { const all = await zipEntries(blob, { rescue: true }); const list = all.filter(isGsx); return list.length ? Object.assign(list, { torn: !!all.torn }) : null; } catch { return null; } };
 
 const sameBytes = (a, b) => { if (!a || !b) return !a && !b; const [x, y] = [new Uint8Array(a), new Uint8Array(b)]; if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
 

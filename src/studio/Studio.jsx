@@ -155,6 +155,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       if (added.length) await api.addToList(added);
       const was = here ? `${plural(here, 'project')} ${here === 1 ? 'was' : 'were'} here already, just the same` : '';
       if (added.length) toast.success(`${plural(added.length, 'project')} brought back.${was ? ` ${was}.` : ''}`, { id: 'studio-backup', duration: 7000 }); else if (was) toast(`Nothing to bring back: ${was}.`, { id: 'studio-backup', duration: 7000 });
+      if (entries.torn) toast.error('This ZIP is damaged or was not copied to its end. There may have been more projects in it than the ones found. If you can, copy or download it again.', { id: 'studio-backup-torn', duration: 15000 });
       if (failed.length) toast.error(`Could not be brought back: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (partly.length) toast.error(`Not all kept versions of these came back: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
     } finally { setMany(null); }
