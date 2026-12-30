@@ -1,11 +1,14 @@
 // Vertical writing for Chinese, Japanese and Korean: the vhea and vmtx tables (each glyph's
 // height and its top side bearing), and vertical forms of punctuation for the 'vert' feature:
 // brackets and dashes turn a quarter, the comma, full stop and small kana move to the upper right.
+// Kerning down the line (the 'vkrn' feature) is one lookup of code in `design.lookups` (codeLookups.js), so masters, renamed
+// glyphs, feature code and UFO have it as they have the others.
 
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { addNamed, ruleOutputs } from './joining';
 import { laidInMasters } from './masters';
+import { setSource } from './source';
 
 const CJK = ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo', 'Yiii'];
 /** Whether a font writes vertically: it is for an East Asian script, or already had vertical metrics. */
@@ -68,10 +71,13 @@ const ROTATE = new Set([...Object.keys(VERT_FORM).map(Number).filter(cp => ![0xF
 const SHIFT = new Set([0xFF0C, 0x3001, 0x3002, 0xFF0E, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E, 0x3095, 0x3096,
   0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6, 0x31F0, 0x31F1, 0x31F2, 0x31F3, 0x31F4, 0x31F5, 0x31F6, 0x31F7, 0x31F8, 0x31F9, 0x31FA, 0x31FB, 0x31FC, 0x31FD, 0x31FE, 0x31FF]);
 
-/** The glyphs an opened font has vertical forms for in its own GSUB. */
+/** The vertical forms an opened font has in its own GSUB: glyph → its form. */
 const fontVert = (gsub) => {
-  const out = new Set(); if (!gsub) return out; const L = readLayout(gsub, 'GSUB'); const v = new DataView(gsub.buffer, gsub.byteOffset, gsub.byteLength);
-  new Set(L.features.filter(f => f.tag === 'vert' || f.tag === 'vrt2').flatMap(f => f.lookups)).forEach((i) => { const look = L.lookups[i]; if (look?.type === 1) look.subtables.forEach(at => readCoverage(gsub, at + v.getUint16(at + 2)).forEach(g => out.add(g))); });
+  const out = new Map(); if (!gsub) return out; const L = readLayout(gsub, 'GSUB'); const v = new DataView(gsub.buffer, gsub.byteOffset, gsub.byteLength);
+  new Set(L.features.filter(f => f.tag === 'vert' || f.tag === 'vrt2').flatMap(f => f.lookups)).forEach((i) => {
+    const look = L.lookups[i]; if (look?.type !== 1) return;
+    look.subtables.forEach(at => readCoverage(gsub, at + v.getUint16(at + 2)).forEach((g, k) => { if (!out.has(g)) out.set(g, v.getUint16(at) === 1 ? (g + v.getInt16(at + 4)) & 0xFFFF : v.getUint16(at + 6 + k * 2)); }));
+  });
   return out;
 };
 
@@ -109,4 +115,34 @@ const formsAdded = (p) => {
   if (!rules.length && !remade) return { project: p, added: 0, rules: 0 };
   const q = fresh.reduce((acc, g) => addNamed(acc, g).project, p);
   return { project: { ...q, rules: [...(p.rules || []), ...rules] }, added: fresh.length, rules: rules.length + remade };
+};
+
+// ---- kerning down the line --------------------------------------------------
+
+const only = (l) => l.table === 'GPOS' && l.items && l.uses?.length === 1 && l.uses[0].feature === 'vkrn' && !l.uses[0].in && !l.uses[0].not && !l.flag && !l.filter && !l.attach
+  && l.items.every(i => i.k === 'pair' && !i.second && !i.classes && i.left.length === 1 && i.right.length === 1 && !i.value.slice(0, 3).some(Boolean));
+const lookupOf = (p) => (p.design?.lookups || []).findIndex(only);
+/** The pairs kerned down the line: [{ upper, lower, value }] by glyph name; below 0 they stand closer. Glyphs that are gone are left out. */
+export const upDownPairs = (p) => {
+  const here = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const seen = new Set(); const items = p.design?.lookups?.[lookupOf(p)]?.items || [];
+  // (of a pair told twice the first acts)
+  return items.map(i => ({ upper: i.left[0], lower: i.right[0], value: i.value[3] || 0 })).filter((x) => { const k = `${x.upper} ${x.lower}`; if (seen.has(k) || !here.has(x.upper) || !here.has(x.lower)) return false; seen.add(k); return true; });
+};
+/** The project with the room of a pair down the line changed; `value` null takes the pair away. */
+export const setUpDownPair = (p, upper, lower, value) => {
+  const lookups = p.design?.lookups || []; const at = lookupOf(p); const items = at < 0 ? [] : lookups[at].items; const is = (i) => i.left[0] === upper && i.right[0] === lower; const old = items.find(is);
+  if (value === null ? !old : old && old.value[3] === Math.round(value)) return p;
+  const item = { k: 'pair', left: [upper], right: [lower], value: [0, 0, 0, Math.round(value ?? 0)] };
+  const next = value === null ? items.filter(i => !is(i)) : old ? items.flatMap(i => (i === old ? [item] : is(i) ? [] : [i])) : [...items, item];
+  const names = new Set(lookups.map(l => l.name)); let name = 'vertical_kerning'; for (let k = 2; names.has(name); k++) name = `vertical_kerning_${k}`;
+  const list = at < 0 ? [...lookups, { name, table: 'GPOS', uses: [{ feature: 'vkrn' }], items: next }] : lookups.flatMap((l, i) => (i !== at ? [l] : next.length ? [{ ...l, items: next }] : []));
+  return setSource(p, { lookups: list.length ? list : undefined });
+};
+/** Whether an opened font brought kerning down the line of its own: pairs made here come on top of it. */
+export const hasOwnUpDown = (p) => { try { return !!p.raw?.GPOS && readLayout(p.raw.GPOS, 'GPOS').features.some(f => f.tag === 'vkrn' && f.lookups.length); } catch { return false; } };
+/** What stands in a column for each glyph that has a vertical form: glyph → its form. */
+export const standsUpright = (p) => {
+  const at = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !at.has(g.name)) at.set(g.name, i); }); const out = new Map([...fontVert(p.raw?.GSUB)].filter(([g, to]) => p.glyphs[g] && !p.glyphs[g].removed && p.glyphs[to] && !p.glyphs[to].removed));
+  (p.rules || []).forEach((r) => { if (r.kind === 'sub' && r.feature === 'vert' && !r.lang && r.input.length === 1 && at.has(r.input[0]) && at.has(r.output) && !out.has(at.get(r.input[0]))) out.set(at.get(r.input[0]), at.get(r.output)); });
+  return out;
 };

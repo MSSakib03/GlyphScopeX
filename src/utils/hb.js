@@ -144,27 +144,50 @@ export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features
 };
 
 /**
+ * What this build of HarfBuzz leaves out of text from top to bottom (it is made without vertical metrics and vertical advances),
+ * for a font file: `buffer`, the same file with the heights in the values of vkrn, vpal, vhal and valt told as widths, which it does
+ * hand back; and `advance(gid)`, how tall a glyph stands by the font's vmtx, or null without one.
+ */
+const uprightCache = new WeakMap();
+const uprightOf = (buffer) => {
+  const had = uprightCache.get(buffer); if (had) return had; let out = { buffer, advance: () => null };
+  try {
+    const { tables, flavor } = readSfnt(buffer); const [vhea, vmtx, gpos] = ['vhea', 'vmtx', 'GPOS'].map(t => tables.get(t)); const at = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const long = vhea?.length >= 36 && vmtx ? Math.min(at(vhea).getUint16(34), vmtx.length >> 2) : 0; if (long) { const v = at(vmtx); out.advance = (g) => v.getUint16(Math.min(g, long - 1) * 4); }
+    const L = gpos ? readLayout(gpos, 'GPOS') : null; const looks = new Set(L ? L.features.filter(f => UPRIGHT.includes(f.tag)).flatMap(f => f.lookups) : []);
+    if (looks.size) {
+      // a single value or a pair has the kind of its values at byte 4: 8 is a height by itself, 4 a width, in as many bytes
+      const copy = gpos.slice(); const v = at(copy); let told = false;
+      looks.forEach(i => [1, 2].includes(L.lookups[i]?.type) && L.lookups[i].subtables.forEach((s) => { if (v.getUint16(s + 4) === 8) { v.setUint16(s + 4, 4); told = true; } }));
+      if (told) { const all = new Map(tables); all.set('GPOS', copy); out = { ...out, buffer: writeSfnt(all, flavor) }; }
+    }
+  } catch { /* a table that can't be read: as HarfBuzz has it */ }
+  uprightCache.set(buffer, out); return out;
+};
+const UPRIGHT = ['vkrn', 'vpal', 'vhal', 'valt'];
+
+/**
  * Lay out a column of vertical text (Chinese, Japanese, Korean, Mongolian…): HarfBuzz shapes it
  * top to bottom, so the font's vert/vrt2 forms and its vertical metrics (vhea, vmtx, VORG) apply.
  * Positions are in px: x from the column's centre line, y down from the top.
  * @returns {{ height: number, glyphs: { id: number, x: number, y: number, cluster: number }[] }}
  */
 export const layoutColumn = (hb, buffer, text, { fontSize, features = '', language = '' }) => {
-  const font = fontFor(hb, buffer);
+  const upright = uprightOf(buffer); const font = fontFor(hb, upright.buffer);
   setCoords(hb, font, null);
   const b = new hb.Buffer();
   b.addText(text);
   if (language) b.setLanguage(language);
   b.guessSegmentProperties();
   b.setDirection(hb.Direction.TTB);
-  hb.shape(font, b, parseFeatures(hb, features));
+  hb.shape(font, b, parseFeatures(hb, `vkrn ${features}`)); // (kerning down the line is off in HarfBuzz until it is asked for)
   const s = fontSize / font.face.upem;
   const infos = b.getGlyphInfos(); const pos = b.getGlyphPositions();
   let penY = 0;
   const glyphs = infos.map((info, i) => {
     const p = pos[i];
     const g = { id: info.codepoint, x: p.xOffset * s, y: -(penY + p.yOffset) * s, cluster: info.cluster };
-    penY += p.yAdvance;
+    penY += (p.yAdvance ? -(upright.advance(info.codepoint) ?? -p.yAdvance) : 0) - p.xAdvance; // (a height told as a width: uprightOf)
     return g;
   });
   return { height: -penY * s, glyphs };

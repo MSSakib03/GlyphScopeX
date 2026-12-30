@@ -686,7 +686,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
   `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
   `layoutColumn` in `utils/hb.js` shapes a column top to bottom for the vertical column of the
-  text tab (`VerticalColumn.jsx`).
+  text tab (`VerticalColumn.jsx`). Kerning down the line (`VerticalKerning.jsx` on the same page as the vertical forms) is one lookup of
+  code for `vkrn` in `design.lookups`. The bundled HarfBuzz is built without vertical metrics and advances: `uprightOf` in `hb.js` reads
+  the heights from vmtx and has it hand back vertical values as widths.
 - **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
   COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
