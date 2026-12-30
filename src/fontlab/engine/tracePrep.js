@@ -470,9 +470,11 @@ export const scanQuality = (grey, w, h, { mask = null, level = null } = {}) => {
 /**
  * The lines of ruled paper out of a mask, with what is left of them: a piece that runs across
  * most of the picture and is flat (or down most of it and narrow); with `scraps`, pieces much
- * thinner than the pen that wrote the page (where the pen is 5 pixels or more); and long thin
- * pieces at the picture's rim (the end of a line, the shadow of the paper's edge). A line that
- * touches a letter is part of its piece and stays. The same array when nothing goes.
+ * thinner than the pen that wrote the page (where the pen is 5 pixels or more) that run level or
+ * upright as rules and squares do; and long thin pieces at the picture's rim (the end of a line,
+ * the shadow of the paper's edge). A thin accent stays: it slants or bends, or it is a short flat
+ * one that stands over or under its letter. A line that touches a letter is part of its piece and
+ * stays. The same array when nothing goes.
  */
 export const dropRules = (mask, w, h, { scraps = true } = {}) => {
   const L = labelMask(mask, w, h, true); const n = L.count; if (!n) return mask;
@@ -482,11 +484,28 @@ export const dropRules = (mask, w, h, { scraps = true } = {}) => {
   const thick = (i) => (2 * L.area[i]) / Math.max(1, rim[i]);
   const big = []; for (let i = 1; i <= n; i++) if (L.area[i] > biggest * 0.15) big.push(thick(i));
   big.sort((a, b) => a - b); const pen = big[big.length >> 1] || 0; const side = Math.max(w, h);
+  const thin = (i) => scraps && pen >= 5 && thick(i) < 0.45 * pen && Math.max(L.x1[i] - L.x0[i], L.y1[i] - L.y0[i]) > 3 * pen;
+  /** Does most of the piece lie in runs along a row or a column that are much longer than it is thick? */
+  const alongAxes = (i) => {
+    const min = 5 * thick(i); let run = 0; let ink = 0; const end = () => { if (run >= min) ink += run; run = 0; };
+    for (let y = L.y0[i]; y < L.y1[i]; y++) { for (let x = L.x0[i]; x < L.x1[i]; x++) if (lab[y * w + x] === i) run++; else end(); end(); }
+    for (let x = L.x0[i]; x < L.x1[i]; x++) { for (let y = L.y0[i]; y < L.y1[i]; y++) if (lab[y * w + x] === i) run++; else end(); end(); }
+    return ink > 0.5 * L.area[i];
+  };
+  /** A short flat piece in the middle over or under a letter: a macron, a line below. */
+  const isBar = (i) => {
+    const wide = L.x1[i] - L.x0[i]; if (L.y1[i] - L.y0[i] > 0.25 * wide || thick(i) < 3) return false; const mid = (L.x0[i] + L.x1[i]) / 2;
+    for (let j = 1; j <= n; j++) {
+      if (j === i || L.area[j] <= biggest * 0.15 || thin(j)) continue; const jw = L.x1[j] - L.x0[j]; const jh = L.y1[j] - L.y0[j]; const gap = Math.max(L.y0[j] - L.y1[i], L.y0[i] - L.y1[j]);
+      if (gap >= 0 && gap < 0.5 * jh && Math.abs(mid - (L.x0[j] + L.x1[j]) / 2) < 0.15 * wide && wide < Math.max(1.25 * jw, 0.75 * jh)) return true;
+    }
+    return false;
+  };
   const out = new Uint8Array(n + 1); let any = false;
   for (let i = 1; i <= n; i++) {
     const cw = L.x1[i] - L.x0[i]; const ch = L.y1[i] - L.y0[i]; const long = Math.max(cw, ch);
     const ruled = (cw > 0.6 * w && ch < 0.025 * h) || (ch > 0.6 * h && cw < 0.025 * w);
-    const scrap = scraps && pen >= 5 && thick(i) < 0.45 * pen && long > 3 * pen;
+    const scrap = thin(i) && alongAxes(i) && !isBar(i);
     const atRim = L.area[i] !== biggest && (L.x0[i] <= 1 || L.y0[i] <= 1 || L.x1[i] >= w - 1 || L.y1[i] >= h - 1) && L.area[i] / long < Math.max(2.5, 0.012 * side) && long > 0.04 * side;
     if (ruled || scrap || atRim) { out[i] = 1; any = true; }
   }
