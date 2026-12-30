@@ -16,6 +16,8 @@ import { withRules } from './rules';
 import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
 import { ALL_PAIRS, plainTable, readKerning } from './varLayout';
 import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs } from './layoutMerge';
+import { layoutInOrder, marksSeen, marksThere } from './layoutOrder';
+import { gdefWithSets } from './gdef';
 import { readCoverage } from './layout';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
@@ -108,10 +110,10 @@ const positionsOf = (p) => {
   const raw = kernAsGpos({ ...(p.raw.kern && { kern: p.raw.kern }), ...(GPOS && { GPOS }) }, rightToLeftPairs(p.glyphs));
   return { GPOS: raw.GPOS || null, GDEF };
 };
-/** The same of a master's own font, to be kept with the master: by glyph name, on the em of the main one. */
+/** The same of a master's own font, to be kept with the master: by glyph name, on the em of the main one. (With the marks its lookups look at: `sets`, `attach`, as places in `glyphs`.) */
 const layoutFrom = (given, upm) => {
-  const source = withoutDamaged(given); let GPOS = plainTable(positionsOf(source).GPOS, 'GPOS'); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
-  return { glyphs: source.glyphs.map(g => (g.removed ? '' : g.name)), ...(GPOS && { GPOS: toText(GPOS) }) };
+  const source = withoutDamaged(given); const own = positionsOf(source); let GPOS = plainTable(own.GPOS, 'GPOS'); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
+  return { glyphs: source.glyphs.map(g => (g.removed ? '' : g.name)), ...(GPOS && { GPOS: toText(GPOS), ...marksSeen(GPOS, own.GDEF) }) };
 };
 /** What stands between letters and on them, `k` times as large, after all letters were made so: kerning, the places of marks and joins, those of the font's own tables and of its masters too. Groups of mark places that follow the outlines are left to followMarks. */
 export const placesResized = (p, k) => {
@@ -495,12 +497,19 @@ const layoutOf = (q, m, hold = []) => {
   const own = GPOS ? readKerning(there, { limit: ALL_PAIRS }) : new Map(); const changed = kernChanges(q, since, own, has); const places = GPOS ? placesIn(there) : [];
   const { groups, dropped } = markChanges(q, since, places, has); let anchors = groups.map(({ hot: _, ...c }) => c); // eslint-disable-line no-unused-vars
   const { kern, GPOS: main, ...raw } = q.raw; const { GDEF } = positionsOf(q); if (GDEF) raw.GDEF = GDEF; // eslint-disable-line no-unused-vars
-  // its table speaks of glyph numbers: where they are not those of the project it is read by name
+  // its table speaks of glyph numbers: where they are not those of the project it is written again with those, without the places taken out since
   // (letters join only within one lookup, so its joins are taken only when they are those of all letters; a Nastaliq has more letters made when it is written)
   const table = joinsIn(GPOS, names); const joins = joinsThere(q, since, table); const joined = [...joins].every(([n, c]) => sameEnds(table.get(n), c)) && q.glyphs.every(g => g.removed || !table.has(g.name) || joins.has(g.name)) && !(joins.size && isNastaliq(q));
-  const numbered = !dropped.length && joined && names.every((n, i) => (n ? q.glyphs[i]?.name === n : !q.glyphs[i] || q.glyphs[i].removed));
-  glyphs = glyphs.map((g) => { const c = numbered ? undefined : joins.get(g.name); return g.removed || sameEnds(g.meta?.curs, c) ? g : { ...g, meta: { ...g.meta, curs: c && { ...g.meta?.curs, ...c } } }; });
-  if (!numbered && GPOS) {
+  const numbered = names.every((n, i) => (n ? q.glyphs[i]?.name === n : !q.glyphs[i] || q.glyphs[i].removed)); let whole = !!GPOS;
+  if (GPOS) {
+    const at = new Map(q.glyphs.flatMap((g, i) => (g.removed ? [] : [[g.name, i]])).reverse()); const taken = new Set(); const to = names.map((n) => { const i = n && !taken.has(n) ? at.get(n) : undefined; taken.add(n); return i; });
+    const { look, added } = marksThere(raw.GDEF, m.layout, to); const less = readLayout(GPOS, 'GPOS').lookups.some((l) => { const x = look(l); return x.flag !== l.flag || x.markSet !== l.markSet; });
+    const gone = new Set(dropped.map(x => `${x.group.id} ${x.role} ${x.name}`)); const drop = gone.size ? (l, s, role, cls, g) => gone.has(`own-${l}-${s}-${cls} ${role} ${names[g]}`) : null;
+    try { if (!numbered || drop || !joined) GPOS = layoutInOrder(GPOS, to, { drop, joined, look }); else if (less) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, look }); } catch { whole = false; } // (too large to be written again: it is read by name)
+    if (whole && added.length) raw.GDEF = gdefWithSets(q, raw.GDEF || null, added);
+  }
+  glyphs = glyphs.map((g) => { const c = joined && (whole || !GPOS) ? undefined : joins.get(g.name); return g.removed || sameEnds(g.meta?.curs, c) ? g : { ...g, meta: { ...g.meta, curs: c && { ...g.meta?.curs, ...c } } }; });
+  if (!whole && GPOS) {
     const without = (d, role) => Object.fromEntries(Object.entries(d[role]).filter(([n]) => !dropped.some(x => x.group === d && x.role === role && x.name === n)));
     anchors = [...places.map(d => ({ ...d, marks: without(d, 'marks'), bases: without(d, 'bases') })).reverse(), ...anchors]; GPOS = null;
   }

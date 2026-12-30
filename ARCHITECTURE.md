@@ -736,6 +736,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Keys** (`keySet.js`, `KeysDialog.jsx`): every shortcut is asked for here, so a changed key shows in menus, tips and help.
   `keyboards.js` and `TypingHelp.jsx` show which key gives which letter on the usual keyboards of a script.
 - **Opened Arabic fonts** (`engine/ownForms.js`): joining forms are found by the font's own GSUB, not by their names.
+- **A master's table in another order** (`engine/layoutOrder.js`): a master from a font whose glyphs stand in another order has
+  its GPOS written again with the project's glyph numbers (`layoutInOrder`), and the sets of marks its lookups name, which are
+  kept with it as `layout.sets` and `layout.attach`, are added to GDEF (`marksThere`).
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
   master beside plain kerning and marks.
   A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).

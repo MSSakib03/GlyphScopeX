@@ -13,9 +13,9 @@ import { readCoverage, readClassDef } from './layout';
 
 const MOST_PAIRS = 60000; const MOST_BYTES = 40000;
 const viewOf = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
-const sizeOf = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n += 2; return n; };
+export const sizeOf = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n += 2; return n; };
 /** The four plain numbers of a value record: x and y placement, x and y advance. */
-const numbers = (v, at, vf) => [0, 1, 2, 3].map((b) => { if (!(vf & (1 << b))) return 0; const n = v.getInt16(at); at += 2; return n; });
+export const numbers = (v, at, vf) => [0, 1, 2, 3].map((b) => { if (!(vf & (1 << b))) return 0; const n = v.getInt16(at); at += 2; return n; });
 
 /**
  * What a lookup does by glyph name: `vals`, "name" or "left right" → its numbers (4 of a single adjustment, 8 of a
@@ -55,7 +55,7 @@ const readValues = (gpos, look, names) => {
 };
 
 /** Every rule of a contextual lookup: the glyphs of each place (`before`, `input`, `after`) and what it calls (`at`: where the lookup's number stands). */
-const rulesOf = (gpos, { type, subtables }) => {
+export const rulesOf = (gpos, { type, subtables }) => {
   const v = viewOf(gpos); const u16 = (p) => v.getUint16(p); const out = []; const chain = type === 8;
   const calls = (at, n) => Array.from({ length: n }, (_, i) => ({ place: u16(at + i * 4), at: at + i * 4 + 2, lookup: u16(at + i * 4 + 2) }));
   const run = (at, n) => Array.from({ length: n }, (_, i) => u16(at + i * 2));
@@ -123,14 +123,14 @@ const writeCov = (w, at, gids) => { w.setU16(at, w.pos); w.u16(1).u16(gids.lengt
 const chunksOf = (rows, size) => { const out = []; for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size)); return out; };
 
 /** Subtables of single adjustments: rows of { l, now: 4 numbers, inner: 4 rows of the variation store or null }. */
-const singles = (rows, bits) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
+export const singles = (rows, bits) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
   const vf = bitsOf(list, 0, bits[0]) || 4; const w = new Writer(1024); const fix = []; const had = new Map();
   w.u16(2).u16(0).u16(vf).u16(list.length); list.forEach(x => writeValue(w, x, 0, vf, fix));
   writeCov(w, 2, list.map(x => x.l)); fix.forEach(([at, inner]) => deviceAt(w, 0, at, inner, had));
   return w.toBytes();
 });
 /** Subtables of joins: rows of { l, now, inner }, the entry and then the exit. */
-const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
+export const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list) => {
   const w = new Writer(1024); w.u16(1).u16(0).u16(list.length); const rec = list.map(() => { const at = w.pos; w.u16(0).u16(0); return at; });
   writeCov(w, 2, list.map(x => x.l));
   list.forEach((x, i) => [0, 2].forEach((k) => {
@@ -142,7 +142,7 @@ const joins = (rows) => chunksOf(rows.sort((a, b) => a.l - b.l), 1000).map((list
   return w.toBytes();
 });
 /** Subtables of pairs: rows of { l, r, now: 8 numbers, inner }. */
-const pairs = (rows, bits) => {
+export const pairs = (rows, bits) => {
   const f1 = bitsOf(rows, 0, bits[0]) || 4; const f2 = bitsOf(rows, 4, bits[1]); const one = 2 + sizeOf(f1) + sizeOf(f2); const most = Math.floor(MOST_BYTES / (one + 24));
   const byLeft = new Map(); rows.forEach(x => (byLeft.get(x.l) || byLeft.set(x.l, []).get(x.l)).push(x));
   const tables = []; let left = 0; // (a first glyph with more pairs than fit goes on in the next subtable)
