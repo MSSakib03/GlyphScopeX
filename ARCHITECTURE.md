@@ -96,6 +96,7 @@ and grid-only shortcuts.
 | `components/UIComponents.jsx` | `Button`, `Segmented`, `SliderControl`, `Section`, modals, `ShortcutsModal`, focus trapping |
 | `ToastRoom.jsx`, `toasts.js`, `toastPlace.js` | Messages: kept off the buttons of a dialog; `toasts.js` tells other parts which ones stand (only `ToastRoom` may ask react-hot-toast for them) |
 | `components/ErrorBoundary.jsx`, `ViewErrorBoundary.jsx` | App-level and per-view error fallbacks |
+| `components/lazyPart.js`, `PartBoundary.jsx`, `utils/partLoad.js` | Parts fetched when they are first shown: tried three times, and what is said when one doesn't come stands in its place only |
 | `utils/utils.js` | Shared core: settings defaults, glyph layout, SVG export, clipping geometry, PNG, sprites, WOFF, variable fonts, CSS, prefs |
 | `utils/fontLoader.js` | Decode containers and parse each face into a font entry |
 | `utils/fontStore.js` | IndexedDB persistence of open fonts |
@@ -300,7 +301,9 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
   action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
-  Kerning, Specimen, Compare, the Type Tester and the Studio (all `lazy()` + `Suspense`).
+  Kerning, Specimen, Compare, the Type Tester and the Studio. Whatever is fetched on demand goes through `lazyPart()` (with `Suspense`), never
+  through React's `lazy()`, which keeps a failure until the page is reloaded: a part that doesn't come is tried again by
+  itself, once the connection is back, and by "Try again"; the Studio and its open project stay.
 
 ## 6. Rendering and export pipeline
 

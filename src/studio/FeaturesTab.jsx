@@ -2,8 +2,9 @@
 // chosen on the left: rules, feature code, classes, marks, glyph classes and carets, the shaping
 // trace and the shaping test (clusters of every virama script, joining forms).
 
-import React, { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { memo, Suspense, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { Check, Download, RotateCcw, AlertTriangle, Plus, Trash2, Play } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -34,8 +35,8 @@ import { fieldCls, labelCls } from './styles';
 import { useSlices } from './windowed';
 import { oneCode } from '../editor/glyphSearch';
 
-const RulesMode = lazy(() => import('../fontlab/RulesMode'));
-const AnchorsMode = lazy(() => import('../fontlab/AnchorsMode'));
+const RulesMode = lazyPart(() => import('../fontlab/RulesMode'));
+const AnchorsMode = lazyPart(() => import('../fontlab/AnchorsMode'));
 
 const CODE_FONT = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace' };
 const download = (name, text) => {

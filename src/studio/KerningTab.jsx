@@ -1,9 +1,10 @@
 // The Kerning tab: every pair in a table (filter, change, delete) and the kerning groups.
 
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { SPACE_PAGES } from './areas';
 import { useLater, useSlices, useWindow } from './windowed';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { Trash2, Eye, Search, Plus, Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
@@ -36,11 +37,11 @@ import GroupPile from './GroupPile';
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
 const HELD = { merge: true }; // an arrow key held down on a pair is one step for Undo
 const order = new Intl.Collator();
-const SidesPage = lazy(() => import('./SidesPage'));
-const CollisionsPage = lazy(() => import('./CollisionsPage'));
-const RhythmPage = lazy(() => import('./RhythmPage'));
+const SidesPage = lazyPart(() => import('./SidesPage'));
+const CollisionsPage = lazyPart(() => import('./CollisionsPage'));
+const RhythmPage = lazyPart(() => import('./RhythmPage'));
 const VIEWS = SPACE_PAGES.map(x => [x.id, x.label, x.hint]);
-const ProofPage = lazy(() => import('./ProofPage'));
+const ProofPage = lazyPart(() => import('./ProofPage'));
 /** A row of the list: a pair small, its two sides by name, its value. */
 const PairRow = ({ project, row, i, on, ids, value, frame, chars, members, except, onPick, onValue, onShow, onRemove }) => (
   <tr id={`kp-${row.key}`} aria-rowindex={i + 1} style={{ height: ROW }} onClick={() => onPick(row)} aria-selected={on} className={cn('border-t border-gray-100 dark:border-gray-800 cursor-pointer', on ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-900')}>

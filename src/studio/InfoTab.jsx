@@ -1,7 +1,7 @@
 // Font info, in pages like FontLab's Font Info: names and licence, line spacing, classification
 // (PANOSE and the IBM family class), notes, and axes for a variable font.
 
-import React, { lazy, Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { infoPages } from './areas';
 import { Wand2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
@@ -17,14 +17,15 @@ import { SCRIPTS, SCRIPT_BY_ID, scriptOf, mainScriptOf } from '../fontlab/engine
 import { fieldCls, labelCls } from './styles';
 import { palettesOf, setPalettes, addPaletteColor, removePaletteColor, ensurePalette, hasColorGlyphs, keptColorTable, colorMany, splitIntoColorLayers, addShadowLayer, cssColor } from '../fontlab/engine/color';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 
-const TypePage = lazy(() => import('./TypePage'));
-const InfoMode = lazy(() => import('../fontlab/InfoMode'));
-const MetricsMode = lazy(() => import('../fontlab/MetricsMode'));
-const VariableMode = lazy(() => import('../fontlab/VariableMode'));
-const MastersPage = lazy(() => import('./MastersPage'));
-const MeasurePage = lazy(() => import('./MeasurePage'));
-const LineRoom = lazy(() => import('./LineRoom'));
+const TypePage = lazyPart(() => import('./TypePage'));
+const InfoMode = lazyPart(() => import('../fontlab/InfoMode'));
+const MetricsMode = lazyPart(() => import('../fontlab/MetricsMode'));
+const VariableMode = lazyPart(() => import('../fontlab/VariableMode'));
+const MastersPage = lazyPart(() => import('./MastersPage'));
+const MeasurePage = lazyPart(() => import('./MeasurePage'));
+const LineRoom = lazyPart(() => import('./LineRoom'));
 
 // PANOSE for Latin text (family kind 2): the names of each digit's values, from 2 up (0 any, 1 no fit)
 const PANOSE_LATIN = [

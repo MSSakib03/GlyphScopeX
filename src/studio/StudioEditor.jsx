@@ -5,9 +5,10 @@ import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { noPanelOn, panelsAtStart } from './viewStart';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
-import React, { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, House, Undo2, Redo2, Download, Play, AlertTriangle, CheckCircle2, X, Plus, PenTool, Grid3x3, Type, ListChecks, Sun, Moon, Replace, Columns2, FileText, Combine, Bold, Sparkles, Shapes } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { lazyPart } from '../components/lazyPart';
 import { focusStage, menuKeys, useLow, useMenuFocus, useNarrow } from './useDismiss';
 import { useDesk } from './useDesk';
 import { stepIn } from './glyphStatus';
@@ -105,8 +106,8 @@ import { layersOf, addLayer, onGlyph } from '../fontlab/engine/layers';
 import { editLayer, keysIn, layerInHand, oneLayer, outlineBehind, outlineEdit, pickSet, pictureInHand, whyNot } from './layerEdit';
 import ConjunctTab from './ConjunctTab';
 import PicturesDialog from './PicturesDialog';
-import HelpPanel from './HelpPanel';
 import { afterTrace } from './traceFlow';
+import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
@@ -114,19 +115,19 @@ import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
 import { startTour } from './tour';
-const ImportDrawing = lazy(() => import('./ImportDrawing'));
-const HandsDialog = lazy(() => import('./HandsDialog'));
-const ActionsDialog = lazy(() => import('./ActionsDialog'));
-const ScriptDialog = lazy(() => import('./ScriptDialog'));
-const GenerateDialog = lazy(() => import('./GenerateDialog'));
+const ImportDrawing = lazyPart(() => import('./ImportDrawing'), { kind: 'window' });
+const HandsDialog = lazyPart(() => import('./HandsDialog'), { kind: 'window' });
+const ActionsDialog = lazyPart(() => import('./ActionsDialog'), { kind: 'window' });
+const ScriptDialog = lazyPart(() => import('./ScriptDialog'), { kind: 'window' });
+const GenerateDialog = lazyPart(() => import('./GenerateDialog'), { kind: 'window' });
 
 // Pages from the earlier Font Lab that still do their job inside Studio tabs
-const InfoTab = lazy(() => import('./InfoTab'));
-const DesignTab = lazy(() => import('./DesignTab'));
-const FormsTab = lazy(() => import('./FormsTab'));
-const StylesTab = lazy(() => import('./StylesTab'));
-const FeaturesTab = lazy(() => import('./FeaturesTab'));
-const CheckMode = lazy(() => import('../fontlab/CheckMode'));
+const InfoTab = lazyPart(() => import('./InfoTab'));
+const DesignTab = lazyPart(() => import('./DesignTab'));
+const FormsTab = lazyPart(() => import('./FormsTab'));
+const StylesTab = lazyPart(() => import('./StylesTab'));
+const FeaturesTab = lazyPart(() => import('./FeaturesTab'));
+const CheckMode = lazyPart(() => import('../fontlab/CheckMode'));
 
 const FIXED_TABS = [
   { id: 'progress', type: 'progress', label: 'Progress', icon: ListChecks },
