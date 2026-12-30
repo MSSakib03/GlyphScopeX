@@ -553,7 +553,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const copyAsSvg = async (picked) => {
     const ids = inRow(picked); const one = ids.length === 1 && seen.glyphs[ids[0]]; const m = import('./letterSvg');
     try { await (await m).copySvg(m.then(x => x.makeSvg(seen, ids, svgOpts))); toast.success(`Copied ${one ? glyphWord(project, one) || one.name : plural(ids.filter(showsInk).length, 'letter')} as SVG.`, { id: 'copy' }); }
-    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'The browser did not allow copying. Use File › Download as SVG.', { id: 'copy' }); }
+    catch (err) { console.error(err); toast.error(err?.code === 'empty' ? 'Nothing is drawn yet.' : 'Copying is not allowed here. Use File › Download as SVG.', { id: 'copy' }); }
   };
   const saveSvg = async (picked) => {
     const ids = inRow(picked);

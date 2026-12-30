@@ -140,7 +140,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       keepStorage({ pressed: true });
       const [{ backUpAll, backupFileName }, { saveAs }] = await Promise.all([import('./backup'), import('file-saver')]);
       const { blob, count, failed, partly } = await backUpAll(projects, { onStep: (n, of) => setMany({ n, of }) });
-      if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it outside this browser: on a drive, or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
+      if (blob) { saveAs(blob, backupFileName()); toast.success(`${plural(count, 'project')} in one ZIP. Keep it on a drive or on another device. To bring them back, open the ZIP here.`, { id: 'studio-backup', duration: 8000 }); }
       if (failed.length) toast.error(`Not in the backup, since ${failed.length === 1 ? 'it' : 'they'} could not be read: ${listed(failed)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (partly.length) toast.error(`In the backup without their kept versions, which could not be read: ${listed(partly)}.`, { id: 'studio-backup-failed', duration: 15000 });
       else if (!blob) toast.error('There are no projects on this device to back up.', { id: 'studio-backup' });

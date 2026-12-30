@@ -115,9 +115,9 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = 
         <section>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3">
             <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t('Continue')}</h2>
-            {projects.length > 0 && <Button size="sm" variant="secondary" className="ml-auto" onClick={onBackUp} disabled={!!busy} aria-busy={busy === 'backup' || undefined} title={t('Every project in one ZIP, to keep outside this browser. Open the ZIP here to bring them back.')}>{busy === 'backup' ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />} {busy === 'backup' && many ? t('Backing up {n} of {of}…', many) : t('Back up all')}</Button>}
+            {projects.length > 0 && <Button size="sm" variant="secondary" className="ml-auto" onClick={onBackUp} disabled={!!busy} aria-busy={busy === 'backup' || undefined} title={t('Every project in one ZIP, to keep on a drive or on another device. Open the ZIP here to bring them back.')}>{busy === 'backup' ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />} {busy === 'backup' && many ? t('Backing up {n} of {of}…', many) : t('Back up all')}</Button>}
           </div>
-          {projects.length > 0 && <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">{t('Projects are kept on this device only. A backup keeps them safe if the browser’s data is cleared.')}</p>}
+          {projects.length > 0 && <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">{t('Projects are kept on this device only. A backup keeps them safe if this device is lost or its data is cleared.')}</p>}
           {projects.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {projects.map(pr => (
