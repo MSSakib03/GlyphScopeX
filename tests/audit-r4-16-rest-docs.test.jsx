@@ -10,6 +10,8 @@ import { isJoinedText, splitScriptRuns } from '../src/utils/scriptRuns.js';
 import ProofPage from '../src/studio/ProofPage.jsx';
 import { openProject } from '../src/fontlab/engine/project.js';
 import { parseEditText } from '../src/editor/textLine.js';
+import { vendorTag, writeOS2 } from '../src/fontlab/engine/tables/os2.js';
+import { applyBatch } from '../src/fontlab/engine/batch.js';
 import { spacedFeatures, spacedMarkup, spacedPieces } from '../src/utils/typeTester.js';
 
 const cps = (s) => [...new Set(Array.from(s, c => c.codePointAt(0)))];
@@ -72,5 +74,14 @@ describe('a line of text to draw in', () => {
     const names = new Map([['ক', 3], ['A', 1]]);
     for (const t of ['এবং/অথবা', '৫/৭', '১/২ কাপ']) expect(parseEditText(t, names)).toEqual([{ type: 'text', text: t }]);
     expect(parseEditText('/ক /A', names)).toEqual([{ type: 'glyph', gid: 3, name: 'ক' }, { type: 'glyph', gid: 1, name: 'A' }]);
+  });
+});
+
+describe('the vendor ID of a font', () => {
+  it('holds only the signs its table can, whatever was typed', async () => {
+    const p = await openProject(await font('AB'), { parseCff: (b) => opentype.parse(b) }); const inFile = (q) => new TextDecoder('latin1').decode(writeOS2(q.os2).subarray(58, 62));
+    expect([vendorTag('বাংল'), vendorTag(''), vendorTag(undefined), vendorTag('Aব'), vendorTag('ABCDE')]).toEqual([null, null, null, 'A   ', 'ABCD']);
+    const { project: none, changes } = applyBatch(p, { vendor: 'বাংল' }); expect(changes).not.toContain('vendor'); expect(inFile(none)).toBe('NONE');
+    const { project: some } = applyBatch(p, { vendor: 'MSক' }); expect(some.os2.achVendID).toBe('MS  '); expect(inFile(some)).toBe('MS  ');
   });
 });

@@ -3,7 +3,7 @@ import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
 import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits';
 import { getName, MAX_NAME } from './engine/tables/name';
-import { FS } from './engine/tables/os2';
+import { FS, vendorTag } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
@@ -95,7 +95,7 @@ const InfoForm = ({ project, apply }) => {
           ))}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <Field label="Vendor ID (4 letters)" maxLength={4} value={project.os2.achVendID?.trim()} onCommit={(v) => apply((p) => setOS2(p, { achVendID: (v || 'NONE').slice(0, 4).padEnd(4, ' ') }), 'Changed the vendor ID')} />
+          <Field label="Vendor ID (4 letters)" maxLength={4} value={project.os2.achVendID?.trim()} onCommit={(v) => { const tag = vendorTag(v.trim() || 'NONE'); if (!tag || tag === project.os2.achVendID) return false; apply((p) => setOS2(p, { achVendID: tag }), 'Changed the vendor ID'); return true; }} />
           <label className="block"><span className={labelCls}>Embedding</span>
             <select value={project.os2.fsType & 0xE} onChange={(e) => apply((p) => setOS2(p, { fsType: (p.os2.fsType & ~0xE) | Number(e.target.value) }), 'Changed the embedding permission')} className={cn(fieldCls, 'mt-0.5')}>
               {!EMBEDDING.some(([v]) => v === (project.os2.fsType & 0xE)) && <option value={project.os2.fsType & 0xE}>{EMBEDDING.filter(([v]) => v & project.os2.fsType).map(([, l]) => l.split(':')[0]).join(' + ')}</option>}
