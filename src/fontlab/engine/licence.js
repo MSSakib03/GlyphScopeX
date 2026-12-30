@@ -58,5 +58,15 @@ export const licenceFile = async (p) => {
   const words = [familyName(p), copyright, getName(p.names, 13).trim(), getName(p.names, 14).trim()].filter(Boolean);
   return { fileName: 'LICENSE.txt', text: `${words.join('\n\n')}\n` };
 };
+/** The licences of several fonts for one ZIP: [{ project, stem }]. The same text goes in once; others are told apart by the names of the font files. */
+export const licencesOf = async (fonts) => {
+  const out = []; const names = new Set();
+  for (const { project, stem } of fonts) {
+    const f = await licenceFile(project); if (!f || out.some(x => x.text === f.text)) continue;
+    let fileName = f.fileName; for (let k = 1; names.has(fileName.toLowerCase()); k++) fileName = `${stem}-${k > 1 ? `${k}-` : ''}${f.fileName}`;
+    names.add(fileName.toLowerCase()); out.push({ fileName, text: f.text });
+  }
+  return out.map(({ fileName, text }) => ({ fileName, buffer: new TextEncoder().encode(text) }));
+};
 /** The same as an entry for a ZIP: a list with it, or an empty one. */
 export const licenceEntries = async (p) => { const f = await licenceFile(p); return f ? [{ fileName: f.fileName, buffer: new TextEncoder().encode(f.text) }] : []; };

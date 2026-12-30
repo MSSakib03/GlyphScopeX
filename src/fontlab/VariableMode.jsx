@@ -7,6 +7,7 @@ import { cn, plural, axisStep, axisValue } from '../utils/utils';
 import { familyName } from './engine/project';
 import { variationInfo, styleForLocation } from './engine/variable';
 import { makeStaticFont, limitAxes, zipFiles } from './labExport';
+import { licenceEntries } from './engine/licence';
 import { fieldCls, labelCls, panelCls, checkRow, checkCls } from './labUtils';
 
 const settingsOf = (loc) => Object.entries(loc).map(([t, v]) => `"${t}" ${v}`).join(', ');
@@ -59,13 +60,13 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
         <div className="text-gray-900 dark:text-gray-100 break-words leading-snug" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 44, fontVariationSettings: settingsOf(loc) }}>{text}</div>
       </div>
 
-      <StaticFonts key={`s-${fam}-${project.raw.fvar.length}`} info={info} fam={fam} loc={loc} buffer={buffer} onAddFonts={onAddFonts} />
+      <StaticFonts key={`s-${fam}-${project.raw.fvar.length}`} project={project} info={info} fam={fam} loc={loc} buffer={buffer} onAddFonts={onAddFonts} />
       <NarrowAxes key={`n-${project.raw.fvar.length}`} info={info} fam={fam} buffer={buffer} onOpenBuilt={onOpenBuilt} />
     </div>
   );
 };
 
-const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
+const StaticFonts = ({ project, info, fam, loc, buffer, onAddFonts }) => {
   const [picked, setPicked] = useState(() => new Set(info.instances.map((_, i) => i)));
   const [extra, setExtra] = useState([]);
   const [format, setFormat] = useState('ttf');
@@ -88,7 +89,7 @@ const StaticFonts = ({ info, fam, loc, buffer, onAddFonts }) => {
     try {
       const files = await build(format);
       if (files.length === 1) saveAs(new Blob([files[0].buffer]), files[0].fileName);
-      else saveAs(await zipFiles(files), `${(family.trim() || fam).replace(/\s+/g, '-')}-static.zip`);
+      else saveAs(await zipFiles([...files, ...await licenceEntries(project)]), `${(family.trim() || fam).replace(/\s+/g, '-')}-static.zip`);
       toast.success(`Made ${plural(files.length, 'static font')}.`);
     } catch (err) { toast.error(`Could not make the fonts: ${err?.message || err}`); }
   };
