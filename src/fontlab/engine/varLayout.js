@@ -14,6 +14,8 @@ import { readCoverage, readClassDef } from './layout';
 import { ligPlaces, markGlyphs, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
 import { varyingAdjustments } from './varAdjust';
+import { withRoomLayers } from './roomLayers';
+import { styleName } from './project';
 import { laneKey, laneOf, pairTags } from './kerning';
 
 const valueSize = (vf) => { let n = 0; for (let b = 0; b < 8; b++) if (vf & (1 << b)) n++; return n * 2; };
@@ -114,11 +116,11 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
 const kerningByLane = (p, main) => {
   const L = p.raw.GPOS ? readLayout(p.raw.GPOS, 'GPOS') : null; const looks = L ? [...new Set(L.features.filter(f => f.tag === 'kern').flatMap(f => f.lookups))].map(i => L.lookups[i]).filter(l => l?.type === 2) : [];
   if (!looks.length) { const pairs = readKerning(p, { limit: ALL_PAIRS }); return new Map(pairs.size ? [[laneKey({ flag: 8 }), { flag: 8, markSet: null, pairs }]] : []); } // (an old 'kern' table: text engines look past marks)
-  const setsOf = (q) => (q.raw.GDEF ? readGdef(q.raw.GDEF).markSets : []).map(set => set.map(g => q.glyphs[g]?.name).filter(n => names.has(n)).sort().join(' ')); const names = new Set(p.glyphs.map(g => g.name).filter(Boolean)); let sets = null;
+  const named = (q, list, has) => list.map(set => set.map(g => q.glyphs[g]?.name).filter(n => has.has(n)).sort().join(' ')); const setsOf = (q) => named(q, q.raw.GDEF ? readGdef(q.raw.GDEF).markSets : [], names); const names = new Set(p.glyphs.map(g => g.name).filter(Boolean)); let sets = null;
   const place = (look) => {
     const lane = laneOf(look); if (lane.markSet === null || p === main) return lane;
-    // (what is kept with a master does not say its sets: a family numbers them alike)
-    sets ||= [setsOf(p), setsOf(main)]; const markSet = sets[0].length ? sets[1].indexOf(sets[0][lane.markSet]) : sets[1].length > lane.markSet ? lane.markSet : -1;
+    // (what was kept with a master before did not say its sets: a family numbers them alike)
+    sets ||= [(p.marks?.sets ? named(p, p.marks.sets, new Set(main.glyphs.map(g => g.name))) : setsOf(p)), setsOf(main)]; const at = sets[1].indexOf(sets[0][lane.markSet]); const markSet = at >= 0 || (sets[0].length && !p.marks?.sets) ? at : sets[1].length > lane.markSet ? lane.markSet : -1;
     return markSet < 0 ? { flag: lane.flag & ~0x10, markSet: null } : { ...lane, markSet };
   };
   const lanes = new Map(looks.map((l) => { const lane = place(l); return [laneKey(lane), lane]; }));
@@ -252,15 +254,17 @@ export const plainTable = (bytes, tag) => {
 /**
  * The default master's GPOS and GDEF with kerning and mark positions that vary.
  * @param {object[]} projects  masters; `kerning`: a master's pairs as readKerning gives them, when they are known; `places`: anchor groups by glyph name that replace places of its table, `hot` ({ marks, bases }: sets of names) telling which of theirs are new
+ * `marks`: the sets of marks its lookups name, when it has no GDEF (marksSeen)
  * @param {number} defaultIndex
  * @param {object} model  VariationModel over the masters
  * @param {string[]} axisTags
  * @param {Set<string>} [still]  glyphs whose drawing does not vary: marks stay where they are on them
+ * @param {boolean} [o.pairless]  leaves the kerning of pairs out, to ask for the report alone
  * @returns {{ GPOS: Uint8Array|null, GDEF: Uint8Array|null, report: { kerning: number, anchors: number, adjustments: number, skipped: string[] } }}
  */
-export const buildVariableLayout = (projects, defaultIndex, model, axisTags, still = new Set()) => {
-  const base = projects[defaultIndex];
-  const report = { kerning: 0, anchors: 0, adjustments: 0, skipped: [] };
+export const buildVariableLayout = (masters, defaultIndex, model, axisTags, still = new Set(), { pairless = false } = {}) => {
+  const { projects, skipped } = withRoomLayers(masters, defaultIndex); const base = projects[defaultIndex];
+  const report = { kerning: 0, anchors: 0, adjustments: 0, skipped };
   const store = new StoreBuilder(axisTags.length);
   const regions = model.supports.map(s => axisTags.map(t => s[t] || [0, 0, 0]));
   /** master values → a store row, or null when they are all the same */
@@ -275,7 +279,7 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   // --- kerning: deltas from the default's values, in a lookup of their own -----------------
   // (an old 'kern' table still kerns the scripts that GPOS does not)
   const have = projects.map(p => new Set(p.glyphs.map(g => g.name)));
-  const kerns = projects.map(p => kerningByLane(p.raw.kern && p.raw.GPOS ? { ...p, raw: kernAsGpos(p.raw, rightToLeftPairs(p.glyphs)) } : p, base)); const given = projects.map(p => p.kerning || null);
+  const kerns = projects.map(p => (pairless ? new Map() : kerningByLane(p.raw.kern && p.raw.GPOS ? { ...p, raw: kernAsGpos(p.raw, rightToLeftPairs(p.glyphs)) } : p, base))); const given = projects.map(p => (!pairless && p.kerning) || null);
   if (kerns.some(k => [...k.values()].some(x => x.pairs.truncated)) || given.some(k => k?.truncated)) report.skipped.push('some of the kerning, which has too many pairs');
   const keys = new Set([...kerns.flatMap(k => [...k.values()].map(x => x.pairs)), ...given.filter(Boolean)].flatMap(k => [...k.keys()]));
   // a pair with a mark between its letters changes too where the font's own kerning looks past marks (as in rules.js)
@@ -303,6 +307,9 @@ export const buildVariableLayout = (projects, defaultIndex, model, axisTags, sti
   const found = projects.map(p => [...readFontAnchors(p.raw.GPOS), ...readLigAnchors(p.raw.GPOS)]);
   const idIn = projects.map(p => { const m = new Map(); p.glyphs.forEach((g, i) => { if (!m.has(g.name)) m.set(g.name, i); }); return m; });
   const L0 = base.raw.GPOS ? readLayout(base.raw.GPOS, 'GPOS') : null; const listed = new Set(L0?.features.flatMap(f => f.lookups));
+  // marks that a master puts on letters and the default does not: there is nothing here that could vary
+  found.forEach((list, m) => { if (m === defaultIndex) return; const nameIn = (g) => { const n = projects[m].glyphs[g]?.name; return gidOf.has(n) ? n : null; }; const placed = (kind) => new Set(found[defaultIndex].filter(x => x.kind === kind).flatMap(x => [...x.marks.keys()].map(g => base.glyphs[g]?.name)));
+    if (list.some((s) => { const own = [...s.marks.keys()].map(nameIn).filter(Boolean); if (!own.length || ![...s.bases.keys()].some(nameIn)) return false; const has = placed(s.kind); return !own.some(n => has.has(n)); })) report.skipped.push(`marks that only ${projects[m].style || styleName(projects[m])} places`); });
   const varied = new Map(); // "lookup subtable" of the default's table → the ones it becomes (two lookups can share one subtable in the file)
   found[defaultIndex].forEach(s => {
     // the same subtable in every master: of the same kind, for the same marks (at least half of them); of several the one with the same number

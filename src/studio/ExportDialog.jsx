@@ -10,6 +10,7 @@ import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, isVariable } from '../fontlab/engine/project';
 import { buildFromMasters, mastersOf } from '../fontlab/engine/masters';
+import { leftOutSay } from '../fontlab/leftOut';
 import { readyForFont } from '../fontlab/engine/layerOps';
 import { masterFont, stayingGlyphs } from './masterTools';
 import { draftConjuncts } from '../fontlab/engine/conjunctBuilder';
@@ -120,11 +121,11 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
       await readyForFont(main); // (layers that are cut out or kept need the shape tools)
-      const font = joined && preset !== 'ufo' ? buildFromMasters(main).project : project;
+      const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
       const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = joined ? 'keep' : hinting;
       if (here) {
         const { putOnTrial } = await import('../desktop/trialFont'); const { family, told, again } = await putOnTrial(out, { hinting: hints, removeOverlaps: overlaps && !joined && !variable });
-        toast.success(told ? `“${family}” is in the other programs of this computer now: choose it in Word.${again ? ' If a program still shows the earlier one, close and open it.' : ''}` : `“${family}” is put in. The other programs have it once you sign in to Windows again.`, { id: 'trial-font', duration: 9000 }); return;
+        toast.success(told ? `“${family}” is in the other programs of this computer now: choose it in Word.${again ? ' If a program still shows the earlier one, close and open it.' : ''}` : `“${family}” is put in. The other programs have it once you sign in to Windows again.`, { id: 'trial-font', duration: 9000 }); if (left) toast(left, { duration: 12000 }); return;
       }
       let made;
       if (preset === 'ufo') { const { notes, ...ufo } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); made = ufo; if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
@@ -136,8 +137,8 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
         made = { blob: new Blob([buf], { type: `font/${preset}` }), fileName: `${name}.${preset}` };
       }
       const onDone = () => (NOTED.has(preset) ? onExported?.(main, made.fileName) : null);
-      if (share) { if (await shareOut(made, { onDone }) === 'closed') return; } // (sent nowhere: the window stays)
-      else { saveAs(made.blob, made.fileName); await onDone(); toast.success('Downloaded.'); }
+      if (share) { if (await shareOut(made, { onDone }) === 'closed') return; if (left) toast(left, { duration: 12000 }); } // (sent nowhere: the window stays)
+      else { saveAs(made.blob, made.fileName); await onDone(); toast.success(`Downloaded.${left ? ` ${left}` : ''}`, left ? { duration: 12000 } : undefined); }
       onClose();
     } catch (err) { console.error(err); toast.error(`Could not build the font: ${err?.message || err}`); }
     finally { setBusy(false); }

@@ -12,8 +12,9 @@ import { parseFea, applyFea, codeAnchors } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
 import { takeContexts } from './contextKern';
-import { addMaster, sameShape, setMasterGlyph } from './masters';
+import { addMaster, addingMaster, sameShape, setMasterGlyph } from './masters';
 import { matchContours, sameStarts } from './matchmaker';
+import { breath, inPieces } from './pieces';
 import { needsDrawing } from './drawn';
 import { AXIS_NAMES, WEIGHT_NAMES, WIDTH_NAMES, WIDTH_CLASS_PERCENT, VariationModel, supportScalar } from './variable';
 
@@ -612,7 +613,7 @@ export const designspaceToProject = async (files, ufoToProject, deps) => {
       const { project: src } = await ufoToProject(filesOf(s), deps);
       // two sources can have one style name (the same weight at two widths)
       const called = s.name || `Master ${(p.design?.masters || []).length + 2}`; let name = called; for (let k = 2; name === (main.name || 'Regular') || (p.design?.masters || []).some(x => x.name === name); k++) name = `${called} ${k}`;
-      const r = addMaster(p, { name, location: userPlace(s.location), source: src });
+      const r = await inPieces(addingMaster(p, { name, location: userPlace(s.location), source: src })); await breath();
       p = r.project;
       if (r.differs.length) notes.push(`${name}: ${r.differs.length} glyph${r.differs.length === 1 ? ' does' : 's do'} not match the main master's points.`);
       const some = (names) => `${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''}`;

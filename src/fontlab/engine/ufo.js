@@ -9,7 +9,7 @@
 // data/, so a UFO made here comes back without loss.
 // Read: all of that, from UFOs made anywhere.
 
-import { breath } from './pieces';
+import { breath, breather } from './pieces';
 import { followAll } from './follow';
 import { pickScript, readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
@@ -694,7 +694,7 @@ const wordsOf = (bits, count) => { const w = new Array(count / 32).fill(0); (bit
  * @returns {Promise<{ project, notes: string[] }>}
  */
 export const ufoToProject = async (files, { createFont, opentype, parseCff, onProgress = null }) => {
-  const dec = new TextDecoder();
+  const dec = new TextDecoder(); const rest = breather();
   // the .ufo folder: the one with metainfo.plist
   const meta = [...files.keys()].find(k => /(^|\/)metainfo\.plist$/.test(k));
   if (!meta) throw new Error('No UFO here: metainfo.plist is missing.');
@@ -706,6 +706,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const info = plist('fontinfo.plist') || {};
   const lib = plist('lib.plist') || {};
   const called = lib['com.glyphscopex.names']; if (called && called.family === info.familyName && called.style === info.styleName) info.openTypeNameRecords = [...[2, 4].filter(id => typeof called[id] === 'string').map(nameID => ({ nameID, platformID: 3, encodingID: 1, languageID: 0x409, string: called[nameID] })), ...(info.openTypeNameRecords || [])];
+  await rest();
   // the default layer
   const layers = plist('layercontents.plist');
   const layerDir = (Array.isArray(layers) && layers.find(l => l[0] === 'public.default')?.[1]) || 'glyphs';
@@ -731,13 +732,14 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   // (put in another order, they are not the same: the font's own tables go by number)
   const sameGlyphs = listed && (!slots || (order.length === slots.length && slots.every((n, i) => !n || n === order[i] || !glifs.has(n))));
 
-  let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff });
+  await rest(); let p = await partsToProject({ info, order, glifs, notes }, { createFont, opentype, parseCff }); await rest();
   if (gone.size) p = { ...p, glyphs: p.glyphs.map(g => (gone.has(g.name) ? { ...g, removed: true } : g)) };
   const open = [...glifs.values()].reduce((s, g) => s + (g.open || 0), 0);
   if (open) notes.push(`${open} open path${open === 1 ? '' : 's'} (strokes or guides) left out.`);
   // guides, notes, masters and the rest of the source data of a UFO made here
   try { if (lib['com.glyphscopex.source']) { const read = p.glyphs; p = applySourceData(...withLayered(p, JSON.parse(lib['com.glyphscopex.source']), JSON.parse(lib['com.glyphscopex.layered'] || '{}'))); p = handMade(p, read, JSON.parse(lib['com.glyphscopex.conjuncts'] || '{}')); } } catch { notes.push('The guides and notes of this UFO could not be read.'); }
   if (!sameGlyphs) p = partsRenumbered(p, slots);
+  await rest();
   if (Array.isArray(lib['public.skipExportGlyphs'])) {
     const skip = new Set(lib['public.skipExportGlyphs']);
     p = { ...p, glyphs: p.glyphs.map(g => (skip.has(g.name) === !!g.meta?.noExport ? g : { ...g, meta: { ...(g.meta || {}), noExport: skip.has(g.name) || undefined } })) };
@@ -762,7 +764,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     const lost = keptWords(BY_NUMBER.filter(t => read(binOf(t))));
     if (lost) notes.push(`Glyphs were added, taken out or put in another order in another app, so the font’s own ${lost} no longer fit and were left out.`);
   }
-  const sequences = lib['public.unicodeVariationSequences'];
+  const sequences = lib['public.unicodeVariationSequences']; await rest();
   if (sequences && typeof sequences === 'object' && steady(sequences) !== steady(sequencesOf(p))) p = { ...p, cmapOptions: { ...p.cmapOptions, uvs: sequencesFrom(p, sequences) } };
   // heights changed in another app, or written there, win over the kept ones
   const heights = heightsOf(p);
@@ -774,10 +776,11 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
   const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
   const kerning = plist('kerning.plist') || {};
-  const groups = plist('groups.plist') || {};
+  const groups = plist('groups.plist') || {}; await rest();
   // kerning or anchors changed in another app win over the tables kept from here
   const was = (key, now) => !lib[key] || lib[key] === now;
   const samePlaces = ours && sameGlyphs && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
+  await rest();
   if (ours && sameGlyphs) {
     LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b && (samePlaces || (t !== 'GPOS' && t !== 'kern'))) p.raw[t] = b.slice(); });
     try { p.rules = JSON.parse(lib['com.glyphscopex.rules'] || '[]'); } catch { p.rules = []; }
@@ -797,6 +800,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     notes.push(...feaNote([...missing, ...coded.problems].sort((a, b) => a.line - b.line), places));
     if (kerned) notes.push('The kerning written in the feature code was left out: the one in kerning.plist is used.');
   }
+  await rest();
   if (!samePlaces) {
     const { kernAdds, ...design } = sourceOf(p); // eslint-disable-line no-unused-vars
     const found = kerningFrom(kerning, groups, gidByName);
@@ -857,7 +861,7 @@ export const partsToProject = async ({ info, order, glifs, notes = [] }, { creat
   glyphs.forEach(g => { g.unicodes = g.unicodes.filter(cp => !used.has(cp) && used.add(cp)); });
   const raw = { ...p.raw }; LAYOUT.forEach(t => delete raw[t]);
   p = { ...p, glyphs, originalGlyphCount: glyphs.length, raw, rules: [], anchors: [] };
-  p = renameFamily(p, family, style);
+  p = renameFamily(p, family, style); await breath();
 
   // metrics, OS/2, names, post
   p = setVerticalMetrics(p, {

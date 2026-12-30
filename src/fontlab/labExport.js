@@ -1,6 +1,6 @@
 // Building the font file a project downloads as.
 
-import { inPieces } from './engine/pieces';
+import { breather, inPieces } from './engine/pieces';
 import { compiling, openProject, familyName, styleName, hasInk, isVariable, withoutDamaged } from './engine/project';
 import { stylesFromMasters } from './engine/masters';
 import { forFont, readyForFont } from './engine/layerOps';
@@ -233,7 +233,9 @@ export const readUfo = async (picked, { createFont, opentype, parseCff, onProgre
   if (zips.length) {
     const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(await zips[0].arrayBuffer());
-    await Promise.all(Object.values(zip.files).filter(f => !f.dir && !f.name.startsWith('__MACOSX/')).map(async f => files.set(f.name, await f.async('uint8array'))));
+    // (some at a time: a family of UFOs has thousands of files)
+    const all = Object.values(zip.files).filter(f => !f.dir && !f.name.startsWith('__MACOSX/')); const rest = breather();
+    for (let i = 0; i < all.length; i += 16) { const some = all.slice(i, i + 16); (await Promise.all(some.map(f => f.async('uint8array')))).forEach((data, k) => files.set(some[k].name, data)); await rest(); }
   } else {
     await Promise.all(picked.map(async f => files.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))));
   }

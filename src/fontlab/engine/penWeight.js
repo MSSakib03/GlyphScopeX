@@ -70,9 +70,23 @@ export const penMaster = (p, name, pen) => {
 /** After a change: letters whose main drawing changed are written again in every master of the pen, unless that drawing was corrected by hand there. */
 export const followPen = (prev, next) => {
   const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next; const laps = new Map(masters.map(m => [m, barLap(next, m.pen.ratio)]));
-  next.glyphs.forEach((g, i) => { const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return; masters.forEach((m) => { const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; if (own?.contours?.length && (key === undefined || (key !== shapeKey(own.contours) && !(was?.meta?.masters?.[m.name] === own && sameShape(was.contours, own.contours) && key === shapeKey(designedBase(was, m.name)?.contours || []))))) return; /* (a design can lie on what the pen wrote) */ const made = written(q, g, m, laps.get(m)); q = setMasterGlyph(q, i, m.name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [m.name]: shapeKey(made.contours) } }); }); });
+  const put = (i, name, made, drawing) => { q = setMasterGlyph(q, i, name, made); q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [name]: shapeKey(drawing) } }); };
+  next.glyphs.forEach((g, i) => {
+    const was = prev.glyphs[i]; if (g === was || inkless(g) || (was && was.contours === g.contours)) return;
+    masters.forEach((m) => {
+      const own = q.glyphs[i].meta?.masters?.[m.name]; const key = q.glyphs[i].meta?.penMade?.[m.name]; const lap = laps.get(m); const write = () => written(q, g, m, lap);
+      if (!own?.contours?.length || (key !== undefined && key === shapeKey(own.contours))) { const made = write(); put(i, m.name, made, made.contours); return; }
+      // a design can lie on what the pen wrote: the letter goes with the main one, and only what is drawn into it is written there
+      const under = key !== undefined && was?.meta?.masters?.[m.name] === own && designedBase(was, m.name); if (!under || key !== shapeKey(under.contours)) return;
+      const by = movedBy(was.contours, g.contours); if (by) { const to = (cs) => cs.map(c => c.map(o => ({ ...o, x: o.x + by.dx, y: o.y + by.dy }))); put(i, m.name, { contours: to(own.contours), advance: Math.max(0, own.advance + wideOf(g, m.pen, lap) - wideOf(was, m.pen, lap)) }, to(under.contours)); return; }
+      if (!sameShape(was.contours, own.contours)) return; const made = write(); const at = new Map(was.contours.map((c, k) => [pointsIn(c), k])); const contours = made.contours.map((c, k) => own.contours[at.get(pointsIn(g.contours[k]))] || c); put(i, m.name, { ...made, contours }, contours);
+    });
+  });
   return q;
 };
+const pointsIn = (c) => c.map(o => `${o.x} ${o.y}`).join();
+/** How far an outline was moved as a whole, or null when it is another one. */
+const movedBy = (a, b) => { const [u, v] = [a, b].map(cs => cs.find(c => c.length)?.[0]); if (!u || !v || !sameShape(a, b)) return null; const by = { dx: v.x - u.x, dy: v.y - u.y }; return a.every((c, i) => c.every((o, k) => b[i][k].x - o.x === by.dx && b[i][k].y - o.y === by.dy)) ? by : null; };
 
 /** A made weight whose letters all keep the points of the main ones, so that it can be a master: where the shapes grew into one (strokes that lie on each other) the letter is grown point by point instead. `pen`: see penFor. */
 export const fitMade = (p, made, pen) => { const lap = barLap(p, pen.ratio); const plan = planOf({ pen }, lap); return { ...made, glyphs: made.glyphs.map((g, i) => { const was = p.glyphs[i]; return !was || inkless(was) || !g.contours?.length || sameShape(g.contours, was.contours) ? g : { ...g, advance: wideOf(was, pen, lap), contours: thickerOutline(was.contours, plan, was) }; }) }; };

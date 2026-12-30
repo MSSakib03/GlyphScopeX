@@ -3,6 +3,7 @@
 // about: { id, project (the project's id), name, at, auto?, glyphs, size };  fonts: { id, bytes } (as projectStore.js keeps a project)
 
 import { noteChange } from './changeNote';
+import { sameBytes } from './engine/binary';
 
 const DB_NAME = 'glyphscopex-versions'; const ABOUT = 'about'; const FONTS = 'fonts';
 /** So many versions of one font are kept. The oldest of those kept by the Studio itself give way first. */
@@ -47,7 +48,15 @@ export const dropVersionsOf = async (project) => { const ids = (await listVersio
 export const wholeVersions = async (project) => { const out = []; for (const v of (await listVersions(project)).reverse()) { const bytes = await loadVersion(v.id); if (bytes) out.push({ name: v.name, at: v.at, auto: v.auto, glyphs: v.glyphs, bytes }); } return out; };
 /** A copy of the project has the same versions. */
 export const copyVersions = async (from, to) => addVersions(to, await wholeVersions(from));
-/** Those of a file that the project does not have yet. */
-export const addMissing = async (project, list) => { const has = new Set((await listVersions(project)).map(v => `${v.at}|${v.name}`)); return addVersions(project, list.filter(v => !has.has(`${v.at}|${v.name}`))); };
+/** Those of a file that the project does not have yet. One with the same font is the same version, whatever it is called by now. */
+export const addMissing = async (project, list) => {
+  const here = await listVersions(project); const has = new Set(here.map(v => `${v.at}|${v.name}`)); const missing = [];
+  for (const v of list) {
+    if (has.has(`${v.at}|${v.name}`)) continue; let same = false;
+    for (const h of here) if (h.size === v.bytes.byteLength && sameBytes(await loadVersion(h.id), v.bytes)) { same = true; break; }
+    if (!same) missing.push(v);
+  }
+  return addVersions(project, missing);
+};
 /** Which ones give way before one more is kept: only those the Studio kept itself. Null when there is no room without deleting one of the person's. */
 export const roomFor = (list, most = MAX_FONT_VERSIONS) => { const over = list.length + 1 - most; if (over <= 0) return []; const own = list.filter(v => v.auto).sort((x, y) => x.at - y.at); return own.length < over ? null : own.slice(0, over).map(v => v.id); };
