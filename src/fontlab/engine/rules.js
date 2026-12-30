@@ -253,9 +253,10 @@ const signsSet = (p, rules) => {
     const set = asSet(cps, cp => nameOf.has(cp), { move: r.feature !== 'akhn' || SCRIPT_BY_ID[scriptOf(first ?? 0)]?.model === 'indic' }); return set === cps ? r : { ...r, input: set.map((cp, i) => (cp === cps[i] ? r.input[i] : typeof cp === 'number' ? nameOf.get(cp) : cp)) };
   });
 };
+const VIRAMAS_BELOW = new Set([...JOINS_BELOW].map(id => SCRIPT_BY_ID[id].virama));
 const belowShaped = (p, rules) => {
   const past = joinsPastMarks(p); if (rules.some(r => r.flag === undefined && past(r))) return belowShaped(p, rules.map(r => (r.flag === undefined && past(r) ? { ...r, flag: IGNORE_MARKS } : r)));
-  const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
+  const viramas = new Set(p.glyphs.flatMap(g => (g.removed ? [] : g.unicodes.some(cp => VIRAMAS_BELOW.has(cp) && JOINS_BELOW.has(scriptOf(cp)) && SCRIPT_BY_ID[scriptOf(cp)].virama === cp) ? [g.name] : [])));
   if (!viramas.size) return rules;
   const forms = new Map(); rules.forEach((r) => { if (r.kind === 'sub' && ['blwf', 'pref', 'rphf'].includes(r.feature)) forms.set(r.input.join(' '), [r.output, r.feature]); });
   const late = new Set([...viramas].filter(n => p.glyphs.some(g => !g.removed && g.name === n && g.unicodes.some(cp => cp === 0x17D2 || cp === 0x1039)))); const ro = p.glyphs.findIndex(g => !g.removed && g.unicodes.includes(0x179A)); const asat = p.glyphs.find(g => !g.removed && g.unicodes.includes(0x103A))?.name;

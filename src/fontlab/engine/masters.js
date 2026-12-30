@@ -12,16 +12,17 @@ import { VariationModel, normalize, supportScalar, buildVariable, AXIS_NAMES } f
 import { foldsBetween, matchContours, sameStarts } from './matchmaker';
 import { removeOverlapsIn } from './pathops';
 import { forFont, forFontAt } from './layerOps';
-import { withRules } from './rules';
+import { joiningRules } from './rules';
 import { placesThere, readFontAnchors, readLigAnchors } from './anchors';
 import { ALL_PAIRS, buildVariableLayout, plainTable, readKerning } from './varLayout';
 import { kernAsGpos, mergeLayout, readLayout, rightToLeftPairs, writeGdef } from './layoutMerge';
 import { layoutInOrder, marksSeen, marksThere } from './layoutOrder';
 import { charClasses, gdefWithSets } from './gdef';
 import { readCoverage } from './layout';
+import { scriptOf } from './scripts';
 import { readFvar } from './variable';
 import { variableFamily } from '../builtNames';
-import { onDrawings, drawnOf, toolOnDrawings } from './headStyle';
+import { onDrawings, drawnOf, toolOnDrawings, toolStepsOnDrawings } from './headStyle';
 import { needsDrawing, showsNothing } from './drawn';
 import { inOneGo } from './pieces';
 import { isNastaliq, nearName, withNearForms } from './nastaliq';
@@ -106,14 +107,16 @@ const toText = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0
 const toBytes = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 const kernsOnly = (p) => ({ ...p, rules: (p.rules || []).filter(x => x.kind === 'kern') });
 /** A project's kerning, marks and joins as one table: the font's own with the project's in it. (Which glyph is a ligature, with a place for the marks of each letter, is told by its rules.) */
-const positionsOf = (p) => {
-  const { GPOS, GDEF } = withRules(p, { GSUB: null, GPOS: p.raw.GPOS || null, GDEF: p.raw.GDEF || null });
+const positionsOf = (p) => inOneGo(positioning(p));
+const positioning = function* (p) {
+  const { GPOS, GDEF } = yield* joiningRules(p, { GSUB: null, GPOS: p.raw.GPOS || null, GDEF: p.raw.GDEF || null });
   const raw = kernAsGpos({ ...(p.raw.kern && { kern: p.raw.kern }), ...(GPOS && { GPOS }) }, rightToLeftPairs(p.glyphs));
   return { GPOS: raw.GPOS || null, GDEF };
 };
 /** The same of a master's own font, to be kept with the master: by glyph name, on the em of the main one. (With the marks its lookups look at: `sets`, `attach`, as places in `glyphs`.) */
-const layoutFrom = (given, upm) => {
-  const source = withoutDamaged(given); const own = positionsOf(source); let GPOS = plainTable(own.GPOS, 'GPOS'); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
+const layoutFrom = function* (given, upm) {
+  const source = withoutDamaged(given); for (const g of source.glyphs) { g.unicodes?.forEach(scriptOf); yield; } // (which script a character is of takes a moment the first time it is asked)
+  const own = yield* positioning(source); yield; let GPOS = plainTable(own.GPOS, 'GPOS'); if (GPOS && source.upm !== upm) GPOS = mergeLayout('GPOS', null, GPOS, { glyphOffset: 0, scale: upm / source.upm });
   return { glyphs: source.glyphs.map(g => (g.removed ? '' : g.name)), ...(GPOS && { GPOS: toText(GPOS), ...marksSeen(GPOS, own.GDEF) }) };
 };
 /** What stands between letters and on them, `k` times as large, after all letters were made so: kerning, the places of marks and joins, those of the font's own tables and of its masters too. Groups of mark places that follow the outlines are left to followMarks. */
@@ -141,13 +144,15 @@ const madeSoFar = (p) => {
  * mark places come from `source` too, or from the project `layout`; those the project gets later hold for the master as well.
  * @returns {{ project, matched, differs, missing }}
  */
-export const addMaster = (p, o) => toolOnDrawings(p, (d) => { const res = masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o); return o.source ? res : { ...res, project: designsCopied(res.project, String(o.name || '').trim()) }; });
+export const addMaster = (p, o) => inOneGo(addingMaster(p, o));
+/** The same as a generator, for pieces.js. */
+export const addingMaster = (p, o) => toolStepsOnDrawings(p, function* (d) { const res = yield* masterAdded(d, o.source ? { ...o, source: drawnOf(o.source) } : o); return o.source ? res : { ...res, project: designsCopied(res.project, String(o.name || '').trim()) }; });
 /** A master that began as a copy of the main one shows the same designs, made from the same drawings: the notes go with the copies (see designs.js). */
 const designsCopied = (p, name) => {
   if (!p.glyphs.some(g => g.meta?.designed?.base && g.meta.masters?.[name])) return p;
   return { ...p, glyphs: p.glyphs.map((g) => { const d = g.meta?.designed; const m = g.meta?.masters?.[name]; if (!d?.base || !m?.contours.length || d.masters?.[name] || !sameShape(m.contours, g.contours) || m.contours.some((c, i) => c.some((q, k) => q.x !== g.contours[i][k].x || q.y !== g.contours[i][k].y))) return g; const { masters: _, ...own } = d; return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: { ...own, made: m.advance } } } } }; }) };
 };
-const masterAdded = (p, { name, location, source = null, axis = null, layout = source, adjust = false }) => {
+const masterAdded = function* (p, { name, location, source = null, axis = null, layout = source, adjust = false }) {
   const clean = String(name || '').trim();
   // the main master is called as its font is, unless a master has that name already
   const style = styleName(p); const named = sourceOf(p).masters || [];
@@ -163,13 +168,13 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
   axes = axesFor(axes, [loc, ...info.masters.map(m => m.location)]);
   // (one that only adjusts has no drawings of its own to begin with: each glyph there is what the others make of it)
   if (adjust) return { project: setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, adjust: true }] }), matched: p.glyphs.filter(drawn).length, differs: [], missing: [] };
-  const q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: { ...layoutFrom(layout, p.upm), since: madeSoFar(p) } }) }] });
+  const q = setSource(p, { axes, masters: [...info.masters, { name: clean, location: loc, ...(layout && { layout: { ...(yield* layoutFrom(layout, p.upm)), since: madeSoFar(p) } }) }] });
   const byName = source ? new Map(source.glyphs.map((g, i) => [g.name, i]).filter(([, i]) => !source.glyphs[i].removed)) : null;
   let matched = 0; const differs = []; const missing = []; const there = new Map(); // (written in one go: a font can have 60,000 glyphs)
   const upmScale = source ? p.upm / (source.upm || p.upm) : 1;
   const partNames = (x, y) => (y.components || []).map(c => x.glyphs[c.glyph]?.name).join('|');
   const sameParts = (g, own) => partNames(p, g) === partNames(source, own) && own.components.every((c, k) => ['a', 'b', 'c', 'd'].every(f => Math.abs(c[f] - g.components[k][f]) <= 1e-4)); // (a part's place can vary, its size and turn can't)
-  p.glyphs.forEach((g, gid) => {
+  const put = (g, gid) => {
     if (g.removed) return;
     if (!drawn(g)) { // a space or a glyph of parts: its width, and where the parts sit
       if (!byName) return;
@@ -196,8 +201,9 @@ const masterAdded = (p, { name, location, source = null, axis = null, layout = s
       if (sig(contours) === sig(g.contours) && !foldsBetween(g.contours, contours)) matched++; else differs.push(g.name);
     } else matched++;
     there.set(gid, { contours, advance });
-  });
-  return { project: setMeta(q, [...there.keys()], (g, gid) => ownDrawing(g, clean, there.get(gid))), matched, differs, missing };
+  };
+  for (let gid = 0; gid < p.glyphs.length; gid++) { yield; put(p.glyphs[gid], gid); }
+  yield; return { project: setMeta(q, [...there.keys()], (g, gid) => ownDrawing(g, clean, there.get(gid))), matched, differs, missing };
 };
 
 export const removeMaster = (p, name) => {

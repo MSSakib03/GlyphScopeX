@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { lazyPart } from '../components/lazyPart';
 import * as opentype from 'opentype.js';
 import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponents';
-import { openProject, compileProject, newProjectId } from '../fontlab/engine/project';
+import { openProject, compiling, newProjectId } from '../fontlab/engine/project';
 import { readUfo } from '../fontlab/labExport';
 import { keepStorage } from '../fontlab/keepStorage';
 import { loadProject } from '../fontlab/projectStore';
@@ -20,6 +20,7 @@ import { BASICS, BASICS_PICKS, isBasics } from './basicsTasks';
 import { START_BASICS, brushInHand } from './basicsStart';
 import { setSource, sourceOf } from '../fontlab/engine/source';
 import { metricsForScripts } from '../fontlab/engine/scripts';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { trail } from './trail';
 import { plural } from '../utils/utils';
 
@@ -182,7 +183,8 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
       try {
         const { createFont } = await import('../fontlab/engine/newFont');
         const { project, notes, name } = await readUfo(zips, { createFont, opentype, parseCff, onProgress: setShare });
-        if (await openBytes(compileProject(project, { forStorage: true }), { name, sourceName: zips[0].name })) toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
+        const bytes = await inPieces(compiling(project, { forStorage: true })); await breath();
+        if (await openBytes(bytes, { name, sourceName: zips[0].name })) toast.success(`${name} is open${notes.length ? `. ${notes.join(' ')}` : '.'}`, { duration: notes.length ? 8000 : 4000 });
       } catch (err) { console.error(err); toast.error(`Could not open ${zips[0].name}: ${err?.message || err}`); }
       finally { setBusy(false); setShare(0); }
       return;

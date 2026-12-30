@@ -527,7 +527,7 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   if (p.gvarInfo && tables.has('fvar')) { const hvar = buildHvar({ ...p, glyphs: varying() }); if (hvar) tables.set('HVAR', hvar); }
   yield;
   if (forStorage) {
-    const state = encodeGlyphState(p, written, qProject.glyphs);
+    const state = encodeGlyphState(p, written, qProject.glyphs); yield;
     if (state || p.opened || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
   } else if (hasUserLayout(p)) {
     // rules of one's own can't be joined to a damaged table: they take its place
