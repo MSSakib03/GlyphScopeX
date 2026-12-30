@@ -578,6 +578,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
+- **To try in apps** (`fontlab/tryPack.js`, a choice in Export): a ZIP with the TTF, a sample in the font's scripts (text and `.docx`) and a page that shows
+  how it should look, with a checklist. Clusters go in only when HarfBuzz joins them in the very file that goes out.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen
   changes on each project (the recommended fixes of `checkProject`, shared line spacing from `familyExtent`,
   `renameFamily` with each font's own style, name records, fsType); overlaps, hinting and the
@@ -631,15 +633,15 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
   COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
   (`adoptColorTables`), and a COLR of another version stays raw. UFOs carry them in ufo2ft's lib keys.
-- **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
-  `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
 - **Masters as sources** (`engine/designspace.js`, `buildDesignspaceZip`): every master as a UFO and a `.designspace` with axes, maps, sources and
   instances, in one ZIP; adjustment masters are layers of the main UFO. `engine/glyphsFile.js` reads it back with the same drawings, kerning and axes.
+- **Sources** (`engine/glyphsFile.js`): an OpenStep plist reader, `.glyphs`/`.glyphspackage` and
+  `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
-- **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
-  `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
 - **Licence** (`engine/licence.js`, `LicenceChoice` in Info): a choice sets the copyright line, the licence, its address and the embedding value in
   one step; `licenceEntries` puts the text in every ZIP that holds a font. The official texts are in `data/licences`, word for word; CC0 is only linked to.
+- **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
+  `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
   each cluster of any virama script is shaped with HarfBuzz; a visible virama, a dotted circle or
   .notdef marks it broken. The fix makes a
