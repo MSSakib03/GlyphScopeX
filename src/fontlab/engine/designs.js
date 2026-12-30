@@ -29,6 +29,7 @@ import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
 import { breath, inOneGo } from './pieces';
 import { penWriter } from './penWeight';
+import { shapeKey } from './variants';
 import { exactBounds } from './outline';
 import { resolveContours } from './project';
 import { finish, notches, stepTeeth } from './finishOps';
@@ -297,6 +298,9 @@ export const designsBrought = (p, name, source) => {
     return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: noteOf({ contours: base, advance: k === 1 ? there.advance : r(there.advance * k) }, m) } } } };
   }) };
 };
+const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
+/** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
+const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
 /** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
 const noteOfParts = (p, gid) => {
   const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
@@ -308,26 +312,28 @@ export const followParts = (prev, next) => {
   if (prev.glyphs === next.glyphs) return next; let glyphs = null; let any = null;
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (g === was || g.removed || !was?.components?.length || g.components?.length || !g.contours?.length || g.meta?.designed?.base) return; any ??= prev.glyphs.some(x => x.meta?.designed?.base); if (!any) return;
-    const note = noteOfParts(prev, i); if (!note || !hasKey(note.key, g.contours)) return;
-    const { masters, ...own } = note; const there = Object.entries(masters || {}).filter(([n, o]) => g.meta?.masters?.[n]?.contours?.length && hasKey(o.key, g.meta.masters[n].contours)); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...own, ...(there.length && { masters: Object.fromEntries(there) }) } } };
+    /** The note for what stands there now: that outline, or the same with its points tidied. */
+    const fitting = (m, cs, shown) => (!cs?.length ? null : hasKey(m.key, cs) ? m : sameLook(shown(), cs, next.upm) ? { ...m, key: keyOf(cs), at: [firstOf(cs).x, firstOf(cs).y] } : null);
+    const all = noteOfParts(prev, i); const { masters, ...own } = all || {}; const note = all && fitting(own, g.contours, () => resolveContours(prev, i)); if (!note) return;
+    const there = Object.entries(masters || {}).flatMap(([n, o]) => { const m = fitting(o, g.meta?.masters?.[n]?.contours, () => masterDrawnOut(prev, i, n).contours); return m ? [[n, m]] : []; }); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...note, ...(there.length && { masters: Object.fromEntries(there) }) } } };
   });
   return glyphs ? { ...next, glyphs } : next;
 };
-const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
-/** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
-const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
 /** After a change: a letter that shows designs and looks as it did, with its points tidied, goes on knowing the drawing under them. (Else the designs would be in the drawing for good, and the next one would be put on top of them.) */
 export const followTidied = (prev, next) => {
   if (prev.glyphs === next.glyphs) return next; let glyphs = null;
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; const note = was?.meta?.designed; if (g === was || !note?.base || g.meta?.designed !== note || g.removed || !g.contours?.length) return;
+    // (the same points gone in a master that fits: tidied as the main one was, though it may look a little less like itself)
+    let tidied = false; const asMain = (a, b) => tidied && sameShape(was.contours, a) && sameShape(g.contours, b);
     /** The note of the drawing, or of that in another master, for the outline it shows now; null when there is nothing to say. */
     const again = (m, name) => {
-      const [a, b] = [was, g].map(x => (name ? x.meta.masters?.[name]?.contours : x.contours)); if (!m || !b?.length || a === b || hasKey(m.key, b) || !designedBase(was, name) || !sameLook(a, b, next.upm)) return null;
+      const [a, b] = [was, g].map(x => (name ? x.meta.masters?.[name]?.contours : x.contours)); if (!m || !b?.length || a === b || hasKey(m.key, b) || !designedBase(was, name) || !(asMain(a, b) || sameLook(a, b, next.upm))) return null;
       const [p, q] = [firstOf(a), firstOf(b)]; return { ...m, key: keyOf(b), at: [q.x - (p.x - m.at[0]), q.y - (p.y - m.at[1])] };
     };
-    const main = again(note); const there = Object.entries(note.masters || {}).flatMap(([n, m]) => { const o = again(m, n); return o ? [[n, o]] : []; }); if (!main && !there.length) return;
-    (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...(main || note), ...(there.length && { masters: { ...note.masters, ...Object.fromEntries(there) } }) } } };
+    const main = again(note); tidied = !!main; const there = Object.entries(note.masters || {}).flatMap(([n, m]) => { const o = again(m, n); return o ? [[n, o]] : []; }); if (!main && !there.length) return;
+    const pens = there.filter(([n]) => g.meta.penMade?.[n] !== undefined && g.meta.penMade[n] === shapeKey(g.meta.masters[n].contours)).map(([n]) => [n, shapeKey(designedBase(was, n).contours)]); // (what the pen wrote there is that drawing: penWeight.js)
+    (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...(main || note), ...(there.length && { masters: { ...note.masters, ...Object.fromEntries(there) } }) }, ...(pens.length && { penMade: { ...g.meta.penMade, ...Object.fromEntries(pens) } }) } };
   });
   return glyphs ? { ...next, glyphs } : next;
 };
@@ -480,11 +486,11 @@ const known = new WeakMap();
  * A copy of a letter that shows designs (another form of it begins as one) shows them too, and was made from the drawing of
  * the letter: it gets the letter's note, so that no design is put on it a second time and each can be taken back.
  */
-const withCopies = (p) => {
+export const withCopies = (p) => {
   if (!p.glyphs.some(g => g.meta?.designed?.base)) return p; const had = known.get(p.glyphs); if (had) return had === p.glyphs ? p : { ...p, glyphs: had };
   const by = new Map(); p.glyphs.forEach((g) => { if (!g.removed && designedBase(g)) by.set(keyOf(g.contours), g); }); let any = false;
   const glyphs = p.glyphs.map((g, i) => {
-    if (g.meta?.designed || !drawable(g, i) || !g.contours[0]?.length) return g; const from = by.get(keyOf(g.contours)); if (!from || !sameShape(from.contours, g.contours)) return g;
+    if (!drawable(g, i) || !g.contours[0]?.length || (g.meta?.designed && designedBase(g))) return g; const from = by.get(keyOf(g.contours)); /* (also one that was put over a letter that had designs) */ if (!from || !sameShape(from.contours, g.contours)) return g;
     const { masters, layers: _, ...note } = from.meta.designed; const there = Object.fromEntries(Object.entries(masters || {}).filter(([n]) => { const a = from.meta.masters?.[n]; const b = g.meta?.masters?.[n]; return !!a?.contours.length && !!b?.contours.length && designedBase(from, n) && hasKey(masters[n].key, b.contours) && sameShape(a.contours, b.contours); }));
     any = true; return { ...g, meta: { ...g.meta, designed: { ...note, ...(Object.keys(there).length && { masters: there }) } } };
   });
