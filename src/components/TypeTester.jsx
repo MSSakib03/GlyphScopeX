@@ -9,10 +9,10 @@ import { capAndXHeight, getVariationAxes, getDefaultCoords, getNamedInstances, i
 import { breath } from '../fontlab/engine/pieces';
 import { NOTDEF_FAMILY, notdefFont, loadNotdefFace } from '../utils/notdefFont';
 import { faceId, registeredFaces, instanceFaces, dropInstance, forgetClosedFonts, cacheFor, cached } from '../utils/testerFaces';
-import { isRtlParagraph } from '../utils/scriptRuns';
+import { isJoinedText, isRtlParagraph } from '../utils/scriptRuns';
 import { fontSample, startWith } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
-import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
+import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, spacedMarkup, spacedPieces, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
 const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
@@ -454,6 +454,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
   });
 
   const shownText = applyCase(plainText(text), textCase, language);
+  const joinedOnly = useMemo(() => isJoinedText(shownText), [shownText]);
   const isWaterfall = viewMode === 'waterfall';
   const waterfallList = useMemo(() => { const l = parseSizes(waterfallSizes); return l.length ? l : [fontSize]; }, [waterfallSizes, fontSize]);
   const gutter = isWaterfall && waterfallLabels ? LABEL_GUTTER : 0;
@@ -469,9 +470,10 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
     const coords = coordsOf(f);
     const ls = spacingPx(size);
     const ws = wordPx(size);
-    const feats = spacedFeatures(featsFor(f), ls);
+    const own = featsFor(f);
+    const feats = spacedFeatures(own, ls);
     const key = `${coords ? coordsKey(coords) : ''}|${feats}|${ls}|${ws}|${language}|${size}|${rtl}|${str}`;
-    return cached(cacheFor(faceId(f)).lines, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, letterSpacing: ls, wordSpacing: ws, language, rtl }), 4000);
+    return cached(cacheFor(faceId(f)).lines, key, () => shaper.mod.layoutLine(shaper.hb, f.buffer, str, { fontSize: size, coords, features: feats, joinedFeatures: own, letterSpacing: ls, wordSpacing: ws, language, rtl }), 4000);
   };
 
   /** A line placed at one size: { width, glyphs } (glyphs is null when the browser draws it). */
@@ -480,10 +482,10 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
     if (shaper && !drawnByBrowser(f)) return shapedLine(f, str, size, rtl);
     const ctx = getMeasureCtx();
     ctx.font = cssFontFor(f, coords, size, exact);
-    setCanvasSpacing(ctx, spacingPx(size));
     setCanvasWords(ctx, wordPx(size), language);
+    const pieces = spacedPieces(str, rtl, spacingPx(size));
     // The canvas adds spacing after the last character too
-    const w = ctx.measureText(str).width - (canvasLetterSpacing && str ? spacingPx(size) : 0);
+    const w = pieces.reduce((sum, p) => { setCanvasSpacing(ctx, p.ls); return sum + ctx.measureText(p.text).width; }, 0) - (canvasLetterSpacing && str ? pieces.at(-1).ls : 0);
     return { width: Math.max(0, w), glyphs: null };
   };
 
@@ -664,12 +666,16 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
           if (rowPath) ctx.fill(rowPath);
         } else {
           ctx.font = cssFontFor(f, coords, row.size, exact);
-          setCanvasSpacing(ctx, spacingPx(row.size));
           setCanvasWords(ctx, wordPx(row.size), language);
           ctx.textAlign = 'left';
           ctx.textBaseline = 'alphabetic';
-          ctx.direction = row.rtl ? 'rtl' : 'ltr';
-          ctx.fillText(row.text, x0, y);
+          let x = x0;
+          spacedPieces(row.text, row.rtl, spacingPx(row.size)).forEach((p, _, all) => {
+            setCanvasSpacing(ctx, p.ls);
+            ctx.direction = p.rtl ? 'rtl' : 'ltr';
+            ctx.fillText(p.text, x, y);
+            if (all.length > 1) x += ctx.measureText(p.text).width;
+          });
           ctx.direction = 'ltr';
         }
       });
@@ -843,7 +849,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         rows.forEach((row, i) => {
           if (!row.text) return;
           const y = top + baselines[i];
-          const ls = spacingPx(row.size);
+          const { ls, body: words, after } = spacedMarkup(row.text, row.rtl, spacingPx(row.size));
           const ws = wordPx(row.size);
           const featCss = featureCss(features, featureSets[f.id] || new Set(), !!ls);
           const style = [
@@ -852,8 +858,8 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
             ls ? `letter-spacing:${+ls.toFixed(3)}px` : '',
             ws ? `word-spacing:${+ws.toFixed(3)}px` : '',
           ].filter(Boolean).join(';');
-          const x = spacedTextX(align, sidePad + gutter, w - sidePad, ls);
-          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}', '${NOTDEF_FAMILY}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align, row.rtl)}"${row.rtl ? ' direction="rtl"' : ''}${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${escapeXml(row.text)}</text>`;
+          const x = spacedTextX(align, sidePad + gutter, w - sidePad, after);
+          body += `<text${style ? ` style="${escapeXml(style)}"` : ''} x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-family="'${family}', '${NOTDEF_FAMILY}'" font-size="${row.size}px" ${fill} text-anchor="${textAnchorFor(align, row.rtl)}"${row.rtl ? ' direction="rtl"' : ''}${language ? ` xml:lang="${escapeXml(language)}"` : ''} xml:space="preserve">${words}</text>`;
         });
       }
     }
@@ -1020,6 +1026,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
         )}
         <SliderControl label="Line height" value={lineHeight} min={0.8} max={3} typedMin={0.1} typedMax={10} step={0.05} onChange={setLineHeight} unit="×" />
         <SliderControl label="Letter spacing" value={letterSpacing} min={-20} max={100} typedMin={-100} typedMax={500} step={1} onChange={setLetterSpacing} unit="%" />
+        {joinedOnly && <p className="text-[11px] text-gray-500 dark:text-gray-400">Letter spacing is not used here: the letters of this script join, and a gap would tear its words apart.</p>}
         <SliderControl label="Word spacing" value={wordSpacing} min={-20} max={200} typedMin={-100} typedMax={1000} step={1} onChange={setWordSpacing} unit="%" />
         <div className="space-y-1.5">
           <span className={fieldLabel}>Alignment</span>

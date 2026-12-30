@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { cn } from '../utils/utils';
+import { isJoinedText } from '../utils/scriptRuns';
 import { Button } from '../components/UIComponents';
 import { Card } from './pageBits';
 import { fieldCls, labelCls } from './styles';
@@ -38,7 +39,8 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const down = sample.script === 'Mong' ? 'vertical-lr' : ['Hani', 'Hira', 'Kana', 'Hang', 'Bopo'].includes(sample.script) ? 'vertical-rl' : null;
   const text = line ?? sample.line; const body = para ?? sample.paragraph;
   const dir = sample.rtl ? 'rtl' : 'auto';
-  const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
+  const joined = isJoinedText(['paragraph', 'beside', 'down'].includes(view) ? body : text); // (browsers leave such writing unspaced, or tear it)
+  const mine = { fontFamily: family ? `"${family}"` : undefined, letterSpacing: letter && !joined ? unitsToEm(letter, project.upm) : undefined, wordSpacing: word ? unitsToEm(word, project.upm) : undefined };
   const theirs = { ...mine, fontFamily: other.family ? `"${other.family.replace(/["\\]/g, '')}", sans-serif` : 'sans-serif' };
   const lacks = lacking(['paragraph', 'beside', 'down'].includes(view) ? body : text);
   const letters = useMemo(() => [...new Set(sample.words.join(''))].filter(c => /\p{L}/u.test(c) && !lacking(c).length).slice(0, 80), [sample, lacking]);
@@ -58,6 +60,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
           {view !== 'waterfall' && <Range label="Line height" value={leading} onChange={setLeading} min={90} max={250} suffix="%" />}
           <Range label="Letter spacing" value={letter} onChange={setLetter} min={-100} max={300} />
           <Range label="Word spacing" value={word} onChange={setWord} min={-200} max={600} />
+          {joined && <p className="sm:col-span-2 text-[11px] text-gray-500 dark:text-gray-400">Letter spacing is not used here: the letters of this script join, and a gap would tear its words apart.</p>}
         </div>
       )}
       {view === 'waterfall' && <>

@@ -1,0 +1,67 @@
+// Fourth round of the deep audit: the Type Tester's letter spacing, and the files no other area holds.
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import * as opentype from 'opentype.js';
+import { createFont, METRIC_PRESETS } from '../src/fontlab/engine/newFont.js';
+import { compileProject } from '../src/fontlab/engine/project.js';
+import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
+import { isJoinedText, splitScriptRuns } from '../src/utils/scriptRuns.js';
+import ProofPage from '../src/studio/ProofPage.jsx';
+import { openProject } from '../src/fontlab/engine/project.js';
+import { spacedFeatures, spacedMarkup, spacedPieces } from '../src/utils/typeTester.js';
+
+const cps = (s) => [...new Set(Array.from(s, c => c.codePointAt(0)))];
+/** A font with these characters and one ligature in 'liga': beh, teh → alef. */
+const font = async (text) => { const p = await createFont({ family: 'Spaced', upm: 1000, metrics: METRIC_PRESETS.latin, cps: cps(text), opentype, parseCff: (b) => opentype.parse(b) }); const name = (ch) => p.glyphs.find(g => g.unicodes.includes(ch.codePointAt(0)))?.name;
+  return compileProject({ ...p, rules: name('ب') ? [{ kind: 'sub', feature: 'liga', input: [name('ب'), name('ت')], output: name('ا') }] : [] }); };
+const JOINED = { Arabic: 'سلام', Syriac: 'ܫܠܡ', NKo: 'ߒߞߏ', Mandaic: 'ࡀࡁࡂ', Mongolian: 'ᠮᠣᠩ', Adlam: '𞤀𞤣𞤤', Rohingya: '𐴀𐴁𐴂', PhagsPa: 'ꡀꡁꡂ' };
+
+describe('letter spacing in the Type Tester', () => {
+  it('leaves writing whose letters join as it is, its width too', async () => {
+    const hb = await getHarfBuzz(); const buffer = await font(Object.values(JOINED).join('') + ' ');
+    for (const [name, word] of Object.entries(JOINED)) {
+      const text = `${word} ${word}`; const plain = layoutLine(hb, buffer, text, { fontSize: 100 });
+      expect(layoutLine(hb, buffer, text, { fontSize: 100, letterSpacing: 30 }), name).toEqual(plain);
+      // the space between words goes on answering to word spacing
+      expect(layoutLine(hb, buffer, text, { fontSize: 100, letterSpacing: 30, wordSpacing: 20 }).width, name).toBeCloseTo(plain.width + 20);
+    }
+  });
+  it('keeps the ligatures of such writing, which only spaced-out letters lose', async () => {
+    const hb = await getHarfBuzz(); const buffer = await font('ابت'); const own = '';
+    const ids = (o) => layoutLine(hb, buffer, 'بت', { fontSize: 100, ...o }).glyphs.map(g => g.id);
+    expect(ids({})).toHaveLength(1);
+    expect(ids({ letterSpacing: 10, features: spacedFeatures(own, 10), joinedFeatures: own })).toEqual(ids({}));
+    expect(ids({ features: 'liga=0' })).toHaveLength(2); // turned off by hand it stays off
+  });
+  it('spaces the other scripts of the same line as before', async () => {
+    const hb = await getHarfBuzz(); const buffer = await font('AB কখ कख سلام12 ');
+    const gaps = (text, ls = 10) => (layoutLine(hb, buffer, text, { fontSize: 100, letterSpacing: ls }).width - layoutLine(hb, buffer, text, { fontSize: 100 }).width) / ls;
+    for (const text of ['AB', 'AB BA', 'কখ খক', 'कख ABA', '12 AB']) expect(gaps(text), text).toBeCloseTo(Array.from(text).length - 1);
+    expect(gaps('AB سلام')).toBeCloseTo(3); // A, B and the space before the Arabic word
+    expect(gaps('سلام 12')).toBeCloseTo(0); // digits go with the writing they stand in
+    expect(gaps('سلام AB')).toBeCloseTo(2); // drawn AB سلام: a gap after each of the two
+  });
+  it('tells the browser the same where it draws the text, and the SVG that carries it', () => {
+    for (const text of ['Hamburg 12', 'আমার সোনার বাংলা', 'हिन्दी & <b>', 'שלום', '']) {
+      expect(spacedPieces(text, false, 5)).toEqual([{ text, rtl: false, ls: 5 }]);
+      expect(spacedMarkup(text, false, 5)).toEqual({ ls: 5, body: text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'), after: 5 });
+    }
+    expect(spacedPieces('سلام دنيا', true, 5)).toEqual([{ text: 'سلام دنيا', rtl: true, ls: 0 }]);
+    expect(spacedMarkup('سلام دنيا', true, 5)).toEqual({ ls: 0, body: 'سلام دنيا', after: 0 });
+    expect(spacedPieces('A سلام B', false, 5)).toEqual([{ text: 'A ', rtl: false, ls: 5 }, { text: 'سلام', rtl: true, ls: 0 }, { text: ' B', rtl: false, ls: 5 }]);
+    expect(spacedMarkup('A سلام', false, 5)).toEqual({ ls: 5, body: 'A <tspan style="letter-spacing:0">سلام</tspan>', after: 0 });
+    expect(spacedMarkup('سلام B', true, 5)).toEqual({ ls: 5, body: '<tspan style="letter-spacing:0">سلام </tspan>B', after: 0 });
+    expect(spacedMarkup('A سلام B', false, 5).after).toBe(5);
+    expect(spacedPieces('A سلام B', false, 0)).toHaveLength(1);
+  });
+  it('knows a text of which every letter joins, so that the setting can say why it does nothing', () => {
+    Object.entries(JOINED).forEach(([name, word]) => expect(isJoinedText(`${word}, 12!`), name).toBe(true));
+    for (const t of ['', '12, 34', 'বাংলা', 'سلام world', 'हिन्दी', 'שלום']) expect(isJoinedText(t), t).toBe(false);
+    expect(splitScriptRuns('عدد 12 hello').map(r => [r.text.trim(), r.joined]).filter(([t]) => t)).toEqual([['عدد', true], ['12', true], ['hello', false]]);
+  });
+  it('is said on the Proof page too, for a font of such a script', async () => {
+    const page = async (t) => renderToString(<ProofPage project={await openProject(await font(t), { parseCff: (b) => opentype.parse(b) })} family="F" />);
+    expect(await page('سلامكتب')).toContain('Letter spacing is not used here'); expect(await page('Hamburg')).not.toContain('Letter spacing is not used here');
+  });
+});

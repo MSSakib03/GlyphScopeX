@@ -93,7 +93,8 @@ const parseFeatures = (hb, features) => (features
  * Place the glyphs of one line of text (synchronous: `hb` comes from getHarfBuzz()).
  * Positions are in pixels from the start of the line, on the baseline, y pointing down.
  * `letterSpacing` (px) is added between characters (between clusters, so a conjunct or a
- * base with its marks stays together), not after the last one.
+ * base with its marks stays together), not after the last one. Writing whose letters join (Arabic, Syriac,
+ * Mongolian…) takes none, as in browsers; `joinedFeatures` are the features it gets, when not the same.
  * @returns {{ width: number, glyphs: {id:number, x:number, y:number, cluster:number}[] }}
  */
 // Characters that take word spacing (as in CSS: the space, the no-break space and a few others)
@@ -103,10 +104,11 @@ const WORD_SEPARATORS = new Set([' ', '\u00A0', '\u1361', '\u3000']);
  * Lay out one line. `letterSpacing` and `wordSpacing` are in px; `language` is a BCP 47 tag
  * (e.g. "bn", "tr", "sr") that picks the font's language forms (locl), or '' to leave it to the text.
  */
-export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '', rtl }) => {
+export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features = '', letterSpacing = 0, wordSpacing = 0, language = '', rtl, joinedFeatures = features }) => {
   const font = fontFor(hb, buffer);
   setCoords(hb, font, coords);
   const feats = parseFeatures(hb, features);
+  const joinedFeats = joinedFeatures === features ? feats : parseFeatures(hb, joinedFeatures);
   // Each script gets its own run and shaper: "A বাংলা" as one Latin run would leave the Bengali unshaped
   const runs = splitScriptRuns(text, rtl).map((run) => {
     const hbBuffer = new hb.Buffer();
@@ -116,24 +118,24 @@ export const layoutLine = (hb, buffer, text, { fontSize, coords = null, features
     // The direction comes from the bidi split, not from guessing: a run of only spaces and
     // punctuation inside right-to-left text must be shaped right to left, so that brackets are mirrored
     hbBuffer.setDirection(run.rtl ? hb.Direction.RTL : hb.Direction.LTR);
-    hb.shape(font, hbBuffer, feats);
+    hb.shape(font, hbBuffer, run.joined ? joinedFeats : feats);
     return { ...run, infos: hbBuffer.getGlyphInfos(), positions: hbBuffer.getGlyphPositions() };
   });
 
   const s = fontSize / font.face.upem;
   // HarfBuzz returns each run's glyphs left to right; put the runs themselves in drawing order
   const flat = [];
-  visualRunOrder(runs).forEach(({ infos, positions, start }) => {
-    infos.forEach((info, i) => flat.push({ info, p: positions[i], cluster: start + info.cluster }));
+  visualRunOrder(runs).forEach(({ infos, positions, start, joined }) => {
+    infos.forEach((info, i) => flat.push({ info, p: positions[i], cluster: start + info.cluster, gap: joined ? 0 : letterSpacing }));
   });
   let penX = 0;
   let penY = 0;
-  const glyphs = flat.map(({ info, p, cluster }, i) => {
+  const glyphs = flat.map(({ info, p, cluster, gap }, i) => {
     const g = { id: info.codepoint, x: penX + p.xOffset * s, y: penY - p.yOffset * s, cluster };
     penX += p.xAdvance * s;
     penY -= p.yAdvance * s;
     if (i < flat.length - 1 && flat[i + 1].cluster !== cluster) {
-      penX += letterSpacing;
+      penX += gap;
       if (wordSpacing && WORD_SEPARATORS.has(text[cluster])) penX += wordSpacing;
     }
     return g;
