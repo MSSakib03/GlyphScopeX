@@ -73,7 +73,6 @@ export const movePlaces = (list, to) => {
 };
 /** The entries that place glyphs, and the others. */
 export const positionLookups = (p) => (p.design?.lookups || []).filter(l => tableOf(l) === 'GPOS');
-export const withoutPositions = (p) => (positionLookups(p).length ? { ...p, design: { ...p.design, lookups: p.design.lookups.filter(l => tableOf(l) === 'GSUB') } } : p);
 /** The entries without glyphs that are not in the font any more, for code that another app reads: what can't act without them is left out, as when the font is built. */
 export const lookupsHere = (p) => {
   const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const set = (l) => l.filter(n => has.has(n)); const keep = (m) => Object.fromEntries(Object.entries(m).filter(([n]) => has.has(n)));

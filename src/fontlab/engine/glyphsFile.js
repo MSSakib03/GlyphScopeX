@@ -11,6 +11,7 @@ import { reverseContour, transformContours, applyPoint } from './outline';
 import { parseFea, applyFea, codeAnchors } from './fea';
 import { setSource } from './source';
 import { setKerning } from './kerning';
+import { takeContexts } from './contextKern';
 import { addMaster, setMasterGlyph } from './masters';
 import { needsDrawing } from './drawn';
 import { AXIS_NAMES, WEIGHT_NAMES, WIDTH_NAMES, WIDTH_CLASS_PERCENT, VariationModel, supportScalar } from './variable';
@@ -420,6 +421,7 @@ export const glyphsToProject = async (text, deps) => {
   const kernMain = kernOf(main); const kernCode = coded && Object.keys(coded.kerning).length > 0; const byCode = kernCode && !Object.keys(kernMain).length;
   if (kernCode && !byCode) notes.push('The kerning written in the feature code was left out: the one of the master is used.');
   p = setKerning(setSource(p, { groups: { ...(p.design?.groups || {}), ...(byCode && coded.groups), ...groups } }), byCode ? coded.kerning : kernMain);
+  p = takeContexts(p);
   const placed = withPartAnchors(glifs);
   p.anchors = anchorsFromGlyphs(ord, placed);
   // (marks on letters, or on marks, placed in the feature code take the place of those from anchors)

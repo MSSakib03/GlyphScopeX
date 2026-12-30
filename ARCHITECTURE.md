@@ -582,6 +582,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   pairs look past marks, which the written code says with `lookupflag IgnoreMarks`. A pair of classes that an earlier one hides is named (`pairsShadowed`).
   `include` is put in when the files are opened together (`joinFiles`, `joinIncludes`). `tests/fea-lookups.test.js` holds what HarfBuzz makes of
   the same code compiled by fontTools, in Latin, Bengali and Arabic script.
+- **Kerning of three glyphs** (`engine/contextKern.js`; on the Kerning page `ContextKern.jsx`, `kernThree.js`): the room two letters need
+  when a sign stands between them, on top of their pairs, in `design.kernIn` as `'left|between|right': [before, after]` by glyph or group name.
+  `contextLookups` makes it into lookups of code (`kern_context_1` …, behind the kerning), so building, feature code and UFO have one way for both:
+  what builds or writes takes `lookupsOf(p)` or `asCode(p)`, never `design.lookups` alone. `takeContexts` knows such lookups again in code that is read, and only
+  those that would come out the same. A mark between has no room of its own: all of it is between the letters. `kernFlags.js` tells marks.
 - **UFO** (`engine/ufo.js`): `projectToUfo` writes UFO 3 (fontinfo, .glif files with anchors
   from the font's mark attachment and the project's groups, kerning.plist from `readKerning` and
   kern rules, features.fea with GSUB lookup types 1–4 and chained format 3 written as named

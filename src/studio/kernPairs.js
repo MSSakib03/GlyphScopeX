@@ -5,6 +5,7 @@
 import { kernFor } from '../fontlab/engine/kerning';
 import { sourceOf } from '../fontlab/engine/source';
 import { hasInk, resolveContours } from '../fontlab/engine/project';
+import { roomsIn } from '../fontlab/engine/contextKern';
 import { sideProfile } from '../fontlab/engine/kernGroups';
 import { SCRIPT_BY_ID, scriptOf, scriptOfName } from '../fontlab/engine/scripts';
 
@@ -34,20 +35,21 @@ export const glyphsRtl = (p, gids) => { for (const gid of gids) { const cp = p.g
  * A word laid out with the kerning as it is: where each glyph stands and the gaps between them.
  * @param {number[]} gids  in reading order
  * @param {{ at: number, value: number }|null} held  a gap whose value is being dragged: shown before it is kept
+ * (The room three glyphs have together is in it too: only the pair's part is the `value` of a gap.)
  * @returns {{ items: { gid, x }[], gaps: { at, left, right, value, x }[], width: number, rtl: boolean }}
  *   gaps[k]: between glyph k and k + 1 in reading order; left/right: their ids in reading order; x: where the gap is drawn
  */
 export const layoutWord = (p, gids, held = null) => {
   const rtl = glyphsRtl(p, gids); const n = gids.length;
   const value = (k) => (held && held.at === k ? held.value : kernFor(p, p.glyphs[gids[k]].name, p.glyphs[gids[k + 1]].name).value);
-  const values = Array.from({ length: Math.max(0, n - 1) }, (_, k) => value(k));
+  const values = Array.from({ length: Math.max(0, n - 1) }, (_, k) => value(k)); const more = roomsIn(p, gids);
   // on the page the first glyph of a right-to-left word stands at the right end
   const order = rtl ? gids.map((_, i) => n - 1 - i) : gids.map((_, i) => i);
   const items = new Array(n); const gaps = []; let x = 0;
   order.forEach((i, k) => {
     items[i] = { gid: gids[i], x };
     x += p.glyphs[gids[i]].advance;
-    if (k < n - 1) { const at = rtl ? i - 1 : i; x += values[at]; gaps.push({ at, left: gids[at], right: gids[at + 1], value: values[at], x: x - values[at] / 2 }); }
+    if (k < n - 1) { const at = rtl ? i - 1 : i; const room = values[at] + more[at]; x += room; gaps.push({ at, left: gids[at], right: gids[at + 1], value: values[at], x: x - room / 2 }); }
   });
   return { items, gaps: gaps.sort((a, b) => a.at - b.at), width: x, rtl };
 };

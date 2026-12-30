@@ -10,7 +10,7 @@ import { fitSubtables } from './headline';
 import { nearSubtables } from './nastaliq';
 import { readGdef, writeLayout, ligatureSubtable, singleSubtable, multipleSubtable, alternateSubtable, chainSubtable, pairPosSubtables, mergeLayout, kernAsGpos, rightToLeftPairs } from './layoutMerge';
 import { Writer } from './binary';
-import { buildAnchorLookups, gdefWithMarks, markGlyphs } from './anchors';
+import { buildAnchorLookups, gdefWithMarks } from './anchors';
 import { gdefWithDesign, gdefWithSets, hasGdefEdits } from './gdef';
 import { flattenKerning, hasKerning, laneKey, ownKern, kernsByTable } from './kerning';
 import { scriptOf, SCRIPT_BY_ID, JOINS_BELOW } from './scripts';
@@ -23,6 +23,8 @@ import { readSaved } from './savedData';
 import { inOneGo } from './pieces';
 import { actsIn, hasCodeLookups, languagesOf, tableOf } from './codeLookups';
 import { compileLookups } from './compileLookups';
+import { hasContexts, lookupsOf } from './contextKern';
+import { kernFlags } from './kernFlags';
 
 /** Features a rule can go in, grouped by what they are for. `indic` marks forms that act only in Indic (and similar) text. */
 export const RULE_FEATURES = [
@@ -396,7 +398,7 @@ export const buildingRuleTables = function* (p, rules = p.rules || [], had = rea
   const past = pastSigns(p, active.map(x => x.r), byName); if (past.length) slot({ feature: 'blws', input: [] }).runs.push({ rank: 3, flag: 0, subs: past });
 
   yield;
-  const entries = p.design?.lookups || []; const ofTable = (t) => entries.filter(e => tableOf(e) === t);
+  const entries = lookupsOf(p); const ofTable = (t) => entries.filter(e => tableOf(e) === t);
   const coded = Object.fromEntries(['GSUB', 'GPOS'].map(t => [t, compileLookups(p, ofTable(t).filter(e => e.items), { sets: had })])); const shift = coded.GSUB.sets.length;
   coded.GPOS.made.forEach((l) => { if (l && l.markSet !== null) l.markSet += shift; }); const markSets = [...coded.GSUB.sets, ...coded.GPOS.sets];
   // what the code lookups come to once every lookup has its number: their bytes, and the features that ask for them
@@ -470,13 +472,6 @@ const scriptsNamed = (use) => (use ? [...(use.in || []), ...(use.not || [])].map
 /** The OpenType scripts some glyphs are written in (none for glyphs without a character). */
 const ruleScripts = (p, glyphs) => [...new Set(glyphs.flatMap(g => (g?.unicodes || []).flatMap(cp => SCRIPT_BY_ID[scriptOf(cp)]?.ot || [])))].filter(t => t !== 'DFLT');
 
-/** The lookup flag a new pair of two glyphs (by gid) gets: 8 looks past marks between them, 0 where a mark is one of the two or marks take up room of their own. */
-export const kernFlags = (p) => {
-  const marks = markGlyphs(p); (p.anchors || []).forEach(c => Object.keys(c.marks || {}).forEach(n => marks.add(n)));
-  const isMark = (gid) => { const g = p.glyphs[gid]; return g.meta?.gdef ? g.meta.gdef === 'mark' : marks.has(gid) || marks.has(g.name); };
-  const over = !p.glyphs.some((g, i) => !g.removed && g.advance > 0 && isMark(i)); const any = over && p.glyphs.some((g, i) => !g.removed && isMark(i));
-  return { any, of: (l, r) => (over && !isMark(l) && !isMark(r) ? 8 : 0) };
-};
 /**
  * Pair lookups for the kerning. They come on top of the font's own, so a pair the font kerns
  * already gets the difference only. Letters with a mark between them kern too, unless a mark
@@ -501,7 +496,7 @@ export const withRules = (p, tables) => inOneGo(joiningRules(p, tables));
 /** The same as a generator, for pieces.js. */
 export const joiningRules = function* (p, tables) {
   if (!hasUserLayout(p)) return tables;
-  if (!(p.rules?.length || hasCodeLookups(p) || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
+  if (!(p.rules?.length || hasCodeLookups(p) || hasContexts(p) || heightKernOf(p)?.rows?.length || hasKerning(p) || p.anchors?.length || hasCurs(p))) { const own = gdefWithDesign(p, tables.GDEF || null); return own ? { ...tables, GDEF: own } : tables; }
   const { GSUB, GPOS, kerns, marks, bases, markSets } = yield* buildingRuleTables(p, p.rules || [], readGdef(tables.GDEF).markSets.length);
   yield; const out = { ...tables };
   if (GSUB) out.GSUB = mergeLayout('GSUB', tables.GSUB || null, GSUB, { glyphOffset: 0 });
@@ -521,7 +516,7 @@ export const joiningRules = function* (p, tables) {
 };
 
 /** Whether the project has rules or anchors of its own to join to the font's. */
-export const hasUserLayout = (p) => !!(hasGdefEdits(p) || heightKernOf(p)?.rows?.length || p.rules?.length || hasCodeLookups(p) || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
+export const hasUserLayout = (p) => !!(hasGdefEdits(p) || heightKernOf(p)?.rows?.length || p.rules?.length || hasCodeLookups(p) || hasContexts(p) || hasKerning(p) || hasCurs(p) || p.anchors?.some(c => Object.keys(c.marks || {}).length && Object.keys(c.bases || {}).length));
 
 // Rules travel inside the saved project as a private table, never in a downloaded font.
 export const RULES_TAG = 'GSXr';

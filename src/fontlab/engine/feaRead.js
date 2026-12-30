@@ -6,11 +6,13 @@
 // are one lookup, a named block is one too, and `script` and `language` say who gets it. Then every feature
 // (for positions, every lookup) goes one way or the other. What cannot be read is named with its line.
 
+import { inOneGo } from './pieces';
 import { feaGlyph, withIncludes } from './ufo';
 import { sourceOf } from './source';
 import { setKerning } from './kerning';
 import { tableOf } from './codeLookups';
 import { pairsShadowed } from './compileLookups';
+import { contextsAdrift, takeContexts } from './contextKern';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { INDIC_TAGS } from './layoutMerge';
 import { asShaped, featureRank, ruleScriptsOf } from './rules';
@@ -80,7 +82,9 @@ export const filesMissing = (text) => [...new Set(text.split('\n').flatMap((l) =
  * @returns {{ rules: object[], kerning: Record<string, number>, groups: Record<string, string[]>, classes: Record<string, string[]>, lookups: object[], anchors: object[]|null, problems: { line: number, message: string }[], counts: { rules: number, pairs: number, lookups: number, marks: number } }}
  *   `lookups`: see codeLookups.js; `anchors`: the groups of marks the code places, null when it has none
  */
-export const parseFea = (text, p) => {
+export const parseFea = (text, p) => inOneGo(readingFea(text, p));
+/** The same in pieces (pieces.js), for a page that reads while somebody types. */
+export const readingFea = function* (text, p) {
   const problems = []; const from = /\binclude\s*\(/.test(text) ? withIncludes(text, () => null) : null;
   from?.missing.forEach(x => problems.push(x));
   const tokens = tokenize(from ? from.code : text);
@@ -371,7 +375,7 @@ export const parseFea = (text, p) => {
   };
 
   while (i < tokens.length) {
-    const t = peek(); const at = line();
+    yield; const t = peek(); const at = line();
     if (t === 'languagesystem') { next(); const s = peek() || ''; if (peek() !== ';') next(); const l = peek() || ''; skipStatement(); if (!TAG.test(s) || !TAG.test(l)) say(at, 'Write: languagesystem latn dflt;'); else { declared.add(l === 'dflt' ? s : `${s} ${l}`); if (s !== 'DFLT') scriptsNamed.add(s); } continue; }
     if (t === 'feature') {
       next(); const tag = next()?.t;
@@ -379,7 +383,7 @@ export const parseFea = (text, p) => {
       if (!/^[A-Za-z0-9 ]{4}$/.test(tag || '') || peek() !== '{') { say(at, 'Expected: feature tag { … } tag;'); skipStatement(); continue; }
       if (tag === 'aalt' || tag === 'size') { say(at, `The ${tag} feature is made by the compiler; skipped.`); skipBlock(); continue; }
       next(); feature = tag; featureOf(tag); here = { def: [], sys: new Map() }; sys = null; script = ''; lang = ''; flags = { flag: 0 }; cur = null;
-      while (i < tokens.length && peek() !== '}') statement();
+      while (i < tokens.length && peek() !== '}') { statement(); yield; }
       closed('feature', at, tag);
       next(); if (peek() === tag) next(); if (peek() === ';') next();
       endBlock(); feature = null; sys = null; script = ''; lang = ''; flags = { flag: 0 }; cur = null; continue;
@@ -390,7 +394,7 @@ export const parseFea = (text, p) => {
     say(at, `Not understood: ${t}`); next(); if (t !== '}') skipStatement();
   }
 
-  const read = settle({ p, names, lookups, features, declared, blocks, classes, classLine, markClasses, ownName, scriptsNamed, say });
+  yield; const read = settle({ p, names, lookups, features, declared, blocks, classes, classLine, markClasses, ownName, scriptsNamed, say });
   problems.sort((a, b) => a.line - b.line);
   // (lines of an included file go by the line that asks for it)
   if (from) problems.forEach((x) => { const o = from.places[x.line - 1]; const m = /^(?:(.*) )?line (\d+)$/.exec(o || ''); if (m?.[1]) { x.message = `${m[1]}, line ${m[2]}: ${x.message}`; x.line = from.asked[x.line - 1]; } else if (m) x.line = Number(m[2]); });
@@ -584,6 +588,8 @@ export const applyFea = (p, parsed) => {
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });
   const kerning = { ...Object.fromEntries(Object.entries(apart.kerning).filter(([k]) => k.split('|').every(n => !n.startsWith('@') || groups[n]))), ...parsed.kerning };
-  const { lookups: _, ...design } = src; void _;
-  return setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(parsed.lookups?.length && { lookups: parsed.lookups }) } }, kerning);
+  const { lookups: _, kernIn: before, ...design } = src; void _;
+  // (rooms of three glyphs are lookups in code; those of glyphs the font lacks, or that code can't name, were not in it and stay)
+  const kept = { ...contextsAdrift(p), ...apart.kernIn };
+  return takeContexts(setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(parsed.lookups?.length && { lookups: parsed.lookups }) } }, kerning), kept, before);
 };

@@ -24,9 +24,10 @@ export const DESIGNED = ['cycle', 'edge', 'fit']; // made on the Design page
 export const leftOut = (p) => {
   const src = sourceOf(p); const groups = src.groups || {}; const no = (n) => !feaGlyph(n);
   const dropped = new Set(Object.keys(groups).filter(n => groups[n].length && groups[n].every(no)));
+  const unsaid = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k.split('|').some(n => (n.startsWith('@') ? !groups[n] || dropped.has(n) : no(n)))));
   return {
     rules: (p.rules || []).filter(r => !DESIGNED.includes(r.kind) && [r.input, r.output, r.outputs, r.alternates, r.backtrack, r.lookahead].flat(3).some(n => n && no(n))),
-    kerning: Object.fromEntries(Object.entries(src.kerning || {}).filter(([k]) => k.split('|').some(n => (n.startsWith('@') ? !groups[n] || dropped.has(n) : no(n))))),
+    kerning: unsaid(src.kerning), kernIn: unsaid(src.kernIn),
     members: Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, m.filter(no)]).filter(([, m]) => m.length)),
     dropped,
   };

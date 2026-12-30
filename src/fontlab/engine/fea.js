@@ -8,14 +8,16 @@ import { rankOf } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { readLayout, tagsTaken } from './layoutMerge';
-import { asShaped, featureRank, inCodeOrder, kernFlags, ruleScriptsOf } from './rules';
+import { asShaped, featureRank, inCodeOrder, ruleScriptsOf } from './rules';
+import { kernFlags } from './kernFlags';
+import { asCode } from './contextKern';
 import { inOrthographies } from './malayalam';
 import { ANCHOR_FEATURES, groupPlaces } from './anchors';
 import { actsIn, codeLookups, namesInLookup, tableOf } from './codeLookups';
 import { actApart } from './feaRead';
 import { classNames, kernValue, leftOut, markNames, rtlPairs } from './feaNames';
 
-export { applyFea, codeAnchors, filesMissing, joinFiles, joinIncludes, parseFea } from './feaRead';
+export { applyFea, codeAnchors, filesMissing, joinFiles, joinIncludes, parseFea, readingFea } from './feaRead';
 
 /** The font's own scripts, for the tags its substitutions go by. */
 const ownScripts = (p) => { try { return readLayout(p.raw?.GSUB, 'GSUB').scripts; } catch { return []; } }; // (damaged: the rules take its place)
@@ -108,6 +110,7 @@ const usesText = (tag, list, own, ownNot = [], only = new Map()) => {
 
 /** The project's own rules, kerning, marks and lookups as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
 export const projectToFea = (p, { systems = true, marks = true } = {}) => {
+  p = asCode(p); // (rooms of three glyphs are lookups in code)
   const lines = []; const head = systems && systemsFor(p); if (head) lines.push(head);
   const src = sourceOf(p);
   const groups = src.groups || {};

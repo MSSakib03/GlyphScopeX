@@ -206,6 +206,7 @@ export const renameInSource = (p, oldName, newName) => {
   const groups = s ? Object.fromEntries(Object.entries(s.groups || {}).map(([k, v]) => [k, v.map(swap)])) : null;
   const kerning = s?.kerning ? Object.fromEntries(Object.entries(s.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) : undefined;
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); names.add(oldName);
+  const kernIn = s?.kernIn && Object.fromEntries(Object.entries(s.kernIn).map(([k, v]) => [k.split('|').map(swap).join('|'), v]));
   const lookups = s?.lookups && renameInLookups(s.lookups, oldName, newName);
   const fixLink = (e) => (typeof e === 'string' && e.includes(oldName) ? renameInLink(e, oldName, newName, n => names.has(n)) : e);
   // strokes and shared parts say which letter they use; so do those that rest under a layer's effects, sleep beside an outline or are kept in a version. The same list where it is not named
@@ -242,6 +243,7 @@ export const renameInSource = (p, oldName, newName) => {
   const since = (q) => ({
     ...(q.kerning && { kerning: Object.fromEntries(Object.entries(q.kerning).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) }), ...(q.groups && { groups: Object.fromEntries(Object.entries(q.groups).map(([k, v]) => [k, v.map(swap)])) }),
     ...(q.rules && { rules: q.rules.map(x => ({ ...x, input: x.input.map(swap) })) }), ...(q.curs && { curs: keys(q.curs) }), ...(q.anchors && { anchors: q.anchors.map(c => ({ ...c, marks: keys(c.marks || {}), bases: keys(c.bases || {}), ...(c.ligs && { ligs: keys(c.ligs) }) })) }), ...(q.lookups && { lookups: renameInLookups(q.lookups, oldName, newName) }),
+    ...(q.kernIn && { kernIn: Object.fromEntries(Object.entries(q.kernIn).map(([k, v]) => [k.split('|').map(swap).join('|'), v])) }),
   });
   const masters = s?.masters?.some(m => m.layout) ? s.masters.map(m => (m.layout ? { ...m, layout: { ...m.layout, glyphs: m.layout.glyphs.map(swap), ...(m.layout.since && { since: since(m.layout.since) }) } } : m)) : s?.masters;
   // and so do the rulers laid in a letter, the kerning by height and the pairs still to be looked at
@@ -249,7 +251,7 @@ export const renameInSource = (p, oldName, newName) => {
     ...(Array.isArray(rulers) && { rulers: rulers.map(r => (r?.of === oldName ? { ...r, of: newName } : r)) }), ...(heightKern?.rows && { heightKern: { ...heightKern, rows: heightKern.rows.map(r => ({ ...r, left: swap(r.left) })) } }),
     ...(Array.isArray(kernProposal?.pairs) && { kernProposal: { ...kernProposal, pairs: kernProposal.pairs.map(([l, r, ...more]) => [swap(l), swap(r), ...more]), ...(Array.isArray(kernProposal.names) && { names: kernProposal.names.map(swap) }) } }),
   };
-  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}), ...(lookups ? { lookups } : {}), ...(Object.keys(own).length && { settings: { ...s.settings, ...own } }) } } : {}) };
+  return { ...p, glyphs, ...(s ? { design: { ...s, groups, ...(kerning ? { kerning } : {}), ...(masters ? { masters } : {}), ...(lookups ? { lookups } : {}), ...(kernIn ? { kernIn } : {}), ...(Object.keys(own).length && { settings: { ...s.settings, ...own } }) } } : {}) };
 };
 
 /** Kerning group of a glyph on one side ('left' = the glyph is on the left of the pair). */

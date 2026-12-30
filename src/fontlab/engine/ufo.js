@@ -25,6 +25,7 @@ import { isSlanted } from './slantedGuides';
 import { projectToFea, parseFea, applyFea, codeAnchors, systemsOf } from './fea';
 import { lookupsHere } from './codeLookups';
 import { setKerning } from './kerning';
+import { asCode, takeContexts } from './contextKern';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
@@ -326,9 +327,9 @@ const rulesToFea = (p) => {
   const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
   const here = (r) => (r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : !['sub', 'alt'].includes(r.kind) || [...r.input, ...(r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output])].every(has) ? r : null);
   const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(here).filter(Boolean);
-  const lookups = lookupsHere(p); if (!rules.length && !lookups.some(l => l.items)) return '';
+  const lookups = lookupsHere(asCode(p)); if (!rules.length && !lookups.some(l => l.items)) return '';
   // the kerning and the anchors stand in files of their own: the mark tells font compilers to put them in beside positions written here
-  let code = projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {}, lookups } }, { systems: false, marks: false });
+  let code = projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {}, kernIn: undefined, lookups } }, { systems: false, marks: false });
   ['kern', 'mark', 'mkmk', 'abvm', 'blwm', 'curs'].forEach((tag) => { code = code.replace(new RegExp(`^feature ${tag} \\{$`, 'm'), '$&\n  # Automatic Code'); });
   return `# added in GlyphScopeX\n${code}`;
 };
@@ -782,7 +783,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
       return null;
     });
     coded = parseFea(code, p); const kerned = Object.keys(kerning).length && Object.keys(coded.kerning).length;
-    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules, ...((coded.lookups.length || p.design?.lookups) && { design: { ...sourceOf(p), lookups: coded.lookups.length ? coded.lookups : undefined } }) };
+    p = { ...p, rules: applyFea({ ...p, rules: [] }, coded).rules, ...((coded.lookups.length || p.design?.lookups || p.design?.kernIn) && { design: { ...sourceOf(p), lookups: coded.lookups.length ? coded.lookups : undefined, kernIn: undefined } }) };
     notes.push(...feaNote([...missing, ...coded.problems].sort((a, b) => a.line - b.line), places));
     if (kerned) notes.push('The kerning written in the feature code was left out: the one in kerning.plist is used.');
   }
@@ -800,6 +801,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
+  if (coded) p = takeContexts(p); // (now that its kerning groups are there)
   return { project: p, notes };
 };
 
