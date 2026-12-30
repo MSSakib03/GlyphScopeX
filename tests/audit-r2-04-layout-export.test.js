@@ -154,7 +154,7 @@ describe('the rules as feature code for other font apps', () => {
   });
   it('gives a script that is new to an opened font its features too, in a UFO', async () => {
     const GSUB = writeLayout('GSUB', ['DFLT', 'latn'], [{ tag: 'ccmp', lookups: [0] }], [{ type: 1, subtables: [singleSubtable(new Map([[1, 2]]))] }]); const code = featuresOf(await font([HALF, TRK], { raw: { GSUB } }));
-    expect(systems(code)).toEqual(expect.arrayContaining(['dev2 dflt', 'latn TRK'])); ['script dev2;\n  language dflt;\n    lookup L0;', 'script latn;\n  language TRK exclude_dflt;\n    lookup L0;'].forEach(x => expect(code).toContain(x));
+    expect(systems(code)).toEqual(expect.arrayContaining(['dev2 dflt', 'latn TRK'])); ['script dev2;\n    lookup L0;', 'script latn;\n  language TRK exclude_dflt;\n    lookup L0;'].forEach(x => expect(code).toContain(x));
     expect(systems(featuresOf(await font([], { raw: { GSUB } })))).toEqual(['DFLT dflt', 'latn dflt']);
   });
 });

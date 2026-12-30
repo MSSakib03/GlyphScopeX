@@ -4,6 +4,7 @@ import { feaGlyph } from './ufo';
 import { uniName } from './project';
 import { sourceOf } from './source';
 import { rightToLeftPairs } from './layoutMerge';
+import { ruleHere } from './rules';
 
 export const KERN1 = '@kern1.'; export const KERN2 = '@kern2.';
 export const isKernGroup = (n) => n.startsWith(KERN1) || n.startsWith(KERN2);
@@ -20,13 +21,15 @@ export const classNames = (groups) => {
   return out;
 };
 export const DESIGNED = ['cycle', 'edge', 'fit']; // made on the Design page
-/** What the code has no way to say: rules, pairs and groups with glyph names it can't hold. */
+/** A glyph's name in the code of a font; null for one that code can't hold, or that is not in the font (any more): another app refuses code with such a name. */
+export const glyphSaid = (p) => { const here = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); return (n) => (here.has(n) ? feaGlyph(n) : null); };
+/** What the code has no way to say: rules, pairs and groups with glyphs it can't name. */
 export const leftOut = (p) => {
-  const src = sourceOf(p); const groups = src.groups || {}; const no = (n) => !feaGlyph(n);
+  const src = sourceOf(p); const groups = src.groups || {}; const said = glyphSaid(p); const no = (n) => !said(n); const here = ruleHere(p);
   const dropped = new Set(Object.keys(groups).filter(n => groups[n].length && groups[n].every(no)));
   const unsaid = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k.split('|').some(n => (n.startsWith('@') ? !groups[n] || dropped.has(n) : no(n)))));
   return {
-    rules: (p.rules || []).filter(r => !DESIGNED.includes(r.kind) && [r.input, r.output, r.outputs, r.alternates, r.backtrack, r.lookahead].flat(3).some(n => n && no(n))),
+    rules: (p.rules || []).filter((w) => { if (DESIGNED.includes(w.kind)) return false; const r = here(w); return !r || [r.input, r.output, r.outputs, r.alternates, r.backtrack, r.lookahead].flat(3).some(n => n && no(n)); }),
     kerning: unsaid(src.kerning), kernIn: unsaid(src.kernIn),
     members: Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, m.filter(no)]).filter(([, m]) => m.length)),
     dropped,

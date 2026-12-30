@@ -8,14 +8,14 @@ import { rankOf } from './kerning';
 import { ALL_PAIRS, readKerning } from './varLayout';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { readLayout, tagsTaken } from './layoutMerge';
-import { asShaped, featureRank, inCodeOrder, ruleScriptsOf } from './rules';
+import { asShaped, featureRank, inCodeOrder, ruleHere, ruleScriptsOf } from './rules';
 import { kernFlags } from './kernFlags';
 import { asCode } from './contextKern';
 import { inOrthographies } from './malayalam';
 import { ANCHOR_FEATURES, groupPlaces } from './anchors';
-import { actsIn, codeLookups, namesInLookup, tableOf } from './codeLookups';
+import { actsIn, codeLookups, lookupsHere, namesInLookup, tableOf } from './codeLookups';
 import { actApart } from './feaRead';
-import { classNames, kernValue, leftOut, markNames, rtlPairs } from './feaNames';
+import { classNames, glyphSaid, kernValue, leftOut, markNames, rtlPairs } from './feaNames';
 
 export { applyFea, codeAnchors, filesMissing, joinFiles, joinIncludes, parseFea, readingFea } from './feaRead';
 
@@ -111,16 +111,19 @@ const usesText = (tag, list, own, ownNot = [], only = new Map()) => {
 /** The project's own rules, kerning, marks and lookups as feature code: the rules as the font gets them, so that code used elsewhere does the same. */
 export const projectToFea = (p, { systems = true, marks = true } = {}) => {
   p = asCode(p); // (rooms of three glyphs are lookups in code)
+  // (glyphs that were deleted are in no code, which a compiler would refuse: what was said of them stays with the project, see applyFea)
+  const feaGlyph = glyphSaid(p); const whole = p; const ruled = ruleHere(p);
+  p = { ...p, rules: (p.rules || []).map(ruled).filter(Boolean), ...(p.design?.lookups && { design: { ...p.design, lookups: lookupsHere(p) } }) };
   const lines = []; const head = systems && systemsFor(p); if (head) lines.push(head);
   const src = sourceOf(p);
   const groups = src.groups || {};
-  const names = classNames(groups); const apart = leftOut(p);
+  const names = classNames(groups); const apart = leftOut(whole);
   const classLines = Object.keys(groups).filter(n => groups[n].length && !apart.dropped.has(n)).sort().map(n => `${names.get(n)} = [${groups[n].map(feaGlyph).filter(Boolean).join(' ')}];`);
   if (classLines.length) lines.push('# Glyph classes and kerning groups', ...classLines, '');
 
   const byFeature = new Map();
   const push = (tag, line) => (byFeature.get(tag) || byFeature.set(tag, []).get(tag)).push(line);
-  const skipped = [];
+  const skipped = (whole.rules || []).filter(r => !ruled(r)).map(r => r.input.flat().join(' '));
   const lastFlag = new Map(); const rtl = rtlPairs(p, groups); const namedFor = scriptsFor(p);
   // kerning looks past marks between two letters, which code says where the font has any
   const kernPast = kernFlags(p); const gidOf = new Map(p.glyphs.map((g, i) => [g.name, i])); const pairFlag = (...sides) => (kernPast.any && sides.every(s => (groups[s] || [s]).every(n => gidOf.has(n) && kernPast.of(gidOf.get(n), gidOf.get(n)))) ? 8 : 0);
@@ -228,7 +231,7 @@ export const projectToFea = (p, { systems = true, marks = true } = {}) => {
   if (markLines.length) lines.push('# Marks and the points they hang by', ...markLines, '');
   lines.push(...body);
   Object.values(apart.members).forEach(m => skipped.push(...m));
-  if (skipped.length) lines.push(`# Not written, and kept as they are (names feature code can't hold): ${skipped.slice(0, 20).join(', ')}${skipped.length > 20 ? ' …' : ''}`);
+  if (skipped.length) lines.push(`# Not written, and kept as they are (glyphs that are not in the font, or names feature code can't hold): ${skipped.slice(0, 20).join(', ')}${skipped.length > 20 ? ' …' : ''}`);
   return lines.join('\n').trim() + (lines.length ? '\n' : '');
 };
 

@@ -7,18 +7,18 @@
 // (for positions, every lookup) goes one way or the other. What cannot be read is named with its line.
 
 import { inOneGo } from './pieces';
-import { feaGlyph, withIncludes } from './ufo';
+import { withIncludes } from './ufo';
 import { sourceOf } from './source';
 import { setKerning } from './kerning';
-import { tableOf } from './codeLookups';
+import { tableOf, withLost } from './codeLookups';
 import { pairsShadowed } from './compileLookups';
 import { contextsAdrift, takeContexts } from './contextKern';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { INDIC_TAGS } from './layoutMerge';
-import { asShaped, featureRank, ruleScriptsOf } from './rules';
+import { asShaped, featureRank, ruleHere, ruleScriptsOf } from './rules';
 import { inOrthographies } from './malayalam';
 import { groupPlaces, newAnchorClass } from './anchors';
-import { DESIGNED, classNames, isKernGroup, leftOut, markNames, rtlPairs, sameRule } from './feaNames';
+import { DESIGNED, classNames, glyphSaid, isKernGroup, leftOut, markNames, rtlPairs, sameRule } from './feaNames';
 
 const tokenize = (text) => {
   const out = []; let line = 1; let at = 0;
@@ -590,7 +590,7 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
 
 /** The groups of marks the code has, on the project's own: one that is as it was written stays what it is. */
 const anchorsFrom = (p, read) => {
-  const own = p.anchors || []; const code = markNames(own); const built = groupPlaces(p, own); const like = (a, b) => JSON.stringify(a) === JSON.stringify(b); const byName = (m) => Object.fromEntries([...m].map(([g, at]) => [p.glyphs[g].name, at]).filter(([n]) => feaGlyph(n)).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const own = p.anchors || []; const said = glyphSaid(p); const code = markNames(own); const built = groupPlaces(p, own); const like = (a, b) => JSON.stringify(a) === JSON.stringify(b); const byName = (m) => Object.fromEntries([...m].map(([g, at]) => [p.glyphs[g].name, at]).filter(([n]) => said(n)).sort(([a], [b]) => (a < b ? -1 : 1)));
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))); const left = new Set(own);
   const next = read.map((g) => {
     const c = own.find(x => left.has(x) && code.get(x) === g.code && (x.kind === 'mark') === (g.kind === 'mark')); const ligs = Object.fromEntries(Object.entries(g.ligs).filter(([, l]) => l.some(Boolean))); const last = Object.fromEntries(Object.entries(ligs).map(([n, l]) => [n, l.findLast(Boolean)]));
@@ -601,8 +601,8 @@ const anchorsFrom = (p, read) => {
     // what is new or was moved here is placed by hand; the rest still follows its drawing
     const moved = (now, before) => Object.keys(now).filter(n => !like(now[n], before[n])); const hand = { marks: moved(g.marks, m), bases: [...moved(g.bases, b), ...moved(ligs, l)] };
     const { stem: _, ...rest } = c; void _;
-    // (letters whose names code can't hold were never in it, and stay)
-    ['marks', 'bases'].forEach((role) => { const more = Object.fromEntries(Object.entries(c[role] || {}).filter(([n]) => !feaGlyph(n))); made[role] = { ...more, ...made[role] }; });
+    // (letters that were deleted, or whose names code can't hold, were never in it, and stay)
+    ['marks', 'bases'].forEach((role) => { const more = Object.fromEntries(Object.entries(c[role] || {}).filter(([n]) => !said(n))); made[role] = { ...more, ...made[role] }; });
     return { ...rest, ...made, ...(c.auto && { own: { ...c.own, marks: [...new Set([...(c.own?.marks || []), ...hand.marks])], bases: [...new Set([...(c.own?.bases || []), ...hand.bases])] } }) };
   });
   // what was never in the code stays: a group with nothing in it yet, or nothing that code can name
@@ -617,8 +617,8 @@ export const codeAnchors = (p, parsed) => { const code = anchorsFrom({ ...p, anc
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p); const apart = leftOut(p);
   // rules that are written as the font gets them go back to what they were made as
-  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== old[i] || r.made)) as.set(sameRule(r), old[i]); }); // (or are known as made on a page: joined writing)
-  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
+  const here = ruleHere(p); const all = (p.rules || []).filter(r => !apart.rules.includes(r)); const old = all.map(here); const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== all[i] || r.made)) as.set(sameRule(r), all[i]); }); // (or are known as made on a page: joined writing; or had letters that were deleted)
+  const waits = all.filter((r, i) => !shaped[i]); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
   const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });
@@ -626,5 +626,6 @@ export const applyFea = (p, parsed) => {
   const { lookups: _, kernIn: before, ...design } = src; void _;
   // (rooms of three glyphs are lookups in code; those of glyphs the font lacks, or that code can't name, were not in it and stay)
   const kept = { ...contextsAdrift(p), ...apart.kernIn };
-  return takeContexts(setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(parsed.lookups?.length && { lookups: parsed.lookups }) } }, kerning), kept, before);
+  const lookups = withLost(p, parsed.lookups || []);
+  return takeContexts(setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(lookups.length && { lookups }) } }, kerning), kept, before);
 };

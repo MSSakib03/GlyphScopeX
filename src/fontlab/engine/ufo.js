@@ -11,8 +11,8 @@
 
 import { breath, breather } from './pieces';
 import { followAll } from './follow';
-import { pickScript, readLayout } from './layoutMerge';
-import { readCoverage } from './layout';
+import { pickScript, readGdef, readLayout } from './layoutMerge';
+import { readClassDef, readCoverage } from './layout';
 import { Reader } from './binary';
 import { ligPlaces, readFontAnchors } from './anchors';
 import { readKerning, ALL_PAIRS } from './varLayout';
@@ -30,7 +30,8 @@ import { asCode, takeContexts } from './contextKern';
 import { unicodeRangeWords, codePageWords } from './unicodeRanges';
 import { familyName, resolveContours, styleName, uniName, withoutDamaged } from './project';
 import { isNastaliq } from './nastaliq';
-import { contextHere } from './rules';
+import { ruleHere } from './rules';
+import { categoriesOf, withCategories } from './gdef';
 import { renameGlyph, renameFamily, setNames, setVerticalMetrics, setOS2, setHead, setPost } from './edits';
 
 // ---------------------------------------------------------------------------
@@ -227,7 +228,7 @@ const KEYWORDS = new Set(['anchor', 'anonymous', 'by', 'contour', 'cursive', 'de
 export const feaGlyph = (n) => (n === '.notdef' ? n : FEA_NAME.test(n) && !/^\./.test(n) ? (KEYWORDS.has(n) ? `\\${n}` : n) : null);
 const feaClass = (names) => (names.length === 1 ? names[0] : `[${names.join(' ')}]`);
 
-/** The font's substitutions (GSUB lookup types 1–4 and chained contexts of format 3) as feature code. */
+/** The font's substitutions (GSUB lookup types 1–6) as feature code. */
 export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const bytes = p.raw.GSUB;
   if (!bytes) return { text: '', skipped: 0, systems: [] };
@@ -240,20 +241,36 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (q) => v.getUint16(q);
   const cov = (q) => readCoverage(bytes, q);
-  const lookupFlag = (flag) => { const f = []; if (flag & 1) f.push('RightToLeft'); if (flag & 2) f.push('IgnoreBaseGlyphs'); if (flag & 4) f.push('IgnoreLigatures'); if (flag & 8) f.push('IgnoreMarks'); return f.length ? `  lookupflag ${f.join(' ')};\n` : ''; };
+  let marks = null; const gdef = () => { if (!marks) { try { marks = readGdef(p.raw.GDEF); } catch { marks = { markAttach: new Map(), markSets: [] }; } } return marks; };
+  const lookupFlag = ({ flag, markSet }) => { const f = []; if (flag & 1) f.push('RightToLeft'); if (flag & 2) f.push('IgnoreBaseGlyphs'); if (flag & 4) f.push('IgnoreLigatures'); if (flag & 8) f.push('IgnoreMarks');
+    if (flag & 0xFF10) f.push(`${flag & 0x10 ? 'UseMarkFilteringSet' : 'MarkAttachmentType'} [${seenMarks({ flag, markSet }).map(g => feaGlyph(p.glyphs[g].name)).join(' ')}]`); return f.length ? `  lookupflag ${f.join(' ')};\n` : ''; };
+  /** The marks a lookup sees, when it goes by a set of them or by their class for attaching. */
+  const seenMarks = ({ flag, markSet }) => (flag & 0x10 ? gdef().markSets[markSet] || [] : [...gdef().markAttach].filter(([, c]) => c === flag >> 8).map(([g]) => g)).filter(g => here(g));
+
+  // (glyphs that were deleted: a rule goes with one it needs, a class goes on without it, as in the font that is built; a compiler refuses their names)
+  const here = (g) => !!p.glyphs[g] && !p.glyphs[g].removed;
 
   // the rules of one subtable, or null when it can't be written
   const ruleLines = (type, st) => {
     let bad = false;
     const name = (gid) => { const n = feaGlyph(p.glyphs[gid]?.name || ''); if (!n) bad = true; return n; };
-    const out = []; const fmt = u16(st);
+    const out = []; const fmt = u16(st); let size = 0;
+    const cls = (gids) => feaClass(gids.map(name));
+    // a rule in context, with the lookups it calls (`count` of them from byte `q`, or as many as stand there); false when one of those can't be written
+    const chain = (back, input, ahead, q, count) => {
+      if (count === undefined) { count = u16(q); q += 2; } const recs = Array.from({ length: count }, (_, k) => ({ at: u16(q + k * 4), lookup: u16(q + 2 + k * 4) })); if (recs.some(r => !writable(r.lookup))) return false;
+      [back, input, ahead] = [back, input, ahead].map(l => l.map(gids => gids.filter(here))); if ([...back, ...input, ...ahead].some(l => !l.length)) return true;
+      const inputs = input.map((gids, k) => `${cls(gids)}'${recs.filter(r => r.at === k).map(r => ` lookup L${r.lookup}`).join('')}`);
+      // no result at all: this place is left as it is, and later rules don't get to it
+      out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`); recs.forEach(r => deps.get(cur).add(r.lookup)); return true;
+    };
     if (type === 1) {
-      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); out.push(`sub ${name(g)} by ${name(to)};`); });
+      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); if (here(g) && here(to)) out.push(`sub ${name(g)} by ${name(to)};`); });
     } else if (type === 2 || type === 3) {
       cov(st + u16(st + 2)).forEach((g, i) => {
         const seq = st + u16(st + 6 + i * 2); const n = u16(seq);
-        const list = Array.from({ length: n }, (_, k) => name(u16(seq + 2 + k * 2)));
-        if (!list.length) { bad = true; return; }
+        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { bad = true; return; }
+        const to = all.filter(here); if (!here(g) || !to.length || (type === 2 && to.length < n)) return; const list = to.map(name);
         out.push(type === 2 ? `sub ${name(g)} by ${list.join(' ')};` : `sub ${name(g)} from [${list.join(' ')}];`);
       });
     } else if (type === 4) {
@@ -261,7 +278,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
         const set = st + u16(st + 6 + i * 2);
         for (let k = 0, n = u16(set); k < n; k++) {
           const lig = set + u16(set + 2 + k * 2); const cc = u16(lig + 2);
-          const parts = [name(g), ...Array.from({ length: cc - 1 }, (_, j) => name(u16(lig + 4 + j * 2)))];
+          const from = [g, ...Array.from({ length: cc - 1 }, (_, j) => u16(lig + 4 + j * 2))]; if (![...from, u16(lig)].every(here)) continue; const parts = from.map(name);
           out.push(`sub ${parts.join(' ')} by ${name(u16(lig))};`);
         }
       });
@@ -269,13 +286,24 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
       let q = st + 2;
       const read = () => { const n = u16(q); const list = Array.from({ length: n }, (_, k) => cov(st + u16(q + 2 + k * 2))); q += 2 + n * 2; return list; };
       const back = read().reverse(); const input = read(); const ahead = read();
-      const recs = Array.from({ length: u16(q) }, (_, k) => ({ at: u16(q + 2 + k * 4), lookup: u16(q + 4 + k * 4) }));
-      const cls = (gids) => (gids.length ? feaClass(gids.map(name)) : (bad = true, ''));
-      if (recs.some(r => !writable(r.lookup))) return null;
-      const inputs = input.map((gids, k) => `${cls(gids)}'${recs.filter(r => r.at === k).map(r => ` lookup L${r.lookup}`).join('')}`);
-      // no result at all: this place is left as it is, and later rules don't get to it
-      out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`);
-      recs.forEach(r => deps.get(cur).add(r.lookup));
+      if (!chain(back, input, ahead, q)) return null;
+    } else if (type === 5 && fmt === 3) {
+      const n = u16(st + 2); if (!chain([], Array.from({ length: n }, (_, k) => cov(st + u16(st + 6 + k * 2))), [], st + 6 + n * 2, u16(st + 4))) return null;
+    } else if (type === 5 || type === 6) {
+      // rules by the glyph they begin with (format 1), or by its class (2): each a rule of its own, in the order they are tried
+      const first = cov(st + u16(st + 2)); const by = [4, 6, 8].map(k => (fmt === 2 && (type === 6 || k === 4) ? (u16(st + k) ? readClassDef(bytes, st + u16(st + k)) : new Map()) : null)); const sets = st + (fmt === 1 ? 4 : type === 6 ? 10 : 6);
+      const members = new Map(); const of = (k, c) => { if (fmt === 1) return [c]; const key = `${k} ${c}`; if (!members.has(key)) members.set(key, p.glyphs.flatMap((g, i) => (here(i) && (by[k].get(i) || 0) === c ? [i] : []))); return members.get(key); };
+      const [B, I, A] = type === 6 ? [0, 1, 2] : [0, 0, 0];
+      for (let c = 0, n = u16(sets); c < n; c++) {
+        const set = u16(sets + 2 + c * 2); if (!set) continue; const begin = fmt === 1 ? [first[c]] : first.filter(g => (by[I].get(g) || 0) === c); if (!begin.length) continue;
+        for (let k = 0, m = u16(st + set); k < m; k++) {
+          let q = st + set + u16(st + set + 2 + k * 2); const list = (n) => { const l = Array.from({ length: n }, (_, j) => u16(q + j * 2)); q += n * 2; return l; }; const count = () => { q += 2; return u16(q - 2); };
+          let back = []; let rest; let ahead = []; let recs;
+          if (type === 6) { back = list(count()).reverse(); rest = list(count() - 1); ahead = list(count()); } else { const n5 = count(); recs = count(); rest = list(n5 - 1); }
+          const sides = [back.map(x => of(B, x)), [begin, ...rest.map(x => of(I, x))], ahead.map(x => of(A, x))]; if (sides.flat().some(l => !l.length)) continue;
+          if (!chain(...sides, q, recs) || (size += sides.flat(2).length) > 60000) return null;
+        }
+      }
     } else return null;
     return bad ? null : out;
   };
@@ -285,8 +313,8 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     cache.set(li, null); // a lookup that calls itself is not written
     const look = L.lookups[li];
     let lines = [];
-    // mark attachment classes and mark filtering sets have no place in plain feature code here
-    if (look.flag & 0xFF10) lines = null;
+    // (both a class and a set, or marks without a name for code: not to be written)
+    if (look.flag & 0xFF10) { const seen = seenMarks(look); if (!seen.length || seen.some(g => !feaGlyph(p.glyphs[g].name)) || ((look.flag & 0x10) && look.flag >> 8)) lines = null; }
     const saved = cur; cur = li; deps.set(li, new Set());
     for (const st of lines ? look.subtables : []) { const r = ruleLines(look.type, st); if (r === null) { lines = null; break; } lines.push(...r); }
     cur = saved;
@@ -304,7 +332,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     const lines = cache.get(li);
     if (!lines) { skipped++; blocks.push(`# lookup ${li} (type ${L.lookups[li].type}) is kept in the font's own GSUB under data/, not written here\n`); return; }
     deps.get(li)?.forEach(emit);
-    blocks.push(`lookup L${li} {\n${lookupFlag(L.lookups[li].flag)}${lines.map(l => `  ${l}\n`).join('')}} L${li};\n`);
+    blocks.push(`lookup L${li} {\n${lookupFlag(L.lookups[li])}${lines.map(l => `  ${l}\n`).join('')}} L${li};\n`);
   };
   L.lookups.forEach((_, li) => emit(li));
 
@@ -317,7 +345,8 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
       if (list.length) (byTag.get(f.tag) || byTag.set(f.tag, []).get(f.tag)).push({ script: s.tag, lang: lang.trim(), list });
     }));
   });
-  const feats = [...byTag].map(([tag, uses]) => `feature ${tag} {\n${uses.map(u => `  script ${u.script};\n  language ${u.lang}${u.lang === 'dflt' ? '' : ' exclude_dflt'};\n${u.list.map(li => `    lookup L${li};\n`).join('')}`).join('')}} ${tag};\n`);
+  // (`script` begins with its default language. Saying `language dflt` as well makes a widespread compiler put the feature under DFLT in a font of one script)
+  const feats = [...byTag].map(([tag, uses]) => `feature ${tag} {\n${uses.map(u => `  script ${u.script};\n${u.lang === 'dflt' ? '' : `  language ${u.lang} exclude_dflt;\n`}${u.list.map(li => `    lookup L${li};\n`).join('')}`).join('')}} ${tag};\n`);
   const systems = [...new Set(L.scripts.flatMap(s => ['dflt', ...[...s.langs.keys()].map(l => l.trim())].map(l => `languagesystem ${s.tag} ${l};`)))]
     .sort((a, b) => (a.startsWith('languagesystem DFLT') ? 0 : 1) - (b.startsWith('languagesystem DFLT') ? 0 : 1));
   return { text: [systems.join('\n'), '', ...blocks, ...feats].join('\n'), skipped, systems };
@@ -325,9 +354,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
 
 /** The project's own substitution rules as feature code (applied after the font's); kerning is in kerning.plist. Without glyphs that were deleted: a compiler takes no name that is not in the font. */
 const rulesToFea = (p) => {
-  const names = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const has = (n) => names.has(n);
-  const here = (r) => (r.kind === 'ctx' && r.input.length === 1 ? contextHere(r, has) : !['sub', 'alt'].includes(r.kind) || [...r.input, ...(r.kind === 'alt' ? r.alternates || [] : r.outputs?.length ? r.outputs : [r.output])].every(has) ? r : null);
-  const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(here).filter(Boolean);
+  const rules = (p.rules || []).filter(r => r.kind !== 'kern').map(ruleHere(p)).filter(Boolean);
   const lookups = lookupsHere(asCode(p)); if (!rules.length && !lookups.some(l => l.items)) return '';
   // the kerning and the anchors stand in files of their own: the mark tells font compilers to put them in beside positions written here
   let code = projectToFea({ ...p, rules, design: { ...sourceOf(p), groups: {}, kerning: {}, kernIn: undefined, lookups } }, { systems: false, marks: false });
@@ -621,7 +648,9 @@ export const projectToUfo = (project) => {
     'com.glyphscopex.slots': p.glyphs.map((g) => { if (g.removed || slots.has(g.name)) return ''; slots.add(g.name); return g.name; }),
     ...(p.cmapOptions?.symbol ? { 'com.glyphscopex.symbolFont': true } : {}),
     'public.unicodeVariationSequences': sequencesOf(p) || undefined,
+    'public.openTypeCategories': categoriesOf(p) || undefined,
     'com.glyphscopex.featuresHash': textHash(fea),
+    'com.glyphscopex.tables': LAYOUT.filter(t => p.raw[t]),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
     'com.glyphscopex.source': lined(sourceData(p)),
@@ -773,13 +802,16 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
 
   // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
   const fea = text('features.fea') || ''; let coded = null; // what the feature code says, when it is read
-  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
+  // (an app can leave out what lies under data/ and keep the rest as it was: the font's substitutions are in the code then, and its kerning and marks in the files of the UFO)
+  const lost = (Array.isArray(lib['com.glyphscopex.tables']) ? lib['com.glyphscopex.tables'] : /^lookup L\d+ \{$/m.test(fea) ? ['GSUB'] : []).filter(t => LAYOUT.includes(t) && !read(binOf(t)));
+  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea) && !lost.includes('GSUB');
+  if (lost.length) notes.push(`The folder data/ did not come back with this UFO, and the font’s own ${lost.join(', ').replace(/, ([^,]*)$/, ' and $1')} with it: the feature code, the kerning and the anchors of the UFO are used.`);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
   const kerning = plist('kerning.plist') || {};
   const groups = plist('groups.plist') || {}; await rest();
   // kerning or anchors changed in another app win over the tables kept from here
   const was = (key, now) => !lib[key] || lib[key] === now;
-  const samePlaces = ours && sameGlyphs && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
+  const samePlaces = ours && sameGlyphs && !lost.some(t => t === 'GPOS' || t === 'kern') && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
   await rest();
   if (ours && sameGlyphs) {
     LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b && (samePlaces || (t !== 'GPOS' && t !== 'kern'))) p.raw[t] = b.slice(); });
@@ -815,6 +847,7 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
     p = joinsFromGlyphs(p, glifs);
     if (ours && sameGlyphs && (read('data/com.glyphscopex/GPOS.bin') || read('data/com.glyphscopex/kern.bin'))) notes.push('Kerning or anchors were changed in another app: those are used, and the font’s own GPOS and kern tables were left out.');
   }
+  p = withCategories(p, lib['public.openTypeCategories']);
   if (coded) p = takeContexts(p); // (now that its kerning groups are there)
   return { project: p, notes };
 };

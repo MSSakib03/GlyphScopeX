@@ -7,7 +7,8 @@
 // built and written with the others, and takeContexts knows them again. Of several that fit a place the plainest acts, alone, as with pairs.
 
 import { sourceOf } from './source';
-import { formsOf, inGroup, kernFor, widePair } from './kerning';
+import { formsOf, inGroup, kernFor, ownKern, widePair } from './kerning';
+import { readGdef } from './layoutMerge';
 import { kernFlags } from './kernFlags';
 import { rtlPairs } from './feaNames';
 import { tableOf } from './codeLookups';
@@ -153,11 +154,20 @@ export const takeContexts = (p, kept = {}, before = {}) => {
   const ours = fitting.filter(l => /^kern_context_\d+$/.test(l.name)); return taken(fitting) || (ours.length && ours.length < fitting.length && taken(ours)) || back();
 };
 
+const setsIn = new WeakMap(); // GDEF bytes → its sets of marks
+const markSetsOf = (p) => { const b = p.raw?.GDEF; if (!b) return []; if (!setsIn.has(b)) { let l = []; try { l = readGdef(b).markSets.map(m => new Set(m)); } catch { /* a damaged table */ } setsIn.set(b, l); } return setsIn.get(b); };
+/** What the pair of two letters is worth with these glyphs between them: 0 unless all are marks its kerning looks past (a pair the font came with goes by the lookup it has there). */
+export const pairAcross = (p, l, between, r) => {
+  markBetween(p, l); const { any, isMark, ids } = marking.get(p); const [a, b, ...m] = [l, r, ...between].map(n => ids.get(n)); if (a === undefined || b === undefined || m.some(i => i === undefined || !isMark(i))) return 0;
+  const [had, skips, lane] = ownKern(p)?.(a, b) || [0]; const seen = lane?.markSet === null || lane?.markSet === undefined ? null : markSetsOf(p)[lane.markSet];
+  return (had ? skips || (seen && !m.some(i => seen.has(i))) : any && !isMark(a) && !isMark(b)) ? kernFor(p, l, r).value : 0;
+};
 /** Three glyphs as their kerning stands: { mark, pairs: [before, after], value: [before, after], key }. With a mark between (`mark`) the two letters meet: their pair is `pairs[0]`. */
-export const kernAcross = (p, l, m, r) => { const mark = markBetween(p, m); return { mark, pairs: mark ? [kernFor(p, l, r).value, 0] : [kernFor(p, l, m).value, kernFor(p, m, r).value], ...kernInFor(p, l, m, r) }; };
-/** What the glyphs around it add to each gap of a row of glyphs (beside the kerning of its pair): a number per gap. */
+export const kernAcross = (p, l, m, r) => { const mark = markBetween(p, m); return { mark, pairs: mark ? [pairAcross(p, l, [m], r), 0] : [kernFor(p, l, m).value, kernFor(p, m, r).value], ...kernInFor(p, l, m, r) }; };
+/** What the glyphs around it add to each gap of a row of glyphs (beside the kerning of its pair): the rooms of three, and the pair of two letters with marks between them, which counts where they meet. A number per gap. */
 export const roomsIn = (p, gids) => {
-  const out = Array.from({ length: Math.max(0, gids.length - 1) }, () => 0); if (!hasContexts(p)) return out;
-  for (let i = 0; i + 2 < gids.length; i++) { const [l, m, r] = gids.slice(i, i + 3).map(g => p.glyphs[g].name); const { value } = kernInFor(p, l, m, r); if (markBetween(p, m)) out[i + 1] += value[0] + value[1]; else { out[i] += value[0]; out[i + 1] += value[1]; } }
+  const out = Array.from({ length: Math.max(0, gids.length - 1) }, () => 0); const names = gids.map(g => p.glyphs[g].name); if (gids.length < 3) return out; markBetween(p, names[0]); const { isMark } = marking.get(p);
+  for (let i = 0; i + 2 < gids.length; i++) { let j = i + 1; while (j < gids.length && isMark(gids[j])) j++; if (j > i + 1 && j < gids.length && !isMark(gids[i])) out[j - 1] += pairAcross(p, names[i], names.slice(i + 1, j), names[j]); }
+  if (hasContexts(p)) for (let i = 0; i + 2 < gids.length; i++) { const [l, m, r] = names.slice(i, i + 3); const { value } = kernInFor(p, l, m, r); if (markBetween(p, m)) out[i + 1] += value[0] + value[1]; else { out[i] += value[0]; out[i + 1] += value[1]; } }
   return out;
 };

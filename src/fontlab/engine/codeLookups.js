@@ -93,5 +93,13 @@ export const lookupsHere = (p) => {
   const names = new Set(left.map(l => l.name)); // a call of one that is gone
   return left.map(l => (l.items ? { ...l, items: l.items.map(i => (i.do?.flat().some(c => c.lookup && !names.has(c.lookup)) ? { ...i, do: i.do.map(d => d.filter(c => !c.lookup || names.has(c.lookup))) } : i)) } : l));
 };
+/** The entries of changed code, with what the code did not show since its glyphs were deleted: an entry that stands as it was shown is the whole one again, and one that was not in the code stays behind the one before it. */
+export const withLost = (p, list) => {
+  const all = p.design?.lookups || []; const shown = lookupsHere(p); if (shown === all) return list;
+  const here = new Map(shown.filter(l => l.items).map(l => [l.name, JSON.stringify(l)])); const whole = new Map(all.filter(l => l.items).map(l => [l.name, l]));
+  const out = list.map(l => (l.items && here.get(l.name) === JSON.stringify(l) ? whole.get(l.name) : l));
+  all.forEach((l, i) => { if (!l.items || here.has(l.name) || out.some(x => x.name === l.name)) return; const before = all.slice(0, i).findLast(x => x.items && out.some(y => y.name === x.name)); out.splice(before ? out.findIndex(x => x.name === before.name) + 1 : 0, 0, l); });
+  return out;
+};
 /** Every glyph name an entry holds. */
 export const namesInLookup = (l) => { const out = new Set(); mapLookups([l], { name: (n) => { out.add(n); return n; } }); return out; };
