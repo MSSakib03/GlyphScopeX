@@ -42,3 +42,10 @@ describe('a folder for the UFO', () => {
     await expect(call('folder:read', id, 'notes.txt')).rejects.toThrow(/no file/);
   });
 });
+
+describe('writing', () => {
+  it('goes on while the disk of the app’s own notes is full', async () => {
+    const real = fs.writeFileSync; vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(fs, 'writeFileSync').mockImplementation((f, ...a) => { if (String(f).includes('userData')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return real(f, ...a); });
+    win = { filePath: path.join(dir, 'out/K.gsx') }; const place = await call('files:choose', 'K'); const token = await call('files:begin', place.id); await call('write:piece', token, bytes('one')); expect((await call('write:end', token, 3, { whole: true })).size).toBe(3); expect(fs.readdirSync(path.join(dir, 'out'))).toEqual(['K.gsx']);
+  });
+});
