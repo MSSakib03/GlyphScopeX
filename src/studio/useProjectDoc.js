@@ -19,8 +19,10 @@ import { packing, unpacking } from './keptSteps';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
+/** Whether a save failed for want of room (Chrome says DataError when the disk itself is full). */
+const noRoom = (err) => ['QuotaExceededError', 'DataError'].includes(err?.name);
 /** Into the store; where there is too little room for the kept steps as well, the project goes in without them. */
-const write = async (rec, opts) => { try { return await saveProject(rec, opts); } catch (err) { if (!rec.steps || err?.name !== 'QuotaExceededError') throw err; return saveProject({ ...rec, steps: undefined }, opts); } };
+const write = async (rec, opts) => { try { return await saveProject(rec, opts); } catch (err) { if (!rec.steps || !noRoom(err)) throw err; return saveProject({ ...rec, steps: undefined }, opts); } };
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
 /** Whether a font just read is the one a project began from (`original`, kept with it; null: not known). A font made again often has the name and the size of the one before. */
@@ -49,8 +51,8 @@ const guard = ({ S, isDirty, save, settle = null }) => {
   window.addEventListener('popstate', endTyping, true); window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', ask); document.addEventListener('visibilitychange', hidden);
   return () => { window.removeEventListener('popstate', endTyping, true); window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', ask); document.removeEventListener('visibilitychange', hidden); };
 };
-/** Why a save failed, in words: browsers give a full device no message of its own (Chrome says DataError when the disk is full). */
-export const saveFault = (err) => (['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
+/** Why a save failed, in words: browsers give a full device no message of its own. */
+export const saveFault = (err) => (noRoom(err) ? 'there is not enough storage left. Delete projects or fonts you no longer need, or download this one (.gsx)' : err?.message || String(err));
 /** A project of a font that was opened, not begun here, knows it: what came empty is not waiting for a drawing (drawn.js). */
 const asOpened = (project, original) => (original ? { ...project, opened: true } : project);
 /** Letters that stayed as they were, since a layer of theirs is locked: said last, after what the command itself has to say. */
