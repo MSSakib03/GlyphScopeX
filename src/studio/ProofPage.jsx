@@ -26,6 +26,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
   const sample = useMemo(() => sampleFor(project), [project]);
   const lacking = useMemo(() => writerOf(project), [project]);
   const [view, setView] = useState(startView);
+  const undrawn = useMemo(() => (view === 'legible' ? writerOf(project, { drawn: true }) : null), [project, view]); // (an empty letter looks like no other)
   const inLine = ['waterfall', 'pixels', 'legible'].includes(view); // (these set one line)
   const [line, setLine] = useState(null); const [para, setPara] = useState(null);
   const [size, setSize] = useState(22); const [leading, setLeading] = useState(150);
@@ -65,7 +66,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
         <label className="block"><span className={labelCls}>The line</span><input {...keep} value={text} onChange={e => setLine(e.target.value)} dir={dir} spellCheck={false} aria-label="The line to set" className={cn(fieldCls, 'mt-1 max-md:h-10 [@media(pointer:coarse)]:h-10')} /></label>
         {help}</>}
       {view === 'pixels' && <Suspense fallback={null}><PixelPage project={project} text={text} rtl={sample.rtl} /></Suspense>}
-      {view === 'legible' && <Suspense fallback={null}><LegibilityPage script={sample.script} text={text} dir={dir} style={{ fontFamily: mine.fontFamily }} lacking={lacking} /></Suspense>}
+      {view === 'legible' && <Suspense fallback={null}><LegibilityPage script={sample.script} text={text} dir={dir} style={{ fontFamily: mine.fontFamily }} lacking={undrawn} /></Suspense>}
       {view === 'waterfall' && <>
         <div className={cn(paper, 'divide-y divide-gray-200 dark:divide-gray-800 overflow-hidden')} aria-label="Waterfall">
           {WATERFALL.map(px => <div key={px} className="flex items-baseline gap-3 px-3 py-1.5"><span className="w-7 shrink-0 text-[11px] tabular-nums text-gray-500 dark:text-gray-400 font-sans">{px}</span><span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden" dir={dir} style={{ ...mine, fontSize: px, lineHeight: 1.35 }}>{text}</span></div>)}
