@@ -1,6 +1,7 @@
 // What Google Fonts asks of a font, as far as the font itself shows it: a list of our own beside the usual checks (health.js), switched on in Problems.
-// Only rules that stand in their public guide or in the open checks everybody runs before sending a font in, and that can be read straight from the
-// font. What needs people, other styles or the web (the drawing's quality, the repository, a name that is taken) is not here.
+// Only rules that stand in their public guide (googlefonts.github.io/gf-guide: requirements, statics, metrics, onboarding) or in the open checks everybody runs
+// before sending a font in (fontspector, which followed FontBakery), and that can be read straight from the font. What needs people, other styles or the web
+// (the drawing's quality, the repository, a name that is taken) is not here, nor is what neither of the two says (overlaps: health.js tells those anyway).
 
 import { getName, familyNames } from './tables/name';
 import { FS } from './tables/os2';
@@ -9,13 +10,16 @@ import { putGlyph, renameFamily, setNames, setOS2, setSpacing, setVerticalMetric
 import { WEIGHTS, styleNameOf, styleOf } from './family';
 import { LICENCE_BY_ID, chooseLicence, licenceOf } from './licence';
 import { needsDrawing } from './drawn';
-import { hasMasters, joinInMasters } from './masters';
-import { findOverlaps, pathOpsReady, removeOverlapsIn } from './pathops';
 import { inOneGo } from './pieces';
 import { plural } from '../../utils/utils';
 
 const STYLES = new Set(WEIGHTS.flatMap(w => [styleNameOf(w.value, false), styleNameOf(w.value, true)]));
-const COPYRIGHT = /^Copyright (\(c\) |© )?\d{4}([-–]\d{4})?,? The .+ Project Authors \(https?:\/\/[^\s)]+\)/i;
+// (as fontspector's: more years may follow, and there is no © or (c))
+const COPYRIGHT = /^Copyright \d{4}(-\d{4})?(,\s*\d{4}(-\d{4})?)*,? The .+ Project Authors \(https?:\/\/[^\s)@]+\)/i;
+/** Weights that are taken besides the one of the name: old Windows wanted no number below 250. */
+const ALSO = { 100: 250, 200: 275 };
+/** A font for Chinese, Japanese or Korean: its lines are measured by the em. */
+const isCjk = (p) => { let n = 0; for (const g of p.glyphs) if (!g.removed && g.unicodes.some(c => (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x20000 && c <= 0x3FFFF)) && ++n > 150) return true; return false; };
 const ASCII = Array.from({ length: 0x7E - 0x21 + 1 }, (_, i) => 0x21 + i);
 const STYLE_BITS = FS.ITALIC | FS.BOLD | FS.REGULAR;
 const shown = (cps) => cps.map(c => String.fromCodePoint(c)).join(' ');
@@ -23,9 +27,11 @@ const where = 'It is set in Info › Names and licence.';
 
 /** What each check is called when it is passed, in the order they are run. `fixed`: only for fonts with one style. */
 const CHECKS = [
-  { id: 'gf-family', label: 'Family name', run: (p) => {
-    const fam = familyName(p); const odd = [...new Set(fam.replace(/[A-Za-z0-9 ]/g, ''))]; if (!odd.length) return null;
-    return { title: `The family name has characters it may not use: ${odd.join(' ')}`, detail: `“${fam}”: only A to Z, a to z, digits and spaces are taken. ${where}` };
+  { id: 'gf-family', label: 'Family name', run: (p, { variable }) => {
+    const fam = familyName(p); const odd = [...new Set(fam.replace(/[A-Za-z0-9 ]/g, ''))]; const plain = fam.replace(/ SC$/, ''); const long = variable ? 0 : `${fam} ${styleName(p)}`.length; const off = [];
+    if (odd.length) off.push(`only A to Z, a to z, digits and spaces are taken, not ${odd.join(' ')}`); else if (!/^[A-Z]/.test(fam)) off.push('it begins with a capital letter');
+    if (/[a-z][A-Z]/.test(plain)) off.push('its words stand apart, with a space before the next capital'); if (/[A-Z]{2}/.test(plain)) off.push('capitals in a row are taken for an abbreviation, which needs their leave'); if (/colou?r|colr/i.test(fam)) off.push('it does not say “color”'); if (long > 32) off.push(`with the style it has 32 characters at most, and these are ${long}`);
+    return off.length ? { title: odd.length ? `The family name has characters it may not use: ${odd.join(' ')}` : 'The family name is not one they take as it is', detail: `“${fam}”: ${off.join('; ')}. ${where}` } : null;
   } },
   { id: 'gf-style', label: 'Style name', fixed: true, run: (p) => {
     const sty = styleName(p); if (STYLES.has(sty)) return null; const { weight, italic } = styleOf(p); const good = styleNameOf(weight, italic);
@@ -39,7 +45,7 @@ const CHECKS = [
     return off.length ? { title: 'The style is not linked to its family as apps expect', detail: `For ${fam} ${sty}, ${off.join('; ')}. Word’s B and I buttons and the font lists go by these.`, fixes: [{ label: 'Set names and flags from the family and style', apply: q => renameFamily(q, familyName(q), styleName(q)) }] } : null;
   } },
   { id: 'gf-weight', label: 'Weight class', fixed: true, run: (p) => {
-    const sty = styleName(p); if (!STYLES.has(sty)) return null; const { weight } = styleOf(p); const now = p.os2.usWeightClass; if (now === weight) return null;
+    const sty = styleName(p); if (!STYLES.has(sty)) return null; const { weight } = styleOf(p); const now = p.os2.usWeightClass; if (now === weight || now === ALSO[weight]) return null;
     return { title: `The weight class is ${now}, and ${sty} is ${weight}`, detail: 'Websites and apps choose a style by this number.', fixes: [{ label: `Set it to ${weight}`, apply: q => setOS2(q, { usWeightClass: weight }) }] };
   } },
   { id: 'gf-angle', label: 'Italic angle', fixed: true, run: (p) => {
@@ -71,8 +77,10 @@ const CHECKS = [
   { id: 'gf-lines', label: 'Vertical metrics', run: (p) => {
     const { hhea: h, os2: o } = p; const off = [];
     if (!(o.fsSelection & FS.USE_TYPO_METRICS)) off.push('USE_TYPO_METRICS is off'); if (h.ascender !== o.sTypoAscender || h.descender !== o.sTypoDescender) off.push(`hhea (${h.ascender}, ${h.descender}) and typo (${o.sTypoAscender}, ${o.sTypoDescender}) differ`); if (h.lineGap || o.sTypoLineGap) off.push(`there is a line gap (hhea ${h.lineGap || 0}, typo ${o.sTypoLineGap || 0})`);
-    if (!off.length) return null; const gap = h.lineGap || 0; const asc = h.ascender + Math.ceil(gap / 2); const desc = h.descender - Math.floor(gap / 2);
-    return { title: 'The line spacing is not set the way they ask for', detail: `${off.join('; ').replace(/^./, c => c.toUpperCase())}. The two sets of numbers have to agree, without a gap, and USE_TYPO_METRICS on, so that a line is as high on every system.`,
+    const gap = h.lineGap || 0; const asc = h.ascender + Math.ceil(gap / 2); const desc = h.descender - Math.floor(gap / 2); const high = (asc - desc) / p.upm;
+    const size = isCjk(p) || (high >= 1.2 && high <= 2) ? '' : `A line is ${Math.round(high * 100)}% of the em high, and it has to be 120% to 200%: the line spacing is set in Info › Line spacing.`;
+    if (!off.length) return size ? { title: 'The lines are not as high as they ask for', detail: size } : null;
+    return { title: 'The line spacing is not set the way they ask for', detail: `${off.join('; ').replace(/^./, c => c.toUpperCase())}. The two sets of numbers have to agree, without a gap, and USE_TYPO_METRICS on, so that a line is as high on every system.${size && ` ${size}`}`,
       fixes: [{ label: `Set both to ${asc} / ${desc}, no gap`, apply: q => setVerticalMetrics(q, { ascender: asc, descender: desc, lineGap: 0, sTypoAscender: asc, sTypoDescender: desc, sTypoLineGap: 0, fsSelection: q.os2.fsSelection | FS.USE_TYPO_METRICS }) }] };
   } },
   { id: 'gf-ascii', label: 'Letters, digits and signs of plain English', run: (p) => {
@@ -87,21 +95,14 @@ const CHECKS = [
     return { title: b < 0 ? 'The font has no no-break space' : 'The space and the no-break space have different widths', detail: `The no-break space (U+00A0) has to be as wide as the space: ${wide}.`, fixes: [{ label: b < 0 ? 'Add it' : `Make it ${wide} wide`, apply: (q) => { const at = find(q, 0xA0); return at < 0 ? putGlyph(q, { unicodes: [0xA0], name: 'uni00A0', advance: wide }).project : setSpacing(q, at, { advance: wide }); } }] };
   } },
 ];
-const OVERLAP = 'No overlapping shapes';
 
 /**
- * Run them. Overlaps are looked for only once the shape tools are there (pathops.js), and are allowed in a variable font.
+ * Run them.
  * @returns {Generator<void, { issues: { id, severity: 'warning', title, detail, glyphs?, fixes? }[], passed: string[] }>}  issues as health.js gives them
  */
 export const googleChecking = function* (p) {
   const issues = []; const passed = []; const variable = !!p.raw?.fvar || !!p.gvarInfo;
-  for (const c of CHECKS) { yield; if (c.fixed && variable) continue; const bad = c.run(p); if (bad) issues.push({ id: c.id, severity: 'warning', ...bad }); else if (c.id !== 'gf-weight' || STYLES.has(styleName(p))) passed.push(c.label); }
-  if (!variable && pathOpsReady()) {
-    const gids = yield* findOverlaps(p);
-    if (!gids.length) passed.push(OVERLAP);
-    else issues.push({ id: 'gf-overlap', severity: 'warning', title: `${plural(gids.length, 'glyph')} with overlapping shapes`, detail: 'A font of one style goes in without overlaps. Export merges them in a TTF or OTF by itself while “Merge overlapping shapes in the file” is ticked, and the project can keep them; or join them here.', glyphs: gids,
-      fixes: [{ label: 'Join them in the project', apply: q => (hasMasters(q) ? joinInMasters(q, gids) : removeOverlapsIn(q, gids)).project }] });
-  }
+  for (const c of CHECKS) { yield; if (c.fixed && variable) continue; const bad = c.run(p, { variable }); if (bad) issues.push({ id: c.id, severity: 'warning', ...bad }); else if (c.id !== 'gf-weight' || STYLES.has(styleName(p))) passed.push(c.label); }
   return { issues, passed };
 };
 export const googleChecks = (p) => inOneGo(googleChecking(p));

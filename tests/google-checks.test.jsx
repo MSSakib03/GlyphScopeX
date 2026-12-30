@@ -57,9 +57,20 @@ describe('Checks for Google Fonts', () => {
     const bad = { ...good, glyphs: good.glyphs.map(g => (g.unicodes.includes(0x7E) ? { ...g, unicodes: [] } : g.unicodes.includes(0x40) ? { ...g, contours: [], components: [] } : g)) }; const x = find(bad, 'gf-ascii'); expect(x.detail).toMatch(/Not in the font: ~\. Not drawn yet: @/); expect(x.glyphs).toEqual([at(bad, 0x40)]);
     const p = x.fixes[0].apply(bad); expect(at(p, 0x7E)).toBeGreaterThan(0); expect(find(p, 'gf-ascii').detail).toContain('Not drawn yet: @ ~');
   });
-  it('look for overlaps once the shape tools are there, and join them', async () => {
-    await loadPathOps(); const i = at(good, 0x41); const bad = { ...good, glyphs: good.glyphs.map((g, k) => (k === i ? { ...g, components: [], contours: [rect(0, 0, 300, 300), rect(100, 100, 400, 400)] } : g)) }; const clean = ids(good); expect(ids(bad)).toContain('gf-overlap'); expect(find(bad, 'gf-overlap').glyphs).toContain(i);
-    expect(ids(mend(bad, 'gf-overlap'))).toEqual(clean.filter(x => x !== 'gf-overlap'));
+  it('go by the published rules for the name: words apart, a capital first, no abbreviation, 32 characters', () => {
+    const said = (name, style = 'Regular') => find(renameFamily(good, name, style), 'gf-family')?.detail; expect(said('Kolmi Lota')).toBeUndefined(); expect(said('Kolmi Lota SC')).toBeUndefined();
+    expect(said('KolmiLota')).toContain('a space before the next capital'); expect(said('BN Kolmi')).toContain('abbreviation'); expect(said('kolmi')).toContain('begins with a capital'); expect(said('Kolmi Color')).toContain('color'); expect(said('Kolmi Lota Shapla Beli', 'ExtraLight Italic')).toContain('these are 40');
+  });
+  it('take the copyright lines and weights their own checks take, and no others', () => {
+    const line = (t) => ids(setNames(good, { 0: `Copyright ${t} The Mine Project Authors (https://github.com/me/mine)` })); expect([line('2018, 2020-2026,'), line('2018-2026')]).toEqual([[], []]); expect([line('(c) 2026'), line('© 2026')]).toEqual([['gf-copyright'], ['gf-copyright']]);
+    const w = (style, v) => ids(setOS2(renameFamily(good, 'Mine', style), { usWeightClass: v })); expect([w('Thin', 100), w('Thin', 250), w('ExtraLight', 275)]).toEqual([[], [], []]); expect(w('Thin', 200)).toEqual(['gf-weight']);
+  });
+  it('want a line of 120 to 200 parts of a hundred of the em, but not in a font for Chinese', () => {
+    const low = setVerticalMetrics(good, { ascender: 800, descender: -200, sTypoAscender: 800, sTypoDescender: -200 }); expect(find(low, 'gf-lines').detail).toContain('100% of the em'); expect(find(low, 'gf-lines').fixes).toBeUndefined();
+    const han = { ...low, glyphs: [...low.glyphs, ...Array.from({ length: 200 }, (_, i) => ({ ...low.glyphs[1], name: `h${i}`, unicodes: [0x4E00 + i] }))] }; expect(ids(han)).toEqual([]);
+  });
+  it('say nothing of overlaps, which neither the guide nor the open checks forbid: the usual checks tell of them', async () => {
+    await loadPathOps(); const i = at(good, 0x41); expect(ids({ ...good, glyphs: good.glyphs.map((g, k) => (k === i ? { ...g, components: [], contours: [rect(0, 0, 300, 300), rect(100, 100, 400, 400)] } : g)) })).toEqual([]);
   });
   it('leave the names of one style out for a variable font', () => { expect(ids({ ...renameFamily(good, 'Mine', 'Book'), gvarInfo: {} })).toEqual([]); });
 });
