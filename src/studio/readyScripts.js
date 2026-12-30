@@ -5,15 +5,16 @@ export const READY_SCRIPTS = [
   { name: 'Digits of one width', code: String.raw`// Every row of digits in the font (0–9, ০–৯, ०–९ …) gets the width of its widest one,
 // each drawing in the middle, so that figures stand in columns.
 const isDigit = (cp) => /\p{Nd}/u.test(String.fromCodePoint(cp));
-const rows = {};
+const zeroOf = (cp) => { let first = cp; while (isDigit(first - 1)) first--; return cp - (cp - first) % 10; };
+let rows = [];
 for (const g of font.glyphs()) {
-  const cp = g.unicodes.find(isDigit);
-  if (cp === undefined || g.empty) continue;
-  let zero = cp;
-  while (isDigit(zero - 1)) zero--;
-  (rows[zero] ||= []).push(g);
+  const zeros = g.unicodes.filter(isDigit).map(zeroOf);
+  if (!zeros.length || g.empty) continue;
+  // a digit that stands in two rows (Arabic ٣ and Persian ۳) makes them one
+  const same = rows.filter(row => row.zeros.some(z => zeros.includes(z)));
+  rows = [...rows.filter(row => !same.includes(row)), { zeros: [...zeros, ...same.flatMap(row => row.zeros)], digits: [...same.flatMap(row => row.digits), g] }];
 }
-for (const row of Object.values(rows)) {
+for (const { digits: row } of rows) {
   const width = Math.max(...row.map(g => g.width));
   for (const g of row) {
     const ink = Math.round(g.bounds.xMax - g.bounds.xMin);
@@ -22,12 +23,13 @@ for (const row of Object.values(rows)) {
   }
   print(row.map(g => g.char).join(''), 'are', width, 'wide');
 }` },
-  { name: 'Side bearings in steps of 5', code: String.raw`// Rounds both side bearings of every drawn glyph to a multiple of the step.
+  { name: 'Side bearings in steps of 5', code: String.raw`// Rounds both side bearings of every drawn glyph to a multiple of the step. Marks without a width
+// (accents, the signs above and below) stay as they are: with a width they would push the text apart.
 const step = 5;
 const near = (v) => Math.round(v / step) * step;
 let n = 0;
 for (const g of font.glyphs()) {
-  if (g.lsb === null || g.components.length) continue;   // glyphs built of parts follow their parts
+  if (g.lsb === null || !g.width || g.components.length) continue;   // glyphs built of parts follow their parts
   if (g.lsb === near(g.lsb) && g.rsb === near(g.rsb)) continue;
   font.setSidebearings(g.name, near(g.lsb), near(g.rsb));
   n++;
@@ -102,14 +104,19 @@ print(n, 'glyphs renamed');` },
   { name: 'What a text needs that the font lacks', code: String.raw`// Put your own text between the marks. Nothing in the font is changed.
 const text = ${'`'}আমার সোনার বাংলা, আমি তোমায় ভালোবাসি। The quick brown fox jumps over the lazy dog. 0123456789${'`'};
 const lacks = [], blank = [];
-for (const ch of new Set(text.normalize('NFC'))) {
-  if (/\s/.test(ch) && ch !== ' ') continue;
-  const g = font.glyph(ch);
-  if (!g) lacks.push(ch); else if (g.empty && ch !== ' ') blank.push(ch);
+// a letter with its signs counts as there in any of the ways it can be written (য় or য + ়)
+for (const part of new Set(text.match(/\P{M}\p{M}*|\p{M}+/gu))) {
+  const ways = [part, part.normalize('NFC'), part.normalize('NFD')];
+  const way = ways.find(w => [...w].every(ch => font.glyph(ch))) || part;
+  for (const ch of way) {
+    if (/\p{C}/u.test(ch) || (/\s/.test(ch) && ch !== ' ')) continue;   // joiners and line breaks need no drawing
+    const g = font.glyph(ch), list = !g ? lacks : g.empty && ch !== ' ' ? blank : null;
+    if (list && !list.includes(ch)) list.push(ch);
+  }
 }
 print('Not in the font:', lacks.join(' ') || 'none');
 print('Not drawn yet:', blank.join(' ') || 'none');` },
-  { name: 'Accented letters wider than their letter', code: String.raw`// Lists é, ü, ø … whose width is not that of the letter below. Nothing in the font is changed.
+  { name: 'Accented letters not as wide as their letter', code: String.raw`// Lists é, ü, ñ … whose width is not that of the letter without its accent. Nothing in the font is changed.
 let n = 0;
 for (const g of font.glyphs()) {
   if (!g.char || g.empty) continue;

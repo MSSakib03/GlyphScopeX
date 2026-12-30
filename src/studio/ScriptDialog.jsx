@@ -10,6 +10,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_SNIPPETS, SCRIPT_API, mergeScriptResult, insertIndent, useEscape } from './toolHelpers';
 import { READY_SCRIPTS } from './readyScripts';
+import { mastersOf } from '../fontlab/engine/masters';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
 
@@ -44,6 +45,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
   useEscape(onClose);
 
   const sel = [...(selection || [])].filter(i => project.glyphs[i]);
+  const { masters, all } = mastersOf(project); const main = masters.length ? all.find(m => m.main)?.name : '';
 
   const run = () => {
     if (running) return;
@@ -129,7 +131,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
 
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3">
           <p className="text-[11px] text-gray-500 dark:text-gray-400">
-            {t('JavaScript, run on a copy of the font. The selection is')} {sel.length ? sel.slice(0, 8).map(i => project.glyphs[i].name).join(', ') + (sel.length > 8 ? '…' : '') : t('empty')}.
+            {t('JavaScript, run on a copy of the font. The selection is')} {sel.length ? sel.slice(0, 8).map(i => project.glyphs[i].name).join(', ') + (sel.length > 8 ? '…' : '') : t('empty')}.{main && ` ${t('The font has other masters: a script changes {m} only.', { m: main })}`}
           </p>
           {showRef && (
             <div className="rounded-lg border border-gray-200 dark:border-gray-700 max-h-52 overflow-y-auto custom-scrollbar">
