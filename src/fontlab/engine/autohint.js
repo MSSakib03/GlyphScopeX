@@ -151,8 +151,10 @@ export const autohinting = function* (p) {
   const glyphs = []; for (const g of p.glyphs) { glyphs.push(hinted(g)); yield; }
   const cvtBytes = new Uint8Array(cvt.length * 2);
   const dv = new DataView(cvtBytes.buffer); cvt.forEach((v, i) => dv.setInt16(i * 2, v));
-  // drop-out control at every size (smart drop-out, mode 4)
-  const prep = new Uint8Array([0xB8, 0x01, 0xFF, 0x85, 0xB0, 0x04, 0x8D]);
+  // drop-out control at every size (smart drop-out, mode 4). FreeType (Linux and many apps) takes a font without fpgm
+  // whose prep has 7 bytes or fewer for one without hints, and hints it in its own way: a value pushed and taken off again,
+  // which changes nothing, makes it longer
+  const prep = new Uint8Array([0xB8, 0x01, 0xFF, 0x85, 0xB0, 0x04, 0x8D, 0xB0, 0x00, 0x21]);
   // gasp: smoothing at every size, grid-fitting above 8 ppem
   const gasp = new Uint8Array([0, 1, 0, 2, 0, 8, 0, 0x0A, 0xFF, 0xFF, 0, 0x0F]);
   const raw = { ...p.raw };
