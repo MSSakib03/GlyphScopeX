@@ -19,7 +19,7 @@ import {
   layersOf, addLayer, removeLayer, setLayer, chosenToSketch, hideShapes, lockShapes, renameLayer, moveLayer, duplicateLayer, mergeLayers, flattenLayers, sendToSketch, useAsInk as sketchToInk,
   copyLayerTo, copyLayerFromMaster, inkOf, newLayers, onGlyph,
 } from '../fontlab/engine/layers';
-import { editLayer, glyphsNamed, layerInHand, oneLayer, ownOf, pictureInHand, whyNot } from './layerEdit';
+import { editLayer, glyphsNamed, layerInHand, mergeNote, oneLayer, ownOf, pictureInHand, whyNot } from './layerEdit';
 import NumberField from './NumberField';
 import { Panel, IconBtn, Popover } from './ui';
 import { Shape } from './ElementsPanel';
@@ -86,10 +86,10 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
   const mergeDown = (l) => {
     const b = below(l); if (!b || locked(l, b)) return;
     withShapes(() => {
-      let same = false; let over = false;
-      const done = apply((p) => onGlyph(p, current, (x) => { const made = mergeLayers(x, l.id, b.id, layerOps()); same = made === x; if (same) return x; const next = b.hide ? setLayer(made, b.id, { hide: false }) : made; if (b.kind === 'ink') over = hasOverlaps(inkOf(next, b.id)); return next; }), t('Merged a layer down'));
+      let same = false; let over = false; let note = null;
+      const done = apply((p) => onGlyph(p, current, (x) => { const made = mergeLayers(x, l.id, b.id, layerOps()); same = made === x; if (same) return x; const next = b.hide ? setLayer(made, b.id, { hide: false }) : made; if (b.kind === 'ink') { over = hasOverlaps(inkOf(next, b.id)); note = mergeNote(x, l, b, next); } return next; }), t('Merged a layer down'));
       if (same) toast(t('These layers could not be merged: the masters would no longer fit each other.'), { id: 'layer-merge' });
-      else if (done) { setPointSel(new Set()); onPick(current, { ink: b.id }); if (over && l.mode === 'add') toast(t('Merged. The shapes still overlap: joined, the masters would no longer fit each other.'), { id: 'layer-merge', duration: 6000 }); }
+      else if (done) { setPointSel(new Set()); onPick(current, { ink: b.id }); if (note) toast(t(note), { id: 'layer-merge', duration: 6000 }); else if (over && l.mode === 'add') toast(t('Merged. The shapes still overlap: joined, the masters would no longer fit each other.'), { id: 'layer-merge', duration: 6000 }); }
     });
   };
   const flatten = () => {
