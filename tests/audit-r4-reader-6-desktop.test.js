@@ -34,4 +34,11 @@ describe('a folder for the UFO', () => {
     for (const p of ['.vscode/tasks.json', 'package.json', 'K.ufo/x.json', 'sub/glyphscopex-files.json']) { await expect(call('folder:write', id, p, bytes('x')), p).rejects.toThrow(); await expect(call('folder:read', id, p), p).rejects.toThrow(); await expect(call('folder:remove', id, p), p).rejects.toThrow(); }
     expect(fs.readFileSync(path.join(dir, 'out/package.json'), 'utf8')).toBe('{}'); expect(await call('folder:write', id, 'glyphscopex-files.json', bytes('x'))).toBe(true);
   });
+  it('gives nothing of a file that is a link to somewhere else', async () => {
+    const id = await chosen(); fs.writeFileSync(path.join(dir, 'secret.txt'), 'theirs'); const file = path.join(dir, 'out/notes.txt');
+    try { fs.symlinkSync(path.join(dir, 'secret.txt'), file, 'file'); } catch { // (Windows lets not everybody make such a link: then it is stood in for)
+      fs.writeFileSync(file, 'theirs'); const { lstat } = fs.promises; const real = fs.realpathSync(file); vi.spyOn(fs.promises, 'lstat').mockImplementation(async (f, ...o) => { const s = await lstat(f, ...o); if (path.resolve(f) === real) { s.isFile = () => false; s.isSymbolicLink = () => true; } return s; });
+    }
+    await expect(call('folder:read', id, 'notes.txt')).rejects.toThrow(/no file/);
+  });
 });

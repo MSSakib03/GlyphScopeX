@@ -35,7 +35,7 @@ const makeFolders = ({ store, places, dialog, documents }) => {
     },
     read: (id, inside) => inLine(id, async () => {
       const { file } = await at(id, inside);
-      try { const s = await fs.promises.stat(file); if (!s.isFile() || s.size > MOST) throw new Error('this is no file that can be read here'); return new Uint8Array(await fs.promises.readFile(file)); } catch (err) { if (missing(err)) return null; throw err; }
+      try { const s = await fs.promises.lstat(file); if (!s.isFile() || s.size > MOST) throw new Error('this is no file that can be read here'); return new Uint8Array(await fs.promises.readFile(file)); } catch (err) { if (missing(err)) return null; throw err; }
     }),
     write: (id, inside, bytes) => inLine(id, async () => {
       const { file, real } = await at(id, inside); const part = path.join(real, PART); await fs.promises.mkdir(path.dirname(file), { recursive: true });
