@@ -1,6 +1,7 @@
-const { app, BrowserWindow, shell, session } = require('electron');
+const { app, BrowserWindow, shell, session, ipcMain, dialog } = require('electron');
 const { fileURLToPath } = require('url');
 const path = require('path');
+const { startBridge } = require('./desktop/bridge');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
 
@@ -15,6 +16,9 @@ const sameOrigin = (a, b) => {
   try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
 };
 
+const isOwn = (url) => (app.isPackaged ? isAppPage(url) : sameOrigin(url, DEV_SERVER_URL));
+let bridge = null; // the page's few named calls (desktop/)
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -25,10 +29,11 @@ function createWindow() {
     icon: path.join(__dirname, 'favicon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
-      // The renderer is a plain web app: it needs no Node.js access.
+      // The renderer is a plain web app: it needs no Node.js access. What it may ask of the computer is in preload.js.
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      preload: path.join(__dirname, 'desktop', 'preload.js'),
     },
   });
 
@@ -39,12 +44,14 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (event, url) => {
     // Only the app's own page: not any other file on the computer
-    const allowed = app.isPackaged ? isAppPage(url) : sameOrigin(url, DEV_SERVER_URL);
-    if (!allowed) {
+    if (!isOwn(url)) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     }
   });
+
+  win.webContents.on('did-navigate', () => bridge?.pageGone());
+  win.on('closed', () => bridge?.pageGone());
 
   if (app.isPackaged) {
     win.loadFile(APP_PAGE);
@@ -61,13 +68,21 @@ else app.whenReady().then(() => {
   const allowedPermissions = new Set(['clipboard-sanitized-write']);
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowedPermissions.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowedPermissions.has(permission));
+  bridge = startBridge({
+    app, ipcMain, dialog, shell, getWindow: () => BrowserWindow.getAllWindows()[0] || null,
+    // only the page itself, not a frame in it, and only the app's own
+    trusted: ({ senderFrame }) => !!senderFrame && !senderFrame.parent && isOwn(senderFrame.url),
+  });
+  bridge.open(process.argv, process.cwd());
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
-app.on('second-instance', () => {
+// A second start (a double click on a project while the app is open) hands what it was given to the window that is there
+app.on('second-instance', (_event, argv, folder) => {
+  bridge?.open(argv, folder);
   const [win] = BrowserWindow.getAllWindows();
   if (!win) { if (app.isReady()) createWindow(); return; }
   if (win.isMinimized()) win.restore();
