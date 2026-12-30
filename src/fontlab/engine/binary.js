@@ -72,3 +72,6 @@ export class Writer {
 export const clampInt16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
 
 export const tagOf = (bytes, at) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+
+/** Whether two buffers hold the same bytes (or neither is there). */
+export const sameBytes = (a, b) => { if (!a || !b) return !a && !b; const [x, y] = [new Uint8Array(a), new Uint8Array(b)]; if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };

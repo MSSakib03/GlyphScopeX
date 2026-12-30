@@ -5,6 +5,7 @@ import { loadProject, projectIds, saveProject } from '../fontlab/projectStore';
 import { addMissing, addVersions, wholeVersions } from '../fontlab/versionStore';
 import { familyName, newProjectId, styleName } from '../fontlab/engine/project';
 import { readSfnt } from '../fontlab/engine/sfnt';
+import { sameBytes } from '../fontlab/engine/binary';
 import { breath, breather } from '../fontlab/engine/pieces';
 import { freeName, zipEntries, zipWriter } from '../utils/zipParts';
 import { gsxPieces, readGsxFile } from './gsxFile';
@@ -37,8 +38,6 @@ export const backUpAll = async (known, { onStep = null } = {}) => {
 const isGsx = (e) => /\.gsx$/i.test(e.name) && !/(^|\/)(__MACOSX\/|\._)/.test(e.name);
 /** The project files in a ZIP, or null when it holds none (a UFO, a designspace…) or can't be read as a ZIP. `torn` on the list: the ZIP is damaged or was cut off, these are the ones still found in it. */
 export const projectsIn = async (blob) => { try { const all = await zipEntries(blob, { rescue: true }); const list = all.filter(isGsx); return list.length ? Object.assign(list, { torn: !!all.torn }) : null; } catch { return null; } };
-
-const sameBytes = (a, b) => { if (!a || !b) return !a && !b; const [x, y] = [new Uint8Array(a), new Uint8Array(b)]; if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
 
 /**
  * The projects of a backup, each as a project of its own. One that was here before with the same name and the same content is left as it is; one of a
