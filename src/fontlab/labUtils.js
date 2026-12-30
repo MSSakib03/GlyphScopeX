@@ -20,6 +20,13 @@ export const charOf = (g) => {
   return ch;
 };
 
+/** The colour of a problem, a warning and a note. */
+export const TONE = {
+  error: 'text-red-600 dark:text-red-400',
+  warning: 'text-amber-700 dark:text-amber-400',
+  info: 'text-brand-600 dark:text-brand-400',
+};
+
 /** Some glyphs as text, the first `most` of them. A number the font has no glyph for (undone since the list was made) shows nothing. */
 export const lettersOf = (p, gids, most = 40) => gids.slice(0, most).map(i => (p.glyphs[i] ? charOf(p.glyphs[i]) : '')).filter(Boolean).join(' ') + (gids.length > most ? ' …' : '');
 
