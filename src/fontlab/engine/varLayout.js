@@ -11,6 +11,7 @@
 import { Writer } from './binary';
 import { readGdef, readLayout, writeLayout, readKernPairs, kernAsGpos, mergeLayout, rightToLeftPairs } from './layoutMerge';
 import { readCoverage, readClassDef } from './layout';
+import { inOneGo } from './pieces';
 import { ligPlaces, markGlyphs, readFontAnchors, readLigAnchors } from './anchors';
 import { StoreBuilder } from './varStore';
 import { varyingAdjustments } from './varAdjust';
@@ -34,7 +35,9 @@ const xAdvanceAt = (v, p, vf) => {
  * @returns {Map<string, number>} "left right" → value; its `truncated` is true when the limit left some out
  */
 export const ALL_PAIRS = 4e6;
-export const readKerning = (p, { limit = 300000, only = null, take = null } = {}) => {
+export const readKerning = (p, o) => inOneGo(readingKerning(p, o));
+/** The same in pieces (pieces.js): a font that kerns whole classes has hundreds of thousands of pairs. */
+export const readingKerning = function* (p, { limit = 300000, only = null, take = null } = {}) {
   const out = new Map();
   const name = (g) => p.glyphs[g]?.name;
   const gpos = p.raw.GPOS;
@@ -45,30 +48,31 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
   const byScript = new Map(L ? L.scripts.map(s => [s.tag, [s.dflt, ...s.langs.values()].map(listOf).filter(l => l.length)]).filter(([, l]) => l.length) : []);
   const lists = new Map([...byScript.values()].flat().map(l => [l.join(), l]));
   if (!only && lists.size > 1) {
-    const read = new Map([...lists].map(([key, l]) => [key, readKerning(p, { limit, only: l, take })])); const mapsOf = (tag) => (byScript.get(tag) || []).map(l => read.get(l.join()));
+    const read = new Map(); for (const [key, l] of lists) read.set(key, yield* readingKerning(p, { limit, only: l, take })); const mapsOf = (tag) => (byScript.get(tag) || []).map(l => read.get(l.join()));
     const all = [...new Set([...mapsOf('DFLT'), ...mapsOf('latn'), ...read.values()])]; const usual = [mapsOf('DFLT'), mapsOf('latn'), all].find(l => l.length); const glyphOf = new Map(); p.glyphs.forEach((g) => { if (g && !glyphOf.has(g.name)) glyphOf.set(g.name, { ...g, unicodes: g.unicodes || [] }); });
-    all.forEach((m) => { if (m.truncated) out.truncated = true; m.forEach((_, key) => {
-      if (out.has(key)) return; const tags = pairTags(...key.split(' ').map(n => glyphOf.get(n))); const tag = tags?.find(t => byScript.has(t));
-      const from = (tags ? (tag ? mapsOf(tag) : usual) : all).find(x => x.has(key)); if (!from) return;
+    let k = 0; for (const m of all) { if (m.truncated) out.truncated = true; for (const key of m.keys()) {
+      if (!(++k % 256)) yield; if (out.has(key)) continue; const tags = pairTags(...key.split(' ').map(n => glyphOf.get(n))); const tag = tags?.find(t => byScript.has(t));
+      const from = (tags ? (tag ? mapsOf(tag) : usual) : all).find(x => x.has(key)); if (!from) continue;
       if (out.size < limit) out.set(key, from.get(key)); else out.truncated = true;
-    }); });
+    } }
   } else if (L && kernLookups.length) {
     const v = new DataView(gpos.buffer, gpos.byteOffset, gpos.byteLength);
     const u16 = (q) => v.getUint16(q);
     const firstOf = new Map(); p.glyphs.forEach((g, i) => { if (!firstOf.has(g?.name)) firstOf.set(g?.name, i); }); const alone = firstOf.size === p.glyphs.length; // (every glyph with a name of its own)
     const one = alone ? (g) => g : (g) => firstOf.get(name(g)) ?? g;
-    (only || [...lists.values()][0] || kernLookups).forEach(li => {
+    for (const li of only || [...lists.values()][0] || kernLookups) {
       const look = L.lookups[li];
-      if (!look || look.type !== 2 || (take && !take(look))) return;
+      if (!look || look.type !== 2 || (take && !take(look))) continue;
       // pairs this lookup already decided (first subtable wins): glyph → the glyphs after it. Two glyphs of one name count as one
       const done = new Map(); const seen = (a, b) => { const l = one(a); const r = one(b); let set = done.get(l); if (!set) done.set(l, set = new Set()); if (set.has(r)) return true; set.add(r); return false; };
       const closed = new Set(); // first glyphs a class subtable covers: it decides all their pairs, 0 for the rest
-      look.subtables.forEach(st => {
+      for (const st of look.subtables) {
+        yield;
         const fmt = u16(st); const cov = readCoverage(gpos, st + u16(st + 2));
         const vf1 = u16(st + 4); const vf2 = u16(st + 6); const s1 = valueSize(vf1); const s2 = valueSize(vf2);
         if (fmt === 1) {
-          cov.forEach((first, i) => {
-            if (closed.has(first)) return;
+          for (const [i, first] of cov.entries()) {
+            yield; if (closed.has(first)) continue;
             const ps = st + u16(st + 10 + i * 2); const n = u16(ps);
             for (let j = 0; j < n; j++) {
               const rec = ps + 2 + j * (2 + s1 + s2);
@@ -77,16 +81,16 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
               const val = xAdvanceAt(v, rec + 2, vf1);
               if (val) out.set(key, (out.get(key) || 0) + val);
             }
-          });
+          }
         } else if (fmt === 2) {
           const cd1 = readClassDef(gpos, st + u16(st + 8)); const cd2 = readClassDef(gpos, st + u16(st + 10));
           const c1n = u16(st + 12); const c2n = u16(st + 14);
           const byClass2 = new Map(); cd2.forEach((c, g) => (byClass2.get(c) || byClass2.set(c, []).get(c)).push(g));
-          cov.forEach(first => {
-            if (closed.has(first)) return;
+          for (const first of cov) {
+            yield; if (closed.has(first)) continue;
             closed.add(first);
             const c1 = cd1.get(first) || 0;
-            if (c1 >= c1n) return; const had = done.get(first); const left = name(first);
+            if (c1 >= c1n) continue; const had = done.get(first); const left = name(first);
             for (let c2 = 0; c2 < c2n; c2++) {
               const val = xAdvanceAt(v, st + 16 + (c1 * c2n + c2) * (s1 + s2), vf1);
               if (!c2 && !val) continue;
@@ -99,10 +103,10 @@ export const readKerning = (p, { limit = 300000, only = null, take = null } = {}
                 if (out.size < limit || out.has(key)) out.set(key, (out.get(key) || 0) + val); else out.truncated = true;
               });
             }
-          });
+          }
         }
-      });
-    });
+      }
+    }
   } else if (p.raw.kern) {
     readKernPairs(p.raw.kern).forEach((val, key) => { if (val) out.set(`${name(key >>> 16)} ${name(key & 0xFFFF)}`, val); });
   }
