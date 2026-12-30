@@ -5,7 +5,8 @@
 
 import { followSoon } from '../fontlab/engine/follow';
 import { keepLocked } from '../fontlab/engine/lockedLayers';
-import { breath, inOneGo } from '../fontlab/engine/pieces';
+import { answerTo, asks, breath, inOneGo } from '../fontlab/engine/pieces';
+import { shapes } from '../fontlab/engine/shapeWorker';
 import { gestureOn } from '../fontlab/gesture';
 import { followSelections } from './savedPoints';
 
@@ -37,12 +38,12 @@ export const makeRest = ({ docRef, put, failed, told }) => {
   const done = (j, made) => { const { project, kept } = j.over ? { project: made, kept: [] } : keepLocked(j.prev, made, { followed: true }); const d = docRef.current; if (d?.project !== j.project) return; put({ ...d, project: followSelections(j.prev, project) }); if (kept.length) told?.(kept); };
   const wrong = (j, error) => { const d = docRef.current; if (d?.project === j.project) put({ ...d, project: j.before.project, past: j.before.past, future: j.before.future }); failed(error); };
   const run = async (j) => {
-    await pause(); let over = false;
+    await pause(); let over = false; let given;
     while (job === j) {
       const end = now() + PIECE; let r;
-      try { do r = j.gen.next(); while (!r.done && now() < end); } catch (error) { job = null; wrong(j, error); return; }
+      try { do { r = j.gen.next(given); given = undefined; } while (!r.done && now() < end && !asks(r.value)); } catch (error) { job = null; wrong(j, error); return; }
       if (r.done) { if (!gestureOn()) { job = null; done(j, r.value); return; } over = true; } // (the letter under the pen is not put on the page anew in the middle of a stroke)
-      if (over) j.gen = ready(r.value);
+      if (over) j.gen = ready(r.value); else if (asks(r.value)) given = await answerTo(r.value, shapes.run); // (a job for the worker)
       await pause();
     }
   };
