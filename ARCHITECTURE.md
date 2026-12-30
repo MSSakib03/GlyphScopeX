@@ -465,10 +465,12 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Backup** (`studio/backup.js`, `utils/zipParts.js`): *Back up all* on the first page puts every project in one ZIP of `.gsx` files,
   straight from the records of the device (nothing is opened or built), one at a time; the ZIP is written and read in Blobs. A ZIP with
   `.gsx` files in it that is opened comes back as projects of their own: none is written over, and one that is there just the same is
-  passed over. `fontlab/keepStorage.js` asks the browser to keep the storage: at the first save of a change, and with every backup.
+  passed over. One that is damaged or was cut off is read by the head of each file in it (`rescue` in `zipEntries`): what is whole comes back, and `torn` says there may have been more.
+  `fontlab/keepStorage.js` asks the browser to keep the storage: at the first save of a change, and with every backup
+  (the desktop app keeps it anyway: Electron counts all storage as durable, so `main.js` can go on refusing that permission).
 - **Versions of the font** (`studio/FontVersions.jsx`, `fontlab/versionStore.js`, `engine/fontVersions.js`): the whole font kept under a name in a database of
   its own (`glyphscopex-versions`), at most 40 for a project; `compareFonts` says which glyphs and what else is different, a piece at a time. Going back is
-  one step, and what the font was is kept as a version first. They travel in the `.gsx` file (`versions`) and in the backup, and go with the project when it is deleted.
+  one step, and what the font was is kept as a version first (`studio/versionTools.js`); where there is no room for that, Undo alone has it, and this is said. They travel in the `.gsx` file (`versions`, at its end; `gsxFile.js` reads them a slice at a time, as they can be longer than a text may be) and in the backup, and go with the project when it is deleted.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
@@ -512,7 +514,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   thickness all along the outline for the colour view.
 - **The grid** (`onGrid`, `gridCellOf`, `gridShown` in `engine/viewAids.js`; settings `gridSnap`, `gridCell` in `engine/aids.js`): one grid is shown and snapped to.
   `toGrid` in `TextTab.jsx` comes last: a ruler, a slanted guide, then lines, guides and points near by (`snapTo`) catch a place first, each way for itself, and Ctrl in a drag lets go of all of them.
-  Points, handles of the pen, shapes, sizing handles and anchors go by it. Its switch and the size of a cell are under *Grid* in what the canvas shows (`ViewList.jsx`, by `GridHold`).
+  Points, handles of the pen, shapes, sizing handles and anchors go by it. It holds only while it is shown (`gridHolds`). Its switch and the size of a cell are under *Grid* in what the canvas shows (`ViewList.jsx`, by `GridHold`).
 - **Drawing aids** (`engine/aids.js`, on the screen `AidsPanel.jsx` and `CanvasAids.jsx`): `lineFor` says which line a
   stroke is painted along; the first that answers wins: a ruler (`rulers.js`), a straight line asked for, a
   tidy shape (`assist.js`), the hand's own. A tidy stroke is two undo steps, the hand's line and then `swapDrawn`.
@@ -639,7 +641,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `.designspace` to a project through `partsToProject` (shared with the UFO reader in `ufo.js`);
   the other masters go to `masters.js`, kerning to the source's groups and kerning.
 - **Licence** (`engine/licence.js`, `LicenceChoice` in Info): a choice sets the copyright line, the licence, its address and the embedding value in
-  one step; `licenceEntries` puts the text in every ZIP that holds a font. The official texts are in `data/licences`, word for word; CC0 is only linked to.
+  one step; `licenceEntries` puts the text in every ZIP that holds a font, `licencesOf` in one that holds several (many fonts at once), each licence once. The official texts are in `data/licences`, word for word; CC0 is only linked to.
 - **Kerning groups** (`engine/kernGroups.js`): `groupAccented` for decomposable letters and
   `groupBySides` for any script, from the ink's distance to each edge at 40 heights.
 - **Conjunct test** (`engine/conjuncts.js`, `ConjunctCheck` in the problems, Forms › Shaping test):
