@@ -4,6 +4,7 @@
 import { resolveContours } from '../fontlab/engine/project';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { colorDrawing } from '../fontlab/engine/color';
+import { breather } from '../fontlab/engine/pieces';
 import { forFontAt, readyForFont } from '../fontlab/engine/layerOps';
 import { parseSvgName } from '../fontlab/engine/ligature';
 import { zipFiles } from '../fontlab/labExport';
@@ -63,8 +64,8 @@ export const makeSvg = async (p, gids, opts) => { await readyForFont(p); return 
 
 /** What "Download as SVG" gives: the SVG of one letter, or a ZIP with a file for each. Null when none has a drawing. */
 export const svgDownload = async (p, gids, { stem = 'letters', ...opts } = {}) => {
-  await readyForFont(p); const files = []; const taken = new Set();
-  for (const gid of gids) { const svg = lettersSvg(p, [gid], opts); if (svg) files.push({ fileName: freeName(fileWord(p.glyphs[gid]), taken, '.svg'), buffer: svg }); }
+  await readyForFont(p); const files = []; const taken = new Set(); const pause = breather();
+  for (const gid of gids) { await pause(); const svg = lettersSvg(p, [gid], opts); if (svg) files.push({ fileName: freeName(fileWord(p.glyphs[gid]), taken, '.svg'), buffer: svg }); }
   if (!files.length) return null;
   return files.length === 1 ? { blob: new Blob([files[0].buffer], { type: 'image/svg+xml;charset=utf-8' }), fileName: files[0].fileName, count: 1 } : { blob: await zipFiles(files), fileName: `${stem}-svg.zip`, count: files.length };
 };

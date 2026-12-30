@@ -23,7 +23,7 @@ const freeFolder = (folder, taken) => { const stem = folder.replace(/\.ufo$/, ''
 /**
  * @param {object} project  a font with other masters
  * @param {(p, name) => object} fontOf  one of its other masters as a font of its own, with its kerning, marks and name (studio/masterTools.js `masterFont`)
- * @returns {Generator<void, { fileName: string, files: { path: string, data: string|Uint8Array }[], notes: string[] }>}  gives way after each master
+ * @returns {Generator<void, { fileName: string, files: { path: string, data: string|Uint8Array }[], notes: string[] }>}  gives way between the steps of each master
  */
 export const projectToDesignspace = function* (project, fontOf) {
   const p = withoutAxes(withoutDamaged(project)); const info = mastersOf(p); if (!info.masters.length) throw new Error('Add a second master first.');
@@ -33,8 +33,8 @@ export const projectToDesignspace = function* (project, fontOf) {
   const spot = (loc) => info.axes.map(a => ({ name: a.name || a.tag, value: loc[a.tag] ?? a.default }));
   let mainFolder = '';
   for (const m of info.all.filter(x => !x.adjust)) {
-    const named = alone(m.main ? p : fontOf(p, m.name));
-    const made = projectToUfo(named); const folder = freeFolder(made.folder, taken); if (m.main) mainFolder = folder;
+    const own = m.main ? p : fontOf(p, m.name); yield; const named = alone(own); yield;
+    const made = projectToUfo(named); yield; const folder = freeFolder(made.folder, taken); if (m.main) mainFolder = folder;
     made.files.forEach(f => files.push({ path: `${folder}${f.path.slice(made.folder.length)}`, data: f.data }));
     made.notes.forEach((n) => { if (!notes.includes(n)) notes.push(n); }); sources.push({ folder, name: m.name, style: styleName(named), location: spot(m.location), main: !!m.main });
     yield;
