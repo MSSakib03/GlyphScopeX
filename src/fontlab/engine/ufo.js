@@ -317,7 +317,8 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
       if (list.length) (byTag.get(f.tag) || byTag.set(f.tag, []).get(f.tag)).push({ script: s.tag, lang: lang.trim(), list });
     }));
   });
-  const feats = [...byTag].map(([tag, uses]) => `feature ${tag} {\n${uses.map(u => `  script ${u.script};\n  language ${u.lang}${u.lang === 'dflt' ? '' : ' exclude_dflt'};\n${u.list.map(li => `    lookup L${li};\n`).join('')}`).join('')}} ${tag};\n`);
+  // (`script` begins with its default language. Saying `language dflt` as well makes a widespread compiler put the feature under DFLT in a font of one script)
+  const feats = [...byTag].map(([tag, uses]) => `feature ${tag} {\n${uses.map(u => `  script ${u.script};\n${u.lang === 'dflt' ? '' : `  language ${u.lang} exclude_dflt;\n`}${u.list.map(li => `    lookup L${li};\n`).join('')}`).join('')}} ${tag};\n`);
   const systems = [...new Set(L.scripts.flatMap(s => ['dflt', ...[...s.langs.keys()].map(l => l.trim())].map(l => `languagesystem ${s.tag} ${l};`)))]
     .sort((a, b) => (a.startsWith('languagesystem DFLT') ? 0 : 1) - (b.startsWith('languagesystem DFLT') ? 0 : 1));
   return { text: [systems.join('\n'), '', ...blocks, ...feats].join('\n'), skipped, systems };
@@ -611,6 +612,7 @@ export const projectToUfo = (project) => {
     ...(p.cmapOptions?.symbol ? { 'com.glyphscopex.symbolFont': true } : {}),
     'public.unicodeVariationSequences': sequencesOf(p) || undefined,
     'com.glyphscopex.featuresHash': textHash(fea),
+    'com.glyphscopex.tables': LAYOUT.filter(t => p.raw[t]),
     'com.glyphscopex.kerningHash': kerningHash(kerning, groups),
     'com.glyphscopex.anchorsHash': anchorsHash(p.glyphs.map((g, i) => [g.name, g.removed ? [] : anchors.get(i) || []])),
     'com.glyphscopex.source': JSON.stringify(encodeSourceData(p)),
@@ -762,13 +764,16 @@ export const ufoToProject = async (files, { createFont, opentype, parseCff, onPr
 
   // layout: the tables a GlyphScopeX UFO carries, while its feature code is as written
   const fea = text('features.fea') || ''; let coded = null; // what the feature code says, when it is read
-  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea);
+  // (an app can leave out what lies under data/ and keep the rest as it was: the font's substitutions are in the code then, and its kerning and marks in the files of the UFO)
+  const lost = (Array.isArray(lib['com.glyphscopex.tables']) ? lib['com.glyphscopex.tables'] : /^lookup L\d+ \{$/m.test(fea) ? ['GSUB'] : []).filter(t => LAYOUT.includes(t) && !read(binOf(t)));
+  const ours = lib['com.glyphscopex.featuresHash'] && lib['com.glyphscopex.featuresHash'] === textHash(fea) && !lost.includes('GSUB');
+  if (lost.length) notes.push(`The folder data/ did not come back with this UFO, and the font’s own ${lost.join(', ').replace(/, ([^,]*)$/, ' and $1')} with it: the feature code, the kerning and the anchors of the UFO are used.`);
   const gidByName = new Map(p.glyphs.map((g, i) => [g.name, i]));
   const kerning = plist('kerning.plist') || {};
   const groups = plist('groups.plist') || {}; await rest();
   // kerning or anchors changed in another app win over the tables kept from here
   const was = (key, now) => !lib[key] || lib[key] === now;
-  const samePlaces = ours && sameGlyphs && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
+  const samePlaces = ours && sameGlyphs && !lost.some(t => t === 'GPOS' || t === 'kern') && was('com.glyphscopex.kerningHash', kerningHash(kerning, groups)) && was('com.glyphscopex.anchorsHash', anchorsHash([...glifs].map(([n, g]) => [n, g.anchors])));
   await rest();
   if (ours && sameGlyphs) {
     LAYOUT.forEach(t => { const b = read(`data/com.glyphscopex/${t}.bin`); if (b && (samePlaces || (t !== 'GPOS' && t !== 'kern'))) p.raw[t] = b.slice(); });
