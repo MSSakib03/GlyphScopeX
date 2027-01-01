@@ -156,9 +156,19 @@ const uprightOf = (buffer) => {
     const long = vhea?.length >= 36 && vmtx ? Math.min(at(vhea).getUint16(34), vmtx.length >> 2) : 0; if (long) { const v = at(vmtx); out.advance = (g) => v.getUint16(Math.min(g, long - 1) * 4); }
     const L = gpos ? readLayout(gpos, 'GPOS') : null; const looks = new Set(L ? L.features.filter(f => UPRIGHT.includes(f.tag)).flatMap(f => f.lookups) : []);
     if (looks.size) {
-      // a single value or a pair has the kind of its values at byte 4: bit 8 is a height and bit 4 a width; where only one of them is there, they stand in the same bytes (0x80 and 0x40 say where a variable font tells how they vary)
-      const copy = gpos.slice(); const v = at(copy); let told = false;
-      looks.forEach(i => [1, 2].includes(L.lookups[i]?.type) && L.lookups[i].subtables.forEach((s) => { const kind = v.getUint16(s + 4); const varies = kind & 0x80 ? 0xC0 : 0; if ((kind & 0xFF4C) === 8) { v.setUint16(s + 4, kind ^ (12 | varies)); told = true; } }));
+      // a single value or a pair has the kind of its values at byte 4, a bit for each number: 8 is a height and 4 a width, 0x80 and 0x40 say where a variable font tells how they vary
+      const copy = gpos.slice(); const v = at(copy); let told = false; const size = (kind) => [1, 2, 4, 8, 16, 32, 64, 128].filter(b => kind & b).length * 2;
+      const records = (s, type, kind) => {
+        const one = size(kind); if (type === 1) return Array.from({ length: v.getUint16(s) === 2 ? v.getUint16(s + 6) : 1 }, (_, i) => s + (v.getUint16(s) === 2 ? 8 : 6) + i * one);
+        const both = one + size(v.getUint16(s + 6)); if (v.getUint16(s) === 2) return Array.from({ length: v.getUint16(s + 12) * v.getUint16(s + 14) }, (_, i) => s + 16 + i * both);
+        return Array.from({ length: v.getUint16(s + 8) }, (_, i) => s + v.getUint16(s + 10 + i * 2)).flatMap(set => Array.from({ length: v.getUint16(set) }, (_, i) => set + 4 + i * (2 + both)));
+      };
+      looks.forEach(i => [1, 2].includes(L.lookups[i]?.type) && L.lookups[i].subtables.forEach((s) => {
+        const kind = v.getUint16(s + 4); if (!(kind & 8) || kind & 0xFF00) return; const varies = kind & 0xC0;
+        // where only the height is there it stands in the same bytes as a width would; beside a width it takes the width's place (which means nothing in a column)
+        if (kind & 4) records(s, L.lookups[i].type, kind).forEach((q) => { const to = q + size(kind & 3); v.setUint16(to, v.getUint16(to + 2)); const how = q + size(kind & 0x3F); if (varies & 0x40) v.setUint16(how, varies & 0x80 ? v.getUint16(how + 2) : 0); });
+        const next = (kind & 4 ? kind : kind ^ 12) ^ (varies === 0x80 ? 0xC0 : 0); if (next !== kind) v.setUint16(s + 4, next); told = true;
+      }));
       if (told) { const all = new Map(tables); all.set('GPOS', copy); out = { ...out, buffer: writeSfnt(all, flavor) }; }
     }
   } catch { /* a table that can't be read: as HarfBuzz has it */ }
