@@ -685,6 +685,10 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
   a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
   ra below for half-form scripts), so every pair shapes.
+- **Which conjunct first** (`engine/conjunctOrder.js`, the Conjuncts page): `src/data/conjunctCounts.json` holds how often each conjunct stands in
+  running text, counted by `tools/count-conjuncts.py` from pieces of Wikimedia's dumps; source, date and licence stand in the file and on the page.
+  `conjunctToDraw` takes off the reph, ra-phala and ya-phala, which are drawn once; the list goes by what is left. How far the font has come is what
+  HarfBuzz joins of the counted conjuncts, by how often each stands there. A script without counts keeps its list as it was.
 - **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
   vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
   `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.

@@ -18,6 +18,7 @@ import { COMMON_BANGLA_CONJUNCTS } from '../fontlab/engine/ligature';
 import { clusterScriptsOf, clusterList, everydayClusters, testConjuncts } from '../fontlab/engine/conjuncts';
 import { PRESETS, buildConjunct, composeConjunct, composing, conjunctGlyph, draftConjuncts, ensureConjunct, inShape, lettersOf, makeConjuncts, makingConjuncts, newConjunct, partOutline, readConjunct, resolveConjunct } from '../fontlab/engine/conjunctBuilder';
 import { AS_BEFORE, setConjunctStyle, showsSign, whyNoSign } from '../fontlab/engine/conjunctStyle';
+import { conjunctCounts, inTextOrder, perCent, shareOfFirst, shareWritten } from '../fontlab/engine/conjunctOrder';
 import { conjunctsToMake, runTool } from './scriptTools';
 import { cutAt } from './cutAt';
 import NumberField from './NumberField';
@@ -35,6 +36,19 @@ const waysOf = (p, conj) => PRESETS.map(pr => ({ ...inShape(p, conj, pr.id), joi
 const NOTHING = { outlines: [], made: null };
 const NO_CROP = { t: 0, r: 0, b: 0, l: 0 };
 
+/** How far the font is with the conjuncts of running text, and what the first of the list come to. */
+const InText = ({ script, shaped }) => {
+  const t = useT(); const c = conjunctCounts(script.id); const now = shaped.size ? shareWritten(script.id, x => shaped.get(x)?.status === 'ok') : null; const first = Math.min(50, c.order.length);
+  return (
+    <div data-in-text={script.id} className="px-2 pb-2 text-[11px] leading-snug text-gray-600 dark:text-gray-300 space-y-1">
+      {now !== null && <><p className="font-medium text-gray-800 dark:text-gray-100">{t('This font joins {n}% of the conjuncts in running text', { n: perCent(now) })}</p>
+        <span className="block h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden"><span className="block h-full bg-emerald-500" style={{ width: `${now * 100}%` }} /></span></>}
+      <p>{t(script.id === 'Beng' ? 'Most needed first. With reph, ra-phala and ya-phala, the first {n} cover {k}%.' : 'Most needed first. With the reph, the first {n} cover {k}%.', { n: first, k: perCent(shareOfFirst(script.id, first)) })}</p>
+      <p className="text-gray-500 dark:text-gray-400">{t('Counted in')} <a href={c.url} target="_blank" rel="noreferrer" className="underline">{c.source}</a>, {c.date.slice(0, 4)}, {c.licence}</p>
+    </div>
+  );
+};
+
 const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFiles }) => {
   const t = useT();
   const signGaps = useMemo(() => featureGaps(project).filter(g => g.sign), [project]);
@@ -48,19 +62,22 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   // ---- the list ------------------------------------------------------------
   const scripts = useMemo(() => clusterScriptsOf(project), [project]);
   const listed = useMemo(() => {
-    const everyday = scripts.flatMap((sc) => { if (sc.id === 'Beng') return COMMON_BANGLA_CONJUNCTS.split(/\s+/); const l = everydayClusters(sc.id); return l.length ? l : clusterList(project, sc.id).slice(0, 200); });
-    const own = project.glyphs.filter(g => !g.removed && g.meta?.conjunct).map(g => g.meta.conjunct.text);
+    const everyday = scripts.flatMap((sc) => { if (sc.id === 'Beng') return inTextOrder(sc.id, COMMON_BANGLA_CONJUNCTS.split(/\s+/)); const l = everydayClusters(sc.id); return l.length ? inTextOrder(sc.id, l) : clusterList(project, sc.id).slice(0, 200); });
+    // (those the person made and nobody counted stand in front; the others keep their place in the order of running text)
+    const there = new Set(everyday); const own = project.glyphs.filter(g => !g.removed && g.meta?.conjunct && !there.has(g.meta.conjunct.text)).map(g => g.meta.conjunct.text);
     return [...new Set([...own, ...everyday])];
   }, [project, scripts]);
   // how the font itself sets them, for fonts that came with their own conjuncts
   const [shaped, setShaped] = useState(() => new Map());
+  // the script whose text was counted: that of the conjunct being worked on, else the first of the font
+  const counted = [...new Set([...(text ? scripts.filter(sc => text.includes(String.fromCodePoint(sc.virama))) : []), ...scripts])].find(sc => conjunctCounts(sc.id));
   useEffect(() => {
     if (!buffer) return undefined;
     let live = true;
     const id = setTimeout(async () => {
       try {
         const hb = await (await import('../utils/hb')).getHarfBuzz();
-        const res = testConjuncts(hb, buffer, project, [...new Set([...listed, ...(text ? [text] : [])])]);
+        const res = testConjuncts(hb, buffer, project, [...new Set([...listed, ...scripts.flatMap(sc => conjunctCounts(sc.id)?.all.map(([x]) => x) || []), ...(text ? [text] : [])])]);
         if (live) setShaped(new Map(res.map(x => [x.text, x])));
       } catch { /* the list works from the font's rules alone */ }
     }, 300);
@@ -258,15 +275,16 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             </p>
           ))}
         </div>
+        {counted && !query && <InText script={counted} shaped={shaped} />}
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar grid grid-cols-3 content-start max-md:flex max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden">
           {shownList.slice(0, 400).map((tx) => {
             const id = glyphFor(tx); const gl = id >= 0 ? project.glyphs[id] : null; const drawn = isDrawn(gl); const rough = drawn && drafts.has(id);
-            const on = tx === active; const how = rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet');
+            const on = tx === active; const seen = shaped.get(tx); const byForms = !gl && seen?.status === 'ok' && seen.glyphs.length > 1; const how = byForms ? t('In the font, from the forms of its letters') : rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet');
             return (
               <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} aria-label={`${tx}: ${how}`} title={how}
                 className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/80' : 'text-gray-500 dark:text-gray-400')}>{tx}</span>}
-                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', drawn && !rough ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
+                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', byForms || (drawn && !rough) ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
             );
           })}
