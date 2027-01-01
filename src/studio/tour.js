@@ -2,6 +2,8 @@
 
 const text = (label, among = '[role=tab]') => (root) => [...root.querySelectorAll(among)].filter(e => (e.innerText || e.textContent || '').trim().split('\n')[0] === label);
 const sel = (q) => (root) => [...root.querySelectorAll(q)];
+/** The first of them that finds anything: a panel, or the button that opens it while it is folded. */
+const first = (...finders) => (root) => finders.map(f => f(root)).find(l => l.length) || [];
 const all = (...finders) => (root) => finders.flatMap(f => f(root));
 /** The stops: each finds its real controls on the screen. One whose controls are not shown is left out. */
 export const TOUR = [
@@ -9,7 +11,7 @@ export const TOUR = [
   { id: 'font', find: text('Font'), title: 'Font: every glyph', text: 'All the letters of the font. Double-click one to draw it. Pale letters are still waiting to be drawn.' },
   { id: 'tools', find: all(sel('[data-tool]'), sel('button[aria-label="Tools"]')), title: 'The tools', text: 'Brush, Pencil and Pen draw. Contour and Element change what is drawn.' },
   { id: 'options', find: sel('[data-options-row]'), title: 'The tool in hand', text: 'Its main options stand in this strip, at the same place for every tool.' },
-  { id: 'panel', find: sel('[data-side-tabs]'), title: 'Everything else about it', text: 'Tool has all its other settings. Beside it are the layers, the glyph, what changes its shape, and its history.' },
+  { id: 'panel', find: first(sel('[data-side-tabs]'), sel('button[aria-label="Show the panels"]')), title: 'Everything else about it', text: 'The panel at the right has all its other settings (Alt+] opens and folds it). Beside them are the layers, the glyph, what changes its shape, and its history.' },
   { id: 'pages', find: all(sel('[data-area]'), sel('button[aria-label^="Pages:"]')), title: 'Draw, and the work on the whole font', text: 'Space is for sides and kerning, Forms for what the script needs beyond single letters, Design and Styles for the family, Info for the names in the file. Draw brings you back to your letter.' },
   { id: 'find', find: sel('button[aria-label="Commands and glyphs"]'), title: 'Find anything', text: 'Every command and every glyph, by name. Choose “What does it do?” there to read what a command, a tool or a page is for.' },
   { id: 'help', find: sel('button[aria-label^="Help for this"]'), title: 'Help beside your work', text: 'Explains the tool in hand, or the page you are on, with what the mouse and the keys do there.' },
