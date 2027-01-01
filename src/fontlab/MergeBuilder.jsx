@@ -2,7 +2,7 @@ import { SCRIPT_BY_ID, mainScriptOf } from './engine/scripts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import * as opentype from 'opentype.js';
-import { ChevronLeft, Combine, ArrowLeftRight } from 'lucide-react';
+import { Combine, ArrowLeftRight } from 'lucide-react';
 import { Button, Segmented } from '../components/UIComponents';
 import { cn, plural, isVariableFont } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
@@ -47,7 +47,7 @@ const Pair = ({ cp, a, b, gidA, gidB, useB, onToggle }) => {
  * Join two fonts: take characters from a second font into a first one (Latin into an Arabic,
  * Devanagari or Bangla font, any script into a Latin font), sized to fit, with the rules that shape and position them.
  */
-const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) => {
+const MergeBuilder = ({ fontList, openSource, onBuilt, onOpenFonts }) => {
   const statics = fontList.filter(f => !isVariableFont(f.fontObj));
   const ids = statics.map(f => String(f.id));
   const [aId, setAId] = useState(ids[0] || '');
@@ -156,14 +156,11 @@ const MergeBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) =>
   );
 
   return (
-    <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Studio" aria-label="Back to the Studio"><ChevronLeft size={18} /></Button>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Combine size={16} className="text-brand-600 dark:text-brand-400" /> Join two fonts</h2>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">Take characters from a second font into a first one, with the rules that shape and position them.</p>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <header>
+        <h1 tabIndex={-1} className="text-title font-semibold text-ink focus:outline-none">Join two fonts</h1>
+        <p className="mt-0.5 text-sm text-quiet">Take characters from a second font into a first one, with the rules that shape and position them.</p>
+      </header>
 
       <div className={cn(panelCls, 'p-4 space-y-3')}>
         {statics.length >= 2 && (

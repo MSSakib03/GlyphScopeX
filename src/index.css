@@ -16,6 +16,12 @@
     --brand-800: 19 38 63;
     --brand-900: 15 30 50;
     --brand-950: 11 23 38;
+    /* the neutrals of the whole app (tailwind.config.js) */
+    --gray-50: 250 250 249; --gray-100: 245 245 244; --gray-200: 231 229 228; --gray-300: 214 211 209; --gray-400: 168 162 158; --gray-500: 116 109 104;
+    --gray-600: 87 83 78; --gray-700: 68 64 60; --gray-800: 41 37 36; --gray-900: 28 25 23; --gray-950: 12 10 9;
+    /* the pages before the canvas: the ink, what is lighter of it, and white */
+    --ink: 20 35 58; --quiet: 91 102 120; --edge: 196 201 208; --line: 228 230 234; --wash: 244 245 246; --paper: 255 255 255; --press: 20 35 58; --onpress: 255 255 255;
+    --mark: 229 83 61;
   }
   html.dark {
     --brand-50: 236 247 242;
@@ -29,6 +35,16 @@
     --brand-800: 23 74 58;
     --brand-900: 18 57 46;
     --brand-950: 15 46 37;
+    --ink: 255 255 255; --quiet: 185 190 197; --edge: 91 102 120; --line: 51 64 85; --wash: 32 46 69; --paper: 20 35 58; --press: 255 255 255; --onpress: 20 35 58;
+  }
+  /* On those pages the parts taken over from the rest of the app (the builders, fields, hints) wear the same one colour */
+  .one-ink {
+    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 196 201 208; --gray-400: 138 145 157; --gray-500: 91 102 120; --gray-600: 79 91 109; --gray-700: 55 68 88; --gray-800: 37 51 73; --gray-900: 20 35 58; --gray-950: 20 35 58;
+    --brand-50: 244 245 246; --brand-100: 228 230 234; --brand-200: 196 201 208; --brand-300: 138 145 157; --brand-400: 91 102 120; --brand-500: 20 35 58; --brand-600: 20 35 58; --brand-700: 20 35 58; --brand-800: 20 35 58; --brand-900: 20 35 58; --brand-950: 20 35 58;
+  }
+  html.dark .one-ink {
+    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 208 212 217; --gray-400: 185 190 197; --gray-500: 161 167 176; --gray-600: 114 123 137; --gray-700: 91 102 120; --gray-800: 51 64 85; --gray-900: 20 35 58; --gray-950: 20 35 58;
+    --brand-50: 255 255 255; --brand-100: 244 245 246; --brand-200: 244 245 246; --brand-300: 255 255 255; --brand-400: 255 255 255; --brand-500: 255 255 255; --brand-600: 79 91 109; --brand-700: 91 102 120; --brand-800: 67 79 99; --brand-900: 43 57 79; --brand-950: 32 46 69;
   }
   html {
     color-scheme: light;
@@ -152,6 +168,10 @@
   from { opacity: 0; transform: translateY(-4px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
+
+/* A scroll bar that keeps its room but shows only while one points at the page, or works in it */
+.quiet-scrollbar { scrollbar-width: thin; scrollbar-color: transparent transparent; scrollbar-gutter: stable; }
+.quiet-scrollbar:hover, .quiet-scrollbar:focus-within { scrollbar-color: rgb(var(--edge)) transparent; }
 
 /* Scrollbars (Chromium/Electron + Firefox) */
 .custom-scrollbar {

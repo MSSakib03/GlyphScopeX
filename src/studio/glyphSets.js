@@ -236,12 +236,25 @@ const FIXED_SETS = [
 /** The sets offered as quick picks (the dialogs search every language and script besides). */
 export const TARGET_SETS = FIXED_SETS;
 
+// Sets made of several languages. One script, one set: Bengali holds the two letters Assamese has of its own, Ethiopic those of Amharic and of Tigrinya.
+const JOINED = {
+  bengali: ['Bengali', 'bn as', 'bn'], ethiopic: ['Ethiopic', 'am ti', 'am'],
+  'reach:slavic': ['Cyrillic: Slavic', 'ru uk be bg sr mk'], 'reach:central-asia': ['Cyrillic: Central Asia', 'kk ky tg uz-Cyrl mn tt ba sah az-Cyrl tyv'],
+  'reach:africa': ['Latin: Africa', 'agq ak asa bas bem bez blo bm cgg dav dje dua dyo ebu ee ewo ff guz ha ig jmc kab kam kde kea khq ki kln ksb ksf lag lg ln lu luo luy mas mer mfe mg mgh mgo mua naq nd nmg nnh nso nus nyn om rn rof rw rwk saq sbp seh ses sg shi-Latn sn so st sw teo tn twq tzm vai-Latn vun wo xh xog yav yo yo-BJ zu pcm af'],
+};
+/** `lang`: the language whose shapes it goes by, where it has one. */
+const joined = (codes, lang) => { const sets = codes.map(c => targetSet(`lang:${c}`)).filter(Boolean); return { script: sets[0]?.script, ...(lang && { lang }), cps: [...new Set(sets.flatMap(x => x.cps))] }; };
+
 const setCache = new Map();
-/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'script:Arab'. */
+/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'every:Latn' (all its languages), 'script:Arab' (all its characters). */
 export const targetSet = (id) => {
   if (setCache.has(id)) return setCache.get(id);
   let set = FIXED_SETS.find(t => t.id === id) || null;
   if (!set && id === 'bangla') set = { ...targetSet('lang:bn'), id };
+  if (!set && JOINED[id]) { const [label, codes, lang] = JOINED[id]; set = { id, label, ...joined(codes.split(' '), lang) }; }
+  const every = /^every:(\w+)$/.exec(id || '')?.[1]; if (!set && SCRIPT_BY_ID[every]) set = { // (Latin with the signs of its larger sets too)
+    id, label: `${scriptName(every)}: every language`, ...joined(LANGUAGES.filter(l => l.script === every).map(l => l.code), null), script: every };
+  if (every === 'Latn') set.cps = [...new Set([...set.cps, ...LATIN_PLUS])];
   const m = /^(lang\+?|script):(.+)$/.exec(id || '');
   if (!set && m && m[1] !== 'script') {
     const cps = langSet(m[2], m[1] === 'lang+');

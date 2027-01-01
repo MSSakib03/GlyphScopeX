@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { ChevronLeft, Spline, Plus, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Spline, Plus, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Button, OpenFontsButton } from '../components/UIComponents';
 import { cn, plural, isVariableFont, getFontFamilyName } from '../utils/utils';
 import { compileProject, familyName, styleName, isVariable } from './engine/project';
@@ -27,7 +27,7 @@ const PROBLEM_TEXT = {
  * Make a variable font from static fonts of one family (its masters): place each on the axes,
  * check that their glyphs match point for point, pick the named styles, and build.
  */
-const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts }) => {
+const VariableBuilder = ({ fontList, openSource, onBuilt, onOpenFonts }) => {
   const statics = fontList.filter(f => !isVariableFont(f.fontObj));
   // start with the largest family among the open fonts (two or more different files)
   const largestFamily = () => {
@@ -161,14 +161,11 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onBack, onOpenFonts })
   const nameOf = (m) => `${familyName(m.project)} ${styleName(m.project)}`;
   const sameName = masters.find(m => familyName(m.project).toLowerCase() === family.trim().toLowerCase());
   return (
-    <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Studio" aria-label="Back to the Studio"><ChevronLeft size={18} /></Button>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Spline size={16} className="text-brand-600 dark:text-brand-400" /> Make a variable font</h2>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">From static fonts of one family, such as Light, Regular and Bold.</p>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <header>
+        <h1 tabIndex={-1} className="text-title font-semibold text-ink focus:outline-none">Make a variable font</h1>
+        <p className="mt-0.5 text-sm text-quiet">From static fonts of one family, such as Light, Regular and Bold.</p>
+      </header>
 
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">1. The fonts to join</h3>

@@ -145,7 +145,8 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
  * The app's logo and name. With `onHome` it is a button that goes back to the glyphs; on the
  * glyphs themselves it is left plain, so clicking it there does nothing.
  */
-export const AppLogo = ({ compact = false, onHome }) => {
+export const AppLogo = ({ compact = false, ink = false, onHome }) => {
+  const cell = ink ? 'fill-onpress' : 'fill-[#fafaf9] dark:fill-[#141312]'; // (`ink`: in the one colour of the pages before the canvas)
   const Tag = onHome ? 'button' : 'div';
   return (
   <Tag
@@ -153,33 +154,33 @@ export const AppLogo = ({ compact = false, onHome }) => {
     className={cn("flex items-center gap-3 shrink-0 text-left", onHome && "rounded-xl -m-1 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
   >
     <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-[#1e3a5f] dark:fill-[#6fc3a3]" />
-      <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="18.8" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="28.1" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="37.3" y="9.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="46.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="9.6" y="18.8" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="18.8" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="28.1" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="37.3" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="46.6" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="9.6" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="18.8" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="28.1" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className="stroke-[#fafaf9] dark:stroke-[#141312]" />
-      <rect x="37.3" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="46.6" y="28.1" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="9.6" y="37.3" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="18.8" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="28.1" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="37.3" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="46.6" y="37.3" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="9.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="18.8" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="28.1" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="37.3" y="46.6" width="7.8" height="7.8" rx="1.7" className="fill-[#fafaf9] dark:fill-[#141312]" />
-      <rect x="46.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className="fill-[#fafaf9] dark:fill-[#141312]" />
+      <rect x="0" y="0" width="64" height="64" rx="14.08" className={ink ? 'fill-press' : 'fill-[#1e3a5f] dark:fill-[#6fc3a3]'} />
+      <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="18.8" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="28.1" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="37.3" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="46.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="9.6" y="18.8" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="18.8" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="28.1" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="37.3" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="46.6" y="18.8" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="9.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="18.8" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="28.1" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className={ink ? 'stroke-onpress' : 'stroke-[#fafaf9] dark:stroke-[#141312]'} />
+      <rect x="37.3" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="46.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="9.6" y="37.3" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="18.8" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="28.1" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="37.3" y="37.3" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="46.6" y="37.3" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="9.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
+      <rect x="18.8" y="46.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="28.1" y="46.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="37.3" y="46.6" width="7.8" height="7.8" rx="1.7" className={cell} />
+      <rect x="46.6" y="46.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
     </svg>
     {!compact && (
       <div className="font-semibold text-lg tracking-tight text-gray-900 dark:text-white leading-tight whitespace-nowrap">

@@ -13,19 +13,15 @@ export const useTypeCards = (script) => {
 /** For tests. */
 export const loadTypeCards = load;
 
-/** What a new font can write, as the cards of the first step show it: [picks, name, a sample, right to left]. */
-export const FIRST_SCRIPTS = [
-  [['lang:bn'], 'Bangla', 'অ ক খ'], [['lang:en'], 'English', 'A B a'], [['lang:bn', 'lang:en'], 'Bangla and English', 'ক A'], [['lang:hi'], 'Hindi', 'अ क ख'], [['lang:ar'], 'Arabic', 'ا ب ج', 1], [['lang:ur'], 'Urdu', 'اردو', 1],
-];
-export const MORE_SCRIPTS = [
-  [['lang:as'], 'Assamese (Bengali script)', 'অ ৰ ৱ'], [['lang:fa'], 'Persian', 'فارسی', 1], [['lang:ru'], 'Russian (Cyrillic)', 'А Б я'], [['lang:el'], 'Greek', 'Α Β γ'], [['lang:he'], 'Hebrew', 'א ב ג', 1], [['lang:hy'], 'Armenian', 'Ա Բ ա'], [['lang:ka'], 'Georgian', 'ა ბ გ'],
-  [['lang:pa'], 'Punjabi (Gurmukhi)', 'ਅ ਕ ਖ'], [['lang:gu'], 'Gujarati', 'અ ક ખ'], [['lang:or'], 'Odia', 'ଅ କ ଖ'], [['lang:ta'], 'Tamil', 'அ க ச'], [['lang:te'], 'Telugu', 'అ క ఖ'], [['lang:kn'], 'Kannada', 'ಅ ಕ ಖ'], [['lang:ml'], 'Malayalam', 'അ ക ഖ'], [['lang:si'], 'Sinhala', 'අ ක ග'],
-  [['lang:th'], 'Thai', 'ก ข ค'], [['lang:lo'], 'Lao', 'ກ ຂ ຄ'], [['lang:km'], 'Khmer', 'ក ខ គ'], [['lang:my'], 'Burmese', 'က ခ ဂ'], [['lang:bo'], 'Tibetan', 'ཀ ཁ ག'], [['lang:am'], 'Amharic (Ethiopic)', 'ሀ ለ ሐ'],
-  [['step:zh:first'], 'Chinese, simplified', '永国书'], [['step:zh-Hant:first'], 'Chinese, traditional', '永國書'], [['step:ja:school1'], 'Japanese', 'あア永'], [['step:ko:jamo'], 'Korean (Hangul)', '가 나 한'], [['lang:zgh'], 'Amazigh (Tifinagh)', 'ⴰ ⴱ ⴳ'], [['mong-trad'], 'Mongolian (traditional)', 'ᠠ ᠪ ᠭ'],
-];
-/** Languages of one script whose letters, shapes or usual types differ: chosen in one press on the page of types. */
-export const LANGUAGE_CHOICES = {
-  Latn: [['en', 'English'], ['fr', 'French'], ['de', 'German'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['tr', 'Turkish'], ['pl', 'Polish'], ['ro', 'Romanian'], ['vi', 'Vietnamese'], ['latin-plus', 'Most of Europe']],
-  Arab: [['ar', 'Arabic'], ['fa', 'Persian'], ['ur', 'Urdu'], ['ps', 'Pashto'], ['sd', 'Sindhi'], ['ug', 'Uyghur'], ['ckb', 'Kurdish']], Beng: [['bn', 'Bangla'], ['as', 'Assamese']], Deva: [['hi', 'Hindi'], ['mr', 'Marathi'], ['ne', 'Nepali'], ['sa', 'Sanskrit']],
-  Cyrl: [['ru', 'Russian'], ['uk', 'Ukrainian'], ['bg', 'Bulgarian'], ['sr', 'Serbian'], ['mk', 'Macedonian'], ['be', 'Belarusian'], ['kk', 'Kazakh'], ['mn', 'Mongolian']], Hani: [['zh', 'Simplified'], ['zh-Hant', 'Traditional'], ['zh-Hant-HK', 'Hong Kong']], Hebr: [['he', 'Hebrew'], ['lang+:he', 'Hebrew with points'], ['yi', 'Yiddish']], Tibt: [['bo', 'Tibetan'], ['dz', 'Dzongkha']], Ethi: [['am', 'Amharic'], ['ti', 'Tigrinya']], Grek: [['el', 'Greek'], ['el-polyton', 'Greek with all accents']],
+/**
+ * What can be added to the basic set of a script, where many languages write it: [a set or several, name] each, the basic one first. They are ticks: one,
+ * several or all can be on, the sets are joined and a letter of two counts once. The basic set is always in.
+ */
+export const PRESETS = {
+  Latn: [['lang:en', 'Basic'], ['latin-core', 'Western Europe'], ['latin-plus', 'All of Europe'], ['lang:vi', 'Vietnamese'], ['reach:africa', 'Africa']],
+  Arab: [['lang:ar', 'Arabic'], ['lang:fa', 'Persian'], [['lang:ur', 'lang:pa-Arab'], 'Urdu, Punjabi'], ['lang:ps', 'Pashto'], ['lang:sd', 'Sindhi'], ['lang:ks', 'Kashmiri'], ['lang:ug', 'Uyghur'], ['lang:ckb', 'Kurdish']],
+  Cyrl: [['lang:ru', 'Russian'], ['reach:slavic', 'Slavic'], ['reach:central-asia', 'Central Asia']], Deva: [['lang:hi', 'Hindi'], ['lang:mr', 'Marathi'], ['lang:ne', 'Nepali']],
+  Hebr: [['lang:he', 'Letters'], ['lang+:he', 'With points'], ['lang:yi', 'Yiddish']], Grek: [['lang:el', 'Modern'], ['lang:el-polyton', 'All accents, for older texts']], Mong: [['mong-trad', 'Mongolian'], ['script:Mong', 'Todo, Sibe and Manchu']],
 };
+/** Han: one of these, since the same character is drawn in another shape. */
+export const SHAPES = { Hani: [['zh', 'Simplified'], ['zh-Hant', 'Traditional'], ['zh-Hant-HK', 'Hong Kong']] };

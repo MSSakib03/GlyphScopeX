@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
 import * as opentype from 'opentype.js';
 import { readGlyfTables, glyfShift, glyfVariator } from './glyfOutlines';
 import { readSfnt, writeSfnt } from '../fontlab/engine/sfnt';
@@ -7,6 +7,8 @@ import { plainLetters } from '../fontlab/engine/tables/name';
 import { readCmap, writeCmap } from '../fontlab/engine/tables/cmap';
 import { hasSymbolMap } from './codepoints';
 
+// (the sizes of writing of our own, tailwind.config.js: else they are taken for colours)
+const twMerge = extendTailwindMerge({ extend: { classGroups: { 'font-size': [{ text: ['fine', 'note', 'row', 'title'] }] } } });
 export function cn(...inputs) { return twMerge(clsx(inputs)); }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import AreaShell from '../src/studio/AreaShell.jsx';
 import InfoTab from '../src/studio/InfoTab.jsx';
 import MastersPage from '../src/studio/MastersPage.jsx';
 import StylesTab from '../src/studio/StylesTab.jsx';
-import QuickStart from '../src/studio/QuickStart.jsx';
+import SetUpColumn from '../src/studio/SetUpColumn.jsx';
 import NewFontWizard from '../src/studio/NewFontWizard.jsx';
 
 const h = React.createElement; const none = () => {};
@@ -84,8 +84,9 @@ describe('pages', () => {
   it('Masters and the new font screens render', async () => {
     expect(text(h(MastersPage, { project: await make(), apply: none }))).toContain('Add a master');
     expect(text(h(NewFontWizard, {}))).toContain('New font');
-    const quick = (more) => renderToString(h(QuickStart, { family: '', picks: ['lang:fr'], begin: 'svg', fontList: [], svgCount: 1, count: 5, ...more }));
-    expect(quick()).toContain('What does it write?'); expect(quick({ page: 'type' })).toContain('1 SVG file chosen'); expect(quick({ page: 'type' })).toContain('5 characters');
-    expect(quick({ page: 'type', lacks: 'Choose the SVG files first.' })).toMatch(/disabled=""[^>]*>Create the font/);
+    const f = { family: '', begin: 'svg', start: null, svgs: [1], fontList: [], cps: [1, 2, 3, 4, 5], lacks: null, busy: false };
+    const set = (more) => renderToString(h(SetUpColumn, { f: { ...f, ...more }, at: 'Latn', page: null, lines: [['characters', 'Characters', '5']] }));
+    expect(set()).toContain('1 file'); expect(set()).toContain('Create the font'); expect(set({ begin: 'empty' })).toContain('Create and draw');
+    expect(set({ lacks: 'Choose the SVG files first.' })).toMatch(/disabled=""[^>]*>Create the font/);
   });
 });
