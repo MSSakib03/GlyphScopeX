@@ -269,7 +269,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     } else if (type === 2 || type === 3) {
       cov(st + u16(st + 2)).forEach((g, i) => {
         const seq = st + u16(st + 6 + i * 2); const n = u16(seq);
-        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { bad = true; return; }
+        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { if (type === 3) bad = true; else if (here(g)) out.push(`sub ${name(g)} by NULL;`); return; }
         const to = all.filter(here); if (!here(g) || !to.length || (type === 2 && to.length < n)) return; const list = to.map(name);
         out.push(type === 2 ? `sub ${name(g)} by ${list.join(' ')};` : `sub ${name(g)} from [${list.join(' ')}];`);
       });
