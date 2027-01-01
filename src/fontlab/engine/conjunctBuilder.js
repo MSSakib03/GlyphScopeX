@@ -38,6 +38,7 @@ import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops'
 import { refit } from './curveFit';
 import { bandIn, headlineBand, reachesLine, keepBands } from './headline';
 import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
+import { shapeKey } from './variants';
 import { lateDesigns } from './lateDesigns';
 import { inOneGo } from './pieces';
 import { forFontAt } from './layerOps';
@@ -956,7 +957,8 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       else {
         if (equal(b.contours, g.contours)) return;
         const made = carriedTo(next, gid, g.meta.conjunct, n) || compose(next, g.meta.conjunct, { master: n });
-        if (made && alike(b.contours, made.contours)) { q = setMasterGlyph(q, gid, n, made); return; }
+        // (what a thicker pen wrote of it in a master that is new was done by no hand: it is made of its letters there, as one built later)
+        if (made && (g.meta.penMade?.[n] === shapeKey(b.contours) || alike(b.contours, made.contours))) { q = setMasterGlyph(q, gid, n, made); return; }
         set = { hand: true };
       }
       const { conjunct } = q.glyphs[gid].meta; if (conjunct.masters?.[n]?.hand) return; q = setMeta(q, [gid], { conjunct: { ...conjunct, masters: { ...conjunct.masters, [n]: set } } });
