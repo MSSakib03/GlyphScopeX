@@ -156,7 +156,19 @@ export const applyGlyphState = (p, state) => {
 
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
 // (each picture once: pictureStore.js)
-export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
+export const savingData = function* (p, state) {
+  const data = { v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }; yield;
+  const coder = new TextEncoder(); const made = []; let text = '';
+  for (const bit of jsonBits(data, 3)) { text += bit; if (text.length > 1 << 17) { made.push(coder.encode(text)); text = ''; yield; } }
+  made.push(coder.encode(text)); const out = new Uint8Array(made.reduce((n, u) => n + u.length, 0)); let at = 0; made.forEach((u) => { out.set(u, at); at += u.length; }); return out;
+};
+export const encodeSaved = (p, state) => { const gen = savingData(p, state); let r = gen.next(); while (!r.done) r = gen.next(); return r.value; };
+/** The text JSON.stringify gives for plain data, a bit at a time: what lies in it is gone through `deep` levels down, and written as a whole below that. */
+const jsonBits = function* (v, deep) {
+  if (!deep || !v || typeof v !== 'object') { yield JSON.stringify(v) ?? 'null'; return; }
+  if (Array.isArray(v)) { yield '['; for (let i = 0; i < v.length; i++) { if (i) yield ','; yield* jsonBits(v[i], deep - 1); } yield ']'; return; }
+  let first = true; yield '{'; for (const k of Object.keys(v)) { if (v[k] === undefined || typeof v[k] === 'function') continue; yield `${first ? '' : ','}${JSON.stringify(k)}:`; first = false; yield* jsonBits(v[k], deep - 1); } yield '}';
+};
 
 // ---------------------------------------------------------------------------
 // Edits
