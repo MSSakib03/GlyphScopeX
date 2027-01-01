@@ -20,12 +20,15 @@ import { packing, unpacking } from './keptSteps';
 import { keepStorage } from '../fontlab/keepStorage';
 import { copyVersions, dropVersionsOf } from '../fontlab/versionStore';
 import { dropPlaces } from '../fontlab/placeStore';
+import { projectFace } from '../fontlab/engine/projectFace';
 import { listProjects, loadProject, saveProject, deleteProject, renameProject, tookName, keepLabSession, takeLabSession } from '../fontlab/projectStore';
 
 export const HISTORY_LIMIT = 200;
 /** Whether a save failed for want of room (Chrome says DataError when the disk itself is full). */
 const noRoom = (err) => ['QuotaExceededError', 'DataError'].includes(err?.name);
 /** Into the store; where there is too little room for the kept steps as well, the project goes in without them. */
+/** The letters a list shows of it; a drawing that can't be shown never stands in the way of saving. */
+const faceOf = (p) => { try { return projectFace(p); } catch (err) { console.error(err); return null; } };
 const write = async (rec, opts) => { try { return await saveProject(rec, opts); } catch (err) { if (!rec.steps || !noRoom(err)) throw err; return saveProject({ ...rec, steps: undefined }, opts); } };
 export const parseCff = (buf) => opentype.parse(buf);
 export const sourceKeyOf = (f) => `${f.fileName}|${f.fileSize}|${f.sourceFormat || ''}`;
@@ -173,7 +176,7 @@ export default function useProjectDoc() {
       const making = (function* () { return { bytes: file || (yield* compiling(d.project, { forStorage: true })), steps: yield* packing(d) }; }()); S.rush = {};
       const { bytes, steps } = atOnce ? inOneGo(making) : await inPieces(making, { between: calmBreath, rush: S.rush });
       S.tookMs = file ? writeMs(d.project) : performance.now() - began;
-      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps, glyphCount: d.project.glyphs.filter(g => !g.removed).length };
+      let rec = { id: d.id, name: d.name, family: familyName(d.project), style: styleName(d.project), sourceName: d.sourceName, sourceKey: d.sourceKey, createdAt: d.createdAt, ...(d.rescuedFrom && { rescuedFrom: d.rescuedFrom }), bytes, original: d.original, steps, glyphCount: d.project.glyphs.filter(g => !g.removed).length, face: faceOf(d.project) };
       let meta;
       try { meta = await write(rec, { base: d.base || 0 }); } catch (err) {
         if (err?.code !== 'clash') throw err;

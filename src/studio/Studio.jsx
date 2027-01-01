@@ -119,6 +119,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     onRequestDone?.();
     const there = () => startTransition(() => setArriving(false)); // (with the project, which comes the same way: else the start page shows, and is a step, before it)
     if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
+    if (request.projectId) { setScreen(null); Promise.resolve(openSaved(request.projectId)).finally(there); return; }
     if (request.files) { setScreen(null); openOwn(request.files).finally(there); return; }
     const entry = fontList.find(f => f.id === request.fontId);
     if (!entry) { there(); return; }

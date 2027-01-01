@@ -21,8 +21,8 @@ describe('a font with nothing drawn is not offered as a file', () => {
 
 describe('the pages before a font is open', () => {
   it('Compare says what Compare is for', () => {
-    const page = renderToString(<StartPage view="compare" onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toContain('Compare fonts side by side'); expect(page).not.toContain('See every glyph of a font');
-    expect(renderToString(<StartPage view="all" onOpenFonts={none} onGo={none} onLab={none} />)).toContain('See every glyph of a font');
+    const page = renderToString(<StartPage view="compare" onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toContain('Compare fonts side by side'); expect(page).not.toContain('Look at a font');
+    expect(renderToString(<StartPage view="all" onOpenFonts={none} onGo={none} onLab={none} />)).toMatch(/Make a font[^]*Look at a font/);
   });
 });
 

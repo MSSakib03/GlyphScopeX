@@ -2575,7 +2575,7 @@ ${samples}
       >
         <AppLogo />
         <div className="w-48 h-1 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden"><div className="h-full w-1/3 rounded-full bg-brand-500 animate-loading-bar" /></div>
-        <p className="text-xs text-gray-500 dark:text-gray-400">Loading Unicode data…</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Opening…</p>
         {earlyDrop > 0 && <p className="text-xs text-gray-600 dark:text-gray-300">{earlyDrop === 1 ? 'Your font opens' : `Your ${earlyDrop} files open`} as soon as this has loaded.</p>}
       </div>
     );
@@ -2894,7 +2894,7 @@ ${samples}
             every open font: Compare would forget its pair) */}
         <div ref={contentScrollRef} className={viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {!font && viewMode !== 'lab' && viewMode !== 'tester' ? (
-            <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} />
+            <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} onProject={(projectId) => { setLabRequest({ projectId }); goToView('lab'); }} />
           ) : (
             <>
               {viewMode === 'overview' && activeFont && (
