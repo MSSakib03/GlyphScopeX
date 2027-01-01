@@ -200,11 +200,12 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     const o = originOf(box, origin);
     const m = makeMatrix({ sx, sy, ox: o.x, oy: o.y }); onEdit(cs => transformPoints(cs, movingSet(cs, keys), m), t('Resized the selection'), { m });
   };
-  const turn = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); const m = makeMatrix({ rotate: deg, ox: o.x, oy: o.y }); onEdit(cs => transformPoints(cs, movingSet(cs, keys), m), t('Turned the selection'), { m, turn: deg }); };
+  const inPlace = turns ? origin : tab.origin || 'mc'; // (a turn and a flip leave the shape in its place, as in the menu of the canvas; they go about a point only once one was marked)
+  const turn = (deg) => { if (!box || !deg) return; const o = originOf(box, inPlace); const m = makeMatrix({ rotate: deg, ox: o.x, oy: o.y }); onEdit(cs => transformPoints(cs, movingSet(cs, keys), m), t('Turned the selection'), { m, turn: deg }); };
   const slant = (deg) => { if (!box || !deg) return; const o = originOf(box, origin); onEdit(cs => transformPoints(cs, movingSet(cs, keys), makeMatrix({ skewX: deg, ox: o.x, oy: o.y })), t('Slanted the selection')); };
   const flip = (axis) => {
     if (!box) return;
-    const o = originOf(box, turns ? origin : tab.origin || 'mc'); // (in place, as in the menu of the canvas; about a point only once one was marked)
+    const o = originOf(box, inPlace);
     const m = makeMatrix(axis === 'x' ? { sx: -1, ox: o.x, oy: o.y } : { sy: -1, ox: o.x, oy: o.y });
     onEdit((cs) => { setPointSel(mirroredKeys(cs, keys, m)); return transformShapes(cs, movingSet(cs, keys), m); }, axis === 'x' ? t('Flipped across') : t('Flipped up and down'));
   };

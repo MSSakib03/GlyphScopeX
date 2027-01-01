@@ -40,3 +40,16 @@ describe('a flip in the options of the tool', () => {
     let now = null; renderToString(<ControlBar tool="select" tab={{}} setTab={() => {}} project={project} g={g} contours={L} pointSel={chosen} setPointSel={() => {}} onEdit={(fn) => { now = fn(L); }} display={{}} onDisplay={() => {}} strokes={{}} docked rowWide={1400} rowSlot={{}} />); seen.fields.filter(f => f.label === 'W').at(-1).onChange(600); expect(boundsOfContours(now)).toMatchObject({ xMin: 100, xMax: 700, yMin: 0 });
   });
 });
+describe('a turn typed in the options of the tool', () => {
+  const turned = (way, deg, tab = {}, tool = 'select') => {
+    let now = null; seen.fields.length = 0;
+    renderToString(<ControlBar tool={tool} tab={tab} setTab={() => {}} project={project} g={g} contours={L} pointSel={chosen} setPointSel={() => {}} onEdit={(fn) => { now = fn(L); }} display={{}} onDisplay={() => {}} onTool={() => {}} strokes={{}} shape={{}} rapid={{}} pen={{}} pencil={{}} {...WAYS[way]} />);
+    const all = seen.fields.filter(f => f.label === '↻'); expect(all.length).toBeGreaterThan(0); all[0].onChange(deg); const b = boundsOfContours(now); return Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)]));
+  };
+  ['the docked strip', 'the row and the sheet of a phone'].forEach((way) => {
+    it(`${way}: the shape turns where it stands`, () => {
+      expect(turned(way, 90)).toMatchObject({ xMin: -100, xMax: 600, yMin: 200, yMax: 500 }); expect(turned(way, 180)).toMatchObject({ xMin: 100, xMax: 400, yMin: 0, yMax: 700 });
+    });
+    it(`${way}: about the point that was marked`, () => { expect(turned(way, 90, { origin: 'bl' })).toMatchObject({ xMin: -600, xMax: 100, yMin: 0, yMax: 300 }); });
+  });
+});
