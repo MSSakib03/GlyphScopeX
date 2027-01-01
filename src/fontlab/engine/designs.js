@@ -303,7 +303,7 @@ export const designsBrought = (p, name, source) => {
 };
 const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
 /** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
-const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
+export const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
 /** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
 const noteOfParts = (p, gid) => {
   const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
@@ -652,15 +652,28 @@ export const masterWithDesigns = (p, add) => toolOnDrawings(p, (d) => { if (!des
 /** Something done to letters as they were drawn, under their designs and headline styles: `fn` gets the drawings and gives a project; the letters it changed get their designs again. */
 export const underDesigns = (p, fn) => toolUnderDesigns(p, d => ({ project: fn(d) }));
 /** The same for tools that give { project, … }: what they make of the letters is made of the drawings, so no design gets into it for good. */
-export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => { const bare = drawnBefore(d); return designedAgain(d, bare, fn(bare)); });
+export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => { const bare = forTools(d); return designedAgain(d, bare, fn(bare)); });
 /** What a tool made (`res`) of the letters without designs (`bare`), among the letters as they are shown (`d`). `ready`: see withDesigns. */
 const designedAgain = (d, bare, res, ready = null) => {
   if (bare === d) return res; if (res.project === bare) return { ...res, project: d }; const { project, ids } = amongDesigned(d, bare, res.project); return { ...res, project: withDesigns(project, ids, ready).project };
 };
-const amongDesigned = (d, bare, q) => ({ project: { ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids: q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : [])) });
+const amongDesigned = (d, bare, q) => {
+  const ids = []; const glyphs = q.glyphs.map((g, i) => {
+    if (g === bare.glyphs[i]) return d.glyphs[i]; const was = d.glyphs[i]; if (!drawnSince(was)) { ids.push(i); return g; }
+    return g.removed || g.components?.length ? g : { ...g, meta: { ...g.meta, designed: was.meta.designed } }; // (and it is still known to have been drawn on)
+  });
+  return { project: { ...q, glyphs }, ids };
+};
+/** A letter drawn on since its designs were put on: it shows what was drawn, until somebody puts them on it again. */
+const drawnSince = (g) => !!g?.meta?.designed?.base && !g.removed && !g.components?.length && !designedBase(g);
+/** The letters as a tool is to change them: as they were drawn, and those drawn on since as they are shown, in every master. */
+const forTools = (d) => {
+  const bare = drawnBefore(d); if (bare === d || !d.glyphs.some(drawnSince)) return bare;
+  return { ...bare, glyphs: bare.glyphs.map((g, i) => { const was = d.glyphs[i]; if (!drawnSince(was)) return g; const { designed: _, ...meta } = was.meta; return { ...was, meta: Object.keys(meta).length ? meta : undefined }; }) };
+};
 /** toolUnderDesigns for a tool that is a generator: it gives way between its steps, and between the letters that get their designs. */
 export const toolStepsUnderDesigns = (p, fn) => toolStepsOnDrawings(p, function* (d) {
-  const bare = drawnBefore(d); const res = yield* fn(bare); if (bare === d || res.project === bare) return designedAgain(d, bare, res);
+  const bare = forTools(d); const res = yield* fn(bare); if (bare === d || res.project === bare) return designedAgain(d, bare, res);
   const { project, ids } = amongDesigned(d, bare, res.project); yield; const put = designMaker(project, designsOn(project)); const ready = new Map();
   for (const gid of ids) { yield; const [mine] = put([gid]); ready.set(gid, mine ? mine[1] : null); }
   yield; return designedAgain(d, bare, res, ready);

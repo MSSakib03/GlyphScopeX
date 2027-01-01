@@ -10,12 +10,13 @@
 
 import { drawPiece, livePieces, pieceNow, placedPiece } from './live';
 import { growPoints } from './strokeTune';
-import { sameShape, setMasterGlyph } from './masters';
+import { masterAsProject, sameShape, setMasterGlyph } from './masters';
+import { builtOnMoved } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
 import { barLap } from './sidesAfterStroke';
 import { cleanNibs } from './strokeWidths';
-import { designedBase, designless, withDesigns } from './designs';
+import { designedBase, designless, drawnBefore, sameLook, withDesigns } from './designs';
 import { drawnOf } from './headStyle';
 
 const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
@@ -84,22 +85,24 @@ const samePlace = (a, b) => a === b || (sameShape(a, b) && a.every((c, i) => c.e
  * by themselves (designs.js), and here again on a letter that was written anew under them.
  */
 export const followPen = (prev, next) => {
-  const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next; const laps = new Map(masters.map(m => [m, barLap(next, m.pen.ratio)])); const had = new Map(); const again = new Set();
-  const lapBefore = (m) => had.get(m) || had.set(m, barLap(prev, m.pen.ratio)).get(m); const [bareWas, bareNow] = [drawnOf(prev), drawnOf(next)];
+  const masters = (sourceOf(next).masters || []).filter(m => m.pen); if (!masters.length || prev.glyphs === next.glyphs) return next; let q = next; const again = new Set();
+  const [bareWas, bareNow] = [drawnOf(prev), drawnOf(next)];
+  // (how the ends of the headlines lie over each other is read off the drawings: a hollow letter has no end of a bar)
+  const lapsOf = (p) => { const had = new Map(); return m => had.get(m) || had.set(m, barLap(drawnBefore(p), m.pen.ratio)).get(m); }; const [lapBefore, lapNow] = [lapsOf(bareWas), lapsOf(bareNow)];
   const known = (i, name, drawing) => { q = setMeta(q, [i], { penMade: { ...(q.glyphs[i].meta?.penMade || {}), [name]: shapeKey(drawing) } }); };
   const put = (i, name, made, drawing) => { q = setMasterGlyph(q, i, name, made); known(i, name, drawing); };
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (g === was || inkless(g)) return; const now = designless(bareNow.glyphs[i]); const old = was && !inkless(was) ? designless(bareWas.glyphs[i]) : null;
     const drawn = !old || !samePlace(old.contours, now.contours); if (!drawn && old.advance === now.advance && was.meta?.masters === g.meta?.masters) return;
     masters.forEach((m) => {
-      const own = g.meta?.masters?.[m.name]; const before = was?.meta?.masters?.[m.name]; const lap = laps.get(m); let key = g.meta?.penMade?.[m.name]; const here = drawingIn(g, m.name); const there = drawingIn(was, m.name);
-      // (another place for its sides is no other drawing)
-      if (here && there && own !== before && key !== undefined && key === shapeKey(there.contours) && movedBy(there.contours, here.contours)) { key = shapeKey(here.contours); known(i, m.name, here.contours); }
+      const own = g.meta?.masters?.[m.name]; const before = was?.meta?.masters?.[m.name]; let key = g.meta?.penMade?.[m.name]; const here = drawingIn(g, m.name); const there = drawingIn(was, m.name);
+      // (another place for its sides is no other drawing, nor are its points tidied)
+      if (here && there && own !== before && key !== undefined && key === shapeKey(there.contours) && (movedBy(there.contours, here.contours) || (!samePlace(there.contours, here.contours) && sameLook(there.contours, here.contours, next.upm)))) { key = shapeKey(here.contours); known(i, m.name, here.contours); }
       if (here && key === undefined) return; if (here && key !== shapeKey(here.contours)) return; if (here && !drawn && old.advance === now.advance) return;
-      if (here && there && own !== before && sameShape(here.contours, now.contours)) return; // (a tool did it in this master as well)
+      if (here && there && own !== before && (here === own || !samePlace(here.contours, there.contours)) && sameShape(here.contours, now.contours)) return; // (a tool did it in this master as well; not where only the designs on it were made again)
       /** What the pen writes of the drawing, with the sides the letter had there. */
       const write = () => {
-        const made = written(q, now, m, lap); if (!old || !there) return made; const then = written(prev, old, m, lapBefore(m)); const by = movedBy(then.contours, there.contours); const wide = there.advance - then.advance;
+        const made = written(q, now, m, lapNow(m)); if (!old || !there) return made; const then = written(prev, old, m, lapBefore(m)); const by = movedBy(then.contours, there.contours); const wide = there.advance - then.advance;
         return !by || (!by.dx && !by.dy && !wide) ? made : { contours: made.contours.map(c => c.map(o => ({ ...o, x: o.x + by.dx, y: o.y + by.dy }))), advance: made.advance > 0 ? Math.max(0, made.advance + wide) : made.advance };
       };
       const shown = designedBase(bareNow.glyphs[i]); const over = here && own !== here; // (whether designs lie on it: in the main master, and here)
@@ -107,11 +110,33 @@ export const followPen = (prev, next) => {
       const by = here && was && movedBy(was.contours, g.contours); if (by) { const wide = write().advance - here.advance; put(i, m.name, { contours: own.contours.map(c => c.map(o => ({ ...o, x: o.x + by.dx, y: o.y + by.dy }))), advance: Math.max(0, own.advance + wide) }, here.contours.map(c => c.map(o => ({ ...o, x: o.x + by.dx, y: o.y + by.dy })))); return; }
       if (shown) { const made = write(); const { designed: note, ...meta } = q.glyphs[i].meta; const { [m.name]: _, ...notes } = note.masters || {}; q = { ...q, glyphs: q.glyphs.map((x, k) => (k === i ? { ...x, meta: { ...meta, designed: { ...note, masters: notes } } } : x)) }; put(i, m.name, made, made.contours); again.add(i); return; }
       // a design lies on what the pen wrote there, and the main letter was drawn on: only what is drawn into it is written there
-      if (!was || !sameShape(was.contours, own.contours)) return; const made = written(q, g, m, lap); const at = new Map(was.contours.map((c, k) => [pointsIn(c), k])); const contours = made.contours.map((c, k) => own.contours[at.get(pointsIn(g.contours[k]))] || c); put(i, m.name, { ...made, contours }, contours);
+      if (!was || !sameShape(was.contours, own.contours)) return; const made = written(q, g, m, lapNow(m)); const at = new Map(was.contours.map((c, k) => [pointsIn(c), k])); const contours = made.contours.map((c, k) => own.contours[at.get(pointsIn(g.contours[k]))] || c); put(i, m.name, { ...made, contours }, contours);
     });
   });
-  return again.size ? withDesigns(q, [...again]).project : q;
+  return builtCarried(prev, next, again.size ? withDesigns(q, [...again]).project : q, masters);
 };
+/** Where the pen's drawing of a letter was moved or got another width, what is built on that letter goes along in that master, as it did in the main one. */
+const builtCarried = (prev, next, made, masters) => {
+  const under = new Set(made.glyphs.flatMap(g => (g.components?.length && !g.removed ? [g.components[0].glyph] : []))); if (!under.size) return made;
+  let q = made; const places = (g, name) => { const m = g?.meta?.masters?.[name]; return m?.contours?.length ? null : [m?.advance ?? g?.advance, ...(m?.parts || g?.components || []).map(c => `${c.dx} ${c.dy}`)].join(); };
+  masters.forEach(({ name }) => made.glyphs.forEach((g, i) => {
+    if (!under.has(i) || g === prev.glyphs[i]) return; const [was, now] = [prev.glyphs[i], g].map(x => x?.meta?.masters?.[name]); if (now === next.glyphs[i]?.meta?.masters?.[name] || !was?.contours?.length || !now?.contours?.length) return;
+    const by = samePlace(was.contours, now.contours) ? { dx: 0 } : movedBy(was.contours, now.contours); if (!by || (!by.dx && was.advance === now.advance)) return;
+    builtOnMoved(masterAsProject(q, name), i, by.dx, was.advance, now.advance).forEach((to, k) => { if (q.glyphs[k].meta?.masters?.[name]?.parts && places(prev.glyphs[k], name) === places(q.glyphs[k], name)) q = setMasterGlyph(q, k, name, { contours: [], advance: to.advance, parts: to.components.map(({ dx, dy }) => ({ dx, dy })) }); });
+  }));
+  return q;
+};
+/** After the layers of letters were brought in order (layers.js): what the pen wrote in another master is still that, its contours in another order. */
+export const penReordered = (was, now) => {
+  if (was === now) return now; let glyphs = null;
+  now.glyphs.forEach((g, i) => {
+    const made = g.meta?.penMade; const old = was.glyphs[i]?.meta; if (!made || g === was.glyphs[i]) return; let keys = made;
+    Object.entries(made).forEach(([name, key]) => { const [a, b] = [old?.masters, g.meta.masters].map(m => m?.[name]?.contours); if (a?.length && b && a !== b && key === shapeKey(a) && reordered(a, b)) keys = { ...keys, [name]: shapeKey(b) }; });
+    if (keys !== made) (glyphs ||= now.glyphs.slice())[i] = { ...g, meta: { ...g.meta, penMade: keys } };
+  });
+  return glyphs ? { ...now, glyphs } : now;
+};
+const reordered = (a, b) => a.length === b.length && !samePlace(a, b) && a.map(pointsIn).sort().join('|') === b.map(pointsIn).sort().join('|');
 const pointsIn = (c) => c.map(o => `${o.x} ${o.y}`).join();
 /** How far an outline was moved as a whole, or null when it is another one. */
 const movedBy = (a, b) => { const [u, v] = [a, b].map(cs => cs.find(c => c.length)?.[0]); if (!u || !v || !sameShape(a, b)) return null; const by = { dx: v.x - u.x, dy: v.y - u.y }; return a.every((c, i) => c.every((o, k) => b[i][k].x - o.x === by.dx && b[i][k].y - o.y === by.dy)) ? by : null; };

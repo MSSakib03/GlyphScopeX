@@ -979,7 +979,8 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
-      yield* lastAhead(q, gid, main ? withCuts(prev, pass ? conj : withSlant(prev, gid, conj)) : conj, names); yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, withCuts(prev, pass ? conj : withSlant(prev, gid, conj))) : was.contours.length ? q : null;
+      const now = main ? withCuts(prev, pass ? conj : withSlant(prev, gid, conj)) : conj; yield* composing(q, [main ? joinDots(q, now, nameMap(q)) : now]); /* (part by part: a thicker stroke for each takes its time) */
+      yield* lastAhead(q, gid, now, names); yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, now) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
       if (!done && main && was.contours.length && resolved(q, conj).missing.length) done = redrawn(q, replaceGlyphs(q, new Map([[gid, { ...was, contours: [], components: [], edited: true, instructions: null, vars: null, ...(was.meta.masters && { meta: { ...was.meta, masters: Object.fromEntries(Object.entries(was.meta.masters).filter(([n]) => conj.masters?.[n]?.hand)) } }) }]])), gid);
       if (!done) continue;

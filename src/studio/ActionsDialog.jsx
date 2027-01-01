@@ -18,6 +18,7 @@ import { resolveContours } from '../fontlab/engine/project';
 import { targetGlyphs, useEscape } from './toolHelpers';
 import { letterOrder } from './glyphSets';
 import { runInMasters } from './masterTools';
+import { designsOn } from '../fontlab/engine/designs';
 import { staying } from './scriptTools';
 import GlyphThumb from './GlyphThumb';
 import { READY_SETS } from './readyScripts';
@@ -72,10 +73,10 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
     const before = { contours: resolveContours(project, sample), advance: project.glyphs[sample].advance };
     if (!steps.length || waiting || failedToLoad) return { before, after: null };
     try {
-      const res = runActionSet(project, steps, [sample]);
+      const res = whole === project && designsOn(project).length ? runInMasters(project, steps, [sample]) : runActionSet(project, steps, [sample]);
       return { before, after: { contours: resolveContours(res.project, sample), advance: res.project.glyphs[sample].advance } };
     } catch (err) { return { before, after: null, error: String(err?.message || err) }; }
-  }, [project, sample, steps, waiting, failedToLoad]);
+  }, [project, whole, sample, steps, waiting, failedToLoad]);
 
   const add = (id) => setSteps(s => [...s, makeStep(id)]);
   const change = (key, k, v) => setSteps(s => s.map(st => (st.key === key ? { ...st, settings: { ...st.settings, [k]: v } } : st)));
