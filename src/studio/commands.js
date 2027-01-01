@@ -255,6 +255,8 @@ export const rebuildEarly = (p, at) => p.glyphs.reduce((acc, g, gid) => {
   const conj = g.meta?.conjunct; const was = at.glyphs[gid]?.contours;
   return g.removed || !conj || conj.live === false || !g.contours.length || g.contours === was || onlyMoved(was, g.contours) ? acc : buildConjunct(acc, gid, { ...conj });
 }, followLive(at, p));
+/** Whether overlaps may be removed in this font: true, or why not. (The styles of a variable font that was opened would no longer fit.) */
+export const mayJoin = (p) => (p.gvarInfo ? 'Overlaps stay in a variable font: its other styles would no longer match' : true);
 export { joinInMasters } from '../fontlab/engine/masters';
 
 // ---------------------------------------------------------------------------
