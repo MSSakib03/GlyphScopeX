@@ -10,7 +10,8 @@
 
 import { drawPiece, livePieces, pieceNow, placedPiece } from './live';
 import { growPoints } from './strokeTune';
-import { sameShape, setMasterGlyph } from './masters';
+import { masterAsProject, sameShape, setMasterGlyph } from './masters';
+import { builtOnMoved } from './edits';
 import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
 import { barLap } from './sidesAfterStroke';
@@ -112,7 +113,18 @@ export const followPen = (prev, next) => {
       if (!was || !sameShape(was.contours, own.contours)) return; const made = written(q, g, m, lapNow(m)); const at = new Map(was.contours.map((c, k) => [pointsIn(c), k])); const contours = made.contours.map((c, k) => own.contours[at.get(pointsIn(g.contours[k]))] || c); put(i, m.name, { ...made, contours }, contours);
     });
   });
-  return again.size ? withDesigns(q, [...again]).project : q;
+  return builtCarried(prev, next, again.size ? withDesigns(q, [...again]).project : q, masters);
+};
+/** Where the pen's drawing of a letter was moved or got another width, what is built on that letter goes along in that master, as it did in the main one. */
+const builtCarried = (prev, next, made, masters) => {
+  const under = new Set(made.glyphs.flatMap(g => (g.components?.length && !g.removed ? [g.components[0].glyph] : []))); if (!under.size) return made;
+  let q = made; const places = (g, name) => { const m = g?.meta?.masters?.[name]; return m?.contours?.length ? null : [m?.advance ?? g?.advance, ...(m?.parts || g?.components || []).map(c => `${c.dx} ${c.dy}`)].join(); };
+  masters.forEach(({ name }) => made.glyphs.forEach((g, i) => {
+    if (!under.has(i) || g === prev.glyphs[i]) return; const [was, now] = [prev.glyphs[i], g].map(x => x?.meta?.masters?.[name]); if (now === next.glyphs[i]?.meta?.masters?.[name] || !was?.contours?.length || !now?.contours?.length) return;
+    const by = samePlace(was.contours, now.contours) ? { dx: 0 } : movedBy(was.contours, now.contours); if (!by || (!by.dx && was.advance === now.advance)) return;
+    builtOnMoved(masterAsProject(q, name), i, by.dx, was.advance, now.advance).forEach((to, k) => { if (q.glyphs[k].meta?.masters?.[name]?.parts && places(prev.glyphs[k], name) === places(q.glyphs[k], name)) q = setMasterGlyph(q, k, name, { contours: [], advance: to.advance, parts: to.components.map(({ dx, dy }) => ({ dx, dy })) }); });
+  }));
+  return q;
 };
 const pointsIn = (c) => c.map(o => `${o.x} ${o.y}`).join();
 /** How far an outline was moved as a whole, or null when it is another one. */
