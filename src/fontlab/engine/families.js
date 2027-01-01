@@ -158,7 +158,8 @@ export const ensureMark = (p, key) => {
   return { project: fresh.contours.length ? masterProjects(p).slice(1).reduce((acc, mp, i) => setMasterGlyph(acc, gid, mastersOf(p).masters[i].name, { contours: drawn(penOf(mp)).contours }), q) : q, gid };
 };
 /** Draw the dot again in another shape or size (without a shape the drawing it has is made larger or smaller); every letter follows. */
-export const setDot = (p, { shape, size }) => {
+export const setDot = (p, o) => toolUnderDesigns(p, d => ({ project: dotSet(d, o) })).project;
+const dotSet = (p, { shape, size }) => {
   const { project, gid } = ensureMark(p, 'dot'); const q = dotIn(project, gid, { shape, size }); const old = inkBounds(project, gid); if (!old) return q;
   // in a master with a dot of its own: the same one, as much larger or smaller as its dot was before
   return mastersOf(q).masters.reduce((acc, { name }) => {
