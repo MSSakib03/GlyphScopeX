@@ -126,6 +126,17 @@ const builtCarried = (prev, next, made, masters) => {
   }));
   return q;
 };
+/** After the layers of letters were brought in order (layers.js): what the pen wrote in another master is still that, its contours in another order. */
+export const penReordered = (was, now) => {
+  if (was === now) return now; let glyphs = null;
+  now.glyphs.forEach((g, i) => {
+    const made = g.meta?.penMade; const old = was.glyphs[i]?.meta; if (!made || g === was.glyphs[i]) return; let keys = made;
+    Object.entries(made).forEach(([name, key]) => { const [a, b] = [old?.masters, g.meta.masters].map(m => m?.[name]?.contours); if (a?.length && b && a !== b && key === shapeKey(a) && reordered(a, b)) keys = { ...keys, [name]: shapeKey(b) }; });
+    if (keys !== made) (glyphs ||= now.glyphs.slice())[i] = { ...g, meta: { ...g.meta, penMade: keys } };
+  });
+  return glyphs ? { ...now, glyphs } : now;
+};
+const reordered = (a, b) => a.length === b.length && !samePlace(a, b) && a.map(pointsIn).sort().join('|') === b.map(pointsIn).sort().join('|');
 const pointsIn = (c) => c.map(o => `${o.x} ${o.y}`).join();
 /** How far an outline was moved as a whole, or null when it is another one. */
 const movedBy = (a, b) => { const [u, v] = [a, b].map(cs => cs.find(c => c.length)?.[0]); if (!u || !v || !sameShape(a, b)) return null; const by = { dx: v.x - u.x, dy: v.y - u.y }; return a.every((c, i) => c.every((o, k) => b[i][k].x - o.x === by.dx && b[i][k].y - o.y === by.dy)) ? by : null; };
