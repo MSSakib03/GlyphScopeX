@@ -461,7 +461,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   project to IndexedDB (`fontlab/projectStore.js`) a moment after each change, and keeps the open
   project in memory when you leave the Studio so it is there when you come back. The last
   twenty steps are kept beside the saved project (`studio/keptSteps.js`: only what each one changed), so
-  Undo works after a reload too, also for glyphs that were deleted: their drawings are in the step.
+  Undo works after a reload too, also for glyphs that were deleted (their drawings are in the step) and for glyphs that were added.
 - **Output**: `compileProject` writes TrueType outlines (CFF fonts are converted with cu2qu), new
   `glyf`/`loca`/`hmtx`/`maxp`/`name`/`OS/2`/`post`, and `gvar` when glyphs vary. Projects saved on
   the device, and `.gsx` files, keep in a private `GSXr` table (`encodeSaved` in `engine/source.js`) what a font file has no
@@ -478,6 +478,21 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Versions of the font** (`studio/FontVersions.jsx`, `fontlab/versionStore.js`, `engine/fontVersions.js`): the whole font kept under a name in a database of
   its own (`glyphscopex-versions`), at most 40 for a project; `compareFonts` says which glyphs and what else is different, a piece at a time. Going back is
   one step, and what the font was is kept as a version first (`studio/versionTools.js`); where there is no room for that, Undo alone has it, and this is said. They travel in the `.gsx` file (`versions`, at its end; `gsxFile.js` reads them a slice at a time, as they can be longer than a text may be) and in the backup, and go with the project when it is deleted.
+- **Changed since the last export** (`engine/sinceExport.js`, `studio/SinceExport.jsx`, `studio/exportWords.js`): after a download for the web, as TTF, OTF, WOFF2 or
+  UFO, and of a family, `design.exported` holds a print of every letter that went in the file and of the font's other parts (`fontParts` in `fontVersions.js`), without any drawing. It is
+  no undo step, stays when an older state is put back (`keepExportNote`) and is left behind by a style or master that becomes a project of its own (`openMade`). The words stand in the
+  Export window and under File, and can go on top of the font log.
+- **Share** (`utils/shareFile.js`, `components/shareOut.jsx`): where the browser hands files to other apps (`navigator.canShare`, not in the desktop app), the Export window, the Poster
+  page and File have *Share* beside the download. A file that took long to build asks for one more press; a kind the browser refuses is downloaded and not offered again on that device.
+- **Checks for Google Fonts** (`engine/googleChecks.js`, `fontlab/GoogleChecks.jsx`): a list of its own under the problems, off until switched on (kept on the device). The rules are those of the published guide and of the open checks (fontspector), and no others. Each check reads only the
+  font, gives an issue as `checkProject` does (`IssueCard.jsx` draws both) and has a fix where one of the edits does it. *Report* writes all that Problems tells into one HTML page (`fontlab/checkReport.js`).
+- **UFO as a folder** (`studio/folderSync.js`, `studio/useUfoFolder.jsx`, `utils/folderWriter.js`; `ufoFiles` in `labExport.js`): the UFO, or all masters with their `.designspace`, in a folder of
+  the person's own, for Git. `glyphscopex-files.json` in the folder lists what was written with a print of each file: only what differs is written, and only a listed file that is still as it was
+  written is changed or taken away without a question. What stands in the way and is not listed stops it before anything is written. A path listed with other capitals is taken as the same file (it is, on Windows and a Mac). The JSON in `lib.plist` has a line for each letter, so that a diff reads.
+- **Ready scripts and sets of steps** (`studio/readyScripts.js`): ten scripts and five sets of actions, first in the lists of the Script and the Actions windows. `tests/ready-scripts.test.js` runs each on Kolmi.
+- **Save to a file** (`studio/ownFile.js`, `studio/useOwnFile.jsx`, `utils/fileWriter.js`): in browsers with the File System Access API the project is saved into one `.gsx` of the
+  person's own, the same each time (Ctrl+S). `fileWriter.js` is the only place that touches the disk, with six calls that another writer can take over (`setFileWriter`). A write is all or nothing, a
+  file that something else changed since is asked about, and the browser's store stays the main place. `studio/lastWritten.js` holds what this tab knows of the file (and of the UFO folder), so a tab that is behind asks too. A save pressed while one runs is done after it. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.
 - **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
   (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
@@ -545,7 +560,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   stretches, and with `gids` for previews. A saved project of the same family and style is used in
   place of a made one when `buildFamilyZip` packs the family.
 - **Hinting choices** (`hinting.js`, `HintingField.jsx`): keep, automatic (`autohint`), smooth only
-  (`smoothOnly`: a `gasp` and `prep`, no glyph programs) or none.
+  (`smoothOnly`: a `gasp` and `prep`, no glyph programs) or none. An .otf has automatic (PostScript hints) or none.
 - **Help and what comes next**: each tool carries its own help (`how` in `tools.js`, shown by
   `HelpPanel.jsx`); `drawingOrder.js` puts letters in small groups for Progress and the Next button;
   `ghost.js` sizes the pale letter behind an empty glyph; `PairView.jsx` shows a kerning pair large.
@@ -601,7 +616,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   formats are applied while each file is built, and the files go out in one ZIP.
 - **Feature code** (`engine/fea.js` writes, `engine/feaRead.js` reads, `engine/feaNames.js` has the names both go by):
   reading groups the statements into lookups as font compilers do (by kind and lookup flag, script and language), then settles each
-  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written in
+  one: what the project's rules, kerning and marks can hold becomes those, and any other lookup stays as written (so do
+  two lookups of one feature that work on each other: as rules they would share one table) in
   `design.lookups` (`engine/codeLookups.js`; the data is described at its top, `engine/compileLookups.js` makes the tables): lookups called from rules in context, contextual
   and single positions, value records, joins, marks with flags of their own, positions for one language, reverse rules. `rules.js` builds both in the order of the code (`inCodeOrder`), and
   `withoutPositions` leaves the positions to a master's own table. Renaming, scaling, saving, UFO and deleted glyphs go through `codeLookups.js`.
@@ -633,7 +649,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
-  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only: the heights and the stroke in cvt, and the points that lie on a zone, are
+  those of one master; without a cvar they would pull the letters of another to the wrong pixel. Rounding each point's own height instead
+  (no cvt) holds in every master, but then nothing brings the overshoot of round letters down to the flat ones, and O stands a pixel over H at
+  some sizes. So a variable font has `smoothOnly` or none: its prep and gasp move no point, and glyf and gvar stay byte for byte.
+- **PostScript hints** (`engine/cffHints.js`, asked for with `hinting: 'auto'` in an .otf): the CFF table opentype.js wrote is read and written again
+  with the same drawing: the zones of `findZones` as BlueValues and OtherBlues, StdHW and StdVW as measured, and in each letter its level
+  strokes as hstem. A stroke counts only when both ends of the ink on one line are a flat edge or the turn of a curve; strokes over
+  each other are left out, so no hintmask is needed. Heights only.
 - **Small sizes in pixels** (`engine/ttInterp.js`, `engine/raster.js`, `engine/pixelLine.js`; the Proof page's `PixelPage.jsx`): the font is built as it
   would be downloaded, its instructions are run and the outlines turned into greys by exact areas, 9 to 24 px, with hints and without.
   The interpreter rounds as FreeType's version 40 does (only heights are fitted; widths stay as drawn); instructions at fault leave the glyph unhinted.
@@ -662,11 +685,17 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
   a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
   ra below for half-form scripts), so every pair shapes.
+- **Which conjunct first** (`engine/conjunctOrder.js`, the Conjuncts page): `src/data/conjunctCounts.json` holds how often each conjunct stands in
+  running text, counted by `tools/count-conjuncts.py` from pieces of Wikimedia's dumps; source, date and licence stand in the file and on the page.
+  `conjunctToDraw` takes off the reph, ra-phala and ya-phala, which are drawn once; the list goes by what is left. How far the font has come is what
+  HarfBuzz joins of the counted conjuncts, by how often each stands there. A script without counts keeps its list as it was.
 - **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
   vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
   `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
   `layoutColumn` in `utils/hb.js` shapes a column top to bottom for the vertical column of the
-  text tab (`VerticalColumn.jsx`).
+  text tab (`VerticalColumn.jsx`). Kerning down the line (`VerticalKerning.jsx` on the same page as the vertical forms) is one lookup of
+  code for `vkrn` in `design.lookups`. The bundled HarfBuzz is built without vertical metrics and advances: `uprightOf` in `hb.js` reads
+  the heights from vmtx and has it hand back vertical values as widths.
 - **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
   COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers
@@ -720,7 +749,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (so it never goes stale after edits); MVAR holds font-wide metrics that differ between
   masters; avar maps style values to design values. Kerning is read per master by glyph name
   (PairPos 1 and 2 in 'kern', or an old 'kern' table) and added as one more pair lookup
-  for each way of looking past marks that the fonts' own lookups have, whose
+  for each way of looking past marks that the fonts' own lookups have (and for each set of languages that has kerning of its own,
+  `layoutLanguages.js`), whose
   values are 0 plus a VariationIndex device (in GDEF 1.3's store); a mark lookup whose anchors
   differ keeps its number and gets format 3 anchors, since contextual lookups may call it.
 
@@ -751,7 +781,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   `report.layout.skipped`; `leftOut.js` puts it in plain words, for the Masters page (also when a master comes from a file:
   `layoutLeftOut`), Export and `VariableBuilder`.
 - **Adjustments that vary** (`engine/varAdjust.js`): single and contextual positions and cursive joins differ from master to
-  master beside plain kerning and marks.
+  master beside plain kerning and marks. What kerning moves up, down or of a second glyph varies in lookups of its own (`varyingRest`).
   A form that a rule puts in the place of a letter takes the letter's kerning and marks with their variations (`placedAlike`).
   The forms a Nastaliq letter has before certain others are made in every master before the tables are written (`nearInMasters`),
   and the joins changed since a master came go into its own table. A made or thicker-penned master starts from the drawings
@@ -781,6 +811,28 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - New windows are denied and `http(s)` links open in the system browser; navigation is limited to
   the app's own page (packaged) or the dev server origin.
 - Every permission is refused except `clipboard-sanitized-write`. Quits on last window close (not on macOS).
+- A second start hands the `.gsx` it was given to the window that is there. Windows opens `.gsx` files with the app (`fileAssociations`; the
+  installer sets it, the portable exe and the ZIP don't).
+
+**What the page may ask of the computer** goes through `desktop/preload.js`: `window.desktop` with a few named calls and nothing else.
+`desktop/bridge.js` answers them; it takes calls from the app's own page only, checks every argument, and never takes a path from the computer: the page knows a
+file by a number that main gave it when the person chose the file in a dialog or opened it by a double click.
+
+| Module | Work |
+|---|---|
+| `desktop/store.js`, `writer.js` | What is remembered between two starts (`desktop.json` in the app's data folder); files written beside their place and put there when whole, half ones cleared at the next start |
+| `desktop/places.js` | The files and folders the person chose, by number |
+| `desktop/folders.js` | The UFO as files in a chosen folder: a path inside it is checked again here (no way out, nothing of Git's own, only the kinds of files a UFO has and the app's own list, no JSON of other programs, no link to a file elsewhere) |
+| `desktop/backup.js` | The automatic backup: names, the newest ones and the last of each of seven days kept; only files that it wrote and nobody changed are removed, and none while a project can't be read |
+| `desktop/trialFonts.js`, `windowsFonts.js`, `fontNames.js` | A font on trial in the other programs: per person, in the font folder and the `Fonts` key of HKCU, by one fixed PowerShell script that gets its data as JSON on stdin. Refused unless every name says "Trial" and no installed font has it. What a crash left is known by its file name. Before the first one since the start main asks in a box of Windows' own (`askTrial` in `bridge.js`): the page alone can put none in. Taking away asks nothing |
+| `desktop/installedFonts.js` | The fonts of the computer, read by name; the page asks for one by number |
+
+In the page `src/desktop/desktop.js` says whether the app is there (`desktop()` is null in a browser; `setDesktop` stands in for tests). Beside it:
+`trialFont.js` / `TrialFonts.jsx` (Export › Try on this computer), `autoBackup.js` / `BackupPanel.jsx` (first page of the Studio), `installedFonts.js` /
+`FontsHere.jsx` (in Chrome and Edge by `queryLocalFonts`), `writers.js` (stands in `fileWriter.js` and `folderWriter.js` for *Save to a file* and the UFO folder; a `.gsx`
+opened by a double click is saved back into itself, unless a part of it could not be read: `src/studio/tieToFile.js`, which also tells `lastWritten.js` how the file stands now) and `DesktopHint.jsx`, the line that leads
+from a browser to the app. `release.js` holds the version that can do all this (`DESKTOP_SINCE`): the hints show once `version` in `package.json` is
+that or later, so raising it for the release brings them out.
 
 Scripts in `package.json`:
 

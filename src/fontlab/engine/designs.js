@@ -17,10 +17,10 @@ import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
 import { designsFor, typeOf } from './fontTypes';
 import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
 import { headlineBand, headlineIn } from './headline';
-import { toolOnDrawings } from './headStyle';
+import { drawnOf, dressing, toolOnDrawings, toolStepsOnDrawings } from './headStyle';
 import { masterAsProject, masterDrawnOut, mastersOf, sameShape } from './masters';
 import { matchContours } from './matchmaker';
-import { madeThere, variesTo } from './designThere';
+import { farthest, madeThere, variesTo } from './designThere';
 import { livePieces, pieceNow, drawPiece, strokesOf } from './live';
 import { addGlyph } from './edits';
 import { drawnInMasters } from './generators';
@@ -28,6 +28,8 @@ import { pathOpsReady } from './pathops';
 import { balanceOf, changeWeight, fontStems, topOf } from './family';
 import * as ops from './designOps';
 import { breath, inOneGo } from './pieces';
+import { penWriter } from './penWeight';
+import { shapeKey } from './variants';
 import { exactBounds } from './outline';
 import { resolveContours } from './project';
 import { finish, notches, stepTeeth } from './finishOps';
@@ -291,11 +293,17 @@ const noteOf = (base, out) => ({ base: base.contours, adv: base.advance, made: o
 export const designsBrought = (p, name, source) => {
   if (!source.glyphs.some(g => g.meta?.designed?.base) || !p.glyphs.some(g => g.meta?.designed?.base)) return p; const by = new Map(source.glyphs.flatMap(g => (g.removed ? [] : [[g.name, g]]))); const k = p.upm / (source.upm || p.upm);
   return { ...p, glyphs: p.glyphs.map((g) => {
-    const d = g.meta?.designed; const m = g.meta?.masters?.[name]; const own = by.get(g.name); const main = d?.base && designedBase(g); const there = main && m?.contours?.length && !d.masters?.[name] && own && designedBase(own); if (!there) return g;
+    const d = g.meta?.designed; const m = g.meta?.masters?.[name]; const own = by.get(g.name); const put = own?.meta?.designed;
+    // (a letter built from others: how far its parts went there)
+    if (d?.parts && put?.parts && m && !d.masters?.[name] && m.parts?.length === put.parts.length) return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: { parts: put.parts.map(([x, y]) => [r(x * k), r(y * k)]), wide: r(put.wide * k) } } } } };
+    const main = d?.base && designedBase(g); const there = main && m?.contours?.length && !d.masters?.[name] && own && designedBase(own); if (!there) return g;
     const sized = k === 1 ? there.contours : there.contours.map(c => c.map(q => ({ ...q, x: r(q.x * k), y: r(q.y * k) }))); let base = sized; if (!sameShape(main.contours, sized)) { try { base = matchContours(main.contours, sized)?.contours || sized; } catch { /* as it is */ } }
     return { ...g, meta: { ...g.meta, designed: { ...d, masters: { ...d.masters, [name]: noteOf({ contours: base, advance: k === 1 ? there.advance : r(there.advance * k) }, m) } } } };
   }) };
 };
+const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
+/** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
+const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
 /** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
 const noteOfParts = (p, gid) => {
   const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
@@ -307,8 +315,28 @@ export const followParts = (prev, next) => {
   if (prev.glyphs === next.glyphs) return next; let glyphs = null; let any = null;
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (g === was || g.removed || !was?.components?.length || g.components?.length || !g.contours?.length || g.meta?.designed?.base) return; any ??= prev.glyphs.some(x => x.meta?.designed?.base); if (!any) return;
-    const note = noteOfParts(prev, i); if (!note || !hasKey(note.key, g.contours)) return;
-    const { masters, ...own } = note; const there = Object.entries(masters || {}).filter(([n, o]) => g.meta?.masters?.[n]?.contours?.length && hasKey(o.key, g.meta.masters[n].contours)); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...own, ...(there.length && { masters: Object.fromEntries(there) }) } } };
+    /** The note for what stands there now: that outline, or the same with its points tidied. */
+    const fitting = (m, cs, shown) => (!cs?.length ? null : hasKey(m.key, cs) ? m : sameLook(shown(), cs, next.upm) ? { ...m, key: keyOf(cs), at: [firstOf(cs).x, firstOf(cs).y] } : null);
+    const all = noteOfParts(prev, i); const { masters, ...own } = all || {}; const note = all && fitting(own, g.contours, () => resolveContours(prev, i)); if (!note) return;
+    const there = Object.entries(masters || {}).flatMap(([n, o]) => { const m = fitting(o, g.meta?.masters?.[n]?.contours, () => masterDrawnOut(prev, i, n).contours); return m ? [[n, m]] : []; }); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...note, ...(there.length && { masters: Object.fromEntries(there) }) } } };
+  });
+  return glyphs ? { ...next, glyphs } : next;
+};
+/** After a change: a letter that shows designs and looks as it did, with its points tidied, goes on knowing the drawing under them. (Else the designs would be in the drawing for good, and the next one would be put on top of them.) */
+export const followTidied = (prev, next) => {
+  if (prev.glyphs === next.glyphs) return next; let glyphs = null;
+  next.glyphs.forEach((g, i) => {
+    const was = prev.glyphs[i]; const note = was?.meta?.designed; if (g === was || !note?.base || g.meta?.designed !== note || g.removed || !g.contours?.length) return;
+    // (the same points gone in a master that fits: tidied as the main one was, though it may look a little less like itself)
+    let tidied = false; const asMain = (a, b) => tidied && sameShape(was.contours, a) && sameShape(g.contours, b);
+    /** The note of the drawing, or of that in another master, for the outline it shows now; null when there is nothing to say. */
+    const again = (m, name) => {
+      const [a, b] = [was, g].map(x => (name ? x.meta.masters?.[name]?.contours : x.contours)); if (!m || !b?.length || a === b || hasKey(m.key, b) || !designedBase(was, name) || !(asMain(a, b) || sameLook(a, b, next.upm))) return null;
+      const [p, q] = [firstOf(a), firstOf(b)]; return { ...m, key: keyOf(b), at: [q.x - (p.x - m.at[0]), q.y - (p.y - m.at[1])] };
+    };
+    const main = again(note); tidied = !!main; const there = Object.entries(note.masters || {}).flatMap(([n, m]) => { const o = again(m, n); return o ? [[n, o]] : []; }); if (!main && !there.length) return;
+    const pens = there.filter(([n]) => g.meta.penMade?.[n] !== undefined && g.meta.penMade[n] === shapeKey(g.meta.masters[n].contours)).map(([n]) => [n, shapeKey(designedBase(was, n).contours)]); // (what the pen wrote there is that drawing: penWeight.js)
+    (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...(main || note), ...(there.length && { masters: { ...note.masters, ...Object.fromEntries(there) } }) }, ...(pens.length && { penMade: { ...g.meta.penMade, ...Object.fromEntries(pens) } }) } };
   });
   return glyphs ? { ...next, glyphs } : next;
 };
@@ -358,10 +386,13 @@ const asLetter = (p, g) => {
 };
 const applies = (d, g, script) => fits(d, script) && !notFor(d, script) && (!d.only || d.only(g));
 
+/** A font without the conjuncts that follow their letters: those show the designs that are on, and would be measured with them. */
+const ownLetters = (p) => { const glyphs = p.glyphs.filter((g, i) => !i || !g.meta?.conjunct || g.meta.conjunct.live === false); return glyphs.length === p.glyphs.length || glyphs.length < 2 ? p : { ...p, glyphs }; };
+
 /** What a design needs to know about a font. `band`: its headline, read from the drawings. */
 const fontContext = (p, bare) => {
   const band = headlineBand(bare); const m = metricsIn(p, band ? band.hi : null); const main = mainScriptOf(p);
-  let weight = null; const weigh = () => { weight = weight || { stems: fontStems(bare), top: topOf(bare) }; return weight; }; // (asked by few designs: measured once, when it is)
+  let weight = null; const weigh = () => { weight = weight || { stems: fontStems(ownLetters(bare)), top: topOf(bare) }; return weight; }; // (asked by few designs: measured once, when it is)
   return { upm: p.upm, k: p.upm / 1000, m, band, main, weigh };
 };
 const glyphContext = (font, g, script, gid = 0) => ({ ...font, script, advance: g.advance, lower: lower(g), accent: accent(g), seed: 7 + gid, head: (cs) => (font.band ? headlineIn(cs, font.band) : null) });
@@ -405,9 +436,14 @@ export const designAnswer = ({ contours, advance, steps, c, there = [] }) => {
 };
 /**
  * The designs on a letter in another master: as they make it there, with the points of the main one's where that looks the same (designThere.js).
- * `main`: { from: { contours, advance }, out: its outline with the designs, c, p?, g? }, `there`: { from, c, p? }; `p` and `g` are what `designed` wants for a pen.
+ * `main`: { from: { contours, advance }, out: its outline with the designs, c, p?, g? }, `there`: { from, c, p?, write? }; `p` and `g` are what `designed` wants for a pen,
+ * `write` writes an outline of the main one with the thicker pen of that master (penWeight.js `penWriter`): strokes written again with another pen are so there too.
  */
 export const designedThere = (steps, main, there) => {
+  if (there.write && steps[0]?.design.how === 'pen') { // (the pen comes first of all designs)
+    const m = designed(main.from.contours, main.from.advance, steps.slice(0, 1), main.c, { p: main.p || null, g: main.g || null }); const rest = steps.slice(1);
+    if (m.contours !== main.from.contours) { const from = there.write(m.contours, m.advance); return rest.length ? designedThere(rest, { ...main, from: m, g: main.g && { ...main.g, contours: m.contours } }, { ...there, from, write: null }) : from; }
+  }
   const most = there.c.upm * 0.0025; const outline = steps.filter(x => x.design.how === 'outline'); // (the strokes a pen writes again are the main master's)
   const from = { contours: there.from.contours, advance: there.from.advance }; const seen = outline.length ? designed(from.contours, from.advance, outline, there.c, { p: there.p || null, g: null }) : from;
   if (!main.out?.length || !seen.contours.length || variesTo(main.out, seen.contours)) return seen;
@@ -453,11 +489,11 @@ const known = new WeakMap();
  * A copy of a letter that shows designs (another form of it begins as one) shows them too, and was made from the drawing of
  * the letter: it gets the letter's note, so that no design is put on it a second time and each can be taken back.
  */
-const withCopies = (p) => {
+export const withCopies = (p) => {
   if (!p.glyphs.some(g => g.meta?.designed?.base)) return p; const had = known.get(p.glyphs); if (had) return had === p.glyphs ? p : { ...p, glyphs: had };
   const by = new Map(); p.glyphs.forEach((g) => { if (!g.removed && designedBase(g)) by.set(keyOf(g.contours), g); }); let any = false;
   const glyphs = p.glyphs.map((g, i) => {
-    if (g.meta?.designed || !drawable(g, i) || !g.contours[0]?.length) return g; const from = by.get(keyOf(g.contours)); if (!from || !sameShape(from.contours, g.contours)) return g;
+    if (!drawable(g, i) || !g.contours[0]?.length || (g.meta?.designed && designedBase(g))) return g; const from = by.get(keyOf(g.contours)); /* (also one that was put over a letter that had designs) */ if (!from || !sameShape(from.contours, g.contours)) return g;
     const { masters, layers: _, ...note } = from.meta.designed; const there = Object.fromEntries(Object.entries(masters || {}).filter(([n]) => { const a = from.meta.masters?.[n]; const b = g.meta?.masters?.[n]; return !!a?.contours.length && !!b?.contours.length && designedBase(from, n) && hasKey(masters[n].key, b.contours) && sameShape(a.contours, b.contours); }));
     any = true; return { ...g, meta: { ...g.meta, designed: { ...note, ...(Object.keys(there).length && { masters: there }) } } };
   });
@@ -466,7 +502,7 @@ const withCopies = (p) => {
 /** For lateDesigns.js: what the designs of a font are told of it and of a letter, in the main master and in another. */
 export const designContext = (p) => {
   const bare = drawnBefore(p); const font = fontContext(p, bare); const there = new Map(); const fontIn = (name) => { if (!there.has(name)) { const q = masterAsProject(bare, name); there.set(name, { q, font: fontContext(q, q) }); } return there.get(name); };
-  const of = (f, g, base, gid) => glyphContext(f, { ...asLetter(p, g), advance: base.advance }, scriptOfGlyph(p, g, font.main), gid); return { bare, fontIn, contextOf: (g, base, gid) => of(font, g, base, gid), contextIn: (name, g, base, gid) => of(fontIn(name).font, g, base, gid) };
+  const of = (f, g, base, gid) => glyphContext(f, { ...asLetter(p, g), advance: base.advance }, scriptOfGlyph(p, g, font.main), gid); return { bare, fontIn, contextOf: (g, base, gid) => of(font, g, base, gid), contextIn: (name, g, base, gid) => of(fontIn(name).font, g, base, gid), writer: penWriter(bare) };
 };
 /** The designs of `steps` that are for this glyph. */
 designContext.stepsFor = (p, g, steps) => { const script = scriptOfGlyph(p, g, mainScriptOf(p)); const l = asLetter(p, g); return steps.filter(x => applies(x.design, l, script)); };
@@ -488,16 +524,18 @@ export const designMaker = (p0, steps) => {
   const p = withCopies(p0); const bare = drawnBefore(p); const font = fontContext(p, bare);
   // another master has its own lines and its own headline: read from its drawings, once
   const there = new Map(); const fontIn = (name) => { if (!there.has(name)) { const q = masterAsProject(bare, name); there.set(name, { q, font: fontContext(q, q) }); } return there.get(name); };
-  /** What a glyph's designs are made from in another master: its drawing there, and that drawing as the font has it. */
-  const startThere = (g, gid, n, script, inFont) => { const m = g.meta.masters[n]; const base = designedBase(g, n) || { contours: m.contours, advance: m.advance }; return { base, contours: (inFont && inFont.meta?.masters?.[n]?.contours) || base.contours, c: () => glyphContext(fontIn(n).font, { ...asLetter(p, g), advance: base.advance }, script, gid) }; };
+  const writer = penWriter(bare);
+  /** What a glyph's designs are made from in another master: its drawing there, and that drawing as the font has it; `write`: see designedThere. */
+  const startThere = (g, gid, n, script, inFont) => { const m = g.meta.masters[n]; const base = designedBase(g, n) || { contours: m.contours, advance: m.advance }; return { base, contours: (inFont && inFont.meta?.masters?.[n]?.contours) || base.contours, write: writer(g, n, base.contours), c: () => glyphContext(fontIn(n).font, { ...asLetter(p, g), advance: base.advance }, script, gid) }; };
   /** The other masters of a glyph with the same designs on: { masters, notes } (both null when the glyph has no drawing there). */
   const inMasters = (g, gid, mine, script, made, base0, inFont) => {
     const main = { from: { contours: (inFont || base0).contours, advance: base0.advance }, out: made.contours, c: contextOf(g, base0, script, gid), p: bare, g: { ...bare.glyphs[gid], contours: (inFont || base0).contours } };
     const all = g.meta?.masters; const names = Object.keys(all || {}).filter(n => all[n]?.contours?.length); if (!names.length) return { masters: all, notes: null };
     const masters = { ...all }; const notes = {};
     names.forEach((n) => {
-      const m = all[n]; const { base, contours: from, c } = startThere(g, gid, n, script, inFont);
-      const out = made.there?.[n] || designedThere(mine, main, { from: { contours: from, advance: base.advance }, c: c(), p: fontIn(n).q });
+      const m = all[n]; const { base, contours: from, c, write } = startThere(g, gid, n, script, inFont);
+      let out = made.there?.[n] || designedThere(mine, main, { from: { contours: from, advance: base.advance }, c: c(), p: fontIn(n).q, write });
+      if (write && same(out.contours, base.contours) && !same(made.contours, main.from.contours)) out = write(made.contours, made.advance); // (a letter there that the designs find nothing to change in goes with the main one)
       if (same(out.contours, base.contours) && out.advance === base.advance) { if (base.contours !== m.contours) masters[n] = { ...m, contours: base.contours, advance: base.advance }; return; }
       const note = noteOf(base, out); const had = g.meta?.designed?.masters?.[n];
       if (had && had.key === note.key && same(out.contours, m.contours) && out.advance === m.advance) { masters[n] = m; notes[n] = had; return; }
@@ -614,9 +652,18 @@ export const masterWithDesigns = (p, add) => toolOnDrawings(p, (d) => { if (!des
 /** Something done to letters as they were drawn, under their designs and headline styles: `fn` gets the drawings and gives a project; the letters it changed get their designs again. */
 export const underDesigns = (p, fn) => toolUnderDesigns(p, d => ({ project: fn(d) }));
 /** The same for tools that give { project, … }: what they make of the letters is made of the drawings, so no design gets into it for good. */
-export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => {
-  const bare = drawnBefore(d); const res = fn(bare); const q = res.project; if (bare === d) return res; if (q === bare) return { ...res, project: d }; const ids = q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : []));
-  return { ...res, project: withDesigns({ ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids).project };
+export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => { const bare = drawnBefore(d); return designedAgain(d, bare, fn(bare)); });
+/** What a tool made (`res`) of the letters without designs (`bare`), among the letters as they are shown (`d`). `ready`: see withDesigns. */
+const designedAgain = (d, bare, res, ready = null) => {
+  if (bare === d) return res; if (res.project === bare) return { ...res, project: d }; const { project, ids } = amongDesigned(d, bare, res.project); return { ...res, project: withDesigns(project, ids, ready).project };
+};
+const amongDesigned = (d, bare, q) => ({ project: { ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids: q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : [])) });
+/** toolUnderDesigns for a tool that is a generator: it gives way between its steps, and between the letters that get their designs. */
+export const toolStepsUnderDesigns = (p, fn) => toolStepsOnDrawings(p, function* (d) {
+  const bare = drawnBefore(d); const res = yield* fn(bare); if (bare === d || res.project === bare) return designedAgain(d, bare, res);
+  const { project, ids } = amongDesigned(d, bare, res.project); yield; const put = designMaker(project, designsOn(project)); const ready = new Map();
+  for (const gid of ids) { yield; const [mine] = put([gid]); ready.set(gid, mine ? mine[1] : null); }
+  yield; return designedAgain(d, bare, res, ready);
 });
 
 // --- guides and notes of guided settings ------------------------------------------------------------
@@ -671,11 +718,14 @@ export const noteDesign = (p, id, settings) => { const d = DESIGN_BY_ID[id]; con
  * `ready`: glyphs worked out beforehand (a Map of number → glyph, or null for one that stays), see `designMaker`.
  * @returns {{ project, changed }}
  */
-export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, (d) => {
+export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, d => putOn(d, gids, ready));
+/** The same for the whole font, giving way before each letter that gets its headline style again (pieces.js). */
+export const puttingDesigns = function* (p, ready) { const d = drawnOf(p); const res = putOn(d, null, ready); return res.project === d ? { ...res, project: p } : { ...res, project: d === p ? res.project : yield* dressing(res.project, p, d) }; };
+const putOn = (d, gids, ready) => {
   const steps = designsOn(d); const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i] && !d.glyphs[i].components?.length) : []), ...designMaker(d, steps)(ready ? all.filter(i => !ready.has(i)) : all)];
   const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); const project = partsPlaced(done.length ? { ...d, glyphs } : d, steps); if (project === d) return { project: d, changed: 0 };
   return { project, changed: project.glyphs.reduce((n, g, i) => (g !== d.glyphs[i] ? n + 1 : n), 0) };
-});
+};
 /**
  * Switch a design on with these settings (or change its settings), across the font.
  * @returns {{ project, changed: number, made?: number }} changed: glyphs redrawn
@@ -695,8 +745,10 @@ export const dropDesign = (p, id, ready = null) => {
   if (d?.how === 'make') return { project: unmake(q, d.for.scripts[0]), changed: 0 };
   return withDesigns(q, null, ready);
 };
+/** A font with no design noted any more, without the guides and the forms they made; the letters still show them. */
+export const noteNone = (p) => { const now = sourceOf(p).settings?.designs || {}; let q = withGuided(noted(p, {}), {}); Object.keys(now).forEach((id) => { const d = DESIGN_BY_ID[id]; if (d?.how === 'make') q = unmake(q, d.for.scripts[0]); }); return q; };
 /** Every design taken back: the font as it was drawn. */
-export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); Object.keys(now).forEach((id) => { const d = DESIGN_BY_ID[id]; if (d?.how === 'make') q = unmake(q, d.for.scripts[0]); }); return withDesigns(q, null, ready); };
+export const dropAllDesigns = (p, ready = null) => (Object.keys(sourceOf(p).settings?.designs || {}).length ? withDesigns(noteNone(p), null, ready) : { project: p, changed: 0 });
 
 /** The guides a guided setting would lay with these settings: [{ key, y, name }]. */
 export const guidesOfDesign = (p, id, settings, script = null) => { const d = DESIGN_BY_ID[id]; if (d?.how !== 'guided') return []; const font = fontContext(p, drawnBefore(p)); return (d.guide?.(cleanSettings(d, settings), { ...font, script: script || scriptsOf(p).find(x => fits(d, x)) || font.main }) || []).map(g => ({ ...g, y: r(g.y) })); };

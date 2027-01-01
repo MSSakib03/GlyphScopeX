@@ -7,18 +7,18 @@
 // (for positions, every lookup) goes one way or the other. What cannot be read is named with its line.
 
 import { inOneGo } from './pieces';
-import { feaGlyph, withIncludes } from './ufo';
+import { withIncludes } from './ufo';
 import { sourceOf } from './source';
 import { setKerning } from './kerning';
-import { tableOf } from './codeLookups';
+import { tableOf, withLost } from './codeLookups';
 import { pairsShadowed } from './compileLookups';
 import { contextsAdrift, takeContexts } from './contextKern';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { INDIC_TAGS } from './layoutMerge';
-import { asShaped, featureRank, ruleScriptsOf } from './rules';
+import { asShaped, featureRank, ruleHere, ruleScriptsOf } from './rules';
 import { inOrthographies } from './malayalam';
 import { groupPlaces, newAnchorClass } from './anchors';
-import { DESIGNED, classNames, isKernGroup, leftOut, markNames, rtlPairs, sameRule } from './feaNames';
+import { DESIGNED, classNames, glyphSaid, isKernGroup, leftOut, markNames, rtlPairs, sameRule } from './feaNames';
 
 const tokenize = (text) => {
   const out = []; let line = 1; let at = 0;
@@ -184,7 +184,7 @@ export const readingFea = function* (text, p) {
   /** The lookup a statement goes in: the one before it when that is of the same kind and flag. `grow`: for single glyphs, 'ligs' or 'multi' settles it. */
   const lookupFor = (table, kind, grow = '') => {
     const same = cur && cur.table === table && cur.kind === kind && cur.flags === flags && !(grow && cur.grow && cur.grow !== grow);
-    if (!same) { cur = { at: lookups.length, name: block?.name, table, kind, flags, rows: [], sites: [], grow: '' }; lookups.push(cur); if (block) block.list.push(cur); if (feature) place(cur); }
+    if (!same) { cur = { at: lookups.length, name: block?.name, part: block || here, table, kind, flags, rows: [], sites: [], grow: '' }; lookups.push(cur); if (block) block.list.push(cur); if (feature) place(cur); }
     if (grow) cur.grow = grow; return cur;
   };
   const put = (table, kind, row, grow) => { lookupFor(table, kind, grow).rows.push(row); };
@@ -408,23 +408,43 @@ const reads = (item) => (item.k === 'chain' || item.k === 'rev' ? [...item.back,
 const puts = (item) => (item.k === 'chain' ? (item.do || []).flat().flatMap(c => (c.sub || []).flatMap(s => s.to)) : item.to || []);
 const namesOf = (item) => (item.k === 'break' ? [] : item.k === 'chain' ? [...reads(item), ...(item.do || []).flat().flatMap(c => (c.sub || []).flatMap(s => [...[].concat(s.from), ...s.to]))] : item.glyphs || (item.k === 'pair' ? [...item.left, ...item.right] : [...reads(item), ...item.to]));
 const meets = (a, b) => some(a.outs, b.ins) || some(b.outs, a.ins) || some(a.ins, b.ins);
+const groupOf = (item) => (item.k === 'alt' ? 'alt' : item.k !== 'sub' ? 'chain' : item.from.length > 1 ? 'ligs' : item.to.length > 1 ? 'multi' : 'one');
+/** Whether two ligatures have a place in some text where a lookup for each, `x` first, and one lookup for both take different ones. */
+const contend = (x, y) => y.some((_, k) => (k || y.length > x.length) && x.every((g, i) => k + i >= y.length || y[k + i] === g));
+/**
+ * Whether two lookups of one feature, `a` before `b`, have to stay two: the rules of a feature that are of one kind become one lookup,
+ * where what one of them makes is not looked at again (f f → f_f, then f_f i → f_f_i) and the longest ligature comes first.
+ */
+const stayTwo = (a, b) => {
+  if (!some(a.outs, b.ins) && !some(a.ins, b.ins)) return false;
+  // (what is replaced wherever it stands is not there any more for a later rule, which would be put before that)
+  const gone = new Set(a.rows.flatMap(({ item }) => (['alt', 'multi', 'one'].includes(groupOf(item)) ? [].concat(item.from) : [])));
+  if (b.rows.some(({ item }) => (item.k === 'chain' ? [...item.back, ...item.input, ...item.look] : groupOf(item) === 'ligs' ? item.from.map(n => [n]) : []).some(set => set.every(n => gone.has(n))))) return true;
+  if (a.flags.flag !== b.flags.flag) return false;
+  const made = new Map(); const ligs = new Map(); const add = (map, k, v) => (map.get(k) || map.set(k, []).get(k)).push(v);
+  a.rows.forEach(({ item }) => { const g = groupOf(item); if (g === 'chain') return; if (!made.has(g)) made.set(g, new Set()); item.to.forEach(n => made.get(g).add(n)); if (g === 'ligs') add(ligs, item.from[0], item.from); });
+  return b.rows.some(({ item }) => { const g = groupOf(item); const from = [].concat(item.from); return g !== 'chain' && (from.some(n => made.get(g)?.has(n)) || (g === 'ligs' && [...new Set(from)].some(n => ligs.get(n)?.some(x => contend(x, from))))); });
+};
 
 const settle = ({ p, names, lookups, features, declared, blocks, classes, classLine, markClasses, ownName, scriptsNamed, say }) => {
   const missingAt = (at, list) => { const missing = [...new Set(list.filter(n => !names.has(n)))]; if (missing.length) say(at, `Not in the font: ${missing.join(', ')}`); return missing.length > 0; };
   // --- who gets what: { in?, not? } for each feature a lookup is in ----------------------------
   const fontScripts = ruleScriptsOf(p).map(t => t.trim()); const unnamed = fontScripts.filter(s => s !== 'DFLT' && !scriptsNamed.has(s));
   // (a font has an Indic script under its old and its new tag; code that names one means both)
-  const twins = (s) => { const pair = INDIC_TAGS.find(t => t[0] === s || t[1] === s); return pair ? [s, ...[pair[0], pair[1]].filter(x => x !== s && !scriptsNamed.has(x) && fontScripts.includes(x))] : [s]; };
-  const spread = (keys) => [...new Set(keys.flatMap((k) => { const [s, l] = k.split(' '); return (s === 'DFLT' ? ['DFLT', ...unnamed] : twins(s)).map(x => (l ? `${x} ${l}` : x)); }))];
+  // (and a tag that has nothing in a table is not there for a text program, which takes the other one)
+  const busy = (s, table) => scriptsNamed.has(s) && [...features.values()].some(F => (F.sys.has(s) ? F.sys.get(s) : declared.has(s) ? F.def : []).some(L => L.table === table));
+  const otherTag = (s) => { const pair = INDIC_TAGS.find(t => t[0] === s || t[1] === s); return pair && (pair[0] === s ? pair[1] : pair[0]); };
+  const twins = (s, table) => { const x = otherTag(s); return x && !busy(x, table) && fontScripts.includes(x) ? [s, x] : [s]; };
+  const spread = (keys, table) => [...new Set(keys.flatMap((k) => { const [s, l] = k.split(' '); return (s === 'DFLT' ? ['DFLT', ...unnamed] : twins(s, table)).map(x => (l ? `${x} ${l}` : x)); }))];
   const usesOf = (L, F) => {
     const keys = [...F.sys.keys()]; const has = (k) => F.sys.get(k).includes(L); const all = F.def.includes(L) || (F.sys.has('DFLT') && has('DFLT'));
     if (all) {
       const lacks = keys.filter(k => !has(k)); if (!F.def.includes(L)) scriptsNamed.forEach((s) => { if (!F.sys.has(s)) lacks.push(s); });
       const whole = lacks.filter(k => !k.includes(' ')); const not = [...whole, ...lacks.filter(k => k.includes(' ') && !whole.includes(k.split(' ')[0]))]; const yet = keys.filter(k => k.includes(' ') && has(k) && whole.includes(k.split(' ')[0]));
-      return [{ feature: F.tag, ...(not.length && { not: spread(not) }) }, ...(yet.length ? [{ feature: F.tag, in: spread(yet) }] : [])];
+      return [{ feature: F.tag, ...(not.length && { not: spread(not, L.table) }) }, ...(yet.length ? [{ feature: F.tag, in: spread(yet, L.table) }] : [])];
     }
     const on = keys.filter(has); const whole = on.filter(k => !k.includes(' ')); const not = keys.filter(k => k.includes(' ') && !has(k) && whole.includes(k.split(' ')[0]));
-    return on.length ? [{ feature: F.tag, in: spread([...whole, ...on.filter(k => k.includes(' ') && !whole.includes(k.split(' ')[0]))]), ...(not.length && { not: spread(not) }) }] : [];
+    return on.length ? [{ feature: F.tag, in: spread([...whole, ...on.filter(k => k.includes(' ') && !whole.includes(k.split(' ')[0]))], L.table), ...(not.length && { not: spread(not, L.table) }) }] : [];
   };
   // (a language with its own list of features has of this one what stands before the scripts, and no more)
   features.forEach((F) => { declared.forEach((k) => { if (k.includes(' ') && F.sys.has(k.split(' ')[0]) && !F.sys.has(k)) F.sys.set(k, [...F.def]); }); });
@@ -435,6 +455,8 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
   // --- which are asked for at all: by a feature, or by a rule of one that is -------------------
   const called = new Set(); const live = new Set(); const wake = (L) => { if (live.has(L)) return; live.add(L); L.rows.forEach(r => (r.item.do || []).flat().forEach((c) => { if (c.lookup) (blocks.get(c.lookup) || []).forEach((x) => { called.add(x); wake(x); }); })); };
   lookups.forEach((L) => { if (L.uses.length) wake(L); });
+  // (what the called ones read and put there is the work of the one that calls)
+  lookups.filter(L => L.table === 'GSUB').forEach((L) => { const seen = new Set([L]); const add = (M) => M.rows.forEach(r => (r.item.do || []).flat().forEach(c => c.lookup && (blocks.get(c.lookup) || []).forEach((x) => { if (seen.has(x)) return; seen.add(x); x.rows.forEach((y) => { reads(y.item).forEach(n => L.ins.add(n)); puts(y.item).forEach(n => L.outs.add(n)); }); add(x); }))); add(L); });
   const told = new Set(); lookups.forEach((L) => { if (!live.has(L) && L.rows.length && !told.has(L.name)) { told.add(L.name); say(L.alone ?? L.rows[0].line, `No feature calls the lookup ${L.name}, so its rules are left out. Write: feature liga { lookup ${L.name}; } liga;`); } });
 
   // --- substitutions: a feature is one of rules, or of lookups kept as they are ----------------
@@ -443,13 +465,15 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
   const inScript = (L, scripts) => [...L.ins].every(n => (charsOf.get(n) || []).every(cp => scripts.every(s => (SCRIPT_BY_ID[scriptOf(cp)]?.ot || []).includes(s))));
   const reformed = (L) => inOrthographies(p, L.rows.map(r => ({ ...r.st, feature: L.in[0].tag }))).every(r => r.not === 'MLR');
   const plainUse = (L, u) => {
-    if (u.in) return u.in.every(k => k.includes(' ')) || (!u.not && !u.in.some(k => k.includes(' ')) && inScript(L, [u.in[0]]) && u.in.every(k => twins(u.in[0]).includes(k)));
+    // (code that names an Indic script under both its tags can say something of one alone)
+    if (u.in?.some((k) => { const [s, l] = k.split(' '); const x = otherTag(s); return x && busy(x, 'GSUB') && !u.in.includes(l ? `${x} ${l}` : x) && !u.in.includes(x); })) return false;
+    if (u.in) return u.in.every(k => k.includes(' ')) || (!u.not && !u.in.some(k => k.includes(' ')) && inScript(L, [u.in[0]]) && u.in.every(k => k === u.in[0] || k === otherTag(u.in[0])));
     return !u.not;
   };
   const subs = lookups.filter(L => L.table === 'GSUB' && live.has(L) && L.rows.length); const kept = new Set(); const keep = (L) => { kept.add(L); };
   const plainIn = (F) => subs.filter(L => L.in.includes(F) && !kept.has(L)); const getsIn = (L, F) => L.uses.filter(u => u.feature === F.tag);
   // a lookup that several features ask for acts once in a font: as rules it would act once for each, which shows when it finds its own work
-  subs.filter(L => called.has(L) || L.flags.attach || L.flags.filter || !L.rows.every(r => r.st) || (L.kind === 'chain' && !actApart(L.rows.map(r => r.st))) || (L.in.length > 1 && some(L.outs, L.ins))).forEach(keep);
+  subs.filter(L => called.has(L) || L.flags.attach || L.flags.filter || !L.rows.every(r => r.st) || (L.kind === 'chain' && !actApart(L.rows.map(r => r.st))) || (L.in.length > 1 && some(L.outs, L.ins)) || (L.name && some(L.outs, L.ins) && new Set(L.rows.map(r => groupOf(r.item))).size > 1)).forEach(keep);
   const apart = new Map(); // a feature that none of its rules has in some language → { not }
   const fits = (L, F) => { const u = getsIn(L, F); return u.length === 1 && (plainUse(L, u[0]) || (!u[0].in && u[0].not?.every(x => x.endsWith(' MLR')) && reformed(L))); };
   const tags = [...features.values()];
@@ -457,10 +481,21 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
     const mine = plainIn(F); if (!mine.length || mine.every(L => fits(L, F))) return; const [first] = mine.map(L => getsIn(L, F));
     if (first[0].not?.every(k => k.includes(' ')) && !first[0].in && mine.every(L => JSON.stringify(getsIn(L, F)) === JSON.stringify(first))) apart.set(F, { not: first[0].not }); else mine.filter(L => !fits(L, F)).forEach(keep);
   });
-  // the rules of one feature stand together: not when another lookup that touches the same glyphs comes in between
+  // (rules left out in one language are lookups of their own already; those of one language alone come before the ones for all)
+  const oneLang = (L, F) => !!getsIn(L, F)[0]?.in?.every(k => k.includes(' ')); const forWhom = (L, F) => JSON.stringify(getsIn(L, F));
+  tags.forEach((F) => { const mine = plainIn(F); mine.forEach((a, i) => mine.slice(i + 1).forEach((b) => { if (kept.has(a) && kept.has(b)) return; if (forWhom(a, F) !== forWhom(b, F) ? !oneLang(a, F) && oneLang(b, F) && meets(a, b) : a.part !== b.part && stayTwo(a, b)) { keep(a); keep(b); } })); });
+  // the rules of one feature stand together: behind the lookups that work before one of them, and not at all when one of those has to come behind another of them
+  const standsAt = new Map();
   for (let n = -1; n !== kept.size;) {
-    n = kept.size;
-    tags.forEach((F) => { const mine = plainIn(F); if (mine.length < 2) return; const [a, b] = [mine[0].at, mine[mine.length - 1].at]; if (b > a && subs.some(L => L.at > a && L.at < b && !mine.includes(L) && mine.some(M => M.at < L.at && meets(L, M)) && mine.some(M => M.at > L.at && meets(L, M)))) mine.forEach(keep); });
+    n = kept.size; standsAt.clear();
+    tags.forEach((F) => {
+      const mine = plainIn(F); if (!mine.length) return; const [a, b] = [mine[0].at, mine[mine.length - 1].at]; let from = a; let to = Infinity;
+      if (b > a) subs.forEach((L) => { if (L.at < a || L.at > b || mine.includes(L)) return; const near = mine.filter(M => meets(L, M)); if (near.some(M => M.at > L.at)) from = Math.max(from, L.at + 0.5); if (near.some(M => M.at < L.at)) to = Math.min(to, L.at); });
+      if (from > to) mine.forEach(keep); else standsAt.set(F, from);
+    });
+    // (two features whose rules had to move, each for the other)
+    const placeOf = (L) => (kept.has(L) ? L.at : Math.min(...L.in.map(F => standsAt.get(F) ?? L.at)));
+    if (n === kept.size && standsAt.size && [...standsAt].some(([F, at]) => at !== plainIn(F)[0].at)) subs.forEach((L, i) => subs.slice(i + 1).forEach((M) => { if (placeOf(L) > placeOf(M) && (!kept.has(L) || !kept.has(M)) && !L.in.some(F => M.in.includes(F)) && meets(L, M)) [L, M].forEach((x) => { if (!kept.has(x)) x.in.forEach(F => plainIn(F).forEach(keep)); }); }));
   }
 
   // --- positions: plain pairs are the kerning, marks in their usual features the mark positions -
@@ -546,7 +581,7 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
   });
   const lookupCount = entries.length;
   // places for the rules are only told when they are not where they would stand by themselves
-  const plain = tags.map(F => ({ F, mine: plainIn(F) })).filter(x => x.mine.length).map(x => ({ ...x, at: x.mine[0].at, rank: featureRank(x.F.tag) })).sort((a, b) => a.at - b.at);
+  const plain = tags.map(F => ({ F, mine: plainIn(F) })).filter(x => x.mine.length).map(x => ({ ...x, at: standsAt.get(x.F) ?? x.mine[0].at, rank: featureRank(x.F.tag) })).sort((a, b) => a.at - b.at);
   if (entries.some(x => x.e.table === 'GSUB') || apart.size || plain.some((a, k) => plain.slice(k + 1).some(b => a.rank > b.rank && a.mine.some(L => b.mine.some(M => meets(L, M)))))) plain.forEach(({ F, at }) => entries.push({ at, e: { plain: F.tag, ...(apart.has(F) && apart.get(F)) } }));
   if (entries.some(x => x.e.table === 'GPOS') || (kerns.length && kernNot)) { if (kerns.length) entries.push({ at: kerns[0].at, e: { plain: 'kern', ...(kernNot && { not: kernNot }) } }); if (marked.length) entries.push({ at: marked[0].at, e: { plain: 'mark' } }); }
   entries.sort((a, b) => (tableOf(a.e) === 'GPOS') - (tableOf(b.e) === 'GPOS') || a.at - b.at);
@@ -555,7 +590,7 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
 
 /** The groups of marks the code has, on the project's own: one that is as it was written stays what it is. */
 const anchorsFrom = (p, read) => {
-  const own = p.anchors || []; const code = markNames(own); const built = groupPlaces(p, own); const like = (a, b) => JSON.stringify(a) === JSON.stringify(b); const byName = (m) => Object.fromEntries([...m].map(([g, at]) => [p.glyphs[g].name, at]).filter(([n]) => feaGlyph(n)).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const own = p.anchors || []; const said = glyphSaid(p); const code = markNames(own); const built = groupPlaces(p, own); const like = (a, b) => JSON.stringify(a) === JSON.stringify(b); const byName = (m) => Object.fromEntries([...m].map(([g, at]) => [p.glyphs[g].name, at]).filter(([n]) => said(n)).sort(([a], [b]) => (a < b ? -1 : 1)));
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))); const left = new Set(own);
   const next = read.map((g) => {
     const c = own.find(x => left.has(x) && code.get(x) === g.code && (x.kind === 'mark') === (g.kind === 'mark')); const ligs = Object.fromEntries(Object.entries(g.ligs).filter(([, l]) => l.some(Boolean))); const last = Object.fromEntries(Object.entries(ligs).map(([n, l]) => [n, l.findLast(Boolean)]));
@@ -566,8 +601,8 @@ const anchorsFrom = (p, read) => {
     // what is new or was moved here is placed by hand; the rest still follows its drawing
     const moved = (now, before) => Object.keys(now).filter(n => !like(now[n], before[n])); const hand = { marks: moved(g.marks, m), bases: [...moved(g.bases, b), ...moved(ligs, l)] };
     const { stem: _, ...rest } = c; void _;
-    // (letters whose names code can't hold were never in it, and stay)
-    ['marks', 'bases'].forEach((role) => { const more = Object.fromEntries(Object.entries(c[role] || {}).filter(([n]) => !feaGlyph(n))); made[role] = { ...more, ...made[role] }; });
+    // (letters that were deleted, or whose names code can't hold, were never in it, and stay)
+    ['marks', 'bases'].forEach((role) => { const more = Object.fromEntries(Object.entries(c[role] || {}).filter(([n]) => !said(n))); made[role] = { ...more, ...made[role] }; });
     return { ...rest, ...made, ...(c.auto && { own: { ...c.own, marks: [...new Set([...(c.own?.marks || []), ...hand.marks])], bases: [...new Set([...(c.own?.bases || []), ...hand.bases])] } }) };
   });
   // what was never in the code stays: a group with nothing in it yet, or nothing that code can name
@@ -582,8 +617,8 @@ export const codeAnchors = (p, parsed) => { const code = anchorsFrom({ ...p, anc
 export const applyFea = (p, parsed) => {
   const src = sourceOf(p); const apart = leftOut(p);
   // rules that are written as the font gets them go back to what they were made as
-  const old = p.rules || []; const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== old[i] || r.made)) as.set(sameRule(r), old[i]); }); // (or are known as made on a page: joined writing)
-  const waits = old.filter((r, i) => !shaped[i] && !apart.rules.includes(r)); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
+  const here = ruleHere(p); const all = (p.rules || []).filter(r => !apart.rules.includes(r)); const old = all.map(here); const shaped = asShaped(p, old); const as = new Map(); shaped.forEach((r, i) => { if (r && (r !== all[i] || r.made)) as.set(sameRule(r), all[i]); }); // (or are known as made on a page: joined writing; or had letters that were deleted)
+  const waits = all.filter((r, i) => !shaped[i]); const rules = parsed.rules.map(r => (['sub', 'ctx'].includes(r.kind) && as.get(sameRule(r))) || r);
   const groups = { ...(parsed.classes || Object.fromEntries(Object.entries(src.groups || {}).filter(([n]) => !isKernGroup(n)))), ...parsed.groups };
   // what code can't hold was never in it, and stays: glyphs it can't name, and what the Design page made
   Object.entries(apart.members).forEach(([n, m]) => { if (groups[n] || apart.dropped.has(n)) groups[n] = [...new Set([...(groups[n] || []), ...m])]; });
@@ -591,5 +626,6 @@ export const applyFea = (p, parsed) => {
   const { lookups: _, kernIn: before, ...design } = src; void _;
   // (rooms of three glyphs are lookups in code; those of glyphs the font lacks, or that code can't name, were not in it and stay)
   const kept = { ...contextsAdrift(p), ...apart.kernIn };
-  return takeContexts(setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(parsed.lookups?.length && { lookups: parsed.lookups }) } }, kerning), kept, before);
+  const lookups = withLost(p, parsed.lookups || []);
+  return takeContexts(setKerning({ ...p, rules: [...rules, ...waits, ...apart.rules, ...(p.rules || []).filter(r => DESIGNED.includes(r.kind))], ...(parsed.anchors && { anchors: anchorsFrom(p, parsed.anchors) }), design: { ...design, groups, ...(lookups.length && { lookups }) } }, kerning), kept, before);
 };

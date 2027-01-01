@@ -8,6 +8,7 @@
 import { resolveContours } from './project';
 import { exactBounds } from './outline';
 import { transformGlyphs } from './edits';
+import { keepLinks } from './conjunctBuilder';
 import { endKind } from './optical';
 import { headlineBand, headlineIn, LINED } from './headline';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
@@ -96,7 +97,7 @@ export const wallGroups = (wall) => { const m = new Map(); wall.forEach((x) => {
  */
 export const resizeAll = (p, size) => {
   if (Math.abs(size - 1) < 0.001) return p; const gids = p.glyphs.flatMap((g, i) => (!g.removed && (g.contours?.length || g.components?.length) ? [i] : []));
-  const q = transformGlyphs(p, gids, { sx: size, sy: size, ox: 0, oy: 0 }, { scaleAdvance: true }); const s = q.design?.settings || {};
+  const q = keepLinks(p, transformGlyphs(p, gids, { sx: size, sy: size, ox: 0, oy: 0 }, { scaleAdvance: true }), p.glyphs.map((_, i) => i), { sx: size, sy: size }); /* (conjuncts go on following their letters) */ const s = q.design?.settings || {};
   return { ...q, os2: { ...q.os2, ...(q.os2.sxHeight && { sxHeight: r(q.os2.sxHeight * size) }), ...(q.os2.sCapHeight && { sCapHeight: r(q.os2.sCapHeight * size) }) }, ...((s.headline || s.headThick) && { design: { ...q.design, settings: { ...s, ...(s.headline && { headline: r(s.headline * size) }), ...(s.headThick && { headThick: Math.max(1, r(s.headThick * size)) }) } } }) };
 };
 /** How large the letters look beside another font's: the middle of their heights against each other. `theirs(ch)`: the height of the ink of a letter there, in units of an em of 1000, or null. */

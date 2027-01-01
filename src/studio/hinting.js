@@ -10,7 +10,17 @@ export const HINTING = {
   none: { label: 'None: smallest file', help: 'No hinting at all. Macs, phones and most design apps ignore hinting anyway.' },
 };
 
-/** What to choose when the person hasn't. */
-export const defaultHinting = (project) => (hasHinting(project) ? 'keep' : isVariable(project) ? 'none' : 'smooth');
+/** The two ways of a PostScript font (.otf): its hints are of another kind, and nobody has any to keep. */
+export const HINTING_OTF = {
+  auto: { label: 'Automatic: PostScript hints', help: 'Tells where the headline, the baseline and the level strokes are, so that small text on Windows and Linux screens gets sharper. The drawing stays as it is; Macs and phones take no notice.' },
+  none: { label: 'None: smallest file', help: 'Apps smooth the letters by themselves.' },
+};
 
-export const hintingChoices = (project) => [...(hasHinting(project) ? ['keep'] : []), ...(isVariable(project) ? [] : ['auto', 'smooth']), 'none'];
+/**
+ * What to choose when the person hasn't. `joined`: the masters go out as one variable font, which has no instructions of its own.
+ * A variable font is never snapped: that needs heights and strokes that hold in every style, and hints written from one of them
+ * do not have those (ARCHITECTURE.md, Hinting). Smoothing knows no heights.
+ */
+export const defaultHinting = (project, { joined = false } = {}) => (hasHinting(project) && !joined ? 'keep' : 'smooth');
+
+export const hintingChoices = (project, { joined = false } = {}) => [...(hasHinting(project) && !joined ? ['keep'] : []), ...(joined || isVariable(project) ? [] : ['auto']), 'smooth', 'none'];

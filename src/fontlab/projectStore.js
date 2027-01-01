@@ -1,6 +1,8 @@
 // Font Lab projects kept on this device (IndexedDB database "glyphscopex-lab").
 // A record: { id, name, sourceName, sourceKey, createdAt, updatedAt, bytes (current TTF), original (source sfnt) }
 
+import { noteChange } from './changeNote';
+
 const DB_NAME = 'glyphscopex-lab';
 const STORE = 'projects';
 
@@ -30,7 +32,7 @@ const tx = async (mode, fn) => {
   return new Promise((resolve, reject) => {
     const t = db.transaction(STORE, mode);
     const req = fn(t.objectStore(STORE));
-    t.oncomplete = () => resolve(req ? req.result : undefined);
+    t.oncomplete = () => { if (mode === 'readwrite') noteChange(); resolve(req ? req.result : undefined); };
     t.onerror = (e) => reject(e.target?.error || t.error);
     t.onabort = () => reject(t.error);
   });

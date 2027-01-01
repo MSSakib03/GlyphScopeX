@@ -29,6 +29,23 @@ export const glyphClassOf = (p, gid, fontClasses) => {
   return GDEF_CLASSES.find(c => c.value === v)?.id || null;
 };
 
+const listedIn = (p) => { const gdef = p.raw?.GDEF; if (!gdef || gdef.length < 12) return null; try { const at = new DataView(gdef.buffer, gdef.byteOffset, gdef.byteLength).getUint16(4); return at ? readClassDef(gdef, at) : null; } catch { return null; } }; // (a damaged table has none)
+/** The classes other apps can't work out from the characters: { glyph name: class } of every glyph that has one, or null when neither the font nor its designer says any. */
+export const categoriesOf = (p) => {
+  const listed = listedIn(p); if (!listed && !p.glyphs.some(g => !g.removed && g.meta?.gdef)) return null; const classes = listed || charClasses(p); const out = {};
+  (p.anchors || []).forEach(c => Object.keys(c.marks || {}).forEach((n) => { out[n] = 'mark'; }));
+  const here = {}; p.glyphs.forEach((g, i) => { if (g.removed) return; const id = g.meta?.gdef || out[g.name] || glyphClassOf(p, i, classes); if (id) here[g.name] = id; }); return here;
+};
+/** The project with the classes another app gives its glyphs, where they are not what the font's own list or the characters say. A letter called a letter needs no word. */
+export const withCategories = (p, given) => {
+  if (!given || typeof given !== 'object') return p; const classes = listedIn(p) || charClasses(p); let changed = false;
+  const glyphs = p.glyphs.map((g, i) => {
+    const id = Object.hasOwn(given, g.name) ? given[g.name] : null; if (g.removed || !VALUE[id]) return g; const now = glyphClassOf(p, i, classes);
+    if (id === now || (id === 'base' && !now)) return g; changed = true; return { ...g, meta: { ...(g.meta || {}), gdef: id } };
+  });
+  return changed ? { ...p, glyphs } : p;
+};
+
 /** A class list (ClassDef format 2) from a Map of glyph → class. */
 export const classDefBytes = (map) => {
   const gids = [...map.keys()].filter(g => map.get(g)).sort((x, y) => x - y);

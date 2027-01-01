@@ -26,7 +26,7 @@ const inMain = (steps, x) => {
 };
 /** …and on the same letter `y` ({ contours, advance, c, p? }) in another master, where the main one became `out`: as `designedThere` gives it. */
 const inOther = (steps, x, out, y) => {
-  const make = () => designedThere(steps, { from: { contours: x.contours, advance: x.advance }, out, c: x.c, p: x.p, g: x.g }, { from: { contours: y.contours, advance: y.advance }, c: y.c, p: y.p });
+  const make = () => designedThere(steps, { from: { contours: x.contours, advance: x.advance }, out, c: x.c, p: x.p, g: x.g }, { from: { contours: y.contours, advance: y.advance }, c: y.c, p: y.p, write: y.write });
   if (!forWorker(steps)) return make(); const key = `${keyOf(steps, x)} ${sumOf(out)} ${keyOf(steps, y)}`; return laid.get(key) || keep(key, make());
 };
 const keyOf = (steps, x) => { const { contours: _, there: __, ...ask } = designAsk([], x.advance, steps, x.c); return `${sumOf(x.contours)} ${JSON.stringify(ask)}`; };
@@ -70,7 +70,7 @@ const made = (p, on) => {
     const base = designedBase(g); if (!base) return null; const mine = about.mine(g); if (!mine.some(x => LAST.has(x.design.id))) return null;
     const first = mine.filter(x => !LAST.has(x.design.id)); const plain = designless(g); const inFont = asInFont(plain); const c = first.length ? about() : null;
     const x = { contours: inFont.contours, advance: base.advance, c: c?.contextOf(g, base, gid), p: c?.bare, g: { ...plain, contours: inFont.contours } }; const there = {};
-    Object.keys(g.meta.masters || {}).forEach((n) => { const b = designedBase(g, n); if (b) there[n] = { contours: inFont.meta?.masters?.[n]?.contours || b.contours, advance: b.advance, ...(c && { c: c.contextIn(n, g, b, gid), p: c.fontIn(n).q }) }; });
+    Object.keys(g.meta.masters || {}).forEach((n) => { const b = designedBase(g, n); if (b) there[n] = { contours: inFont.meta?.masters?.[n]?.contours || b.contours, advance: b.advance, ...(c && { c: c.contextIn(n, g, b, gid), p: c.fontIn(n).q, write: c.writer(g, n, b.contours) }) }; });
     return { first, x, there };
   };
   const ofLetter = (g, gid) => {

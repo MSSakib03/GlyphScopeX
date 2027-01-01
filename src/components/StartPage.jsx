@@ -2,6 +2,7 @@ import React from 'react';
 import { LayoutGrid, TextCursorInput, GitCompare, FlaskConical, Sparkles, Combine, Layers, FolderOpen } from 'lucide-react';
 import { cn } from '../utils/utils';
 import { guideUrl } from '../utils/nav';
+import FontsHere from '../desktop/FontsHere';
 import site from '../../site/pages.json';
 
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
@@ -74,6 +75,7 @@ const StartPage = ({ view, onOpenFonts, onGo, onLab }) => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Card accent={!EMPTY[view]} icon={LayoutGrid} title="See and download glyphs" text="Every glyph of a font in a grid, by Unicode block. Search by character, code or name, look at one up close, and download SVG or PNG, sprite sheets, icon packs, subsets and webfont CSS.">
           <Action icon={FolderOpen} label="Open fonts" file onFiles={onOpenFonts} />
+          <FontsHere onFiles={onOpenFonts} />
         </Card>
         <Card accent={!!EMPTY[view]} icon={TextCursorInput} title="Test and compare" text="Try fonts on your own text, see coverage, languages, features and kerning in the Overview, and compare fonts side by side.">
           <Action icon={TextCursorInput} label="Type Tester" onClick={() => onGo('tester')} />

@@ -21,6 +21,7 @@ import { sourceOf } from './source';
 import { SPOTS, SPOT_NAMES, archBefore, holdOf, seatOf, signForms, spotMarks, spotSigns } from './signSpots';
 import { stemPoints } from './scriptHelp';
 import { ACCENT_SPOTS, DAGESH, accentHold, accentMarks, accentOnMark, designLean, isBelow, isOver, letterOf, markStyle, spotFor } from './accentSpots';
+import { inOneGo } from './pieces';
 
 /** Features the lookups go in: Indic shapers ask for abvm/blwm, others for mark/mkmk. */
 export const ANCHOR_FEATURES = { base: ['abvm', 'blwm', 'mark'], mark: ['abvm', 'blwm', 'mkmk'] };
@@ -227,7 +228,9 @@ const standing = (cs, tan) => { if (!tan) return cs; const had = stood.get(cs); 
  * stood upright, and lean with them: so they are where those of the upright font went when it was slanted. Glyphs not drawn yet get the centre of their width at the cap height or the baseline.
  * @param {(name: string) => ({xMin, yMin, xMax, yMax}|null)} inkOf
  */
-export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}) => {
+export const autoPlaceAnchors = (p, id, inked, o) => inOneGo(placingAnchors(p, id, inked, o));
+/** The same in pieces (pieces.js): it yields after each glyph. */
+const placingAnchors = function* (p, id, inked, { only = null, side = null } = {}) {
   const c = (p.anchors || []).find(x => x.id === id);
   if (!c) return p;
   const gid = new Map(); p.glyphs.forEach((g, i) => { if (!g.removed && !gid.has(g.name)) gid.set(g.name, i); });
@@ -262,10 +265,11 @@ export const autoPlaceAnchors = (p, id, inked, { only = null, side = null } = {}
     return [n, [x, below ? Math.round(b.yMax) : Math.round(b.yMin)]];
   };
   const names = (role) => Object.keys(c[role]).filter(n => (!only || only.has(n)) && !(only || side ? c.own?.[role]?.includes(n) : false));
-  let q = setAnchors(p, id, 'marks', names('marks').map(n => place(n, 'marks')), { auto: true });
+  const placed = function* (role) { const out = []; for (const n of names(role)) { out.push(place(n, role)); yield; } return out; };
+  let q = setAnchors(p, id, 'marks', yield* placed('marks'), { auto: true });
   // every point asked for: none of them was put there by hand any more (one taken out of the group stays out)
   if (!only && !side && c.own) q = withClass(q, id, x => ({ ...x, stem: undefined, own: Object.fromEntries(['marks', 'bases'].map(role => [role, (x.own[role] || []).filter(n => !x[role][n])])) }));
-  q = setAnchors(q, id, 'bases', names('bases').map(n => place(n, 'bases')), { auto: true });
+  q = setAnchors(q, id, 'bases', yield* placed('bases'), { auto: true });
   return q;
 };
 
@@ -351,7 +355,9 @@ const EUROPE = ['Latn', 'Grek', 'Cyrl'];
  * glyphs they need. `there()`: the project as the other masters draw it, for the parts of those glyphs.
  * @returns {{ project, marks: number, bases: number }}
  */
-export const placeMarks = (p, ids, { since = null, there = () => [], setThere = null } = {}) => {
+export const placeMarks = (p, ids, o) => inOneGo(placingMarks(p, ids, o));
+/** The same in pieces: a glyph at a time. */
+export const placingMarks = function* (p, ids, { since = null, there = () => [], setThere = null } = {}) {
   const was = p;
   let q = ids.includes('Beng') ? withSignForms(p, since, there, setThere) : p; p = q; const inkOf = inkByName(p); let marks = 0; let bases = 0;
   // the accents that Latin, Greek and Cyrillic share go in one set of groups
@@ -360,7 +366,7 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
   const sets = [...(europe.length ? [{ key: 'European', name: 'European', ids: europe }] : []), ...ids.filter(id => !EUROPE.includes(id)).map(id => ({ key: scriptKey(id), name: SCRIPT_BY_ID[id]?.name || id, ids: [id] }))];
   let known = new Set(); const inFont = (n) => p.glyphs.some(g => !g.removed && g.name === n);
   /** A group with these marks on these letters, its points worked out; what was set by hand in it is kept. */
-  const put = (id, group, its, letters) => {
+  const put = function* (id, group, its, letters) {
     // (and what was put in it by hand though it is no letter or mark of the script, a figure for one)
     const there = q.anchors?.find(c => c.id === id); const more = (role) => (there?.own?.[role] || []).filter(n => there[role][n] && !known.has(n) && inFont(n)); const names = [...its, ...more('marks')]; const on = [...letters, ...more('bases')];
     // marks that were in a group with others until now take along what was moved by hand there, their own points and those of the letters
@@ -370,10 +376,10 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     const keep = (role, l) => Object.fromEntries(l.filter(n => old[role][n] || !old.own?.[role]?.includes(n)).map(n => [n, old[role][n] || [0, 0]]));
     const own = old.own && { own: { marks: (old.own.marks || []).filter(n => names.includes(n)), bases: (old.own.bases || []).filter(n => on.includes(n)) } };
     q = withClass(q, id, c => ({ ...c, auto: { ...c.auto, scripts: group.auto.scripts }, ...own, marks: keep('marks', names), bases: keep('bases', on) }));
-    q = autoPlaceAnchors(q, id, inkOf, { side: group.auto.side }); if (hand) q = withClass(q, id, c => withHand(q, c, hand));
+    q = yield* placingAnchors(q, id, inkOf, { side: group.auto.side }); if (hand) q = withClass(q, id, c => withHand(q, c, hand));
   };
-  sets.forEach(({ key, name: called, ids: list }) => {
-    const found = list.map(id => scriptMarksAndBases(q, id)); known = new Set(found.flatMap(f => [...f.above, ...f.below, ...f.inside, ...f.bases]));
+  for (const { key, name: called, ids: list } of sets) {
+    yield; const found = list.map(id => scriptMarksAndBases(q, id)); known = new Set(found.flatMap(f => [...f.above, ...f.below, ...f.inside, ...f.bases]));
     const all = (what) => [...new Set(found.flatMap(f => f[what]))];
     // the dotted circle and the kashida carry marks too
     const letters = all('bases'); p.glyphs.forEach((g) => { if (!g.removed && (g.unicodes.includes(0x25CC) || (g.unicodes.includes(0x0640) && list.includes('Arab'))) && !letters.includes(g.name)) letters.push(g.name); });
@@ -381,23 +387,23 @@ export const placeMarks = (p, ids, { since = null, there = () => [], setThere = 
     const had = (side) => { before ||= list.map(id => scriptMarksAndBases(since, id)); return before.some(f => f[side].length) && before.some(f => f.bases.length); };
     // the marks with a place of their own; in a project from before there were such places they stay with the others until the places are worked out again
     const latin = key === 'European'; const sidesOf = latin ? ACCENT_SPOTS : SPOTS[list[0]]; const marksOf = (o) => (latin ? accentMarks(o) : sidesOf ? spotMarks(o, list[0]) : {}); const spots = marksOf(q); const then = since ? marksOf(since) : {}; const apart = new Set();
-    Object.entries(spots).forEach(([spot, names]) => {
-      const id = `auto-${key}-${spot}-base`; const has = (q.anchors || []).some(c => c.id === id); if (!names.length || !letters.length || (since && !has && then[spot].length && had(sidesOf[spot]))) return;
+    for (const [spot, names] of Object.entries(spots)) {
+      const id = `auto-${key}-${spot}-base`; const has = (q.anchors || []).some(c => c.id === id); if (!names.length || !letters.length || (since && !has && then[spot].length && had(sidesOf[spot]))) continue;
       names.forEach(n => apart.add(n)); marks += names.length; if (!counted) { bases += letters.length; counted = true; }
-      put(id, { name: `${called}: ${SPOT_NAMES[spot]}`, kind: 'base', auto: { scripts: list, side: sidesOf[spot], place: spot } }, names, letters);
-    });
-    ['above', 'below', 'inside'].forEach((side) => {
+      yield* put(id, { name: `${called}: ${SPOT_NAMES[spot]}`, kind: 'base', auto: { scripts: list, side: sidesOf[spot], place: spot } }, names, letters);
+    }
+    for (const side of ['above', 'below', 'inside']) {
       const names = all(side).filter(n => !apart.has(n)); const under = all(side).filter(n => !latin || !apart.has(n)); // (a sign goes on a ra-phala as on any mark, an accent over the o of ơ and not on its horn)
-      if (!names.length || !letters.length) return;
+      if (!names.length || !letters.length) continue;
       marks += names.length; if (!counted) { bases += letters.length; counted = true; }
-      [['base', letters], ...(side === 'inside' ? [] : [['mark', under]])].forEach(([kind, on]) => {
+      for (const [kind, on] of [['base', letters], ...(side === 'inside' ? [] : [['mark', under]])]) {
         const id = `auto-${key}-${side}-${kind}`;
         // (a dagesh used to be among the marks above)
-        if (since && !(q.anchors || []).some(c => c.id === id) && had(side) && !(side === 'inside' && (p.anchors || []).some(c => c.auto && names.some(n => c.marks[n])))) return;
-        put(id, { name: `${called}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, auto: { scripts: list, side } }, names, on);
-      });
-    });
-  });
+        if (since && !(q.anchors || []).some(c => c.id === id) && had(side) && !(side === 'inside' && (p.anchors || []).some(c => c.auto && names.some(n => c.marks[n])))) continue;
+        yield* put(id, { name: `${called}: ${side}${kind === 'mark' ? ', on other marks' : ''}`, kind, auto: { scripts: list, side } }, names, on);
+      }
+    }
+  }
   // every place as it was: the same project, so that no undo step is made
   const same = Object.keys(q).every(k => q[k] === was[k] || (k === 'anchors' && JSON.stringify(q[k]) === JSON.stringify(was[k])));
   return { project: same ? was : q, marks, bases };

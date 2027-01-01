@@ -15,8 +15,8 @@ const num = (v) => String(Math.round(v * 1000) / 1000);
 /** A master's font without what it knows of the other masters: those are files of their own. */
 const alone = (p) => setSource(mastersOf(p).masters.reduce((q, m) => removeMaster(q, m.name), p), { axes: [], masters: [], mainMaster: undefined, styles: undefined });
 
-/** A file name from the family's. */
-const fileStem = (family) => plainLetters(family).replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, '-') || 'font';
+/** A file name from the family's, and none that Windows keeps for itself (Con.designspace). */
+const fileStem = (family) => (plainLetters(family).replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, '-') || 'font').replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1-font');
 /** Folder names apart from each other, also where a and A are the same. */
 const freeFolder = (folder, taken) => { const stem = folder.replace(/\.ufo$/, ''); let name = folder; for (let k = 2; taken.has(name.toLowerCase()); k++) name = `${stem}-${k}.ufo`; taken.add(name.toLowerCase()); return name; };
 
@@ -33,7 +33,8 @@ export const projectToDesignspace = function* (project, fontOf) {
   const spot = (loc) => info.axes.map(a => ({ name: a.name || a.tag, value: loc[a.tag] ?? a.default }));
   let mainFolder = '';
   for (const m of info.all.filter(x => !x.adjust)) {
-    const own = m.main ? p : fontOf(p, m.name); yield; const named = alone(own); yield;
+    const own = m.main ? p : fontOf(p, m.name); yield; let named = alone(own); yield;
+    if (m.main) { const pens = Object.fromEntries(info.masters.flatMap(x => (x.pen ? [[x.name, x.pen]] : []))); if (Object.keys(pens).length) named = setSource(named, { pens }); } // (the masters that are written with a thicker pen: glyphsFile.js puts it back)
     const made = projectToUfo(named); yield; const folder = freeFolder(made.folder, taken); if (m.main) mainFolder = folder;
     made.files.forEach(f => files.push({ path: `${folder}${f.path.slice(made.folder.length)}`, data: f.data }));
     made.notes.forEach((n) => { if (!notes.includes(n)) notes.push(n); }); sources.push({ folder, name: m.name, style: styleName(named), location: spot(m.location), main: !!m.main });

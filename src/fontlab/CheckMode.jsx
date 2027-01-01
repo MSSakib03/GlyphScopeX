@@ -1,29 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertOctagon, AlertTriangle, Info, CheckCircle2, Wand2, Eye } from 'lucide-react';
+import { AlertTriangle, Info, CheckCircle2, FileDown, Wand2, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../components/UIComponents';
-import { cn, plural } from '../utils/utils';
+import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { checkProject } from './engine/health';
 import { fixAllProblems } from './engine/batch';
 import { accentsToLook, inOrder, progressOf, scriptsWithLetters } from './engine/fixList';
 import { familyName, styleName } from './engine/project';
 import { bankOf } from '../studio/wordBank';
-import { lettersOf, panelCls } from './labUtils';
+import { TONE, lettersOf, panelCls } from './labUtils';
 import WebPreview from './WebPreview';
 import ConjunctCheck from './ConjunctCheck';
-import { clusterScriptsOf, everydayClusters } from './engine/conjuncts';
+import IssueCard from './IssueCard';
+import GoogleChecks from './GoogleChecks';
+import { getPref, setPref } from './labPrefs';
+import { clusterScriptsOf, everydayClusters, testConjuncts } from './engine/conjuncts';
 import { extremesText } from './engine/scripts';
-import { loadPathOps, overlapsInGlyph, removeOverlapsIn } from './engine/pathops';
+import { findOverlaps, loadPathOps, overlapsInGlyph, pathOpsReady, removeOverlapsIn } from './engine/pathops';
 import { hasMasters, joinInMasters } from './engine/masters';
 
 const looked = new Map(); // font → what was found so far, while the app is open
 const fontKey = (p) => `${familyName(p)}|${styleName(p)}`; // (each style of a family has a list of its own)
-const ICON = { error: AlertOctagon, warning: AlertTriangle, info: Info };
-const TONE = {
-  error: 'text-red-600 dark:text-red-400',
-  warning: 'text-amber-700 dark:text-amber-400',
-  info: 'text-brand-600 dark:text-brand-400',
-};
+const GOOGLE_PREF = 'gsx.lab.googleChecks';
 
 /** Problems in the font, each with what it means and a way to fix it. */
 const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffer, onEditGlyph, madeHere = false }) => {
@@ -43,6 +41,21 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
     if (!left.length) return; const styled = left.filter(i => was.glyphs[i].meta?.headed).length; const others = left.length - styled;
     toast([others && `${plural(others, 'glyph')} left as drawn: without these points ${others === 1 ? 'it' : 'they'} would look different in another master, or no longer fit it.`, styled && `${plural(styled, 'glyph')} left: the points come with the headline style that is on.`].filter(Boolean).join(' '), { id: 'fix-left', duration: 6000 });
   };
+  const [google, setGoogle] = useState(() => getPref(GOOGLE_PREF, false) === true);
+  // everything this page tells, in one file: worked out for the font as it is now
+  const [writing, setWriting] = useState(false);
+  const report = async () => {
+    setWriting(true);
+    try {
+      const [{ reportHtml }, { saveAs }, { breath, inPieces }, { googleChecking }] = await Promise.all([import('./checkReport'), import('file-saver'), import('./engine/pieces'), import('./engine/googleChecks'), loadPathOps().catch(() => {})]); const all = [...issues];
+      if (!seen.gvarInfo && pathOpsReady()) { const gids = await inPieces(findOverlaps(seen)); if (gids.length) all.push({ id: 'overlap', severity: 'info', title: `${plural(gids.length, 'glyph')} ${gids.length === 1 ? 'has' : 'have'} overlapping contours`, detail: 'Fine in most apps; some editors, cutting machines and older printers show the overlap as a hole or a dark patch.', glyphs: gids }); }
+      const scripts = clusterScriptsOf(seen).filter(sc => everydayClusters(sc.id).length); const hb = scripts.length && buffer ? await (await import('../utils/hb')).getHarfBuzz() : null;
+      const conjuncts = [];
+      if (hb) for (const sc of scripts) { const list = everydayClusters(sc.id); const rows = []; for (let i = 0; i < list.length; i += 24) { await breath(); rows.push(...testConjuncts(hb, buffer, seen, list.slice(i, i + 24))); } conjuncts.push({ script: sc.name, rows }); }
+      const html = reportHtml(seen, { issues: all, google: google ? await inPieces(googleChecking(seen)) : null, conjuncts });
+      saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName(`${familyName(seen)} ${styleName(seen)}`)} - font check.html`);
+    } catch (err) { console.error(err); toast.error(`The report could not be made: ${err?.message || err}`); } finally { setWriting(false); }
+  };
   const counts = { error: 0, warning: 0, info: 0 };
   issues.forEach(i => { counts[i.severity]++; });
   const shown = showInfo ? issues : issues.filter(i => i.severity !== 'info');
@@ -58,8 +71,9 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
             {counts.info > 0 && <span className={TONE.info}>{plural(counts.info, 'note')}</span>}
           </div>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {counts.info > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer"><input type="checkbox" className="rounded text-brand-600" checked={showInfo} onChange={(e) => setShowInfo(e.target.checked)} /> Show notes</label>}
+          <Button size="sm" variant="outline" disabled={writing} onClick={report} title="Everything this page tells, as a page to keep, print or send"><FileDown size={14} /> {writing ? 'Writing…' : 'Report'}</Button>
           {recommended.length > 0 && <Button size="sm" onClick={fixAll}><Wand2 size={14} /> Fix {recommended.length === 1 ? 'it' : `all ${recommended.length}`}</Button>}
         </div>
         {progress.total > 0 && (
@@ -72,36 +86,12 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
       </div>
 
       <ul className="space-y-2">
-        {shown.map(issue => {
-          const Icon = ICON[issue.severity];
-          return (
-            <li key={issue.id} className={cn(panelCls, 'p-4 space-y-2')}>
-              <div className="flex items-start gap-2.5">
-                <Icon size={18} className={cn('shrink-0 mt-0.5', TONE[issue.severity])} />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{issue.title}</h3>
-                  <p className="text-xs text-gray-600 dark:text-gray-400">{issue.detail}</p>
-                  {issue.seen !== null && issue.severity !== 'info' && <p className="text-xs font-medium text-gray-800 dark:text-gray-200">{issue.seen ? `A reader meets it in about ${issue.seen} of 100 words.` : 'Rare: in hardly any word of a usual text.'}</p>}
-                  {issue.glyphs?.length > 0 && (
-                    // characters without a shape can't be shown in the font itself
-                    <p className="text-sm text-gray-800 dark:text-gray-200 break-words" style={{ fontFamily: family && issue.id !== 'empty' ? `"${family}"` : undefined }}>
-                      {lettersOf(seen, issue.glyphs)}
-                    </p>
-                  )}
-                </div>
-              </div>
-              {(issue.fixes?.length || issue.glyphs?.length) ? (
-                <div className="flex flex-wrap gap-1.5 pl-7">
-                  {issue.fixes?.map(fix => <Button key={fix.label} size="sm" className="max-w-full !whitespace-normal text-left" /* (in the narrow panel a long name goes on in a second line) */ variant={issue.severity === 'info' ? 'outline' : 'primary'} onClick={() => use(issue, fix)}><Wand2 size={13} /> {fix.label}</Button>)}
-                  {issue.glyphs?.length > 0 && <Button variant="outline" size="sm" onClick={() => onShowGlyphs(issue.glyphs, issue.title)}><Eye size={13} /> Show {issue.glyphs.length === 1 ? 'the glyph' : `the ${issue.glyphs.length} glyphs`}</Button>}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
+        {shown.map(issue => <IssueCard key={issue.id} issue={issue} project={seen} family={family} use={use} onShowGlyphs={onShowGlyphs} />)}
       </ul>
 
       <OverlapNote project={project} apply={apply} onShowGlyphs={onShowGlyphs} family={family} />
+
+      <GoogleChecks on={google} setOn={(v) => { setGoogle(v); setPref(GOOGLE_PREF, v); }} project={seen} family={family} use={use} onShowGlyphs={onShowGlyphs} />
 
       {clusterScriptsOf(project).filter(sc => everydayClusters(sc.id).length).map(sc => <ConjunctCheck key={sc.id} script={sc.id} project={project} apply={apply} buffer={buffer} family={family} onEditGlyph={onEditGlyph} onShowGlyphs={onShowGlyphs} />)}
 

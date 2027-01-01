@@ -2,6 +2,7 @@
 // as fast as before however many versions it has. What the list shows (`about`) lies apart from the fonts themselves.
 // about: { id, project (the project's id), name, at, auto?, glyphs, size };  fonts: { id, bytes } (as projectStore.js keeps a project)
 
+import { noteChange } from './changeNote';
 import { sameBytes } from './engine/binary';
 
 const DB_NAME = 'glyphscopex-versions'; const ABOUT = 'about'; const FONTS = 'fonts';
@@ -25,7 +26,7 @@ const openDb = () => {
 /** One transaction over both stores: `fn(about, fonts)` gives a request whose result is wanted, or nothing. */
 const tx = async (mode, fn) => {
   const db = await openDb();
-  return new Promise((resolve, reject) => { const t = db.transaction([ABOUT, FONTS], mode); const req = fn(t.objectStore(ABOUT), t.objectStore(FONTS)); t.oncomplete = () => resolve(req ? req.result : undefined); t.onerror = (e) => reject(e.target?.error || t.error); t.onabort = () => reject(t.error); });
+  return new Promise((resolve, reject) => { const t = db.transaction([ABOUT, FONTS], mode); const req = fn(t.objectStore(ABOUT), t.objectStore(FONTS)); t.oncomplete = () => { if (mode === 'readwrite') noteChange(); resolve(req ? req.result : undefined); }; t.onerror = (e) => reject(e.target?.error || t.error); t.onabort = () => reject(t.error); });
 };
 const newId = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 

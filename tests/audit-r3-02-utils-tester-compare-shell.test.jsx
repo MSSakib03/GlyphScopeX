@@ -31,11 +31,12 @@ describe('the desktop window', () => {
       constructor() { this.webContents = { setWindowOpenHandler() {}, on: (name, fn) => { on[name] = fn; } }; }
       loadFile(p) { on.page = p; }
       loadURL() {}
+      on() {}
     }
     const app = { isPackaged: true, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {} };
     const session = { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } };
     const electron = { app, BrowserWindow, shell: { openExternal() {} }, session };
-    new Function('require', '__dirname', 'process', fs.readFileSync(path.join(root, 'main.js'), 'utf8'))((id) => (id === 'electron' ? electron : require(id)), dir, process);
+    new Function('require', '__dirname', 'process', fs.readFileSync(path.join(root, 'main.js'), 'utf8'))((id) => (id === 'electron' ? electron : id === './desktop/bridge' ? { startBridge: () => ({ open() {}, pageGone() {} }) } : require(id)), dir, process);
     await new Promise((ok) => { setTimeout(ok); });
     return { page: on.page, allows: (url) => { let stopped = false; on['will-navigate']({ preventDefault: () => { stopped = true; } }, url); return !stopped; } };
   };

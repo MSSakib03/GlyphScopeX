@@ -25,7 +25,7 @@ import { makeLigatures, planLigatures } from '../fontlab/engine/ligature';
 import { buildHangul, missingJamo } from '../fontlab/engine/hangul';
 import { makeVerticalForms } from '../fontlab/engine/vertical';
 import { LAYOUTS, composeCharacter, parseIds } from '../fontlab/engine/compose';
-import { placeMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
+import { placeMarks, placingMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { STEM_MARK_SCRIPTS, footlessDrafts, hasSquareGuides, proposeStemMarks, squareReport, withSquareGuides } from '../fontlab/engine/scriptHelp';
 import ConjunctStyles from './ConjunctStyles';
 import MakeFrom from './MakeFrom';
@@ -41,6 +41,7 @@ import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
 import KashidaLink from './KashidaLink';
+import VerticalKerning from './VerticalKerning';
 import { fieldCls, labelCls } from './styles';
 
 const ch = (cp) => String.fromCodePoint(cp);
@@ -331,7 +332,7 @@ const Marks = ({ project, apply, script, family, onAnchors, onOpen }) => {
   return (
     <>
     <Card title={t('Where vowel signs and accents sit')} text={t('Every letter gets a place above and below, and every mark a point that lands on it. Open a letter with the Anchor tool to move one.')}>
-      <Button size="sm" disabled={!can} onClick={() => runTool(apply, p => placeMarks(p, [script]), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`))}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
+      <Button size="sm" disabled={!can} onClick={async () => { const made = await inPieces(placingMarks(project, [script])); runTool(apply, p => (p === project ? made : placeMarks(p, [script])), 'Placed the marks', r => say(`${plural(r.marks, 'mark')} placed on ${plural(r.bases, 'letter')}`)); }}>{classes.length ? t('Work the places out again') : t('Work the places out')}</Button>
       {!can && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Draw a letter and a mark of this script first.')}</p>}
       {classes.length > 0 && <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">{classes.map(c => <li key={c.id}>{c.name}: {plural(Object.keys(c.bases).length, 'letter')}, {plural(Object.keys(c.marks || {}).length, 'mark')}</li>)}</ul>}
       {any && <Button size="sm" variant="ghost" onClick={onAnchors}>{t('Move them on a letter')}</Button>}
@@ -395,12 +396,13 @@ const Compose = ({ project, apply, onOpen, family }) => {
 
 const Vertical = ({ project, apply, onOpen }) => {
   const t = useT(); const at = useIndex(project); const charOf = (n) => { const c = project.glyphs[at.name.get(n)]?.unicodes[0]; return c ? ch(c) : n; }; const rules = (project.rules || []).filter(r => r.kind === 'sub' && r.feature === 'vert').map(r => ({ r, gid: project.glyphs.findIndex(g => g.name === r.output && !g.removed) })).filter(x => x.gid >= 0);
-  return (
+  return (<>
     <Card title={t('Forms for vertical lines')} text={t('Brackets and long marks turn, commas and small kana move to the upper right. Each begins as a turned or moved copy.')}>
       <Button size="sm" onClick={() => runTool(apply, makeVerticalForms, 'Made vertical forms', r => (r.rules ? say(`${plural(r.rules, 'vertical form')} made`) : toast('No punctuation, brackets or small kana without a vertical form.', { id: 'forms' })))}>{t('Make the vertical forms')}</Button>
       {rules.length > 0 && <div className="flex flex-wrap gap-1.5">{rules.map(({ r, gid }) => <Cell key={r.output} project={project} gid={gid} char={charOf(r.input[0])} label={charOf(r.input[0])} size="w-20" onClick={() => onOpen(gid)} />)}</div>}
     </Card>
-  );
+    <VerticalKerning project={project} apply={apply} />
+  </>);
 };
 
 const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, nastaliq: NastaliqForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };

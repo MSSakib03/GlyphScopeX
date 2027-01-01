@@ -29,7 +29,7 @@ export const withoutHidden = (project) => {
 
 /**
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
- * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
+ * hinting made here (static fonts; PostScript hints in an .otf), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
   await readyForFont(project);
@@ -52,7 +52,7 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   let buffer;
   if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtfBy }, { shapes }] = await Promise.all([import('./engine/otf'), import('./engine/shapeWorker')]);
-    buffer = await buildOtfBy(source, ask => shapes.run('cff', ask));
+    buffer = await buildOtfBy(source, ask => shapes.run('cff', ask), { hints: hinting === 'auto' }); // (PostScript hints)
   } else buffer = await inPieces(compiling(source, { dropHinting }));
   if (cut) {
     const { subsetFont } = await import('../utils/hb');
@@ -187,6 +187,16 @@ export const buildDesignspaceZip = async (project, fontOf) => {
   const [{ projectToDesignspace }] = await Promise.all([import('./engine/designspace'), readyForFont(project)]);
   const { files, fileName, notes } = await inPieces(projectToDesignspace(project, fontOf));
   return { blob: await zipFiles([...files.map(f => ({ fileName: f.path, buffer: f.data })), ...await licenceEntries(project)]), fileName, notes };
+};
+
+/**
+ * The files of the source, for a folder: a UFO, or with other masters a UFO each and the .designspace; the licence beside them.
+ * @returns {Promise<{ files: { path: string, data: string|Uint8Array }[], notes: string[] }>}
+ */
+export const ufoFiles = async (project, fontOf) => {
+  const [{ projectToUfo }, { projectToDesignspace }, { mastersOf }] = await Promise.all([import('./engine/ufo'), import('./engine/designspace'), import('./engine/masters'), readyForFont(project)]);
+  const { files, notes } = mastersOf(project).masters.length ? await inPieces(projectToDesignspace(project, fontOf)) : projectToUfo(project);
+  return { files: [...files, ...(await licenceEntries(project)).map(f => ({ path: f.fileName, data: f.buffer }))], notes };
 };
 
 /** Several files in one ZIP. */

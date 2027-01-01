@@ -41,6 +41,6 @@ describe('what stays as in the main master', () => {
     const f = await boxFont('latn'); const o = page(f); const b = compileProject(f); await o.take(b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b); await new Promise((ok) => { setTimeout(ok, 300); }); expect(o.notice()).toBeUndefined();
   });
   it('is one phrase for things of a kind, without the numbers of lookups', () => {
-    expect(leftOutWords(['mark lookup 3', 'mark lookup 4', 'position lookup 2'])).toBe('the places of some marks on their letters and some moves of letters or marks that rules in context make'); expect(leftOutSay([], 'Regular')).toBe('');
+    expect(leftOutWords(['mark lookup 3', 'mark lookup 4', 'position lookup 2'])).toBe('the places of some marks on their letters and some moves of letters or marks that rules in context make'); expect(leftOutSay([], 'Regular')).toBe(''); expect(leftOutWords(['kerning that moves letters up or down, which has too many pairs'])).toMatch(/^kerning that moves letters up or down/);
   });
 });

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Upload, FileType, X, Info, ChevronDown } from 'lucide-react';
 import { cn, fontVersion, getFontName, getVariationAxes, plural } from '../utils/utils';
 
+import FontsHere from '../desktop/FontsHere';
+
 const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2,.ttc,.otc';
 
 /**
@@ -22,6 +24,7 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
           <FileType size={13} /> Fonts{fontList.length > 0 && <span className="px-1.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 text-[10px] normal-case tracking-normal">{fontList.length}</span>}
           {fontList.length > 0 && foldable && <ChevronDown size={13} className={cn('ml-auto transition-transform', folded && '-rotate-90')} />}
         </button>
+        <FontsHere onFiles={handleFileUpload} label="Installed" className="bg-transparent dark:bg-transparent rounded-md px-2 py-1 gap-1 text-[11px]" />
         {upload(fontList.length ? 'Add' : 'Open fonts')}
       </div>
       {fontList.length === 0 ? (

@@ -9,6 +9,8 @@ import { Button, ConfirmationModal, DialogPanel } from '../components/UIComponen
 import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { SCRIPT_SNIPPETS, SCRIPT_API, mergeScriptResult, insertIndent, useEscape } from './toolHelpers';
+import { READY_SCRIPTS } from './readyScripts';
+import { mastersOf } from '../fontlab/engine/masters';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
 
@@ -43,6 +45,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
   useEscape(onClose);
 
   const sel = [...(selection || [])].filter(i => project.glyphs[i]);
+  const { masters, all } = mastersOf(project); const main = masters.length ? all.find(m => m.main)?.name : '';
 
   const run = () => {
     if (running) return;
@@ -89,10 +92,10 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
   };
   const open = (s) => { setCode(s.code); if (s.mine) setName(s.name); setNext(null); };
   const pick = (v) => {
-    const s = v.startsWith('ex:') ? SCRIPT_SNIPPETS[Number(v.slice(3))] : { ...saved.find(x => x.name === v.slice(3)), mine: true };
+    const s = v.startsWith('ex:') ? SCRIPT_SNIPPETS[Number(v.slice(3))] : v.startsWith('rd:') ? READY_SCRIPTS[Number(v.slice(3))] : { ...saved.find(x => x.name === v.slice(3)), mine: true };
     if (s?.code === undefined) return;
     // only a script that is nowhere else is asked about
-    if (code.trim() && ![...SCRIPT_SNIPPETS, ...saved].some(x => x.code === code)) setNext(s); else open(s);
+    if (code.trim() && ![...SCRIPT_SNIPPETS, ...READY_SCRIPTS, ...saved].some(x => x.code === code)) setNext(s); else open(s);
   };
   const onKeyDown = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); return; }
@@ -116,9 +119,10 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800">
           <Code2 size={16} className="text-brand-600 dark:text-brand-400" />
           <h2 className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{t('Run a script')}</h2>
-          <select aria-label={t('Examples and saved scripts')} value="" onChange={(e) => pick(e.target.value)} className={cn(fieldCls, 'w-auto')}>
-            <option value="">{t('Examples and saved scripts…')}</option>
-            <optgroup label={t('Examples')}>{SCRIPT_SNIPPETS.map((s, i) => <option key={s.name} value={`ex:${i}`}>{t(s.name)}</option>)}</optgroup>
+          <select aria-label={t('Ready and saved scripts')} value="" onChange={(e) => pick(e.target.value)} className={cn(fieldCls, 'w-auto')}>
+            <option value="">{t('Ready and saved scripts…')}</option>
+            <optgroup label={t('Ready to use')}>{READY_SCRIPTS.map((s, i) => <option key={s.name} value={`rd:${i}`}>{t(s.name)}</option>)}</optgroup>
+            <optgroup label={t('Short examples')}>{SCRIPT_SNIPPETS.map((s, i) => <option key={s.name} value={`ex:${i}`}>{t(s.name)}</option>)}</optgroup>
             {saved.length > 0 && <optgroup label={t('Saved')}>{saved.map(s => <option key={s.name} value={`my:${s.name}`}>{s.name}</option>)}</optgroup>}
           </select>
           <Button size="xs" variant={showRef ? 'secondary' : 'ghost'} onClick={() => setShowRef(v => !v)} aria-pressed={showRef}><BookOpen size={12} /> {t('Reference')}</Button>
@@ -127,7 +131,7 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
 
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3">
           <p className="text-[11px] text-gray-500 dark:text-gray-400">
-            {t('JavaScript, run on a copy of the font. The selection is')} {sel.length ? sel.slice(0, 8).map(i => project.glyphs[i].name).join(', ') + (sel.length > 8 ? '…' : '') : t('empty')}.
+            {t('JavaScript, run on a copy of the font. The selection is')} {sel.length ? sel.slice(0, 8).map(i => project.glyphs[i].name).join(', ') + (sel.length > 8 ? '…' : '') : t('empty')}.{main && ` ${t('The font has other masters: a script changes {m} only.', { m: main })}`}
           </p>
           {showRef && (
             <div className="rounded-lg border border-gray-200 dark:border-gray-700 max-h-52 overflow-y-auto custom-scrollbar">

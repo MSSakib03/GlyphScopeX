@@ -9,7 +9,7 @@ import { resolveContours, drawnOut, inkBounds, uniName } from './project';
 import { mastersOf, masterDrawnOut, setMasterGlyph, sameShape } from './masters';
 import { madeFrom } from './joining';
 import { withOwnLayers } from './color';
-import { setName, familyNames, uniqueName } from './tables/name';
+import { getName, setName, familyNames, uniqueName } from './tables/name';
 
 export const replaceGlyphs = (p, changes) => {
   const glyphs = p.glyphs.slice();
@@ -323,6 +323,14 @@ export const setVerticalMetrics = (p, m) => ({
 export const setOS2 = (p, patch) => ({ ...p, os2: { ...p.os2, ...patch } });
 export const setHead = (p, patch) => ({ ...p, head: { ...p.head, ...patch } });
 export const setPost = (p, patch) => ({ ...p, post: { ...p.post, ...patch } });
+/** A new version number, with the version text and the start of the unique ID that repeat it. */
+export const setVersion = (p, v) => {
+  const text = getName(p.names, 5); const id = getName(p.names, 3); const old = `${(p.head.fontRevision ?? 1).toFixed(3)};`;
+  return setNames(setHead(p, { fontRevision: v }), {
+    5: /^Version \d+(\.\d+)?/i.test(text) ? text.replace(/^Version \d+(\.\d+)?/i, `Version ${v.toFixed(3)}`) : `Version ${v.toFixed(3)}`,
+    ...(id.startsWith(old) ? { 3: `${v.toFixed(3)};${id.slice(old.length)}` } : {}),
+  });
+};
 
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 

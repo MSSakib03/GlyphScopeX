@@ -30,11 +30,12 @@ import KernProposals from './KernProposals';
 import { examplesOf, searchWord } from './glyphWords';
 import { pairRtl } from './kernPairs';
 import { worthLooking } from './kernWorth';
-import { NO_OWN, ownIsSmall, ownRead, readOwn } from './ownKerning';
+import { NO_OWN, ownIsSmall, ownRead, readOwn, readingOwn } from './ownKerning';
 import { classesBySide, exceptionTo, groupEdge, keepProposal, keepRow, keptProposal, pairSideOf, pairsToCheck, proposalNote, proposalSig, proposalsFor, rowNames, show, shownRow, withoutGroups, wordGlyphs } from './kernPairs';
 import { sheetLetters } from './toolHelpers';
 import { LEARN_LEAST, learnKern, ownPairs as ownKerns } from '../fontlab/engine/kernLearn';
 import { wordsWithPair } from './wordBank';
+import { inPieces } from '../fontlab/engine/pieces';
 import GroupPile from './GroupPile';
 
 const ROW = 44; // height of a row of the list: only the rows in view are drawn
@@ -158,12 +159,12 @@ const PairsView = ({ project, apply, onShowPair, gridNames = [], onSay = null, s
   // the pairs an opened font came with; one changed here is replaced by the project's
   const { glyphs, raw } = project;
   const [, setRead] = useState(null);
-  const ownNow = src.kernAdds ? NO_OWN : ownRead(glyphs, raw) || (ownIsSmall(raw) ? readOwn(glyphs, raw) : null);
+  const ownNow = src.kernAdds ? NO_OWN : ownRead(glyphs, raw) || (ownIsSmall(glyphs, raw) ? readOwn(glyphs, raw) : null);
   useEffect(() => {
     if (ownNow) return undefined;
-    // a font that kerns whole classes has hundreds of thousands of pairs: they are read once the page is drawn
-    const id = setTimeout(() => setRead(readOwn(glyphs, raw)), 60);
-    return () => clearTimeout(id);
+    // a font that kerns whole classes has hundreds of thousands of pairs: they are read once the page is drawn, a piece at a time
+    let off = false; const id = setTimeout(() => { inPieces(readingOwn(glyphs, raw), { stop: () => off }).then((got) => { if (got && !off) setRead(got); }); }, 60);
+    return () => { off = true; clearTimeout(id); };
   }, [glyphs, raw, ownNow]);
   const reading = !ownNow;
   const { own, ownCount } = ownNow || NO_OWN;

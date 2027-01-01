@@ -6,7 +6,7 @@ import { Writer } from './binary';
 import { chainSubtable, mergeLayout, readGdef, readLayout, writeClassDef, writeCoverage } from './layoutMerge';
 import { readClassDef, readCoverage } from './layout';
 import { readFontAnchors, readLigAnchors } from './anchors';
-import { joins, numbers, pairs, rulesOf, singles, sizeOf } from './varAdjust';
+import { joins, numbers, pairsOf, rulesOf, singles, sizeOf } from './varAdjust';
 import { variableMarkSubtables } from './varLayout';
 
 const NONE = [null, null, null, null, null, null, null, null];
@@ -38,7 +38,7 @@ export const layoutInOrder = (gpos, to, { drop = null, joined = true, zero = fal
     const cov = readCoverage(gpos, s + u16(s + 2)); const [f1, f2] = [u16(s + 4), u16(s + 6)]; const [n1, n2] = [sizeOf(f1), sizeOf(f2)]; const at = (q) => said([...numbers(v, q, f1), ...numbers(v, q + n1, f2)]);
     if (u16(s) === 1) {
       const rows = firsts(cov).flatMap(([l, i]) => { const set = s + u16(s + 10 + i * 2); const seen = new Set(); return Array.from({ length: u16(set) }, (_, k) => set + 2 + k * (2 + n1 + n2)).flatMap((q) => { const r = to[u16(q)]; if (r === undefined || seen.has(r)) return []; seen.add(r); return [{ l, r, now: at(q + 2), inner: NONE }]; }); });
-      return pairs(rows, [f1 & 15, f2 & 15]);
+      return pairsOf(rows, [f1 & 15, f2 & 15]);
     }
     const [c1, c2] = [classes(s + u16(s + 8)), classes(s + u16(s + 10))]; const cols = u16(s + 14); const lefts = moved(cov); const [v1, v2] = [f1 & 15, f2 & 15];
     return inParts([...new Set(lefts.map(g => c1.get(g) || 0))], rows => fitting((w) => {

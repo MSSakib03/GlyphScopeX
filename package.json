@@ -82,6 +82,7 @@
       "dist/**/*",
       "!dist/models/*/*.woff2",
       "main.js",
+      "desktop/**/*",
       "favicon.ico",
       "package.json",
       "!node_modules/**/*"
@@ -90,6 +91,14 @@
       "LICENSE.md"
     ],
     "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "gsx",
+        "name": "GlyphScopeX project",
+        "description": "GlyphScopeX project",
+        "role": "Editor"
+      }
+    ],
     "nsis": {
       "artifactName": "${productName}-${version}-Setup.${ext}"
     },

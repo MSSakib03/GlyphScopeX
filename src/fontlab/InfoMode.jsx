@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '../components/UIComponents';
 import { cn } from '../utils/utils';
-import { setNames, setOS2, setHead, setPost, renameFamily } from './engine/edits';
+import { setNames, setOS2, setHead, setPost, setVersion, renameFamily } from './engine/edits';
 import { getName, MAX_NAME } from './engine/tables/name';
 import { FS, vendorTag } from './engine/tables/os2';
 import { familyName, styleName } from './engine/project';
@@ -28,15 +28,6 @@ const FieldInner = ({ label, value, onCommit, multiline = false, type = 'text', 
 };
 
 const Field = (props) => <FieldInner key={String(props.value ?? '')} {...props} />;
-
-/** A new version number, with the version text and the start of the unique ID that repeat it. */
-const setVersion = (p, v) => {
-  const text = getName(p.names, 5); const id = getName(p.names, 3); const old = `${(p.head.fontRevision ?? 1).toFixed(3)};`;
-  return setNames(setHead(p, { fontRevision: v }), {
-    5: /^Version \d+(\.\d+)?/i.test(text) ? text.replace(/^Version \d+(\.\d+)?/i, `Version ${v.toFixed(3)}`) : `Version ${v.toFixed(3)}`,
-    ...(id.startsWith(old) ? { 3: `${v.toFixed(3)};${id.slice(old.length)}` } : {}),
-  });
-};
 
 /** Names, style and licence fields. */
 const InfoMode = ({ project, apply }) => <InfoForm key={`${familyName(project)}|${styleName(project)}`} project={project} apply={apply} />;

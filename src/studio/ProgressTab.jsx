@@ -20,7 +20,7 @@ import { verticalFrame } from '../fontlab/labUtils';
 import { GlyphThumb } from './FontTab';
 import Stand from './Stand';
 import { nextToDraw, groupTitle, laterNote, unitWord } from './drawingOrder';
-import { readKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
+import { readingKerning, ALL_PAIRS } from '../fontlab/engine/varLayout';
 import { readLayoutSummary } from '../fontlab/engine/layout';
 import { missingJamo } from '../fontlab/engine/hangul';
 import { isVariable, hasInk } from '../fontlab/engine/project';
@@ -143,9 +143,8 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
   const pairs = Object.keys(src.kerning || {}).length;
   const rules = (project.rules || []).length;
   // what an opened font brought along in its own tables
-  const came = useMemo(() => {
-    try { return { pairs: readKerning(project, { limit: ALL_PAIRS }).size, features: new Set(readLayoutSummary(project.raw.GSUB).features.map(f => f.tag ?? f)).size }; } catch { return { pairs: 0, features: 0 }; } // tables that can't be read count as none
-  }, [project.raw]); // eslint-disable-line react-hooks/exhaustive-deps
+  const features = useMemo(() => { try { return new Set(readLayoutSummary(project.raw.GSUB).features.map(f => f.tag ?? f)).size; } catch { return 0; } }, [project.raw]); // tables that can't be read count as none
+  const [ownPairs = 0, kernsRead] = useWorked(function* () { try { return (yield* readingKerning(project, { limit: ALL_PAIRS })).size; } catch { return 0; } }, [project.raw]); const came = { pairs: ownPairs, features };
   const problems = issues.filter(i => i.severity === 'error').length; const warnings = issues.filter(i => i.severity === 'warning').length;
   const linked = live.filter(g => g.meta?.metrics && Object.values(g.meta.metrics).some(Boolean)).length;
 
@@ -170,7 +169,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
     ...(korean ? [{ id: 'hangul', icon: Grid3x3, title: 'Build the Hangul syllables', text: jamoLeft ? `Draw ${plural(jamoLeft, 'more jamo', 'more jamo')} first; then the Studio makes the syllables from them.` : `${plural(syllables, 'syllable')} in the font. Build them again after changing a jamo.`, done: !jamoLeft && syllables > 0, action: jamoLeft ? 'Draw' : 'Build', go: () => (jamoLeft ? onGo('font', 'empty') : onGo('command', 'build-hangul')) }] : []),
     ...(joins.length ? [{ id: 'conjuncts', icon: Combine, title: 'Build the conjuncts from the letters', text: waiting ? `${plural(waiting, 'conjunct')} waiting for a letter.` : `${plural(joins.length, 'conjunct')} built. They follow when a letter changes.${drafts.length ? ` ${drafts.length.toLocaleString()} ${drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand.` : ''}`, done: !waiting, action: 'Build', go: () => onGo('command', 'conjuncts') }] : []),
     { id: 'space', icon: MoveHorizontal, title: 'Space them', text: linked ? `${plural(linked, 'glyph')} ${linked === 1 ? 'follows' : 'follow'} others through spacing links.` : 'Set the side bearings in Metrics mode, or let the Studio space them (Metrics menu).', done: spaced, action: 'Space', go: () => onGo('space') },
-    { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: [pairs && `${plural(pairs, 'pair')} kerned.`, came.pairs && `${plural(came.pairs, 'pair')} came with the font.`].filter(Boolean).join(' ') || 'No kerning yet.', done: pairs + came.pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
+    { id: 'kern', icon: Columns2, title: 'Kern the pairs that need it', text: [pairs && `${plural(pairs, 'pair')} kerned.`, came.pairs && `${plural(came.pairs, 'pair')} came with the font.`].filter(Boolean).join(' ') || (kernsRead ? 'No kerning yet.' : 'Counting the pairs…'), done: pairs + came.pairs > 0, action: 'Kerning', go: () => onGo('kerning') },
     { id: 'features', icon: Replace, title: ruleStep.title, text: [rules && `${plural(rules, 'rule')} made here.`, came.features && `${plural(came.features, 'feature')} came with the font.`].filter(Boolean).join(' ') || ruleStep.text, done: rules + came.features > 0, action: 'Features', go: () => onGo('features') },
     { id: 'check', icon: ShieldCheck, title: 'Fix problems', text: problems ? `${plural(problems, 'problem')} to fix.` : `Nothing serious found${warnings ? `; ${plural(warnings, 'warning')}` : ''}.`, done: !problems, action: 'Problems', go: () => onGo('problems') },
     ...(isVariable(project) ? [] : [{ id: 'styles', icon: Bold, title: 'Make Bold, Italic and other weights', text: 'From the letters you drew, in one step.', done: false, action: 'Styles', go: () => onGo('styles') }]),

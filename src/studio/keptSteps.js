@@ -18,13 +18,14 @@ const asText = (k, v) => (v instanceof Uint8Array ? { '@bytes': btoa(Array.from(
 const asBytes = (k, v) => (typeof v?.['@contour'] === 'string' ? openContour(v['@contour'].split(' ').map(Number)) : typeof v?.['@bytes'] === 'string' ? Uint8Array.from(atob(v['@bytes']), c => c.charCodeAt(0)) : (k === 'instructions' || k === 'vars') && v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Uint8Array) ? Uint8Array.from(Object.values(v)) : v);
 const print = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const LATER = '2:'; // before the print of the names: contours are written as numbers (a version of the app from before does not take them for its own)
+const ADDS = '3:'; // the same, with a step that put glyphs in
 
-/** What turns `after` back into `before`: { glyphs: [[index, glyph]], rest: { key: value }, gone: [keys it did not have], out: whether it took glyphs out }, or null when it is more than a step may hold. */
+/** What turns `after` back into `before`: { glyphs: [[index, glyph]], rest: { key: value }, gone: [keys it did not have], out: whether it took glyphs out, had: how many there were, where it put new ones in }, or null when it is more than a step may hold. */
 const difference = (before, after) => {
-  if (before.glyphs.length !== after.glyphs.length) return null; const glyphs = []; let out = false;
+  const had = before.glyphs.length; if (after.glyphs.length < had) return null; const glyphs = []; let out = false;
   if (before.glyphs !== after.glyphs) for (let i = 0; i < before.glyphs.length; i++) if (before.glyphs[i] !== after.glyphs[i]) { if (before.glyphs[i].name !== after.glyphs[i].name) return null; if (after.glyphs[i].removed && !before.glyphs[i].removed) out = true; glyphs.push([i, before.glyphs[i]]); }
   const rest = {}; const gone = []; for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) if (k !== 'glyphs' && before[k] !== after[k]) { if (FIXED.has(k)) return null; if (before[k] === undefined) gone.push(k); else rest[k] = before[k]; }
-  return { glyphs, rest, gone, out };
+  return { glyphs, rest, gone, out, ...(after.glyphs.length > had && { had }) }; // (new glyphs stand at the end)
 };
 // (saving comes after every change: what a step was written as is kept as long as the project before it is there)
 const written = new WeakMap(); // the project before a step → { after, room, step: { was, more } | null, size, out }
@@ -34,9 +35,9 @@ const writing = function* (before, after, room) {
   const d = difference(before, after); const made = { after, room, step: null, size: 0, out: !!d?.out }; const most = d?.out ? Math.max(room, GONE) : room;
   if (d) {
     try {
-      const { glyphs, rest, gone } = d; const lists = []; let list = []; let size = 0; const was = JSON.stringify({ rest, ...(gone.length && { gone }) }, asText); made.size = was.length;
+      const { glyphs, rest, gone, had: were } = d; const lists = []; let list = []; let size = 0; const was = JSON.stringify({ rest, ...(gone.length && { gone }), ...(were && { had: were }) }, asText); made.size = was.length;
       for (const g of glyphs) { const text = JSON.stringify(g, asText); list.push(text); size += text.length + 1; made.size += text.length + 1; if (made.size > most) break; if (size > PIECE) { lists.push(list); list = []; size = 0; yield; } }
-      if (made.size <= most) { lists.push(list); const [first, ...more] = lists.map(l => `[${l.join(',')}]`); made.step = { was: `{"glyphs":${first},${was.slice(1)}`, ...(more.length && { more }) }; }
+      if (made.size <= most) { lists.push(list); const [first, ...more] = lists.map(l => `[${l.join(',')}]`); made.step = { was: `{"glyphs":${first},${was.slice(1)}`, ...(more.length && { more }) }; made.adds = !!were; }
     } catch { made.step = null; }
   }
   written.set(before, made); return made;
@@ -44,12 +45,12 @@ const writing = function* (before, after, room) {
 /** packSteps in pieces (engine/pieces.js): a step that took many letters out holds all their drawings. */
 export const packing = function* ({ project, past }, { most = MOST, room = ROOM } = {}) {
   if (!past?.length) return undefined;
-  const steps = []; let after = project; let size = 0; let large = 0;
+  const steps = []; let after = project; let size = 0; let large = 0; let adds = false;
   for (let i = past.length - 1; i >= 0 && steps.length < most; i--) {
-    const d = yield* writing(past[i].project, after, room); if (!d.step) break; if (d.out) large += d.size; else size += d.size; if (size > room || large > Math.max(room, GONE)) break;
+    const d = yield* writing(past[i].project, after, room); if (!d.step) break; if (d.out) large += d.size; else size += d.size; if (size > room || large > Math.max(room, GONE)) break; adds ||= d.adds;
     steps.unshift({ label: past[i].label, at: past[i].at, sel: past[i].sel || null, ...d.step }); after = past[i].project; yield;
   }
-  return steps.length ? { names: LATER + print(namesOf(project)), steps } : undefined;
+  return steps.length ? { names: (adds ? ADDS : LATER) + print(namesOf(project)), steps } : undefined;
 };
 /**
  * The steps to write beside a project, or undefined when there are none.
@@ -60,12 +61,12 @@ export const packSteps = (doc, opts) => inOneGo(packing(doc, opts));
 export const unpacking = function* (project, kept) {
   const out = [];
   try {
-    if (!kept?.steps?.length || ![LATER, ''].some(v => kept.names === v + print(namesOf(project)))) return out;
+    if (!kept?.steps?.length || ![ADDS, LATER, ''].some(v => kept.names === v + print(namesOf(project)))) return out;
     let after = project;
     for (let i = kept.steps.length - 1; i >= 0; i--) {
       const s = kept.steps[i]; const d = JSON.parse(s.was, asBytes); for (const text of s.more || []) { yield; d.glyphs.push(...JSON.parse(text, asBytes)); }
       const next = { ...after, ...d.rest }; d.gone?.forEach((k) => { delete next[k]; });
-      if (d.glyphs.length) { next.glyphs = after.glyphs.slice(); for (const [k, g] of d.glyphs) { if (next.glyphs[k]?.name !== g.name) return out; next.glyphs[k] = g; } }
+      if (d.had > 0) next.glyphs = after.glyphs.slice(0, d.had); if (d.glyphs.length) { next.glyphs = next.glyphs.slice(); for (const [k, g] of d.glyphs) { if (next.glyphs[k]?.name !== g.name) return out; next.glyphs[k] = g; } }
       out.unshift({ project: next, label: s.label, at: s.at, sel: s.sel }); after = next; yield;
     }
     return out;
