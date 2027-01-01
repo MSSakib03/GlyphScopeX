@@ -156,9 +156,9 @@ const uprightOf = (buffer) => {
     const long = vhea?.length >= 36 && vmtx ? Math.min(at(vhea).getUint16(34), vmtx.length >> 2) : 0; if (long) { const v = at(vmtx); out.advance = (g) => v.getUint16(Math.min(g, long - 1) * 4); }
     const L = gpos ? readLayout(gpos, 'GPOS') : null; const looks = new Set(L ? L.features.filter(f => UPRIGHT.includes(f.tag)).flatMap(f => f.lookups) : []);
     if (looks.size) {
-      // a single value or a pair has the kind of its values at byte 4: bit 8 is a height and bit 4 a width; where only one of them is there, they stand in the same bytes
+      // a single value or a pair has the kind of its values at byte 4: bit 8 is a height and bit 4 a width; where only one of them is there, they stand in the same bytes (0x80 and 0x40 say where a variable font tells how they vary)
       const copy = gpos.slice(); const v = at(copy); let told = false;
-      looks.forEach(i => [1, 2].includes(L.lookups[i]?.type) && L.lookups[i].subtables.forEach((s) => { const kind = v.getUint16(s + 4); if ((kind & 0xFFCC) === 8) { v.setUint16(s + 4, kind ^ 12); told = true; } }));
+      looks.forEach(i => [1, 2].includes(L.lookups[i]?.type) && L.lookups[i].subtables.forEach((s) => { const kind = v.getUint16(s + 4); const varies = kind & 0x80 ? 0xC0 : 0; if ((kind & 0xFF4C) === 8) { v.setUint16(s + 4, kind ^ (12 | varies)); told = true; } }));
       if (told) { const all = new Map(tables); all.set('GPOS', copy); out = { ...out, buffer: writeSfnt(all, flavor) }; }
     }
   } catch { /* a table that can't be read: as HarfBuzz has it */ }
