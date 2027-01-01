@@ -623,6 +623,7 @@ const lastDesigns = (p, conj) => {
 /** Before a conjunct `gid` is built, in the masters `names` too: what those designs make of it is made by the worker (pieces.js `asks`). */
 const lastAhead = function* (p, gid, conj, names) {
   const late = lateDesigns(p); if (!late) return; const at = nameMap(p); for (const x of conj.parts) yield* late.ahead(at.get(x.glyph)); if (!lastDesigns(p, conj)) return;
+  for (const n of [null, ...names]) { yield; bandIn(p, n); } // (looked for once in new letters)
   yield; const one = composeRaw(p, conj); if (!one) return; const others = [];
   // (what carriedRaw asks of each part in the main master, kept with the letters)
   const head = conj.weight ? { band: bandIn(p), upm: p.upm, auto: conj.auto !== false } : null; if (names.some(n => !conj.masters?.[n]?.hand)) for (const it of one.items) { yield; partInMasters(it, { weight: conj.weight, head }); }
