@@ -106,13 +106,15 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
 * **Conjuncts.** Build a conjunct from its letters, with both on screen, or draw it by hand. The joining rule is made for you, and a test tries about 280 everyday Bangla conjuncts.
 * **Spacing and kerning.** Space a letter with one key, kern pairs by eye or automatically, for any script.
 * **Bold, Italic and other weights.** Made from the letters you drew in one step, from Light to Black, upright or italic. Adjust them, download the family together, or open a style to finish it by hand.
-* **OpenType features.** Rules, feature code, mark positions, classes and a shaping trace.
+* **OpenType features.** Rules, feature code, kerning of three letters, mark positions, classes and a shaping trace.
 * **Every script.** Joining forms for Arabic and others, Indic and Southeast Asian clusters, Hangul syllables from jamo, vertical forms for East Asia.
 * **Join two fonts** with their shaping rules and kerning, matched in size.
 * **Variable fonts** from static styles, and static fonts from variable ones.
-* **Colour fonts**, small caps, scripts in JavaScript, and changes to a whole family at once.
-* **Check and fix.** Finds clipped glyphs, missing characters, broken conjuncts and wrong outlines, with a fix for each.
-* **Export** as TTF, OTF, WOFF2, a web kit or UFO, with a choice of hinting.
+* **Colour fonts**, small caps, and changes to a whole family at once. Scripts in JavaScript and sets of actions, with ready-made ones to start from: figures of one width, dashes from the hyphen, what a text needs that the font lacks.
+* **Check and fix.** Finds clipped glyphs, missing characters, broken conjuncts and wrong outlines, with a fix for each. Checks for a font you want to send to Google Fonts can be switched on, and the whole result can be saved as a page.
+* **Versions and backups.** Keep versions of a font and compare them side by side, or back up all projects in one ZIP. After an export the Studio tells which letters, spacing and rules have changed since, and writes it in the font log if you like.
+* **Your own files.** In Chrome and Edge on a computer, `Ctrl+S` saves the project into the same `.gsx` file each time, a UFO folder for Git gets only the files that changed, and a font installed on the computer opens from a list.
+* **Export** as TTF, OTF, WOFF2, a web kit or UFO (all masters with a designspace), with a choice of hinting. Also a specimen page, and a pack to try the font in other apps. On a phone the file can be shared straight to another app.
 
 ### ✍️ Type Tester and 🆚 Compare
 
@@ -141,7 +143,7 @@ Press `?` in the app for the keyboard shortcuts.
 
 ## Privacy
 
-Fonts, drawings and photos are read inside your browser and stay on your device. There is no account, no server that receives them and no tracking. Clearing the browser's data removes saved projects, so download the project file of anything you care about.
+Fonts, drawings and photos are read inside your browser and stay on your device. There is no account, no server that receives them and no tracking. Clearing the browser's data removes saved projects, so keep a project file or a backup of anything you care about.
 
 ## How it is built
 
