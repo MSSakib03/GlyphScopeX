@@ -42,7 +42,7 @@ import { EXTRA, ExtraCanvas } from './extraLazy';
 import { CloseSign, EasyPreview, PenChip, ShapeHandles, SimplifyStrip } from './PenBits';
 import { pictureShown } from './imageLayer';
 import { aboutOf, bendBox, bendKeys, bendShape, copiesRound, crossedBy, cutLines, evenStems, heldWay, knifeMore, roundedCorners } from '../fontlab/engine/toolMore';
-import { caughtAlong, drawnSides, hardlyMoved, keysOf, sidesOf, sidesThere, takenUp, wholeChosen } from './canvasRules';
+import { caughtAlong, drawnSides, hardlyMoved, keysOf, lowCanvas, sidesOf, sidesThere, takenUp, wholeChosen } from './canvasRules';
 import { FORMS, SHAPE_BOOLS, aliveRecipes, boolPick, changeShape, contourOf, formOf, liveShapesOf, plainShape, recipeFromDrag, roundSide, shapeUnder, withShape } from './shapeLive';
 import { moveShapeHandle, shapeContours, shapeHandles } from '../fontlab/engine/liveShapes';
 import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor } from './pencilLine';
@@ -470,8 +470,9 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const phone = useNarrow(640); const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches); const low = size.h < (docked ? 260 : 212); const under = low && !docked ? 6 : 26; // low: a phone on its side. `under`: what floats at the top stands under the rulers
+  const phone = useNarrow(640); const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
   const [rem] = useState(() => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)); // larger browser text takes more of the room
+  const low = lowCanvas(size, { docked, coarse, rem }); const under = low && !docked ? 6 : 26; // low: a phone on its side. `under`: what floats at the top stands under the rulers
   const roomAbove = low && !docked ? 8 : Math.min(docked ? 34 : 28, size.h / 6); // (the options stand outside the canvas, in a row of one height)
   const roomBelow = low ? 10 : Math.min(62, size.h / 4); // (on a low canvas the bar at the foot stands in the corner)
   // A glyph on its own fills the window. What it is fitted to is read when it opens (or on Fit),
