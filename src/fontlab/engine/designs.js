@@ -17,7 +17,7 @@ import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
 import { designsFor, typeOf } from './fontTypes';
 import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
 import { headlineBand, headlineIn } from './headline';
-import { toolOnDrawings, toolStepsOnDrawings } from './headStyle';
+import { drawnOf, dressing, toolOnDrawings, toolStepsOnDrawings } from './headStyle';
 import { masterAsProject, masterDrawnOut, mastersOf, sameShape } from './masters';
 import { matchContours } from './matchmaker';
 import { farthest, madeThere, variesTo } from './designThere';
@@ -718,11 +718,14 @@ export const noteDesign = (p, id, settings) => { const d = DESIGN_BY_ID[id]; con
  * `ready`: glyphs worked out beforehand (a Map of number → glyph, or null for one that stays), see `designMaker`.
  * @returns {{ project, changed }}
  */
-export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, (d) => {
+export const withDesigns = (p, gids = null, ready = null) => toolOnDrawings(p, d => putOn(d, gids, ready));
+/** The same for the whole font, giving way before each letter that gets its headline style again (pieces.js). */
+export const puttingDesigns = function* (p, ready) { const d = drawnOf(p); const res = putOn(d, null, ready); return res.project === d ? { ...res, project: p } : { ...res, project: d === p ? res.project : yield* dressing(res.project, p, d) }; };
+const putOn = (d, gids, ready) => {
   const steps = designsOn(d); const all = gids || d.glyphs.map((_, i) => i); const done = [...(ready ? [...ready].filter(([i, g]) => g && d.glyphs[i] && !d.glyphs[i].components?.length) : []), ...designMaker(d, steps)(ready ? all.filter(i => !ready.has(i)) : all)];
   const glyphs = d.glyphs.slice(); done.forEach(([i, g]) => { glyphs[i] = g; }); const project = partsPlaced(done.length ? { ...d, glyphs } : d, steps); if (project === d) return { project: d, changed: 0 };
   return { project, changed: project.glyphs.reduce((n, g, i) => (g !== d.glyphs[i] ? n + 1 : n), 0) };
-});
+};
 /**
  * Switch a design on with these settings (or change its settings), across the font.
  * @returns {{ project, changed: number, made?: number }} changed: glyphs redrawn
@@ -742,8 +745,10 @@ export const dropDesign = (p, id, ready = null) => {
   if (d?.how === 'make') return { project: unmake(q, d.for.scripts[0]), changed: 0 };
   return withDesigns(q, null, ready);
 };
+/** A font with no design noted any more, without the guides and the forms they made; the letters still show them. */
+export const noteNone = (p) => { const now = sourceOf(p).settings?.designs || {}; let q = withGuided(noted(p, {}), {}); Object.keys(now).forEach((id) => { const d = DESIGN_BY_ID[id]; if (d?.how === 'make') q = unmake(q, d.for.scripts[0]); }); return q; };
 /** Every design taken back: the font as it was drawn. */
-export const dropAllDesigns = (p, ready = null) => { const now = sourceOf(p).settings?.designs || {}; if (!Object.keys(now).length) return { project: p, changed: 0 }; let q = withGuided(noted(p, {}), {}); Object.keys(now).forEach((id) => { const d = DESIGN_BY_ID[id]; if (d?.how === 'make') q = unmake(q, d.for.scripts[0]); }); return withDesigns(q, null, ready); };
+export const dropAllDesigns = (p, ready = null) => (Object.keys(sourceOf(p).settings?.designs || {}).length ? withDesigns(noteNone(p), null, ready) : { project: p, changed: 0 });
 
 /** The guides a guided setting would lay with these settings: [{ key, y, name }]. */
 export const guidesOfDesign = (p, id, settings, script = null) => { const d = DESIGN_BY_ID[id]; if (d?.how !== 'guided') return []; const font = fontContext(p, drawnBefore(p)); return (d.guide?.(cleanSettings(d, settings), { ...font, script: script || scriptsOf(p).find(x => fits(d, x)) || font.main }) || []).map(g => ({ ...g, y: r(g.y) })); };
