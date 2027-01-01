@@ -11,7 +11,7 @@ import { Button } from '../components/UIComponents';
 import { drawnOf } from '../fontlab/engine/headStyle';
 import { mainScriptOf } from '../fontlab/engine/scripts';
 import { controlLetters, hasScriptGuides, kindOf, linesOf, metricsIn, profileOf, withScriptGuides, withoutScriptGuides } from '../fontlab/engine/scriptProfiles';
-import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, previewDesignBy, putBy, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
+import { DESIGN_BY_ID, cleanSettings, defaultsOf, designGroupsByType, designMaker, designedCount, designsCount, designsOn, drawnBefore, dropAllDesigns, dropDesign, guidesOfDesign, noteDesign, noteNone, previewDesignBy, putBy, puttingDesigns, scriptsOfDesign, showsDesign, useDesign as putDesign, withDesigns } from '../fontlab/engine/designs';
 import { fieldCls } from './styles';
 import { usualPenText } from './brushList';
 import { Row } from './pageBits';
@@ -20,7 +20,7 @@ import DesignLine from './DesignLine';
 import { surprise, surpriseText } from './surprise';
 import StopsNote from './StopsNote';
 import { stopsWith, useStops } from './stopsVarying';
-import { breath } from '../fontlab/engine/pieces';
+import { breath, inPieces } from '../fontlab/engine/pieces';
 import { lateDesigns } from '../fontlab/engine/lateDesigns';
 import { mastersOf } from '../fontlab/engine/masters';
 import { shapes } from '../fontlab/engine/shapeWorker';
@@ -143,8 +143,10 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
       const made = await putBy(shapes.run, put, ids, { signal: gone.current.signal, onStep: part => setBusy({ id, part }) }); if (!made || !live.current) return;
       // what the conjuncts and the headline style make of a hollow letter takes long: the worker makes it first (lateDesigns.js), and it is there when the step is made
       if (lateDesigns(next)) { const gids = await stopsWith(start, next, made, { stop: () => !live.current, run: shapes.run, all: true }); if (!live.current) return; if (list) known = gids; }
+      // with a headline style on every letter gets it again: in pieces, beforehand
+      const whole = d === next ? null : await inPieces(puttingDesigns(next, made), { stop: () => !live.current, run: shapes.run }); if (!live.current) return;
       // letters changed meanwhile are worked out again from what they are now
-      runTool(apply, p => finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k]))), label, (r) => {
+      runTool(apply, p => (whole && p === start ? whole : finish(p, new Map([...made].filter(([k]) => p.glyphs[k] === start.glyphs[k])))), label, (r) => {
         done(r, known || []); if (!list || known || !r.changed) return; // (put on before the looking was through: said after it)
         stopsWith(start, next, made, { stop: () => !live.current || press.current !== mine, run: shapes.run }).then((gids) => { if (gids?.length && live.current && press.current === mine) toast(stopsText(gids.length), { id: 'design-stops', duration: 8000 }); }).catch(err => console.error(err));
       });
@@ -166,7 +168,7 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
     if (d.how !== 'outline' && d.how !== 'pen') { runTool(apply, p => dropDesign(p, d.id), `As drawn: ${d.name}`, () => toast.success(t('Taken back.'), { id: 'design' })); return; }
     inSteps(d.id, noteDesign(project, d.id, null), (p, made) => dropDesign(p, d.id, made), `As drawn: ${d.name}`, r => toast.success(`${plural(r.changed, 'glyph')} as drawn`, { id: 'design' }));
   };
-  const dropAll = () => { setChosen({}); let q = project; Object.keys(on).forEach((id) => { q = noteDesign(q, id, null); }); inSteps('all', q, (p, made) => dropAllDesigns(p, made), 'As drawn: every design', r => toast.success(`${plural(r.changed, 'glyph')} as drawn`, { id: 'design' })); };
+  const dropAll = () => { setChosen({}); inSteps('all', noteNone(project), (p, made) => dropAllDesigns(p, made), 'As drawn: every design', r => toast.success(`${plural(r.changed, 'glyph')} as drawn`, { id: 'design' })); };
   const again = () => inSteps('all', project, (p, made) => withDesigns(p, null, made), 'Designs put on again', said);
 
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean); const hit = (d, g) => !words.length || words.every(w => `${d.name} ${d.about} ${scriptsOfDesign(d)} ${g.name} ${HOW[d.how] || ''}`.toLowerCase().includes(w));
