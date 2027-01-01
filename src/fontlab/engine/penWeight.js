@@ -15,7 +15,7 @@ import { setMeta, setSource, sourceOf } from './source';
 import { shapeKey } from './variants';
 import { barLap } from './sidesAfterStroke';
 import { cleanNibs } from './strokeWidths';
-import { designedBase, designless, drawnBefore, withDesigns } from './designs';
+import { designedBase, designless, drawnBefore, sameLook, withDesigns } from './designs';
 import { drawnOf } from './headStyle';
 
 const r = Math.round; const one = (v) => Math.round(v * 10) / 10;
@@ -95,8 +95,8 @@ export const followPen = (prev, next) => {
     const drawn = !old || !samePlace(old.contours, now.contours); if (!drawn && old.advance === now.advance && was.meta?.masters === g.meta?.masters) return;
     masters.forEach((m) => {
       const own = g.meta?.masters?.[m.name]; const before = was?.meta?.masters?.[m.name]; let key = g.meta?.penMade?.[m.name]; const here = drawingIn(g, m.name); const there = drawingIn(was, m.name);
-      // (another place for its sides is no other drawing)
-      if (here && there && own !== before && key !== undefined && key === shapeKey(there.contours) && movedBy(there.contours, here.contours)) { key = shapeKey(here.contours); known(i, m.name, here.contours); }
+      // (another place for its sides is no other drawing, nor are its points tidied)
+      if (here && there && own !== before && key !== undefined && key === shapeKey(there.contours) && (movedBy(there.contours, here.contours) || (!samePlace(there.contours, here.contours) && sameLook(there.contours, here.contours, next.upm)))) { key = shapeKey(here.contours); known(i, m.name, here.contours); }
       if (here && key === undefined) return; if (here && key !== shapeKey(here.contours)) return; if (here && !drawn && old.advance === now.advance) return;
       if (here && there && own !== before && (here === own || !samePlace(here.contours, there.contours)) && sameShape(here.contours, now.contours)) return; // (a tool did it in this master as well; not where only the designs on it were made again)
       /** What the pen writes of the drawing, with the sides the letter had there. */

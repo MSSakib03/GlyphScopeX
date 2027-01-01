@@ -303,7 +303,7 @@ export const designsBrought = (p, name, source) => {
 };
 const spotsOf = (cs) => cs.map(c => c.map(q => `${q.x} ${q.y} ${q.on ? 1 : 0}`).sort().join()).sort().join('|');
 /** Whether an outline is the one it was, drawn with other points: some came or went, two shapes were joined, or it runs the other way round. (The same points elsewhere are another drawing, however little they moved.) */
-const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
+export const sameLook = (was, now, upm) => { if (!now.length) return false; if (was.flat().length === now.flat().length) return spotsOf(was) === spotsOf(now); try { return farthest(was, now) <= upm * 0.002; } catch { return false; } };
 /** What a letter built from others shows, as one outline with the drawing under the designs of its parts, in every master: the note a letter of its own has. Null when its parts show none. `p`: a font without headline styles. */
 const noteOfParts = (p, gid) => {
   const bare = drawnBefore(p); const at = (q) => ({ contours: resolveContours(q, gid), advance: q.glyphs[gid].advance }); const [base, out] = [at(bare), at(p)]; if (!base.contours.length || (same(base.contours, out.contours) && base.advance === out.advance)) return null;
