@@ -17,7 +17,7 @@ import { SCRIPT_BY_ID, mainScriptOf, scriptOf, scriptOfName } from './scripts';
 import { designsFor, typeOf } from './fontTypes';
 import { ARABIC_KINDS, brushAngle, linesOf, metricsIn, profileOf, kindOf } from './scriptProfiles';
 import { headlineBand, headlineIn } from './headline';
-import { toolOnDrawings } from './headStyle';
+import { toolOnDrawings, toolStepsOnDrawings } from './headStyle';
 import { masterAsProject, masterDrawnOut, mastersOf, sameShape } from './masters';
 import { matchContours } from './matchmaker';
 import { farthest, madeThere, variesTo } from './designThere';
@@ -652,9 +652,18 @@ export const masterWithDesigns = (p, add) => toolOnDrawings(p, (d) => { if (!des
 /** Something done to letters as they were drawn, under their designs and headline styles: `fn` gets the drawings and gives a project; the letters it changed get their designs again. */
 export const underDesigns = (p, fn) => toolUnderDesigns(p, d => ({ project: fn(d) }));
 /** The same for tools that give { project, … }: what they make of the letters is made of the drawings, so no design gets into it for good. */
-export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => {
-  const bare = drawnBefore(d); const res = fn(bare); const q = res.project; if (bare === d) return res; if (q === bare) return { ...res, project: d }; const ids = q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : []));
-  return { ...res, project: withDesigns({ ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids).project };
+export const toolUnderDesigns = (p, fn) => toolOnDrawings(p, (d) => { const bare = drawnBefore(d); return designedAgain(d, bare, fn(bare)); });
+/** What a tool made (`res`) of the letters without designs (`bare`), among the letters as they are shown (`d`). `ready`: see withDesigns. */
+const designedAgain = (d, bare, res, ready = null) => {
+  if (bare === d) return res; if (res.project === bare) return { ...res, project: d }; const { project, ids } = amongDesigned(d, bare, res.project); return { ...res, project: withDesigns(project, ids, ready).project };
+};
+const amongDesigned = (d, bare, q) => ({ project: { ...q, glyphs: q.glyphs.map((g, i) => (g === bare.glyphs[i] ? d.glyphs[i] : g)) }, ids: q.glyphs.flatMap((g, i) => (g !== bare.glyphs[i] ? [i] : [])) });
+/** toolUnderDesigns for a tool that is a generator: it gives way between its steps, and between the letters that get their designs. */
+export const toolStepsUnderDesigns = (p, fn) => toolStepsOnDrawings(p, function* (d) {
+  const bare = drawnBefore(d); const res = yield* fn(bare); if (bare === d || res.project === bare) return designedAgain(d, bare, res);
+  const { project, ids } = amongDesigned(d, bare, res.project); yield; const put = designMaker(project, designsOn(project)); const ready = new Map();
+  for (const gid of ids) { yield; const [mine] = put([gid]); ready.set(gid, mine ? mine[1] : null); }
+  yield; return designedAgain(d, bare, res, ready);
 });
 
 // --- guides and notes of guided settings ------------------------------------------------------------

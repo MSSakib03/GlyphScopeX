@@ -2,13 +2,14 @@
 // capitals and superior/inferior figures from the digits, scaled with their stems kept heavy
 // enough, with the OpenType rules (smcp, c2sc, sups, subs) that use them. One undo step.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
-import { makeSmallCaps, makeFigures } from '../fontlab/engine/generators';
+import { makingSmallCaps, makingFigures } from '../fontlab/engine/generators';
+import { inOneGo, inPieces } from '../fontlab/engine/pieces';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { plannedSmallCaps, plannedFigures, smallCapHeights, useEscape } from './toolHelpers';
 import { dialogBody, dialogFit } from './styles';
@@ -41,10 +42,11 @@ const GenerateDialog = ({ project, apply, onClose }) => {
 
   useEscape(onClose);
 
-  const make = (p) => {
+  const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const making = function* (p) {
     let q = p; const made = [];
-    if (doSc && sc.length) { const r = makeSmallCaps(q, { height: Math.max(1, scHeight), compensate: scComp / 100 }); q = r.project; made.push(...r.made); }
-    if (doFig && figAll.length) { const r = makeFigures(q, { scale: Math.max(0.05, figScale / 100), compensate: figComp / 100 }); q = r.project; made.push(...r.made); }
+    if (doSc && sc.length) { const r = yield* makingSmallCaps(q, { height: Math.max(1, scHeight), compensate: scComp / 100 }); q = r.project; made.push(...r.made); }
+    if (doFig && figAll.length) { const r = yield* makingFigures(q, { scale: Math.max(0.05, figScale / 100), compensate: figComp / 100 }); q = r.project; made.push(...r.made); }
     return { project: q, made };
   };
 
@@ -53,9 +55,9 @@ const GenerateDialog = ({ project, apply, onClose }) => {
     setBusy(true);
     try {
       await loadPathOps();
-      const res = make(project);
+      const res = await inPieces(making(project), { stop: () => !alive.current }); if (!res) return; // (closed meanwhile: nothing is made)
       if (!res.made.length) { toast(t('Nothing changed.')); return; }
-      apply((p) => (p === project ? res.project : make(p).project), 'Generated glyphs');
+      apply((p) => (p === project ? res.project : inOneGo(making(p)).project), 'Generated glyphs');
       toast.success(t('Made {n} and the rules that use them. Undo takes them away.', { n: plural(res.made.length, 'glyph') }));
       onClose();
     } catch (err) {
@@ -101,7 +103,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={run} disabled={!total || busy}>{busy ? t('Loading…') : t('Make {n}', { n: plural(total, 'glyph') })}</Button>
+          <Button onClick={run} disabled={!total || busy}>{busy ? t('Making…') : t('Make {n}', { n: plural(total, 'glyph') })}</Button>
         </div>
       </DialogPanel>
     </div>
