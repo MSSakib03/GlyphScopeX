@@ -3,6 +3,7 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import ExportDialog from '../src/studio/ExportDialog.jsx';
 import StartPage from '../src/components/StartPage.jsx';
+import Home from '../src/components/Home.jsx';
 import { whenQuiet } from '../src/toastPlace.js';
 import { draw, fontOf } from './fit-hand.js';
 
@@ -21,8 +22,11 @@ describe('a font with nothing drawn is not offered as a file', () => {
 
 describe('the pages before a font is open', () => {
   it('Compare says what Compare is for', () => {
-    const page = renderToString(<StartPage view="compare" onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toContain('Compare fonts side by side'); expect(page).not.toContain('Look at a font');
-    expect(renderToString(<StartPage view="all" onOpenFonts={none} onGo={none} onLab={none} />)).toMatch(/Make a font[^]*Look at a font/);
+    const page = renderToString(<StartPage view="compare" onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toContain('Compare fonts side by side'); expect(page).toContain('Open fonts'); expect(page).not.toContain('New font');
+  });
+  it('the first page gives making and seeing the same room, and says what one can do with any font', () => {
+    vi.stubGlobal('window', { location: { pathname: '/', search: '', hash: '', protocol: 'https:' }, innerWidth: 1280, addEventListener: none, removeEventListener: none });
+    try { const page = renderToString(<Home onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toMatch(/Make<\/h2>[^]*New font[^]*See<\/h2>[^]*Open a font/); ['See every glyph', 'Save as SVG or PNG', 'Try it on your text', 'Compare fonts', 'Languages and features', 'Ready for the web'].forEach(x => expect(page).toContain(x)); expect(page.match(/role="tab"/g)).toHaveLength(12); } finally { vi.unstubAllGlobals(); }
   });
 });
 

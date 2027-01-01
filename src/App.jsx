@@ -13,6 +13,7 @@ import { onInstallChange, installApp } from './pwa';
 import Sidebar from './components/Sidebar';
 import AppNav from './components/AppNav';
 import StartPage from './components/StartPage';
+import Home from './components/Home';
 import { navOf, navItem } from './utils/nav';
 import GlyphCard from './components/GlyphCard';
 import BlockSection from './components/BlockSection';
@@ -36,6 +37,9 @@ const TypeTester = lazyPart(() => import('./components/TypeTester'), { kind: 'vi
 const KerningView = lazyPart(() => import('./components/KerningView'), { kind: 'view' });
 const SpecimenView = lazyPart(() => import('./components/SpecimenView'), { kind: 'view' });
 const CompareStudio = lazyPart(() => import('./components/CompareStudio'), { kind: 'view' });
+// the other first page on trial, with ?home=3 in the address; once one of the two is chosen this goes, with HomeWall.jsx or Home.jsx
+const HomeWall = lazyPart(() => import('./components/HomeWall'), { kind: 'view' });
+const HOME_WALL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('home') === '3';
 const Studio = lazyPart(() => import('./studio/Studio'), { kind: 'view' });
 import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
@@ -160,7 +164,7 @@ export default function GlyphScopeX() {
   const [labRequest, setLabRequest] = useState(null);
   // The Studio's editor needs the room: 'editor' puts this window's header away (its own title bar
   // has the theme button), 'full' the main menu too
-  const [labChrome, setLabChrome] = useState(null);
+  const [editorChrome, setLabChrome] = useState(null);
   // Fonts the Compare page opens with (from the Font Lab's "Compare with the original")
   const [comparePair, setComparePair] = useState(null);
   // The Type Tester's sidebar tabs: Customize (text, canvas, features) and Export
@@ -2142,6 +2146,8 @@ ${samples}
   // ---------------------------------------------------------------------------
 
   const isToolView = TOOL_VIEWS.includes(viewMode);
+  const labChrome = viewMode === 'lab' ? editorChrome || 'full' : editorChrome; // (before the canvas the Studio is a window of its own)
+  const atHome = !font && navOf(viewMode) === 'glyphs'; // the first page: it has a bar of its own, and no rail
   // On a phone the sidebar floats over the page: close it once something has been picked in it
   const closeSidebarOnPhone = () => setIsDrawerOpen(false);
   const closeDownloadSheet = useCallback(() => setIsDownloadSheetOpen(false), []);
@@ -2263,6 +2269,12 @@ ${samples}
     import('./desktop/autoBackup').then((m) => { if (!gone) stop = m.startAutoBackup({ onFault: (words) => toast.error(`The automatic backup was not made whole: ${words}. The Studio’s first page has its settings.`, { id: 'auto-backup', duration: 12000 }) }); }).catch(err => console.error(err));
     return () => { gone = true; deaf(); stop(); };
   }, []);
+  // what was asked for on the first page before a font was open: done as soon as one is
+  const taskRef = useRef(null); const hasFont = !!font;
+  useEffect(() => {
+    const task = taskRef.current; if (!hasFont || !task) return; taskRef.current = null;
+    if (task === 'save') { setSidebarTab('export'); if (window.innerWidth < 768) setIsDownloadSheetOpen(true); else setIsSidebarOpen(true); } else if (task === 'web') setCssModalOpen(true); else goToPlace(task);
+  }, [hasFont]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
@@ -2735,7 +2747,7 @@ ${samples}
       {isBusy && (<div aria-hidden="true" className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
       {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
-            {!labChrome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
+            {!labChrome && !atHome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.
               Wider, it never shrinks below its content: when the sidebar and the inspector leave
               little room, its buttons and then the buttons on the right move to a second row
@@ -2825,7 +2837,7 @@ ${samples}
         </header>}
 
       <div className="flex-1 min-h-0 flex relative">
-      {labChrome !== 'full' && <AppNav current={place} onGo={goToPlace} hasFont={!!font}
+      {labChrome !== 'full' && !atHome && <AppNav current={place} onGo={goToPlace} hasFont={!!font}
         panelOpen={isSidebarOpen} hasPanel={hasPanel} onTogglePanel={() => setIsSidebarOpen(o => !o)} onShortcuts={() => setShowShortcuts(true)}
         fonts={{ fontList, activeFontIndex, switchFont, removeFont: requestRemoveFont, handleFileUpload, rememberFonts, setRememberFonts }} />}
       {/* Small screens: the sidebar floats over the content; tap outside to close */}
@@ -2858,7 +2870,7 @@ ${samples}
         sampleGlyph={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => hasUnicode(g) && /\p{L}/u.test(String.fromCodePoint(g.unicode))) || glyphs[0] || null} sampleUnencoded={(visibleGlyphs.length ? visibleGlyphs : glyphs).find(g => !hasUnicode(g) && g.index > 0) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.seq) || [...glyphs, ...hiddenGlyphs].find(g => !hasUnicode(g) && g.index > 0) || null} exportFontName={font ? exportFontName() : 'font'} blockNameOf={blockNameOf}
       />
 
-      <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && 'pb-[calc(4rem+max(0.25rem,env(safe-area-inset-bottom)))] md:pb-0')}>
+      <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && !atHome && 'pb-[calc(4rem+max(0.25rem,env(safe-area-inset-bottom)))] md:pb-0')}>
 
         {font && !isToolView && (
           <div className="px-3 sm:px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
@@ -2892,9 +2904,10 @@ ${samples}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets (not on the pages that show
             every open font: Compare would forget its pair) */}
-        <div ref={contentScrollRef} className={viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
-          {!font && viewMode !== 'lab' && viewMode !== 'tester' ? (
-            <StartPage view={viewMode} onOpenFonts={handleFileUpload} onGo={goToPlace} onLab={openLabScreen} onProject={(projectId) => { setLabRequest({ projectId }); goToView('lab'); }} />
+        {atHome && (() => { const first = { onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return HOME_WALL ? <Suspense fallback={null}><HomeWall {...first} /></Suspense> : <Home {...first} />; })()}
+        <div ref={contentScrollRef} className={atHome ? 'hidden' : viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
+          {atHome ? null : !font && viewMode !== 'lab' && viewMode !== 'tester' ? (
+            <StartPage view={viewMode} onOpenFonts={handleFileUpload} />
           ) : (
             <>
               {viewMode === 'overview' && activeFont && (
@@ -2932,7 +2945,7 @@ ${samples}
               {viewMode === 'lab' && (
                 <ViewErrorBoundary key="lab" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <Studio fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => { setTesterFontId(lastLabFontRef.current); goToView('tester'); }} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
+                    <Studio onLeave={() => goToPlace('glyphs')} fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => { setTesterFontId(lastLabFontRef.current); goToView('tester'); }} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}
