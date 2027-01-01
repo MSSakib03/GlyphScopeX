@@ -1,7 +1,7 @@
 // What changed in the font since a file was last made of it. At each download the project notes how the font was then, in `design.exported`: a short
 // print of every letter that went in the file and of what else the font has, no drawing. So it can say what is different, though not show the letters as they
 // were (that is what kept versions are for, fontVersions.js, whose parts are compared here too).
-// The note: { v, at, file, letters: { name: 'drawing,width,characters,colours' }, masters: { name: { letter: print } }, kern, rules: { feature: print }, line: [8 numbers], rest: { part: print } }
+// The note: { v, at, file, letters: { name: 'drawing,width/left side,characters,colours' }, masters: { name: { letter: print } }, kern, rules: { feature: print }, line: [8 numbers], rest: { part: print } }
 
 import { mastersOf, masterGlyph } from './masters';
 import { needsDrawing } from './drawn';
@@ -31,7 +31,11 @@ const rulesOf = (p) => {
 };
 /** The letters that go in a file: those that are drawn (or empty on purpose) and not left out of downloads. */
 const going = (p) => [...byName(p)].filter(([, i]) => !p.glyphs[i].meta?.noExport && !needsDrawing(p.glyphs[i], p));
-const letterPrint = (p, i) => { const g = p.glyphs[i]; const c = colours(g); return [short(outline(shownGlyph(p, i).contours)), r(g.advance), g.unicodes.length ? short([...g.unicodes].sort().join()) : '', c ? short(c) : ''].join().replace(/,+$/, ''); };
+// (a drawing is told by its shape, wherever it stands between its sides: a letter that was only spaced is not drawn otherwise)
+const letterPrint = (p, i) => {
+  const g = p.glyphs[i]; const c = colours(g); const cs = shownGlyph(p, i).contours; const xs = cs.filter(k => k.length > 1).flatMap(k => k.map(q => r(q.x))); const left = xs.reduce((a, x) => Math.min(a, x), Infinity);
+  const shape = xs.length ? outline(cs.map(k => k.map(q => ({ ...q, x: r(q.x) - left })))) : ''; return [short(shape), `${r(g.advance)}${xs.length ? `/${left}` : ''}`, g.unicodes.length ? short([...g.unicodes].sort().join()) : '', c ? short(c) : ''].join().replace(/,+$/, '');
+};
 const masterPrint = (m) => short(`${r(m.advance)} ${outline(m.contours)} ${steady(m.parts?.map(c => [r(c.dx), r(c.dy)]))}`);
 
 /** The note of the font as it is now, a piece at a time. */

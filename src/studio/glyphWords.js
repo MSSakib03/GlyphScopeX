@@ -16,7 +16,7 @@ const visible = (cp) => /[\p{L}\p{M}\p{N}\p{P}\p{S}]/u.test(String.fromCodePoint
 const cpOfName = (name) => { const m = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))$/.exec(name); return m ? parseInt(m[1] || m[2], 16) : null; };
 
 /**
- * What to call a glyph in a sentence: its character where it has one, "ب at the start" for a form of a letter,
+ * What to call a glyph in a sentence: its character where it has one, the text a conjunct stands for, "ب at the start" for a form of a letter,
  * and its name where nothing better is known (a ligature, .notdef).
  * @param {{ glyphs: object[] }} p
  * @param {{ name: string, unicodes?: number[] }|undefined} g
@@ -24,6 +24,7 @@ const cpOfName = (name) => { const m = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))$/
 export const glyphWord = (p, g) => {
   if (!g) return '';
   if (g.unicodes?.length && visible(g.unicodes[0])) return shownChar(g.unicodes[0]);
+  if (g.meta?.conjunct?.text) return g.meta.conjunct.text; // (ক্ক, not uni0995_uni0995)
   const dot = g.name.indexOf('.'); if (dot <= 0) return g.name;
   const base = g.name.slice(0, dot); const near = nearName(g.name); const form = near?.group ? `${FORM[near.form]}, before ${followerOf(near.group)}` : FORM[g.name.slice(dot + 1)]; if (!form) return g.name;
   const of = p?.glyphs?.find(x => !x.removed && x.name === base && x.unicodes?.length); const cp = of ? of.unicodes[0] : cpOfName(base);
