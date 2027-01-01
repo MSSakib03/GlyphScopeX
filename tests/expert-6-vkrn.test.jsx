@@ -59,6 +59,10 @@ describe('a column in the app', () => {
     const raw = new hb.Font(new hb.Face(new hb.Blob(compileProject(tall)))); const b = new hb.Buffer(); b.addText('口'); b.guessSegmentProperties(); b.setDirection(hb.Direction.TTB); hb.shape(raw, b); expect(b.getGlyphPositions()[0].yAdvance).toBe(-1000); // (what HarfBuzz alone says here)
     const [i, k] = ['一', '口'].map(c => nameOf(font, c)); const buf = compileProject(setUpDownPair(font, i, k, -100)); expect(Math.round(layoutColumn(hb, buf, '一口', { fontSize: 1000, features: 'vkrn=0' }).height)).toBe(2000);
   });
+  it('takes the heights of half-width forms too, which move the glyph as well', () => {
+    const p = { ...font, design: { ...font.design, lookups: [{ name: 'half', table: 'GPOS', uses: [{ feature: 'vpal' }], items: [{ k: 'one', glyphs: [nameOf(font, '一')], value: [0, 250, 0, -500] }] }] } };
+    const set = (features) => layoutColumn(hb, compileProject(p), '一口', { fontSize: 1000, features }); expect(Math.round(set('').height)).toBe(2000); expect(Math.round(set('vpal').height)).toBe(1500); expect(Math.round(set('').glyphs[0].y - set('vpal').glyphs[0].y)).toBe(250);
+  });
 });
 
 describe('the card', () => {
