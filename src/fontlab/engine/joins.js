@@ -136,7 +136,8 @@ export const bendSide = (contours, advance, side, from, to) => {
   });
 };
 /** Move the ends that are at another height or weight to the usual one. @returns {{ project, fixed }} */
-export const fixJoins = (p, group, rows = null) => {
+export const fixJoins = (p, group, rows = null) => toolUnderDesigns(p, d => joinsFixed(d, group, rows));
+const joinsFixed = (p, group, rows) => {
   const res = checkJoins(p, group); if (!res.usual) return { project: p, fixed: 0 };
   let q = p; let fixed = 0;
   (rows || res.rows).forEach((x) => {
@@ -162,13 +163,14 @@ export const cursFromDrawings = (p) => {
   return { project: q, count: by.size };
 };
 /** Letters that step down as they join: each join leaves `drop` units lower than it came in. */
-export const cascade = (p, drop) => {
+export const cascade = (p, drop) => cursFromDrawings(toolUnderDesigns(p, d => ({ project: endsBent(d, drop) })).project);
+const endsBent = (p, drop) => {
   const list = joinGroups(p).joined; let q = p;
   list.forEach(({ gid, side, role }) => {
     const g = q.glyphs[gid]; if (!g.contours.length) return; const s = strokeAtSide(g.contours, g.advance, side); if (!s) return; const by = role === 'entry' ? drop / 2 : -drop / 2;
     q = setOutline(q, gid, { contours: bendSide(g.contours, g.advance, side, s, { lo: s.lo + by, hi: s.hi + by }) });
   });
-  return cursFromDrawings(q);
+  return q;
 };
 export const hasCurs = (p) => p.glyphs.some(g => !g.removed && (g.meta?.curs?.entry || g.meta?.curs?.exit));
 /** The `curs` lookup (GPOS type 3), or null. In right-to-left writing the last letter stays on the line. */
