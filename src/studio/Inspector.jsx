@@ -9,6 +9,7 @@ import { cn, plural } from '../utils/utils';
 import { inkBounds } from '../fontlab/engine/project';
 import { setOutline, renameLetter, setUnicodes, transformGlyphs } from '../fontlab/engine/edits';
 import { makeMatrix } from '../fontlab/engine/outline';
+import { onlyMoved } from '../fontlab/engine/reshape';
 import { keepLean } from '../fontlab/engine/conjunctBuilder';
 import { setMeta, kernGroupOf, setKernGroup } from '../fontlab/engine/source';
 import { isLink, resolveMetrics, previewLink } from '../fontlab/engine/metricsExpr';
@@ -123,7 +124,7 @@ const TransformPanel = ({ project, apply, current, pointSel, setPointSel = null,
     // (asked here and not only where the change is taken in: a mere move looks like a side bearing there)
     const shut = gids.flatMap(gid => layersOf(project.glyphs[gid]).filter(l => l.kind === 'ink' && l.n && (l.lock || l.fix.length)).slice(0, 1).map(l => ({ gid, shape: !l.lock }))); const free = gids.filter(gid => !shut.some(x => x.gid === gid));
     if (shut.length) toast(lockedWords(shut, project, !free.length), { id: 'layer-closed', duration: 6000 }); if (!free.length) return;
-    apply((p) => keepLean(p, transformGlyphs(p, free, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), free, spec.skewX || 0), `${label}: ${target}`);
+    apply((p) => keepLean(p, transformGlyphs(p, free, (b) => { const o = b ? originOf(b, t.origin) : { x: 0, y: 0 }; return { ...spec, ox: o.x, oy: o.y }; }, { keepSidebearings: spec.keepSb ?? false }), free, spec.skewX || 0), `${label}: ${target}`, { beneath: !onlyMoved(spec) });
   };
   const can = usePoints || gids.length > 0;
   return (

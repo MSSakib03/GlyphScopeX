@@ -576,7 +576,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the drawing, `design.settings.designs` says which designs are on; `withDesigns` makes every letter again from its drawing. Letters
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
-  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`; the actions that reshape letters, `runInMasters`) runs inside `underDesigns`, where a letter drawn on since stays as it is shown, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
+  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`; the actions that reshape letters, `runInMasters`; Transform, `editShown` with `beneath`; `font.transform` and `font.action` of a script, `engine/reshape.js`; joins bent to meet or to step down) runs inside `underDesigns`, where a letter drawn on since stays as it is shown, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
   (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
   Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
   keeps what designs made of an outline, so that the same is not made twice).

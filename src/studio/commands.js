@@ -14,6 +14,7 @@ import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '.
 import { sameRuns } from '../fontlab/engine/layerRuns';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 import { followLive } from '../fontlab/engine/live';
+import { designsOn, toolUnderDesigns } from '../fontlab/engine/designs';
 import { swapKeys } from './keySet';
 
 export const MENUS = [
@@ -346,6 +347,14 @@ export const editMaster = (p, master, fn) => {
   });
   if (next.glyphs.length > mp.glyphs.length) out = { ...out, glyphs: [...out.glyphs, ...next.glyphs.slice(mp.glyphs.length)] };
   return { project: out, left };
+};
+/**
+ * A change to what is shown: the main master, or `master`. `beneath`: one that gives letters another shape. With designs on it is done to the letters
+ * as they were drawn, which then get their designs again (done to what is shown, the designs would be in the drawings for good).
+ */
+export const editShown = (p, master, fn, beneath = false) => {
+  const edit = (d) => (master ? editMaster(d, master, fn) : { project: fn(d) || d, left: [] });
+  return beneath && designsOn(p).length ? toolUnderDesigns(p, edit) : edit(p);
 };
 
 /** A conjunct with its script's vowel signs aa, i, u and e, which sit at the same places in each Indic block; other scripts show it alone. */
