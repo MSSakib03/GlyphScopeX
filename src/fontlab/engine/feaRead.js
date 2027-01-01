@@ -10,12 +10,12 @@ import { inOneGo } from './pieces';
 import { withIncludes } from './ufo';
 import { sourceOf } from './source';
 import { setKerning } from './kerning';
-import { tableOf, withLost } from './codeLookups';
+import { itemHere, tableOf, withLost } from './codeLookups';
 import { pairsShadowed } from './compileLookups';
 import { contextsAdrift, takeContexts } from './contextKern';
 import { SCRIPT_BY_ID, scriptOf } from './scripts';
 import { INDIC_TAGS } from './layoutMerge';
-import { asShaped, featureRank, ruleHere, ruleScriptsOf } from './rules';
+import { asShaped, contextHere, featureRank, ruleHere, ruleScriptsOf } from './rules';
 import { inOrthographies } from './malayalam';
 import { groupPlaces, newAnchorClass } from './anchors';
 import { DESIGNED, classNames, glyphSaid, isKernGroup, leftOut, markNames, rtlPairs, sameRule } from './feaNames';
@@ -535,8 +535,9 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
     return true;
   };
   tags.forEach(F => plainIn(F).forEach(L => L.sites.filter(s => s.feature === F.tag).forEach(({ script, lang }) => L.rows.forEach(({ st, line }) => {
-    if (missingAt(line, [st.backtrack, st.input, st.lookahead, st.output, st.outputs, st.alternates].flat(2).filter(x => x !== undefined))) return;
-    const { kind, ...rest } = st; const rule = { kind, feature: F.tag, ...rest, ...(L.flags.flag && { flag: L.flags.flag }), ...(lang && { lang }) };
+    // (a class goes on without a glyph that is not there, as in a font whose glyph was deleted)
+    const lacks = missingAt(line, [st.backtrack, st.input, st.lookahead, st.output, st.outputs, st.alternates].flat(2).filter(x => x !== undefined)); const left = !lacks ? st : st.kind === 'ctx' && st.input.length === 1 ? contextHere(st, n => names.has(n)) : null; if (!left) return;
+    const { kind, ...rest } = left; const rule = { kind, feature: F.tag, ...rest, ...(L.flags.flag && { flag: L.flags.flag }), ...(lang && { lang }) };
     // (written for each script its language is named under, as projectToFea does for figures: one rule here)
     if (kind === 'ctx') { if (lang) { const key = JSON.stringify(rule); const s = script || ' '; if (done.has(key) && done.get(key) !== s) return; done.set(key, s); } rules.push(rule); return; }
     if (!again({ ...rule, line })) rules.push(rule);
@@ -556,10 +557,10 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
   // --- marks ---------------------------------------------------------------------------------
   const anchors = [];
   marked.forEach(L => L.rows.forEach(({ item, line }) => {
-    if (missingAt(line, item.glyphs)) return; const kind = L.kind === 'mark' ? 'mark' : 'base';
+    missingAt(line, item.glyphs); const glyphs = item.glyphs.filter(n => names.has(n)); if (!glyphs.length) return; const kind = L.kind === 'mark' ? 'mark' : 'base';
     item.at.forEach((c, k) => Object.entries(c).forEach(([code, at]) => {
       let g = anchors.find(x => x.code === code && x.kind === kind); if (!g) anchors.push(g = { code, kind, marks: Object.fromEntries(Object.entries(markClasses.get(code)).filter(([n]) => names.has(n))), bases: {}, ligs: {} });
-      item.glyphs.forEach((n) => { if (L.kind !== 'lig') { g.bases[n] = at; delete g.ligs[n]; } else { if (!g.ligs[n] || g.ligs[n].length !== item.at.length) g.ligs[n] = item.at.map(() => null); g.ligs[n][k] = at; delete g.bases[n]; } });
+      glyphs.forEach((n) => { if (L.kind !== 'lig') { g.bases[n] = at; delete g.ligs[n]; } else { if (!g.ligs[n] || g.ligs[n].length !== item.at.length) g.ligs[n] = item.at.map(() => null); g.ligs[n][k] = at; delete g.bases[n]; } });
     }));
   }));
 
@@ -569,8 +570,10 @@ const settle = ({ p, names, lookups, features, declared, blocks, classes, classL
   [...kept].sort((a, b) => a.at - b.at).forEach((L) => { const list = blocks.get(L.name); nameOf.set(L, L.name && list?.[0] === L && !nameOf.has(L) ? L.name : L.name ? free(L.name) : free(`${L.in[0]?.tag || 'code'}_${1 + [...nameOf.keys()].filter(x => !x.name && x.in[0] === L.in[0]).length}`)); });
   const seen = new Map();
   kept.forEach((L) => {
-    const rows = L.rows.filter(({ item, line }) => {
-      if (missingAt(line, namesOf(item))) return false;
+    const rows = L.rows.flatMap((row) => {
+      if (!missingAt(row.line, namesOf(row.item))) return [row];
+      const [left] = itemHere(names)(row.item); return left && !left.ignore === !row.item.ignore ? [{ ...row, item: left }] : [];
+    }).filter(({ item, line }) => {
       if (item.k !== 'sub' && item.k !== 'alt') return true;
       const key = `${L.at}|${[].concat(item.from).join(' ')}`; const by = item.to.join(' '); if (!seen.has(key)) { seen.set(key, by); return true; }
       if (seen.get(key) !== by) say(line, `An earlier rule in this lookup already replaces ${[].concat(item.from).join(' ')}; this one would never act.`); return false;
