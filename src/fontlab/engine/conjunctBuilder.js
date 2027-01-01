@@ -694,7 +694,7 @@ const carriedIn = (p, gid, conj, master) => {
   const by = Object.fromEntries(['lsb', 'rsb'].map(s => [s, own[s] ?? (conj[s] != null && free ? r(its.free[s] + conj[s] - free[s]) : undefined)]));
   const made = its.free ? spaced(p, conj, two.items, there, b, by, up) : its; const k = its.free ? 1 : (made.x(b.xMax) - made.x(b.xMin)) / Math.max(1, b.xMax - b.xMin);
   const contours = carry(main.contours, put.map((c, i) => ({ from: c, to: transformContours(there[i], [k, 0, 0, 1, made.lsb - b.xMin * k, 0]) })));
-  if (contours === main.contours) return { contours, advance: main.advance };
+  if (contours === main.contours) return { contours, advance: its.free && (own.lsb != null || own.rsb != null) ? Math.max(0, r(box.xMax - box.xMin + made.lsb + made.rsb)) : main.advance }; // (the same ink, and the sides it has there)
   const got = exactBounds(contours); const dx = r(made.lsb - got.xMin);
   return { contours: dx ? contours.map(c => c.map(q => ({ ...q, x: q.x + dx }))) : contours, advance: its.free ? Math.max(0, r(got.xMax - got.xMin + made.lsb + made.rsb)) : made.advance };
 };
@@ -910,6 +910,20 @@ export const inkOff = (a, b) => {
   return ink ? off / ink : Infinity;
 };
 
+/** The sides a conjunct has of itself, without those it was given by hand: in the main master ('') and in each of `names`. */
+const ownSides = (p, conj, names) => {
+  const { lsb: _l, rsb: _r, masters: _m, ...free } = conj; return new Map(['', ...names].map((n) => { const made = composeRaw(p, free, n ? { master: n } : {}); return [n, made && { lsb: made.lsb, rsb: made.rsb }]; }));
+};
+/**
+ * After a design was put on, changed or taken off: side bearings given to a conjunct by hand go as far as its own do (a slanted one
+ * stands to the right of where it stood), so that it keeps its room between the letters, and has its old sides again without the design.
+ */
+const sidesFollow = (prev, next, conj) => {
+  const there = Object.keys(conj.masters || {}).filter(n => [conj.masters[n].lsb, conj.masters[n].rsb].some(v => v != null)); if (conj.lsb == null && conj.rsb == null && !there.length) return conj;
+  const [was, now] = [prev, next].map(p => ownSides(p, conj, there)); const go = (o, n) => { const [a, b] = [was.get(n), now.get(n)]; return a && b ? { ...o, ...(o.lsb != null && { lsb: r(o.lsb + b.lsb - a.lsb) }), ...(o.rsb != null && { rsb: r(o.rsb + b.rsb - a.rsb) }) } : o; };
+  return { ...go(conj, ''), ...(there.length && { masters: { ...conj.masters, ...Object.fromEntries(there.map(n => [n, go(conj.masters[n], n)])) } }) };
+};
+
 /** The names of the glyphs that changed: in the main master ('') and in each other one. */
 const changedIn = (prev, next, names) => {
   const out = new Map(['', ...names].map(n => [n, new Set()])); const old = new Set(mastersOf(prev).masters.map(m => m.name)); const main = out.get('');
@@ -973,6 +987,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
   }
   // a conjunct can be a part of another: follow along until nothing more changes
   let wave = changed;
+  const dressed = (x) => x.glyphs.some(g => g.meta?.designed); const redesigned = prev.design?.settings?.designs !== next.design?.settings?.designs || dressed(prev) !== dressed(next); const stood = new Set();
   if (hold) {
     const held = q.glyphs.flatMap((g, gid) => { const conj = g.meta?.conjunct; return !g.removed && conj && conj.live !== false && conj.parts.some(x => pins.has(x.glyph) || [...changed.values()].some(set => set.has(x.glyph))) ? [gid] : []; });
     if (held.length * (1 + names.length) >= MANY || (held.length && lateDesigns(q))) { hold.held = held; return q; } // (one under a design that hollows letters takes long by itself)
@@ -980,7 +995,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
   for (let pass = 0; pass < 4 && ([...wave.values()].some(set => set.size) || (!pass && pins.size)); pass++) {
     const more = new Map(['', ...names].map(n => [n, new Set()]));
     for (let gid = 0; gid < q.glyphs.length; gid++) {
-      const g = q.glyphs[gid]; const conj = g.meta?.conjunct;
+      const g = q.glyphs[gid]; let conj = g.meta?.conjunct;
       if (g.removed || !conj || conj.live === false || conj.parts.some(x => x.glyph === g.name)) continue;
       // (the reph and the phalas it has now, and those it had: one that was cleared is a small letter again)
       const formsOf = (x) => [...formsIn(x, conj, nameMap(x)).values()].map(i => x.glyphs[i].name); const forms = [...new Set([...formsOf(q), ...(pass ? [] : formsOf(prev))])]; const uses = [...conj.parts.map(x => x.glyph), ...forms];
@@ -988,6 +1003,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       const there = names.filter(hit); let main = hit(''); if (!main && !there.length) continue;
       // (a tool did the same to it and its letters)
       if (!pass && tidied.has(conj) && prev.glyphs[gid]?.meta?.conjunct !== conj) continue;
+      if (redesigned && !stood.has(gid)) { stood.add(gid); const now = prev.glyphs[gid] ? sidesFollow(prev, q, conj) : conj; if (now !== conj) { if (!main) q = setMeta(q, [gid], { conjunct: now }); conj = now; } }
       const now = main ? withCuts(prev, pass ? conj : withSlant(prev, gid, conj)) : conj; yield* composing(q, [main ? joinDots(q, now, nameMap(q)) : now]); /* (part by part: a thicker stroke for each takes its time) */
       yield* lastAhead(q, gid, now, names); yield; const was = q.glyphs[gid]; let done = main ? buildMain(q, gid, now) : was.contours.length ? q : null;
       // a letter it was made of is empty again: what was made of it goes with it, and comes back when the letter is drawn
