@@ -55,3 +55,9 @@ export const takenUp = (contours, { pen, last, made, count }) => {
   const by = (h) => (h ? { ...h, x: h.x + end.x - last.x, y: h.y + end.y - last.y } : h);
   return { contours: turned ? contours.map((x, i) => (i === ci ? own : x)) : contours, pen: { ...pen, ci, handle: by(pen.handle), handles: Object.fromEntries(Object.entries(pen.handles || {}).map(([n, h]) => [n, by(h)])) } };
 };
+
+/**
+ * Whether a canvas is so low that the bar of the letter stands small in the corner: a phone on its side. Under a finger the round buttons
+ * need room beside that bar and below the row of help icons: on a wide canvas they would lie on both, and over the letter.
+ */
+export const lowCanvas = ({ w, h }, { docked, coarse, rem = 1 }) => h < (docked ? 260 : coarse && w >= 620 * rem ? 320 : 212);
