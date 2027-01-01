@@ -41,6 +41,7 @@ import { Card, Range, Sample } from './pageBits';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
 import KashidaLink from './KashidaLink';
+import VerticalKerning from './VerticalKerning';
 import { fieldCls, labelCls } from './styles';
 
 const ch = (cp) => String.fromCodePoint(cp);
@@ -395,12 +396,13 @@ const Compose = ({ project, apply, onOpen, family }) => {
 
 const Vertical = ({ project, apply, onOpen }) => {
   const t = useT(); const at = useIndex(project); const charOf = (n) => { const c = project.glyphs[at.name.get(n)]?.unicodes[0]; return c ? ch(c) : n; }; const rules = (project.rules || []).filter(r => r.kind === 'sub' && r.feature === 'vert').map(r => ({ r, gid: project.glyphs.findIndex(g => g.name === r.output && !g.removed) })).filter(x => x.gid >= 0);
-  return (
+  return (<>
     <Card title={t('Forms for vertical lines')} text={t('Brackets and long marks turn, commas and small kana move to the upper right. Each begins as a turned or moved copy.')}>
       <Button size="sm" onClick={() => runTool(apply, makeVerticalForms, 'Made vertical forms', r => (r.rules ? say(`${plural(r.rules, 'vertical form')} made`) : toast('No punctuation, brackets or small kana without a vertical form.', { id: 'forms' })))}>{t('Make the vertical forms')}</Button>
       {rules.length > 0 && <div className="flex flex-wrap gap-1.5">{rules.map(({ r, gid }) => <Cell key={r.output} project={project} gid={gid} char={charOf(r.input[0])} label={charOf(r.input[0])} size="w-20" onClick={() => onOpen(gid)} />)}</div>}
     </Card>
-  );
+    <VerticalKerning project={project} apply={apply} />
+  </>);
 };
 
 const VIEWS = { shapes: Shapes, joining: Joining, cursive: CursiveForms, nastaliq: NastaliqForms, clusters: Clusters, syllables: Syllables, compose: Compose, square: Square, vertical: Vertical, ligatures: Ligatures, marks: Marks };

@@ -29,7 +29,7 @@ export const withoutHidden = (project) => {
 
 /**
  * The font file for a project, in a format. `hinting`: 'keep' the font's own, 'auto' for simple
- * hinting made here (static fonts), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
+ * hinting made here (static fonts; PostScript hints in an .otf), 'smooth' to ask for smoothing at every size without any, or 'none'. `dropHinting` is the older way to say 'none'.
  */
 export const buildFontFile = async (project, { format = 'ttf', dropHinting = false, hinting = dropHinting ? 'none' : 'keep', compact = false, removeOverlaps = false } = {}) => {
   await readyForFont(project);
@@ -52,7 +52,7 @@ export const buildFontFile = async (project, { format = 'ttf', dropHinting = fal
   let buffer;
   if (format === 'otf') { // PostScript (CFF) outlines
     const [{ buildOtfBy }, { shapes }] = await Promise.all([import('./engine/otf'), import('./engine/shapeWorker')]);
-    buffer = await buildOtfBy(source, ask => shapes.run('cff', ask));
+    buffer = await buildOtfBy(source, ask => shapes.run('cff', ask), { hints: hinting === 'auto' }); // (PostScript hints)
   } else buffer = await inPieces(compiling(source, { dropHinting }));
   if (cut) {
     const { subsetFont } = await import('../utils/hb');

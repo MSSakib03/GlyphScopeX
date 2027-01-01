@@ -560,7 +560,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   stretches, and with `gids` for previews. A saved project of the same family and style is used in
   place of a made one when `buildFamilyZip` packs the family.
 - **Hinting choices** (`hinting.js`, `HintingField.jsx`): keep, automatic (`autohint`), smooth only
-  (`smoothOnly`: a `gasp` and `prep`, no glyph programs) or none.
+  (`smoothOnly`: a `gasp` and `prep`, no glyph programs) or none. An .otf has automatic (PostScript hints) or none.
 - **Help and what comes next**: each tool carries its own help (`how` in `tools.js`, shown by
   `HelpPanel.jsx`); `drawingOrder.js` puts letters in small groups for Progress and the Next button;
   `ghost.js` sizes the pale letter behind an empty glyph; `PairView.jsx` shows a kerning pair large.
@@ -649,7 +649,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   font's letters into the cvt table; each glyph gets SVTCA[y], MIAP (rounded) for points on a
   zone, MIRP (minimum distance) for the other side of a horizontal stroke with the measured
   stroke as cvt, then IUP[y]. Overshoots use the flat zone, so the cut-in snaps them only at
-  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only.
+  small sizes. prep sets drop-out control, gasp asks for smoothing. Static fonts only: the heights and the stroke in cvt, and the points that lie on a zone, are
+  those of one master; without a cvar they would pull the letters of another to the wrong pixel. Rounding each point's own height instead
+  (no cvt) holds in every master, but then nothing brings the overshoot of round letters down to the flat ones, and O stands a pixel over H at
+  some sizes. So a variable font has `smoothOnly` or none: its prep and gasp move no point, and glyf and gvar stay byte for byte.
+- **PostScript hints** (`engine/cffHints.js`, asked for with `hinting: 'auto'` in an .otf): the CFF table opentype.js wrote is read and written again
+  with the same drawing: the zones of `findZones` as BlueValues and OtherBlues, StdHW and StdVW as measured, and in each letter its level
+  strokes as hstem. A stroke counts only when both ends of the ink on one line are a flat edge or the turn of a curve; strokes over
+  each other are left out, so no hintmask is needed. Heights only.
 - **Small sizes in pixels** (`engine/ttInterp.js`, `engine/raster.js`, `engine/pixelLine.js`; the Proof page's `PixelPage.jsx`): the font is built as it
   would be downloaded, its instructions are run and the outlines turned into greys by exact areas, 9 to 24 px, with hints and without.
   The interpreter rounds as FreeType's version 40 does (only heights are fitted; widths stay as drawn); instructions at fault leave the glyph unhinted.
@@ -678,11 +685,17 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   script writes consonant + virama + consonant without a conjunct glyph (half form, below form, or
   a visible virama for Tamil); one call makes the forms of every consonant (and the reph and the
   ra below for half-form scripts), so every pair shapes.
+- **Which conjunct first** (`engine/conjunctOrder.js`, the Conjuncts page): `src/data/conjunctCounts.json` holds how often each conjunct stands in
+  running text, counted by `tools/count-conjuncts.py` from pieces of Wikimedia's dumps; source, date and licence stand in the file and on the page.
+  `conjunctToDraw` takes off the reph, ra-phala and ya-phala, which are drawn once; the list goes by what is left. How far the font has come is what
+  HarfBuzz joins of the counted conjuncts, by how often each stands there. A script without counts keeps its list as it was.
 - **East Asia**: `engine/hangul.js` builds Hangul syllables from jamo as components (layout by the
   vowel's shape and whether there is a final); `engine/vertical.js` writes vhea and vmtx (in
   `compileProject` for East Asian fonts) and makes vertical forms with `vert` rules.
   `layoutColumn` in `utils/hb.js` shapes a column top to bottom for the vertical column of the
-  text tab (`VerticalColumn.jsx`).
+  text tab (`VerticalColumn.jsx`). Kerning down the line (`VerticalKerning.jsx` on the same page as the vertical forms) is one lookup of
+  code for `vkrn` in `design.lookups`. The bundled HarfBuzz is built without vertical metrics and advances: `uprightOf` in `hb.js` reads
+  the heights from vmtx and has it hand back vertical values as widths.
 - **Colour** (`engine/color.js`): palettes in `design.palettes`, layers in `glyph.meta.colorLayers`
   (glyph names, back to front, palette index or -1 for the text colour). `compileProject` writes
   COLR v0 and CPAL from them (COLR v1 when a layer has a gradient, `colorGradients.js`); `openProject` turns a font's COLR v0/CPAL back into layers

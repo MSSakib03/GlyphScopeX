@@ -74,7 +74,7 @@ const VerticalColumn = ({ buffer, text, features, current, onPick, upm, middle =
           </svg>
         )}
       </div>
-      <p className="px-2 py-1.5 border-t border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">{tr(upm ? 'Set by HarfBuzz from the font as it is now: vert forms and vertical metrics apply. Click a glyph to draw it.' : '')}</p>
+      <p className="px-2 py-1.5 border-t border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">{tr(upm ? 'Set by HarfBuzz from the font as it is now: vert forms, vertical metrics and kerning down the line (vkrn) apply. Click a glyph to draw it.' : '')}</p>
     </aside>
   );
 };

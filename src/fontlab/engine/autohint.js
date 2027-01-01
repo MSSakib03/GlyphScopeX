@@ -189,7 +189,10 @@ const measureStem = (p) => {
   return found[Math.floor(found.length / 2)];
 };
 
-/** No glyph programs, but a note for Windows to smooth the letters at every size and to keep thin strokes from dropping out. */
+/**
+ * No glyph programs, but a note for Windows to smooth the letters at every size and to keep thin strokes from dropping out.
+ * For variable fonts too: nothing in it moves a point or knows a height, so every style is drawn as it is without hints.
+ */
 export const smoothOnly = (p) => {
   const raw = { ...p.raw };
   ['fpgm', 'cvt ', 'cvar', 'hdmx', 'LTSH', 'VDMX'].forEach(t => delete raw[t]);

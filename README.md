@@ -157,4 +157,6 @@ Found a bug, or have an idea? [Open an issue](https://github.com/MSSakib03/Glyph
 
 [GNU General Public License v3.0](LICENSE.md) or later. Fonts you draw with it are yours. Kolmi, the Bangla font in `fonts/kolmi`, is under the [SIL Open Font License 1.1](fonts/kolmi/OFL.txt).
 
+The order of the conjuncts is counted from the text of Wikipedia ([Wikimedia dumps](https://dumps.wikimedia.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); only the counts are in `src/data/conjunctCounts.json`, made by `tools/count-conjuncts.py`.
+
 Made by **[MS Sakib](https://github.com/MSSakib03)**
