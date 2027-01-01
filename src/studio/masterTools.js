@@ -8,7 +8,7 @@ import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { forFont } from '../fontlab/engine/layerOps';
 import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
-import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
+import { conjunctsAlone, matchConjunct, refreshConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
@@ -97,7 +97,11 @@ const alone = (p) => {
 };
 
 /** What a made master is made from: the main one's letters as drawn. The designs and headline styles that are on go on the new master as on the main one, once it is there. */
-export const plainFont = (p) => drawnBefore(drawnOf(alone(p)));
+export const plainFont = (p) => {
+  const d = drawnOf(alone(p)); const bare = drawnBefore(d); if (bare.glyphs === d.glyphs) return bare;
+  // (conjuncts that follow their letters have no drawing of their own to go back to: those the stems are measured on, the first of the font, are put together again)
+  const first = new Set(bare.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])).slice(0, 121)); return refreshConjuncts(bare, { only: (_, i) => first.has(i) });
+};
 /** A new master (`o` as addMaster takes it) of weight `weight`, the main one's strokes written with a thicker or thinner pen. `from`: the weight of the main one. */
 export const addPenMaster = (p, o, weight, from) => {
   const pen = penFor(plainFont(p), weight, from); return masterWithDesigns(p, (q) => { const res = addMaster(q, o); return { ...res, project: penMaster(res.project, o.name.trim(), pen) }; });
