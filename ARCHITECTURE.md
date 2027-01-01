@@ -87,7 +87,8 @@ and grid-only shortcuts.
 |---|---|
 | `components/AppNav.jsx` | Main menu: left rail on wider screens, bottom bar on phones |
 | `components/FontList.jsx` | The open fonts: pick, add, remove, font details (main menu pop-over, phone panel) |
-| `components/StartPage.jsx` | What shows before a font is open: drop zone and every part of the app |
+| `components/StartPage.jsx` | What shows before a font is open: the projects last worked on, a door to make a font and one to look at a font, the other tools in a row. A page that needs a font (Compare, Overview) says so on the second door |
+| `ProjectFace.jsx`, `projectWords.js` | A project in a list: its own first letters (`fontlab/engine/projectFace.js`, a small path kept with the project's record when it is saved), how far it has come, when it was worked on |
 | `components/Sidebar.jsx` | Side panel with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
 | `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
 | `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |

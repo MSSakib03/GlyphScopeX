@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { panelsAtStart } from '../src/studio/viewStart';
 
 describe('the panels when the Studio is first opened', () => {
-  it('a laptop starts with the font map and the preview folded, and the right panel open', () => {
-    expect(panelsAtStart({}, 1366, 768)).toEqual({ preview: false, inspector: true, map: false });
+  it('a laptop starts with the letter and its tools, the panels folded', () => {
+    expect(panelsAtStart({}, 1366, 768)).toEqual({ preview: false, inspector: false, map: false });
     expect(panelsAtStart({}, 1536, 730)).toEqual({ preview: false, inspector: true, map: true });
   });
   it('a large screen shows all three', () => { expect(panelsAtStart({}, 1920, 950)).toEqual({ preview: true, inspector: true, map: true }); });

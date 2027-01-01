@@ -118,7 +118,7 @@ const StudioHome = ({ fontList, activeFontId, projects, busy, share = 0, many = 
               {scripts('mt-3 flex flex-wrap gap-2', 'inline-flex items-center gap-1.5 h-10 px-3 rounded-full border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-gray-100 hover:border-brand-500', 'text-lg leading-none')}
             </div>
           )}
-          <button type="button" onClick={onBasics} disabled={!!busy} className={cn(tile, press)}>
+          <button type="button" onClick={onBasics} disabled={!!busy} className={cn(tile, press, !projects.length && !fontList.length && 'sm:col-span-2')}>
             <span className={tileName}><GraduationCap size={18} aria-hidden="true" className={tint} /> {t('Learn by doing')}</span>
             <span className={tileText}>{t('Seven tasks of a minute each in a small font, from the first stroke to its own name.')}</span>
           </button>

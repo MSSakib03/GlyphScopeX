@@ -478,6 +478,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // A glyph on its own fills the window. What it is fitted to is read when it opens (or on Fit),
   // so the view holds still while it is drawn
   const alone = mode === 'draw' && layout.length === 1 && !isMark && !!g;
+  // (the ways to begin stand at the right of an empty letter while Select is in hand: the room for them follows the tool until something is drawn, then it holds)
+  const begins = ['points', 'select'].includes(tool); const [aside, setAside] = useState(begins); if (aside !== begins && alone && !g.contours.length && !g.components?.length) setAside(begins);
   const fitBox = useMemo(() => {
     if (!alone) return null;
     const ink = exactBounds(g.components?.length ? resolveContours(project, current) : g.contours);
@@ -485,8 +487,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const gx = g.meta?.guide?.x || 0; const over = pale && (!ink || g.meta?.guide) ? { xMin: gx + pale.xMin, xMax: gx + pale.xMax, yMin: pale.yMin, yMax: pale.yMax } : null;
     const all = [{ xMin: 0, xMax: ink ? g.advance : shownWidth ?? g.advance, yMin: 0, yMax: top }, ink, over].filter(Boolean);
     const pad = project.upm * 0.09;
-    return { x0: Math.min(...all.map(b => b.xMin)) - pad, x1: Math.max(...all.map(b => b.xMax)) + pad, y0: Math.min(...all.map(b => b.yMin)) - pad, y1: Math.max(...all.map(b => b.yMax)) + pad, side: !ink && !pic && ['points', 'select'].includes(tool) ? 290 : ink && hasMasters(base) ? 240 : 0 };
-  }, [alone, current, tab.fitAt, project.upm]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { x0: Math.min(...all.map(b => b.xMin)) - pad, x1: Math.max(...all.map(b => b.xMax)) + pad, y0: Math.min(...all.map(b => b.yMin)) - pad, y1: Math.max(...all.map(b => b.yMax)) + pad, side: !ink && !pic && aside ? 290 : ink && hasMasters(base) ? 240 : 0 };
+  }, [alone, current, tab.fitAt, project.upm, aside]); // eslint-disable-line react-hooks/exhaustive-deps
   // the middle of the letter at hand when the line is fitted
   // a line written from the right begins at the right: with no letter at hand that end is kept in the window
   const fromRight = /^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFEFC]/u.test(tab.text || '');
@@ -521,7 +523,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   // The fit is worked out when a letter is opened, when Fit is asked for, and when the window or the line of text
   // changes. Then it holds: what is drawn (ink past the width, a letter grown wider, the first stroke in an empty one)
   // never moves the page under the hand. Kept by the Studio (`fits`), so coming back to the tab does not fit again either
-  const fitKey = [current, tab.fitAt, mode, tab.text, !!tab.vertical, size.w, size.h, roomAbove, roomBelow, low, project.upm, frame.top, ...(T.on ? [T.deg] : [])].join('|');
+  const fitKey = [current, tab.fitAt, mode, tab.text, !!tab.vertical, size.w, size.h, roomAbove, roomBelow, low, project.upm, frame.top, fitBox?.side || 0, ...(T.on ? [T.deg] : [])].join('|');
   const held = fits?.get(tab.id); const fitted = held?.key === fitKey ? held.view : fitView();
   useEffect(() => { if (sized.current) fits?.set(tab.id, { key: fitKey, view: fitted }); }); // (not before the window was measured: the fit that is held would be lost to a size nobody sees)
   const view = tab.view || fitted;
