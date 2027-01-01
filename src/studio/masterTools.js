@@ -8,13 +8,14 @@ import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { forFont } from '../fontlab/engine/layerOps';
 import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
-import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
+import { conjunctsAlone, followingConjuncts, matchConjunct } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
 import { designsOn, drawnBefore, followTidied, masterWithDesigns, toolUnderDesigns } from '../fontlab/engine/designs';
 import { penFor } from '../fontlab/engine/family';
+import { inOneGo } from '../fontlab/engine/pieces';
 import { penMaster } from '../fontlab/engine/penWeight';
 import { contoursToPath } from '../fontlab/engine/outline';
 
@@ -155,10 +156,17 @@ export const runInMasters = (p, steps, gids, whole = p) => {
   const runs = []; steps.forEach((s) => { const deep = reshapes(s); if (runs.at(-1)?.deep === deep) runs.at(-1).list.push(s); else runs.push({ deep, list: [s] }); });
   const all = { changed: new Set(), failed: new Set(), lost: new Set(), also: new Set(), not: new Set() }; let cut = 0; let q = p;
   runs.forEach(({ deep, list }) => {
-    const r = deep ? toolUnderDesigns(q, d => runDrawn(d, list, gids, d)) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
+    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids)) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
     Object.keys(all).forEach(k => (r[k] || []).forEach(x => all[k].add(x))); cut += r.cut || 0;
   });
   return { project: q, ...Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].filter(x => k !== 'not' || !all.also.has(x))])), ...(cut && { cut }) };
+};
+/** A conjunct with another drawing, and nothing that says how its letters make it: it is a drawing of its own now, to be given the designs as a letter is. */
+const cutOff = (g, was) => { const c = g.meta?.conjunct; return c && c.live !== false && c === was?.meta?.conjunct && g.contours !== was.contours ? { ...g, meta: { ...g.meta, conjunct: { ...c, live: false } } } : g; };
+/** An action that takes conjuncts off their letters (Round corners, Shadow …) finds them as the letters without designs (`d`) make them, or a design would stay in them. */
+const onDrawnConjuncts = (shown, d, list, gids) => {
+  if (!list.some(s => !['slant', 'scale', 'condense', 'weight'].includes(s.id)) || !gids.some(i => d.glyphs[i]?.meta?.conjunct)) return runDrawn(d, list, gids, d);
+  const at = inOneGo(followingConjuncts(drawnOf(shown), d)); const r = runDrawn(at, list, gids, at); return { ...r, project: { ...r.project, glyphs: r.project.glyphs.map((g, i) => (g === at.glyphs[i] ? d.glyphs[i] : cutOff(g, at.glyphs[i]))) } };
 };
 /** Whether an action gives a letter another shape (and does not only tidy its points, or move and space it). */
 const reshapes = (s) => { const a = actionById(s.id); return !!a && a.group !== 'Contours' && !['width', 'sides'].includes(a.id); };

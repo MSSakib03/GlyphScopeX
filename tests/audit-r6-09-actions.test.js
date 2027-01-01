@@ -5,7 +5,7 @@ import { it, expect, beforeAll } from 'vitest';
 import { FONTS } from './designs-hand.js';
 import { loadPathOps } from '../src/fontlab/engine/pathops.js';
 import { followAll } from '../src/fontlab/engine/follow.js';
-import { inkOff } from '../src/fontlab/engine/conjunctBuilder.js';
+import { inkOff, makeConjuncts } from '../src/fontlab/engine/conjunctBuilder.js';
 import { setOutline } from '../src/fontlab/engine/edits.js';
 import { nudgeLetters, resizeAll } from '../src/fontlab/engine/lineUp.js';
 import { designedCount, dropDesign, useDesign as putDesign } from '../src/fontlab/engine/designs.js';
@@ -37,4 +37,9 @@ for (const [name, tool] of Object.entries(TOOLS)) it(`${name}: a letter drawn on
     const count = (g) => g.contours.length; expect(count(q.glyphs[1])).toBe(count(hand.glyphs[1])); expect(q.glyphs[1].contours).not.toBe(hand.glyphs[1].contours); expect(designedCount(q)).toEqual({ shown: 4, stale: 1 });
     const b = (g) => g.meta.masters?.Bold?.contours.length; expect(b(q.glyphs[1])).toBe(b(hand.glyphs[1]));
   }
+});
+it('corners rounded: a conjunct that is a drawing of its own from then on has the design on it too, and it comes off there', () => {
+  const own = FONTS.Beng(); const p0 = { names: [], raw: {}, ...own, glyphs: [...own.glyphs, { name: 'uni09CD', unicodes: [0x9CD], advance: 0, contours: [], components: [] }] }; const base = step(p0, x => makeConjuncts(x, ['ন্ব', 'ক্ত']).project);
+  const every = base.glyphs.flatMap((g, i) => (i ? [i] : [])); const made = every.filter(i => base.glyphs[i].meta?.conjunct); expect(made).toHaveLength(2); const round = (p) => step(p, x => runInMasters(x, [{ id: 'round', settings: { radius: 12 } }], every).project); const want = round(base);
+  for (const id of ['width', 'hollow']) { const q = round(put(base, id)); const on = put(want, id); const off = drop(q, id); made.forEach((i) => { expect(q.glyphs[i].meta.conjunct.live).toBe(false); expect([q.glyphs[i].advance, q.glyphs[i].contours]).toEqual([on.glyphs[i].advance, on.glyphs[i].contours]); expect([off.glyphs[i].advance, off.glyphs[i].contours]).toEqual([want.glyphs[i].advance, want.glyphs[i].contours]); }); }
 });
