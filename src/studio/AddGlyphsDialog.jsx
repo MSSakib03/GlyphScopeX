@@ -6,10 +6,11 @@ import { X, AlertTriangle } from 'lucide-react';
 import { Button, DialogPanel } from '../components/UIComponents';
 import { cn, plural, tabKeys } from '../utils/utils';
 import { useEscape } from './toolHelpers';
-import { parseGlyphList, glyphListForCps, TARGET_SETS, LANGUAGES, targetSet } from './glyphSets';
+import { glyphListForCps, TARGET_SETS, LANGUAGES, targetSet } from './glyphSets';
 import { GLYPH_NAME_RULE } from '../fontlab/engine/kerning';
 import { SCRIPTS, scriptAnswers } from '../fontlab/engine/scripts';
 import { blockByName, coverageOfBlock } from '../fontlab/engine/unicodeBlocks';
+import { NO_CODE, typedGlyphs } from './noCode';
 import BlockPicker from './BlockPicker';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
 import { useT } from '../fontlab/i18n';
@@ -24,9 +25,10 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
   const [text, setText] = useState('');
   const [blocks, setBlocks] = useState([]);
   const [sure, setSure] = useState(false);
-  const textList = useMemo(() => parseGlyphList(text, project), [text, project]);
+  const { list: textList, noCode, fresh } = useMemo(() => typedGlyphs(text, project), [text, project]);
   const blockList = useMemo(() => glyphListForCps(blocks.flatMap(name => coverageOfBlock(project, blockByName(name)).missing), project), [blocks, project]);
-  const list = mode === 'blocks' ? blockList : textList;
+  // letters with marks that have no code, each a glyph of its own with a rule: those not there yet
+  const list = mode === 'blocks' ? blockList : textList; const own = mode === 'text' ? fresh : []; const count = list.length + own.length;
   const big = list.length > BIG;
   const toggleBlock = (name) => { setSure(false); setBlocks(b => (b.includes(name) ? b.filter(x => x !== name) : [...b, name])); };
   // spaces and the comma part the words of the list, so they go in by their code points
@@ -44,9 +46,9 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
     return [...langs, ...scripts];
   }, [q, t]);
   const add = () => {
-    if (!list.length) return;
+    if (!count) return;
     if (big && !sure) { setSure(true); return; }
-    onAdd(list); onClose();
+    onAdd(list, own.length ? noCode : []); onClose();
   };
   const tabCls = (on) => cn('px-3 py-1 rounded-md text-xs font-medium', on ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200');
   return (
@@ -66,7 +68,7 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
           <div className="p-4 space-y-3">
             <label className="block">
               <span className={labelCls}>{t('Characters, code points (U+0995, U+0995-U+09A0) or names (a.ss01 f_i)')}</span>
-              <textarea autoFocus rows={3} value={text} onChange={(e) => { setSure(false); setText(e.target.value); }} placeholder="abc কখগ بتث U+0915-U+0939 a.sc beh-ar.init" className={cn(fieldCls, 'mt-1 text-sm')} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && list.length) add(); }} />
+              <textarea autoFocus rows={3} value={text} onChange={(e) => { setSure(false); setText(e.target.value); }} placeholder="abc কখগ بتث U+0915-U+0939 a.sc beh-ar.init" className={cn(fieldCls, 'mt-1 text-sm')} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && count) add(); }} />
             </label>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Letters of a language or script: Hindi, Arabic, Thai, Cyrillic…')} aria-label={t('Find a language or script')} className={cn(fieldCls, 'text-xs')} />
             {hits.length > 0 && (
@@ -77,7 +79,8 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
             <div className="flex flex-wrap gap-1.5">
               {TARGET_SETS.map(s => <button key={s.id} type="button" onClick={() => addSet(s)} className="px-2 py-1 rounded-full border border-gray-300 dark:border-gray-700 text-[11px] text-gray-600 dark:text-gray-300 hover:border-brand-400">+ {s.label}</button>)}
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 min-h-[1rem]">{list.length ? `${plural(list.length, 'new glyph')}: ${list.slice(0, 16).map(x => x.name).join(', ')}${list.length > 16 ? '…' : ''}` : text.trim() && !textList.refused.length ? t('All of these are in the font already.') : ''}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 min-h-[1rem]">{list.length ? `${plural(list.length, 'new glyph')}: ${list.slice(0, 16).map(x => x.name).join(', ')}${list.length > 16 ? '…' : ''}` : text.trim() && !textList.refused.length && !own.length ? t('All of these are in the font already.') : ''}</p>
+            {own.length > 0 && <p role="status" data-no-code className="text-xs text-gray-600 dark:text-gray-300"><bdi className="text-sm text-gray-900 dark:text-white">{own.slice(0, 20).join(' ')}{own.length > 20 ? ' …' : ''}</bdi> {t(NO_CODE[own.length === 1 ? 0 : 1])}</p>}
             {textList.refused.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300 break-words">{t('Left out: {n}.', { n: textList.refused.slice(0, 8).join(', ') })} {t(GLYPH_NAME_RULE)}</p>}
           </div>
         ) : (
@@ -103,7 +106,7 @@ const AddGlyphsDialog = ({ project, onAdd, onClose }) => {
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={add} disabled={!list.length}>{list.length === 1 ? t('Add 1 glyph') : list.length ? t('Add {n} glyphs', { n: list.length.toLocaleString() }) : t('Add')}</Button>
+          <Button onClick={add} disabled={!count}>{count === 1 ? t('Add 1 glyph') : count ? t('Add {n} glyphs', { n: count.toLocaleString() }) : t('Add')}</Button>
         </div>
       </DialogPanel>
     </div>

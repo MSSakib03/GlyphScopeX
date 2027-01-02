@@ -7,6 +7,7 @@ import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
 import { inOneGo } from '../fontlab/engine/pieces';
 import { keptWhile } from '../fontlab/engine/keep';
+import { composed } from '../fontlab/engine/sequenceLetters';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
@@ -239,9 +240,18 @@ export const TARGET_SETS = FIXED_SETS;
 // Sets made of several languages. One script, one set: Bengali holds the two letters Assamese has of its own, Ethiopic those of Amharic and of Tigrinya.
 const JOINED = {
   bengali: ['Bengali', 'bn as', 'bn'], ethiopic: ['Ethiopic', 'am ti', 'am'],
-  'reach:slavic': ['Cyrillic: Slavic', 'ru uk be bg sr mk'], 'reach:central-asia': ['Cyrillic: Central Asia', 'kk ky tg uz-Cyrl mn tt ba sah az-Cyrl tyv'],
-  'reach:africa': ['Latin: Africa', 'agq ak asa bas bem bez blo bm cgg dav dje dua dyo ebu ee ewo ff guz ha ig jmc kab kam kde kea khq ki kln ksb ksf lag lg ln lu luo luy mas mer mfe mg mgh mgo mua naq nd nmg nnh nso nus nyn om rn rof rw rwk saq sbp seh ses sg shi-Latn sn so st sw teo tn twq tzm vai-Latn vun wo xh xog yav yo yo-BJ zu pcm af'],
+  'reach:slavic': ['Cyrillic: Slavic', 'ru uk be bg sr mk bs-Cyrl rue'], 'reach:caucasus': ['Cyrillic: Caucasus', 'ab abq ady av ce dar inh kbd krc kum lbe lez nog os tab xdq az-Cyrl'],
+  'reach:volga': ['Cyrillic: Volga and Urals', 'ba cv koi kv mdf mhr mrj myv tt udm xal'], 'reach:central-asia': ['Cyrillic: Central Asia', 'kk ky tg uz-Cyrl kaa tk-Cyrl dng'], 'reach:siberia': ['Cyrillic: Siberia and Mongolia', 'mn bua sah tyv alt kjh eve evn'],
+  'reach:urdu': ['Arabic: Urdu and Punjabi', 'ur pa-Arab skr hno phr'], 'reach:kurdish': ['Arabic: Kurdish', 'ckb ku-Arab sdh'], 'reach:jawi': ['Arabic: Malay (Jawi)', 'ms-Arab tsg-Arab'],
+  'reach:ajami': ['Arabic: Africa (Ajami)', 'dje-Arab dyo-Arab ff-Arab fuf-Arab fuv-Arab ha-Arab kdh-Arab kr-Arab man-Arab rif-Arab sav-Arab snk-Arab srr-Arab sw-Arab tmh-Arab wo-Arab ary shu'],
+  'reach:balochi': ['Arabic: Balochi and Brahui', 'bal bgn brh'], 'reach:north-pakistan': ['Arabic: Northern Pakistan', 'bft gju gwc gwt khw mvy phl scl trw'], 'reach:arab-central-asia': ['Arabic: Central Asia', 'kk-Arab ky-Arab uz-Arab tk-Arab sgh-Arab az-Arab'],
+  'reach:africa': ['Latin: Africa', 'agq ak asa bas bem bez blo bm cgg dav dje dua dyo ebu ee ewo ff guz ha ig jgo jmc kab kam kde kea khq ki kkj kln ksb ksf lag lg ln lu luo luy mas mer mfe mg mgh mgo mua naq nd nmg nnh nso nus nyn om rn rof rw rwk saq sbp seh ses sg shi-Latn sn so st sw teo tn twq tzm vai-Latn vmw vun wo xh xog yav yo yo-BJ zu pcm af aa ada ann bba bci bin bss bwr cch dag din dyu fon gaa gux kaj kbp kcg ken kpe kr kri lgg men mfq mos nr nup ny rif sef shk sid snk srr ss ssy sus tem tiv tmh ts ve'],
+  'reach:americas': ['Latin: the Americas and the Pacific', 'arn cad cho cic dgr gn haw hop ht iu-Latn kek kgp kl ksd lkt meu mh mi mic moh mus nv oka pap pis qu quc rop tet to tpi trv wbp yap yrl'], 'reach:europe': ['Latin: smaller languages of Europe', 'cy csb liv ltg lzz prg sgs smn sms szl'],
 };
+/** The languages of the two European sets that write some letters their own way, beside those of Europe that go beyond them. */
+const FIXED_LANGS = { 'latin-core': 'ca nl', 'latin-plus': 'ca nl pl ro tr' };
+/** The languages a set is for, by code: one, those of a preset, or every language of a script. */
+export const languagesOf = (id) => { const own = /^lang\+?:(.+)$/.exec(id || '')?.[1]; const every = /^every:(\w+)$/.exec(id || '')?.[1]; return own ? [own] : every ? LANGUAGES.filter(l => l.script === every).map(l => l.code) : (JOINED[id]?.[1] || FIXED_LANGS[id] || '').split(' ').filter(Boolean); };
 /** `lang`: the language whose shapes it goes by, where it has one. */
 const joined = (codes, lang) => { const sets = codes.map(c => targetSet(`lang:${c}`)).filter(Boolean); return { script: sets[0]?.script, ...(lang && { lang }), cps: [...new Set(sets.flatMap(x => x.cps))] }; };
 
@@ -365,7 +375,7 @@ export const parseGlyphList = (text, project) => {
     if (!validGlyphName(name)) { out.refused.push(name); return; }
     seenNames.add(name); out.push({ name, unicodes: [] }); };
   const isWord = (tok) => !!codeOf(tok) || GLYPH_NAME.test(tok) || /^\/./.test(tok);
-  const tokens = String(text).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
+  const tokens = composed(String(text)).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
     .flatMap((tok) => { const parts = tok.split(',').filter(Boolean); return parts.some(isWord) ? parts : [tok]; });
   tokens.forEach((tok) => {
     const r = codeOf(tok);
