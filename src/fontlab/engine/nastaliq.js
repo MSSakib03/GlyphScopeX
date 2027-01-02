@@ -216,8 +216,8 @@ export const addNearForm = (p, x) => {
 
 /** How a letter is put together in a slim form, when it was not made from a shared shape itself: ب drawn whole can still have its ٮ before ر. */
 const planFor = (p, at, cp, form, letter) => {
-  const had = p.glyphs[at.name.get(`${letter}.${form}`)]?.meta?.built; if (had) return had; const h = recipeOf(cp); if (!h) return { n: 0 }; const use = h.narrow ? { ...h, ...h.narrow } : h; if (!use.n) return { n: 0 }; const mark = MARKS[use.mark]?.name || p.glyphs[at.cp.get(MARKS[use.mark]?.cp)]?.name; if (!mark || !at.name.has(mark)) return null;
-  return { mark, n: use.n, at: use.at, ...(use.stacked && { stacked: use.stacked }), ...(use.also && { also: { ...use.also, mark: MARKS[use.also.mark].name } }) };
+  const had = p.glyphs[at.name.get(`${letter}.${form}`)]?.meta?.built; if (had) return had; const h = recipeOf(cp); if (!h) return { n: 0 }; const use = h.narrow ? { ...h, ...h.narrow } : h; if (!use.n) return { n: 0 }; const named = (k) => MARKS[k]?.name || p.glyphs[at.cp.get(MARKS[k]?.cp)]?.name; const mark = named(use.mark); if (!mark || !at.name.has(mark)) return null; const other = use.also && named(use.also.mark); if (use.also && (!other || !at.name.has(other))) return null;
+  return { mark, n: use.n, at: use.at, ...(use.stacked && { stacked: use.stacked }), ...(use.also && { also: { ...use.also, mark: other } }) };
 };
 const nearKept = new WeakMap(); // a shape → the letters made from it, the same as long as nothing about them changes
 /** The letters before their neighbours: glyphs with dots put together from the drawn shapes, and the rule that picks them. */

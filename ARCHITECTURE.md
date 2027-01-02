@@ -517,7 +517,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
 - **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
   (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
-  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
+  keeps the recipe in `meta.built` (its table of Arabic bodies and dots follows the joining groups of Unicode's ArabicShaping.txt);
+  `followBuilt` lays them out again after every change. What a letter
   has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
   font the places the marks have there) and given back by `putBuilt`.
   A letter from a recipe (`engine/recipes.js`) is laid out once, in each master by the drawings there; one that takes the
