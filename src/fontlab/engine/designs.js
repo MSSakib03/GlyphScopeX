@@ -32,7 +32,7 @@ import { penWriter } from './penWeight';
 import { shapeKey } from './variants';
 import { exactBounds } from './outline';
 import { resolveContours } from './project';
-import { formOf } from './ownForms';
+import { formOf, ownLocal } from './ownForms';
 import { LOCAL_FORMS, choicesOf, localParts, setsOf } from './localForms';
 import { finish, notches, stepTeeth } from './finishOps';
 import { asInFont, keepKnown, knownOf, layersBack, layersToKeep, shownInOne, stillKnown } from './layersKept';
@@ -710,7 +710,7 @@ const makeForms = (p, s, script) => {
   const put = (name, { from, contours = null, advance = null, components = [], draw = null, masters = null, designed = null }) => { // (a form that is there stays as it is)
     const there = gidOf(name); if (there >= 0) return there; const g = q.glyphs[from]; const own = contours || [];
     q = addGlyph(q, { name, advance: advance ?? g.advance, contours: own.map(c => c.map(pt => ({ ...pt }))), components }); const id = q.glyphs.length - 1; if (draw) q = inMasters(q, id, from, draw); made++;
-    q = setMeta(q, [id], { madeAs: components.length ? partsKey(components) : shapeKey(own), ...(masters && { masters }), ...(designed && { designed }) }); return id;
+    q = setMeta(q, [id], { madeAs: components.length ? partsKey(components) : shapeKey(own), ...(!components.length && { madeWide: q.glyphs[id].advance }), ...(masters && { masters }), ...(designed && { designed }) }); return id;
   };
   /** A copy of a glyph as an outline, to be redrawn. One that is not drawn yet is the glyph itself until then: text in the language shows that, and no gap. */
   const copy = (name, gid) => { const g = p.glyphs[gid]; if (!resolveContours(p, gid).length) return put(name, { from: gid, components: [{ glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); return put(name, { from: gid, contours: resolveContours(p, gid), draw: m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance }), designed: g?.components?.length ? noteOfParts(p, gid) : null }); };
@@ -721,14 +721,15 @@ const makeForms = (p, s, script) => {
     const accent = (set.mark || []).map(cp => withCode(String.fromCodePoint(cp))).find(i => i >= 0 && p.glyphs.some(g => !g.removed && [...set.letters].some(ch => g.unicodes.includes(ch.codePointAt(0))) && g.components?.some(c => c.glyph === i)));
     const mark = accent === undefined ? null : copy(`${p.glyphs[accent].name}.${set.suffix}`, accent);
     [...new Set(set.letters)].forEach((ch) => {
-      const gid = withCode(ch); if (gid < 0) return; const g = p.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
+      const gid = withCode(ch); if (gid < 0 || ownLocal(p, gid, script, set.langs)) return; const g = p.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
       if (mark !== null && g.components?.some(c => c.glyph === accent)) { const there = Object.entries(g.meta?.masters || {}).filter(([, m]) => m.parts && !m.contours?.length); put(name, { from: gid, components: g.components.map(c => ({ ...c, ...(c.glyph === accent && { glyph: mark }) })), masters: there.length ? Object.fromEntries(there) : null }); } else copy(name, gid);
       style(g.name, name); if (!set.only || set.only.includes(ch) || !upright) bySet(g.name, name); // (Serbian г д п т differ in italics only: an upright font leaves them to the set)
       (set.joined?.[ch] || []).forEach((form) => { const from = formOf(p, gid, form); if (from === undefined) return; copy(`${name}.${form}`, from); rules.push({ kind: 'sub', feature: form, input: [name], output: `${name}.${form}` }); style(p.glyphs[from].name, `${name}.${form}`); });
     });
     // letters that have a code of their own for the right shape (ș beside ş)
-    Object.entries(set.instead || {}).forEach(([from, to]) => { const a = withCode(from); if (a < 0) return; const b = withCode(to); if (b >= 0) bySet(p.glyphs[a].name, p.glyphs[b].name, { local: set.suffix }); else { const name = `${p.glyphs[a].name}.${set.suffix}`; copy(name, a); bySet(p.glyphs[a].name, name); } });
+    Object.entries(set.instead || {}).forEach(([from, to]) => { const a = withCode(from); if (a < 0 || ownLocal(p, a, script, set.langs)) return; const b = withCode(to); if (b >= 0) bySet(p.glyphs[a].name, p.glyphs[b].name, { local: set.suffix }); else { const name = `${p.glyphs[a].name}.${set.suffix}`; copy(name, a); bySet(p.glyphs[a].name, name); } });
     localParts(p, set).forEach((x) => {
+      if (x.link === x.from && ownLocal(p, x.from, script, set.langs)) return;
       if (x.draw && !x.draw(p).contours.length) return; // (its letters are not drawn yet: no form, and no rule to an empty one)
       if (x.link !== undefined) put(x.name, { from: x.from, components: [{ glyph: x.link, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); else put(x.name, { from: x.from, ...x.draw(p), draw: x.draw }); rules.push(...x.rules);
     });
@@ -741,7 +742,8 @@ const makeForms = (p, s, script) => {
 const unmake = (p, script = null) => {
   const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g, i]]))); const drawing = (g) => designedBase(g)?.contours || (g.components?.length ? resolveContours(drawnBefore(p), at.get(g)) : g.contours);
   const rules = (p.rules || []).filter(x => !isForm(x, script)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
-  const asMade = (g, set) => { const was = g.meta?.madeAs; if (was !== undefined && was === (g.components?.length ? partsKey(g.components) : shapeKey(drawing(g)))) return true; const from = g.name.endsWith(`.${set.suffix}`) && byName.get(g.name.slice(0, -set.suffix.length - 1)); return !!from && same(drawing(from), drawing(g)); };
+  // (a width given to the form is work too; one that goes with its letter is not)
+  const wide = (g) => designedBase(g)?.advance ?? g.advance; const asMade = (g, set) => { const from = g.name.endsWith(`.${set.suffix}`) && byName.get(g.name.slice(0, -set.suffix.length - 1)); const made = g.meta?.madeWide; if (made !== undefined && !g.components?.length && wide(g) !== made && !(from && wide(from) === wide(g))) return false; const was = g.meta?.madeAs; if (was !== undefined && was === (g.components?.length ? partsKey(g.components) : shapeKey(drawing(g)))) return true; return !!from && same(drawing(from), drawing(g)); };
   const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = setOfName(g.name, script); if (!set || !asMade(g, set)) return g; gone++; return { ...g, removed: true }; });
   return { ...p, glyphs: gone ? glyphs : p.glyphs, rules: rules.length === (p.rules || []).length ? p.rules : rules };
 };

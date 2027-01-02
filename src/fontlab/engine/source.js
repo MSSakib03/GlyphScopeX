@@ -26,7 +26,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions', 'asleep', 'cells'];
+export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'madeWide', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions', 'asleep', 'cells'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {

@@ -33,7 +33,7 @@ export const addToSet = (p, gids, tag) => {
   });
   if (made.length && !(tag in (sourceOf(q).settings?.setNames || {}))) q = nameSet(q, tag, ''); return { project: q, made };
 };
-const DRAWING = ['live', 'layers', 'masters', 'headed', 'designed', 'versions', 'built', 'matra', 'madeAs', 'penMade', 'curs'];
+const DRAWING = ['live', 'layers', 'masters', 'headed', 'designed', 'versions', 'built', 'matra', 'madeAs', 'madeWide', 'penMade', 'curs'];
 /** The places for marks of two glyphs (names) taken by each other: they were set on the drawings. */
 const placesSwapped = (anchors, a, b) => anchors?.map((c) => {
   const by = (o) => { if (!o || (!(a in o) && !(b in o))) return o; const { [a]: x, [b]: y, ...rest } = o; return { ...rest, ...(y && { [a]: y }), ...(x && { [b]: x }) }; }; const named = (l) => l?.map(n => (n === a ? b : n === b ? a : n));
