@@ -86,7 +86,7 @@ export const DESIGNS = [
     // the angles of the Arabic hands are usual values, not rules (thuluth 45° is the one the manuals state)
     presets: { Arab: [['Naskh ≈ 55°', { pen: 'flat', angle: 55, thin: 20 }], ['Nastaliq ≈ 65°', { pen: 'flat', angle: 65, thin: 15 }], ['Thuluth 45°', { pen: 'flat', angle: 45, thin: 20 }], ['Round pen', { pen: 'round' }]], Hebr: [['Heavy level strokes ≈ 70°', { pen: 'flat', angle: 70, thin: 25 }]], Latn: [['Broad pen 30°', { pen: 'flat', angle: 30, thin: 20 }], ['Monoline', { pen: 'round' }]], Deva: [['Reed 135°', { pen: 'flat', angle: 135, thin: 25 }]], Beng: [['Reed ≈ 135°', { pen: 'flat', angle: 135, thin: 25 }]] }, also: ['Arab', 'Hebr'] },
   { id: 'slant', group: 'all', how: 'outline', name: 'Lean', about: 'The letters lean to the right, or to the left with a minus. The baseline stays where it is.',
-    controls: [range('angle', 'Angle', -20, 25, 10, { unit: '°', safe: [-10, 14] })], presets: { Latn: [['Italic', { angle: 10 }], ['Backslant', { angle: -8 }]] }, also: ALPHA,
+    controls: [range('angle', 'Angle', -20, 40, 10, { unit: '°', safe: [-10, 14] })], presets: { Latn: [['Italic', { angle: 10 }], ['Backslant', { angle: -8 }]] }, also: ALPHA,
     run: (cs, s) => ops.lean(cs, { angle: s.angle }) },
   { id: 'width', group: 'all', how: 'outline', name: 'Narrow or wide', about: 'Narrower or wider letters with upright strokes as thick as they were. The space beside each letter stays.',
     controls: [range('width', 'Width', 70, 130, 88, { unit: '%', safe: [82, 116] })],
@@ -113,7 +113,7 @@ export const DESIGNS = [
     presets: { Arab: [['Naskh', { shape: 'rhombic' }], ['Kufi', { shape: 'square' }], ['Maghribi', { shape: 'round' }], ['Ruqah: close together', { shape: 'rhombic', spacing: 75 }]] }, also: ['Arab', 'Syrc', 'Hebr', 'Thaa'],
     run: (cs, s) => ops.shapeDots(cs, s) },
   { id: 'wear', group: 'all', how: 'outline', name: 'Worn print', about: 'An uneven edge, as old type or a dry pen leaves it.',
-    controls: [range('amount', 'How uneven', 2, 20, 6), range('grain', 'Length of the waves', 15, 120, 40)], run: (cs, s, c) => ops.wear(cs, { amount: s.amount * c.k, grain: s.grain * c.k, seed: c.seed }) },
+    controls: [range('amount', 'How uneven', 0, 20, 6), range('grain', 'Length of the waves', 15, 120, 40), range('fill', 'Ink in the corners', 0, 60, 0), range('soft', 'Softened tips', 0, 40, 0)], run: (cs, s, c) => (s.fill || s.soft ? ops.inked : ops.wear)(cs, { amount: s.amount * c.k, grain: s.grain * c.k, fill: s.fill * c.k, soft: s.soft * c.k, seed: c.seed }) },
   { id: 'inline', group: 'all', how: 'outline', name: 'Line inside', about: 'A white line runs inside every stroke that is thick enough for it.',
     controls: [range('inset', 'Distance from the edge', 8, 50, 18), range('width', 'Width of the line', 4, 30, 8)], run: (cs, s, c) => ops.inlined(cs, { inset: s.inset * c.k, width: s.width * c.k }) },
   { id: 'hollow', group: 'all', how: 'outline', name: 'Hollow letters', about: 'Only the edge of every letter is left, as a line.',

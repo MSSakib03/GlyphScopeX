@@ -23,7 +23,8 @@ import { boundsOfContours, contoursToPath, reverseContour, signedArea } from './
 // brush engine 2 (see the end of this file)
 import { BRUSH_GROUPS, BRUSH_SET, brushById, brushNow, cleanRecord, isNewBrush, readBrush } from './brushSet';
 import { usualPace } from './nibMoves';
-import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokePolys } from './strokeOutline';
+import { growsByPieces, nibDot, nibReach, nibRing, nibStops, paintNib, stopSteps, strokePolys, wornAs } from './strokeOutline';
+import { inkEdge } from './inkEdge';
 
 export const PLAIN = { thin: 100, angle: 0, edge: 100, turn: 'stay', pressure: 0, feel: 0, least: 15, speed: 0, swell: 0, start: 0, end: 0, rough: 0, cap: 'round' };
 export const BRUSHES = [
@@ -311,7 +312,7 @@ export const paintStrokeNew = (points, size, brush, { raw, steadyBy = 0, toleran
   const b = isNewBrush(brush) ? brush : cleanBrush(brush); const rec = isNewBrush(b) ? readBrush(b) : readBrush(b, b);
   const { parts, overlap } = paintNib(points, size, rec, { raw: raw || points, steadyBy, tolerance, nibs });
   const whole = (p) => p.contours || joinHulls(p.hulls, tolerance); const out = parts.flatMap(p => (p.less ? without(whole(p), whole(p.less)) : whole(p)));
-  return overlap && out.length > 1 ? removeOverlaps(out) : out;
+  const made = overlap && out.length > 1 ? removeOverlaps(out) : out; return rec.worn ? inkEdge(made, wornAs(rec, points, size)) : made;
 };
 
 /**

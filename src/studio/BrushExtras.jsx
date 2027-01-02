@@ -10,7 +10,7 @@ import { cleanNibs, nibAt } from '../fontlab/engine/strokeWidths';
 import { graphNibs } from './strokeWidth';
 import { hullOf } from '../fontlab/engine/nib';
 import { loadPathOps } from '../fontlab/engine/pathops';
-import { END_NAMES, GRAPH_AT, MANY_POINTS, brushFile, brushFromFile, endOf, moveDepth, pointsOf, surprise, withDepth, withEnd } from './brushMore';
+import { END_NAMES, GRAPH_AT, MANY_POINTS, SERIF_NAMES, brushFile, brushFromFile, endOf, moveDepth, pointsOf, surprise, withDepth, withEnd, withSerif, withWorn } from './brushMore';
 
 const text = 'text-[11px] text-gray-600 dark:text-gray-300';
 const Slide = ({ label, title, value, min = 0, max = 100, unit = '%', onChange, id, says = value }) => (
@@ -26,6 +26,9 @@ export const EndsAndSide = ({ brush, onChange, bare = false }) => {
     <fieldset className="min-w-0 space-y-1.5"><legend className={cn(bare && 'sr-only') || "text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1"}>{t('Ends')}</legend>
       {[['entry', 'Start'], ['exit', 'Finish']].map(([which, name]) => <label key={which} className={cn('flex items-center gap-2', text)}><span className="w-24 shrink-0">{t(name)}</span><select data-end={which} value={endOf(brush, which)} onChange={(e) => onChange(withEnd(brush, which, e.target.value))} className={pickCls}>{END_NAMES.map(([kind, label]) => <option key={kind} value={kind}>{t(label)}</option>)}</select></label>)}
       <label className={cn('flex items-center gap-2', text)} title={t('Which side of the drawn line the ink lies on: both, or all of it to one side, as along the edge of a shape')}><span className="w-24 shrink-0">{t('Ink lies')}</span><select data-side-of-line value={brush.side || 'both'} onChange={(e) => onChange({ ...brush, side: e.target.value })} className={pickCls}><option value="both">{t('On both sides of the line')}</option><option value="left">{t('Left of the line')}</option><option value="right">{t('Right of the line')}</option></select></label>
+      <label className={cn('flex items-center gap-2', text)} title={t('Feet and heads that the brush sets by itself where a stroke ends upright')}><span className="w-24 shrink-0">{t('Serifs')}</span><select data-serif value={brush.serif?.style || ''} onChange={(e) => onChange(withSerif(brush, { style: e.target.value }))} className={pickCls}>{SERIF_NAMES.map(([style, label]) => <option key={style || 'none'} value={style}>{t(label)}</option>)}</select></label>
+      {brush.serif && brush.serif.style !== 'plain' && <><Slide id="serif-reach" label={t('Serif length')} title={t('How far a serif goes past the stem on each side, in hundredths of the stem')} min={5} max={Math.max(200, Math.round(brush.serif.reach * 100))} value={Math.round(brush.serif.reach * 100)} onChange={v => onChange(withSerif(brush, { reach: v / 100 }))} /><Slide id="serif-thick" label={t('Serif thickness')} title={t('In hundredths of the stem')} min={4} max={Math.max(150, Math.round(brush.serif.thick * 100))} value={Math.round(brush.serif.thick * 100)} onChange={v => onChange(withSerif(brush, { thick: v / 100 }))} /></>}
+      <Slide id="worn" label={t('Worn edge')} title={t('An edge as uneven as old print leaves it')} max={25} value={Math.round((brush.worn?.amount || 0) * 100)} onChange={v => onChange(withWorn(brush, v / 100))} />
     </fieldset>
   );
 };

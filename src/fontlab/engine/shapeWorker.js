@@ -15,6 +15,7 @@ import { JOBS, PACK_FROM, unwire, wireArgs } from './shapeJobs';
 import { loadPathOps, pathKitParts } from './pathops';
 import { eraseAsk, erasePatch, eraserScope, placeErasePatch } from './eraser';
 import { joinedNibs, openLine } from './live';
+import { serifAmong } from './serifEnds';
 
 const START_WAIT = 10000; // a worker that has not loaded its tools by then is not waited for
 const stopped = () => Object.assign(new Error('It was stopped.'), { name: 'AbortError' });
@@ -31,7 +32,7 @@ export const strokeArgs = (item, shapeOf = null, around = null) => {
   const motif = item.brush?.motif; const name = typeof motif === 'string' && motif.startsWith('glyph:') ? motif.slice(6) : null;
   // the nib set along the line, and (given the letter's other strokes) its joins thinned: as `drawPiece` paints it
   const nibs = joinedNibs(item, around);
-  return { points: openLine(item.line), size: item.size, brush: item.brush, raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}), ...(nibs ? { nibs } : {}) };
+  return { points: openLine(item.line), size: item.size, brush: serifAmong(item, (around || []).filter(o => o?.kind === 'stroke')), raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, ...(name !== null && shapeOf ? { shapes: { [name]: shapeOf(name) || [] } } : {}), ...(nibs ? { nibs } : {}) };
 };
 
 /**

@@ -9,6 +9,7 @@ import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops'
 import { boundsOfContours } from './outline';
 import { actionById } from './effects';
 import { strokeWeight } from './stems';
+import { inkEdge } from './inkEdge';
 
 const r = Math.round;
 const RAD = Math.PI / 180;
@@ -333,6 +334,9 @@ export const wear = (cs, { amount = 6, grain = 40, seed = 7 } = {}) => {
   });
   return kept(cs, fit(made, 0.8));
 };
+
+/** …with ink standing in the corners (`fill`) and the tips softened (`soft`), in units: the edge of inkEdge.js. */
+export const inked = (cs, o) => kept(cs, inkEdge(joined(cs), o));
 
 // --- hollow, lined, shadowed, cut -----------------------------------------------------------------
 

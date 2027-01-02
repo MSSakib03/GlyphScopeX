@@ -20,13 +20,15 @@
 // Angles: anticlockwise from the baseline, y up (see nib.js). Contours come back clockwise, as
 // TrueType wants outer contours.
 
-import { fitRun, fitOne, cornersIn, densify, steady } from './curveFit';
+import { fitRun, fitOne, cornersIn, densify, steady, fitLoop } from './curveFit';
 import { nibShape, tineShapes, supportOf, edgeBetween, nibOutline, hullOf, nibThickness } from './nib';
 import { movesAlong, endMoves, endLengths, usualPace } from './nibMoves';
 import { POOL_REACH, poolScale } from './inkPool';
 import { nibAt, cleanNibs } from './strokeWidths';
 import { isRing } from './closeRing';
 import { isModelled } from './modelLine';
+import { serifsOf } from './serifEnds';
+import { inkLines, seedOf } from './inkEdge';
 
 const RAD = Math.PI / 180; const TAU = Math.PI * 2;
 const r = Math.round;
@@ -1068,6 +1070,14 @@ const turnedRound = (c) => [c[0], ...c.slice(1).reverse()];
 export const BRIDGE_WIDTH = 0.6;
 export const BRIDGE_EVERY = 3.5;
 
+/** The feet and heads a brush sets where its stroke ends upright (serifEnds.js), and the brush with the level cuts they stand on. */
+const serifed = (line, size, rec, opts) => {
+  if (!rec.serif) return { rec, feet: [] }; const own = { size, thinness: rec.nib.thinness, angle: rec.nib.angle };
+  const thick = (deg, start) => { const at = opts.nibs?.length ? nibAt(opts.nibs, start ? 0 : 1, own) : own; return rec.follow < 0.5 ? at.size : at.size * nibThickness({ ...rec.nib, angle: at.angle }, deg, at.thinness); };
+  const got = serifsOf(line, rec.serif, thick, { size, least: Math.max(2, rec.least * size) }); const plain = { ...rec, serif: null, ends: { entry: got.entry || rec.ends.entry, exit: got.exit || rec.ends.exit } };
+  Object.defineProperty(plain, 'nibKey', { value: rec.nibKey, enumerable: false }); return { rec: plain, feet: got.feet };
+};
+
 /** Whether a line is a headline: straight and level. */
 const isLevel = (line) => { const a = line[0]; const b = line[line.length - 1]; const dx = Math.abs(b.x - a.x); return dx > 1 && Math.abs(b.y - a.y) < dx * 0.05 && straight(line, Math.max(1.5, dx * 0.02)); };
 
@@ -1095,6 +1105,8 @@ export const paintNib = (points, size, rec, { raw = points, steadyBy = 0, tolera
   if (got.dot) return { parts: tines.map(t => dotOf(got.dot, size, rec, opts, t)).filter(Boolean).map(c => ({ contours: [c] })), overlap: false };
   // a headline may have a weight of its own, whatever the nib would give it
   const wide = rec.matra > 0 && isLevel(got.line) ? (rec.matra * size) / Math.max(0.05, nibThickness(rec.nib, 0)) : size;
+  if (rec.filled) { const c = got.line.length > 2 && fitLoop(got.line.map(p => ({ x: p.x, y: p.y })), { tolerance: Math.max(tolerance, 1.5), corner: 50 }); return { parts: c && c.length > 2 ? [{ contours: [areaOf(flat(c, 8)) > 0 ? turnedRound(c) : c] }] : [], overlap: false }; }
+  const served = serifed(got.line, wide, rec, opts); if (served.rec !== rec) { const own = paintNib(points, size, served.rec, { raw, steadyBy, tolerance, nibs, debug }); return served.feet.length ? { parts: [...own.parts, ...served.feet.map(c => ({ contours: [c] }))], overlap: true } : own; }
   const line = withHooks(got.line, wide, rec.ends);
   if (rec.stamp != null) {
     const one = { ...rec, stamp: null, pool: 0 }; Object.defineProperty(one, 'nibKey', { value: rec.nibKey, enumerable: false }); const parts = []; const usual = usualPace(raw);
@@ -1146,7 +1158,9 @@ export const strokeHulls = (points, size, rec, opts = {}) => stopSteps(nibStops(
  * outline `paintNib` gives (curves as short stretches, holes running the other way) and, where a
  * stroke runs over itself, the hulls that would be joined.
  */
-export const strokePolys = (points, size, rec, opts = {}) => paintNib(points, size, rec, opts).parts.flatMap(p => (p.contours ? [...p.contours, ...(p.less?.contours || []).map(turnedRound)].map(c => flat(c, 8)) : p.hulls.map(h => [...h].reverse())));
+export const strokePolys = (points, size, rec, opts = {}) => { const ls = paintNib(points, size, rec, opts).parts.flatMap(p => (p.contours ? [...p.contours, ...(p.less?.contours || []).map(turnedRound)].map(c => flat(c, 8)) : p.hulls.map(h => [...h].reverse()))); return rec.worn ? inkLines(ls, wornAs(rec, points, size)) : ls; };
+/** What a brush with an inked edge (`worn`) asks of inkEdge.js for one stroke, in units. */
+export const wornAs = ({ worn }, points, size) => { const a = points[0]; const z = points[points.length - 1]; return { amount: worn.amount * size, grain: Math.max(8, worn.grain * size), fill: worn.fill * size, soft: worn.soft * size, seed: seedOf(a.x, a.y, z.x, z.y, points[points.length >> 1].x) }; };
 
 /** The nib alone, as it is set down: a polygon for each tine round (0, 0). `turn`: where a stylus leans, for a nib that follows it. */
 export const nibRing = (rec, size, turn = null) => {
@@ -1160,7 +1174,7 @@ export const nibRing = (rec, size, turn = null) => {
  * than its ends reach must not change any more. Not so where the pace or the share of the whole
  * stroke is read, for a rough edge, parted hairs, a broken or hollow line and a headline's own weight.
  */
-export const growsByPieces = (rec) => !rec.rough && !rec.hairs && rec.stamp == null && !rec.bridges && !rec.hollow && !rec.matra && !rec.motif
+export const growsByPieces = (rec) => !rec.rough && !rec.worn && !rec.serif && !rec.filled && !rec.hairs && rec.stamp == null && !rec.bridges && !rec.hollow && !rec.matra && !rec.motif
   && !rec.moves.some(m => ['speed', 'part', 'done', 'left'].includes(m.from) || (m.from === 'pressure' && m.synth))
   && (rec.follow >= 1 || rec.nib.shape === 'ellipse' || (rec.nib.shape === 'rect' && !rec.nib.pinch && !rec.nib.slant));
 /** How far along the line a change of the hand is felt in the nib, in brush sizes. */

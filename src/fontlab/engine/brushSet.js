@@ -30,6 +30,9 @@
 //           painted by itself is not changed by it.
 //   openTurns 0, or how much a stroke is thinned in turns so tight that their inside would close up (1: the most; openTurns.js)
 //   thinTops 0, or how much narrower a bow is where it runs level (0.1: a tenth less than a stem; openTurns.js)
+//   serif     none, or the feet and heads the brush sets where a stroke ends upright (serifEnds.js)
+//   filled    true: no stroke is painted but the shape the line closes, from its end straight back to its beginning
+//   worn      none, or the edge ink leaves on paper: { amount, grain, fill, soft }, all in brush sizes (inkEdge.js)
 //   version 2
 //
 // Angles: the direction of the nib's writing edge, anticlockwise from the baseline (nib.js). The
@@ -37,6 +40,7 @@
 
 import { cleanNib, edgeAngle } from './nib';
 import { cleanMoves } from './nibMoves';
+import { cleanSerif } from './serifEnds';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const num = (v, lo, hi, d) => { const n = Number(v); return v != null && Number.isFinite(n) ? clamp(n, lo, hi) : d; };
@@ -77,6 +81,9 @@ export const cleanRecord = (b) => {
   if (Number(g.thinTops) > 0) out.thinTops = num(g.thinTops, 0, 0.3, 0);
   if (g.bridgeEvery != null && out.bridges > 0) out.bridgeEvery = num(g.bridgeEvery, 1, 20, 3.5);
   if (Number(g.pool) > 0) out.pool = num(g.pool, 0, 1, 0);
+  if (g.filled) out.filled = true;
+  const serif = cleanSerif(g.serif); if (serif) out.serif = serif;
+  if (g.worn && ['amount', 'fill', 'soft'].some(k => Number(g.worn[k]) > 0)) out.worn = { amount: num(g.worn.amount, 0, 0.25, 0), grain: num(g.worn.grain, 0.2, 4, 0.8), fill: num(g.worn.fill, 0, 1, 0), soft: num(g.worn.soft, 0, 1, 0) };
   if (g.calm) out.calm = num(g.calm, 0, 2, 0);
   if (g.inner != null) out.inner = num(g.inner, 0, 0.5, 0.06);
   if (g.own) out.own = true;
