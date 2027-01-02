@@ -2900,8 +2900,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {/* the current glyph's width */}
           {act && (
             <g>
-              {leaning ? <g data-leaning>{(() => { const at = (x, y) => `${SX(act.x + x + leanAt(project, y))},${SY(act.by + y)}`; const { top, bottom } = frame; return <><polygon points={[at(0, top), at(act.advance, top), at(act.advance, bottom), at(0, bottom)].join(' ')} className="fill-brand-500/[0.05] dark:fill-brand-400/[0.08]" />{[0, act.advance].map((x, k) => <polyline key={k} points={`${at(x, top)} ${at(x, bottom)}`} fill="none" className="stroke-brand-400" strokeWidth={1} />)}</>; })()}</g>
-                : <rect x={SX(act.x)} y={SY(act.by + frame.top)} width={act.advance * s} height={(frame.top - frame.bottom) * s} className="fill-brand-500/[0.04] dark:fill-brand-400/[0.06]" />}
+              {leaning ? <g data-leaning>{(() => { const at = (x, y) => `${SX(act.x + x + leanAt(project, y))},${SY(act.by + y)}`; const { top, bottom } = frame; return <><polygon points={[at(0, top), at(act.advance, top), at(act.advance, bottom), at(0, bottom)].join(' ')} className="fill-brand-500/[0.03] dark:fill-brand-400/[0.05]" />{[0, act.advance].map((x, k) => <polyline key={k} points={`${at(x, top)} ${at(x, bottom)}`} fill="none" className="stroke-brand-400" strokeWidth={1} />)}</>; })()}</g>
+                : <rect x={SX(act.x)} y={SY(act.by + frame.top)} width={act.advance * s} height={(frame.top - frame.bottom) * s} className="fill-brand-500/[0.025] dark:fill-brand-400/[0.04]" />}
               <line x1={SX(act.x)} x2={SX(act.x)} y1={SY(act.by + frame.top)} y2={SY(act.by + frame.bottom)} className={leaning ? 'stroke-brand-400/40' : 'stroke-brand-400/70'} strokeDasharray={leaning ? '2 4' : undefined} strokeWidth={1} />
               <line x1={SX(act.x + act.advance)} x2={SX(act.x + act.advance)} y1={SY(act.by + frame.top)} y2={SY(act.by + frame.bottom)} className={leaning ? 'stroke-brand-400/40' : 'stroke-brand-400/70'} strokeDasharray={leaning ? '2 4' : undefined} strokeWidth={1} />
             </g>

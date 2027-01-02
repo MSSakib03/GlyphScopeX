@@ -65,6 +65,11 @@
   input[type='checkbox'], input[type='radio'] {
     accent-color: rgb(var(--brand-600));
   }
+  /* (the browser's own empty box of a dark page is a brown grey) */
+  :where(html.dark input:is([type='checkbox'], [type='radio']):not(:checked, :indeterminate)) {
+    appearance: none; border: 1px solid rgb(var(--quiet)); border-radius: 3px; background-color: transparent;
+  }
+  :where(html.dark input[type='radio']:not(:checked)) { border-radius: 9999px; }
 }
 
 @layer components {
