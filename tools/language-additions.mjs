@@ -1,13 +1,13 @@
 // What CLDR's exemplar lists leave out though every text of a language needs it. Used by
 // build-languages.mjs, and by the tests, which check that languages.json has it all.
 
-/** Letters CLDR lists only as auxiliary, or not at all. */
+/** Letters CLDR lists only as auxiliary, or not at all (some stand in its own names of the months: ॅ of Kuvi, ऑ and ॒ of Sindhi). */
 export const MAIN_TOO = {
   ur: '\u06BA\u0622\u0623\u0624\u0626\u06C2\u06D3\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670\u06C3\u0629', ug: '\u0626', hy: '\u0587',
   ks: '\u0626\u064E\u064F\u0650\u0654\u0655\u0656\u0657\u065F', sd: '\u0626', ps: '\u06C0\u06D2', ckb: '\u06BE', as: '\u09CE', mr: '\u0931\u0901',
   // the noon and the lam with a small tah of Shahmukhi (Unicode L2/19-111R, table 1)
   'pa-Arab': '\u0768\u08C7',
-  bho: 'अआइईउऊऋएऐओऔ', mai: 'अआइईउऊऋएऐओऔ\u0901\u0943\u094D', raj: 'आइईउऊऋएऐओऔ', bgc: '\u0902', 'kxv-Deva': '\u0911\u0949',
+  bho: 'अआइईउऊऋएऐओऔ', mai: 'अआइईउऊऋएऐओऔ\u0901\u0943\u094D', raj: 'आइईउऊऋएऐओऔ', bgc: '\u0902', 'kxv-Deva': '\u0911\u0949\u0945\u093C', 'sd-Deva': '\u0911\u0952',
   // the vowel signs, anusvara, visarga, virama and the six chillu letters
   ml: '\u0D02\u0D03\u0D3E\u0D3F\u0D40\u0D41\u0D42\u0D43\u0D46\u0D47\u0D48\u0D4A\u0D4B\u0D4C\u0D4D\u0D57\u0D7A\u0D7B\u0D7C\u0D7D\u0D7E\u0D7F',
   km: '\u17CC\u17CE\u17CF\u17D1\u17D7', bo: '\u0F71', dz: '\u0F4A\u0F4C\u0F71\u0F7D\u0F84', syr: '\u0308',

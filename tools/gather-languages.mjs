@@ -63,6 +63,8 @@ Object.entries(LISTS).forEach(([dir, list]) => list.split(' ').forEach((loc) => 
   if (deva && !/[\u0966-\u096F]/.test([...signs].join(''))) [...digits(0x966)].forEach(c => signs.add(c));
   const [lang, sc] = code.split('-'); const known = nameOf(code) || f.said || (NAMES[lang] && (sc ? `${NAMES[lang]} (${SCRIPTS[sc]})` : NAMES[lang])); if (!known) console.log('no name:', code);
   const seqs = [...new Set([...f.main.seqs, ...f.aux.seqs])].filter(s => !/[\s\p{Cf}]/u.test(s));
+  // a letter with a dot below that is given whole needs the dot by itself too: shapers take it apart
+  if (deva) seqs.forEach(s => [...s].forEach((c) => { if (/\p{M}/u.test(c) && !aux.has(c)) base.add(c); }));
   out[code] = { source: `${SOURCES[dir]}/${dir === 'sldr' ? `${loc[0]}/` : ''}${loc}.xml`, row: [join(base), join(aux), join(signs), seqs.join(' '), known || '', f.own === known ? '' : f.own] };
 }));
 Object.entries(BY_HAND).forEach(([code, x]) => { if (has.includes(code)) return; const [letters, name, own, source, aux = ''] = x; const arab = code.endsWith('-Arab'); out[code] = { source, row: [join(new Set(letters)), join(new Set(aux)), join(new Set(arab ? ARABIC + digits(0x660) : EVERYDAY)), '', name, own] }; });
