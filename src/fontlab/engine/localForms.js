@@ -11,7 +11,7 @@ const JOINED = ['init', 'medi', 'fina'];
  * script, suffix: `uni06F4.urd`; feature: the stylistic set that gives the forms to any text (none where only the language needs them);
  * langs: OpenType languages; letters: copied, to be redrawn. only: the letters that change by themselves in an upright font.
  * joined: letter → the joining forms that differ too. And for Latin: see `localParts`. codes: the languages in data/languages.json;
- * shows: what is written in its own way, where `letters` does not say it. Without `letters` the forms are put together from drawn ones.
+ * shows: what is written in its own way, where `letters` does not say it. These, and those with a mark of their own, are put together from drawn letters.
  */
 export const LOCAL_FORMS = {
   bulgarian: { label: 'Bulgarian', script: 'Cyrl', feature: 'ss01', suffix: 'bgr', langs: ['BGR'], codes: 'bg', letters: 'вгджзийклпттцчшщъьюДЛФ' },
@@ -41,7 +41,7 @@ export const formsWanted = (codes, cps, { drawn = false, ligatures = false } = {
   return Object.entries(LOCAL_FORMS).flatMap(([id, set]) => {
     const mine = set.codes.split(' ').filter(c => want.has(c)); if (!mine.length) return []; if (id === 'turkish' && !ligatures) return [];
     const shows = [...new Set(set.letters)].filter(c => has(c) && (!set.only || set.only.includes(c))).join(' ') || Object.keys(set.instead || {}).filter(has).join(' ') || (!set.letters && set.shows && [...set.shows].every(has) ? set.shows : ''); if (!shows) return [];
-    return [{ id, set, codes: mine, shows, ...(set.shows && !drawn && { later: true }) }];
+    return [{ id, set, codes: mine, shows, ...((set.shows || set.mark) && !drawn && { later: true }) }];
   });
 };
 /** The choices of a script for the list of designs: [id, label]. */

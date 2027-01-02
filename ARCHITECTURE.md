@@ -536,7 +536,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   a conjunct, the start card of an empty glyph, the right-click menu).
 - **New font** (`NewFontWizard.jsx`, its state in `useNewFont.js`): three columns, on a small screen three steps. `ScriptColumn.jsx` lists the scripts (`scriptList.js`: each one
   entry with its usual set; `findScripts` finds them by name or by a language). `StyleColumn.jsx` shows the presets of a script many languages write (`PRESETS` in `typePictures.js`; ticks,
-  joined with one another, the basic set always in; `presetsOf`, `toggleAll`, `toggleSets`, `withBasics`), `MoreLetters.jsx` under them (languages, Unicode blocks, an alphabet of one's own), the sizes of a
+  joined with one another, the basic set always in; `presetsOf`, `toggleAll`, `toggleSets`, `withBasics`), `MoreLetters.jsx` under them (the presets that do not fit in the row, languages, Unicode blocks, an alphabet of one's own, whose letters without a code become glyphs: `noCode.js`, `engine/sequenceLetters.js`), the sizes of a
   large set (`stepSets.js`), and every style with a word in it (`typeWords.js`, `data/typeCards`). `SetUpColumn.jsx` has the name and what to begin from; what is settled already opens in its place (`NewFontPages.jsx`).
   Sets made of several languages are `bengali`, `ethiopic`, `reach:…` and `every:<script>` in `targetSet` (`glyphSets.js`).
 - **The look before the canvas** (`frontUi.js`, `.one-ink` in `index.css`, the `sheet` of `tailwind.config.js`): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
@@ -590,6 +590,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
   Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
   keeps what designs made of an outline, so that the same is not made twice).
+  New font says which of the chosen languages have such letters and makes them where that is ticked (`ownWays` in `scriptList.js`); on the Designs page `waysHere.js` ticks those of the font's languages.
   Letters that one language writes its own way are made by the designs with `how: 'make'` from `engine/localForms.js` (Turkish i, Polish accents,
   the figures of Urdu and Sindhi…), only when asked for, each with its `locl` rule; `withLocal` in `rules.js` lets every other rule of the letter act on
   that form too, and it is kerned as its letter.

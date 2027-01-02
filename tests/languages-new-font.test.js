@@ -60,7 +60,7 @@ describe('letters that a language writes its own way', () => {
     expect(ways(['lang:ar'], 'Arab')).toEqual([]); expect(ways(['lang:ar', 'lang:fa'], 'Arab')).toEqual([]); expect(waysText(ways(['lang:ar', 'reach:urdu'], 'Arab'))).toEqual({ who: ['Urdu'], letters: '۴ ۶ ۷' });
     expect(ways(['lang:ar', 'lang:sd', 'reach:kurdish'], 'Arab').map(x => x.id)).toEqual(['sindhi', 'kurdish']); expect(waysText(ways(['lang:ru', 'reach:slavic'], 'Cyrl')).who).toEqual(['Bulgarian', 'Serbian', 'Macedonian']);
     expect(ways(['lang:en', 'lang:tr'], 'Latn')).toEqual([]); expect(ways(['lang:en', 'lang:ro'], 'Latn')).toEqual([]); // (no fi and no small capitals yet; ș is there itself)
-    expect(ways(['lang:en', 'lang:pl', 'lang:ca'], 'Latn').map(x => [x.id, !!x.later])).toEqual([['polish', false], ['catalan', true]]); expect(ways(['lang:en', 'lang:ca'], 'Latn', true)[0].later).toBeUndefined();
+    expect(ways(['lang:en', 'lang:pl', 'lang:ca'], 'Latn').map(x => [x.id, !!x.later])).toEqual([['polish', true], ['catalan', true]]); expect(ways(['lang:en', 'lang:ca'], 'Latn', true)[0].later).toBeUndefined();
     expect(formsWanted(['tr'], new Set([0x69]), { ligatures: true })).toHaveLength(1);
   });
   it('are made only when asked for; one that is not drawn yet shows the usual letter and no gap', async () => {

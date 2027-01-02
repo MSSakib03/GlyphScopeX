@@ -89,4 +89,4 @@ export const lettersOf = (picks, script, extra = '') => { const now = letters(ow
 /** The letters that languages of a script's picks write their own way (localForms.js), in a font with these characters. `drawn`: its letters begin with a drawing. */
 export const ownWays = (picks, script, cps, drawn = false) => formsWanted(ownOf(picks, script).flatMap(languagesOf), new Set(cps), { drawn }).filter(x => x.set.script === script);
 /** Who writes what its own way: { who: names of languages, letters }. */
-export const waysText = (ways) => ({ who: [...new Set(ways.flatMap(({ id, set, codes }) => (id !== 'turkish' && codes.length === set.codes.split(' ').length ? set.label.split(' and ') : codes.map(c => languageName(c)))))], letters: [...new Set(ways.flatMap(x => x.shows.split(' ')))].join(' ') });
+export const waysText = (ways) => ({ who: [...new Set(ways.flatMap(({ id, set, codes }) => (id !== 'turkish' && codes.length > 1 && codes.length === set.codes.split(' ').length ? set.label.split(' and ') : codes.map(c => languageName(c)))))], letters: [...new Set(ways.flatMap(x => x.shows.split(' ')))].join(' ') });

@@ -2,7 +2,7 @@
 // a large set beside them, and every style with a word written in it.
 
 import React, { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { cn, plural } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { Letter } from '../components/Letter';
@@ -42,9 +42,9 @@ const Styles = ({ f, script, lang }) => {
 
 /** What the chosen languages write their own way, said in a line, and a tick to have those forms made. */
 const Ways = ({ f, at }) => {
-  const t = useT(); const ways = f.waysOf(at); const now = ways.filter(x => !x.later); const later = ways.filter(x => x.later); if (!ways.length) return null;
+  const t = useT(); const ways = f.waysOf(at); const now = ways.filter(x => !x.later); const later = ways.filter(x => x.later); const on = !!f.waysOn[at]; if (!ways.length) return null;
   const line = (list) => { const { who, letters } = waysText(list); const names = who.length > 1 ? `${who.slice(0, -1).join(', ')} ${t('and')} ${who[who.length - 1]}` : who[0]; return <>{names} {t(who.length > 1 ? 'write' : 'writes')} <bdi className="text-ink">{letters}</bdi> {t(who.length > 1 ? 'their own way' : 'its own way')}</>; };
-  return <div data-ways className="text-note text-quiet space-y-1">{now.length > 0 && <p className="flex flex-wrap items-center gap-x-3"><span>{line(now)}.</span><label className="inline-flex items-center gap-1.5 text-ink cursor-pointer [@media(pointer:coarse)]:min-h-10" title={t('Each begins as the usual letter, ready to be redrawn. Only text in that language shows it.')}><input type="checkbox" checked={!!f.waysOn[at]} onChange={() => f.toggleWays(at)} className="h-4 w-4 accent-press" />{t('Make these forms')}</label></p>}{later.length > 0 && <p data-ways-later>{line(later)}. {t('Designs puts that together once the letters are drawn.')}</p>}</div>;
+  return <div data-ways className="text-note text-quiet space-y-1">{now.length > 0 && <p className="flex flex-wrap items-center gap-x-3"><span>{line(now)}.</span><button type="button" role="checkbox" aria-checked={on} onClick={() => f.toggleWays(at)} className={cn('inline-flex items-center gap-2 rounded text-ink [@media(pointer:coarse)]:min-h-10', ring)} title={t('Each begins as the usual letter, ready to be redrawn. Only text in that language shows it.')}><span aria-hidden="true" className={cn('h-4 w-4 shrink-0 flex items-center justify-center rounded border', on ? 'bg-press border-press text-onpress' : 'border-quiet/60')}>{on && <Check size={12} strokeWidth={3} />}</span>{t('Make these forms')}</button></p>}{later.length > 0 && <p data-ways-later>{line(later)}. {t('Designs puts that together once the letters are drawn.')}</p>}</div>;
 };
 
 /** `at`: the script looked at. */
