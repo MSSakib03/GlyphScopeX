@@ -533,7 +533,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const fontChip = (f, pick, i) => (
     <div className={cn('flex items-center gap-2 max-sm:gap-1 min-w-0 flex-1 rounded-xl border pl-2.5 max-sm:pl-2 pr-1 max-sm:pr-0.5 py-1', tone(i).chip)}>
       <span className="text-xs font-bold shrink-0" aria-hidden="true">{letter(i)}</span>
-      <select aria-label={`Font ${letter(i)}`} value={f?.id ?? ''} onChange={(e) => pick(fontList.find(x => String(x.id) === e.target.value)?.id)} className="flex-1 min-w-0 w-full truncate bg-transparent text-sm max-sm:text-[13px] font-semibold py-1 pr-6 max-sm:pr-0 rounded-md border-0 focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer [&>option]:text-gray-900 dark:[&>option]:text-gray-100 dark:[&>option]:bg-gray-900" title={f?.fileName}>
+      <select aria-label={`Font ${letter(i)}`} value={f?.id ?? ''} onChange={(e) => pick(fontList.find(x => String(x.id) === e.target.value)?.id)} className="flex-1 min-w-0 w-full truncate bg-transparent text-sm max-sm:text-xs font-semibold py-1 pr-6 max-sm:pr-0 rounded-md border-0 focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer [&>option]:text-gray-900 dark:[&>option]:text-gray-100 dark:[&>option]:bg-gray-900" title={f?.fileName}>
         {fontList.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>
     </div>
@@ -798,7 +798,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
       {inline && <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
         {field('Drawn', glyphViewControl)}
         {field('Match the size by', matchControl)}
-        <div className="max-sm:col-span-2">{cellSlider}</div>
+        <div>{cellSlider}</div>
       </div>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
