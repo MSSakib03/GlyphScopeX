@@ -580,6 +580,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
   Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
   keeps what designs made of an outline, so that the same is not made twice).
+  Letters that one language writes its own way are made by the designs with `how: 'make'` from `engine/localForms.js` (Turkish i, Polish accents,
+  the figures of Urdu and Sindhi…), only when asked for, each with its `locl` rule; `withLocal` in `rules.js` lets every other rule of the letter act on
+  that form too, and it is kerned as its letter.
   A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
   other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
   cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
