@@ -1165,7 +1165,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply, docked]);
   return (
     <Upright value={ui.display.upright !== false}><GridHold value={gridHold}>
-    <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
+    <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-paper">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
       <OneMessage on={tiny && tab.type === 'text' && (tab.mode || 'draw') === 'draw'} />
@@ -1202,13 +1202,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         full={tab.type === 'text' ? full : null} onFull={steady.full} panels={panelsOn} why={noPanel} onPanel={steady.panel} />}
 
       {/* tabs */}
-      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
+      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-paper overflow-x-auto no-scrollbar" ref={strip} onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
         <span role="tablist" aria-label="Open views" aria-owns={ui.tabs.filter(t => !isPage(t)).map(t => `view-tab-${t.id}`).join(' ')} />{/* (the row holds other buttons too: the list has only the tabs) */}
         {ui.tabs.filter(t => !isPage(t)).map(t => {
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
           return (
-            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
+            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-paper border-gray-200 dark:border-gray-700 shadow-[inset_0_2px_0_rgb(var(--ink))] text-ink' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
               draggable={!fixedTab} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', tabLabel(t)); } catch { /* (some browsers allow no data here) */ } }}
               onDragOver={(e) => { if (dragged.current && !fixedTab && dragged.current !== t.id) { e.preventDefault(); if (dragOver !== t.id) setDragOver(t.id); } }} onDragLeave={() => { if (dragOver === t.id) setDragOver(null); }}
               onDrop={(e) => { const from = dragged.current; dragged.current = null; setDragOver(null); if (!from) return; e.preventDefault(); patchUi(u => ({ tabs: moveTab(u.tabs, from, t.id, FIXED_TABS.length) })); }} onDragEnd={() => { dragged.current = null; setDragOver(null); }}

@@ -496,7 +496,7 @@ const Sidebar = ({
             <button type="button" role="switch" aria-checked={!!showGuidelines} onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
               <span className="flex items-center gap-2"><Ruler size={14} /> Show font metrics</span>
               <span className={cn("w-8 h-4 rounded-full relative transition-colors", showGuidelines ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600")}>
-                <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow", showGuidelines && "translate-x-4")}></span>
+                <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 rounded-full transition-transform shadow", showGuidelines ? "bg-onpress translate-x-4" : "bg-white")}></span>
               </span>
             </button>
             <Segmented

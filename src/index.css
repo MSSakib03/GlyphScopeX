@@ -38,7 +38,7 @@
     color-scheme: dark;
   }
   body {
-    @apply bg-gray-50 text-gray-800 dark:bg-gray-950 dark:text-gray-100;
+    @apply bg-paper text-gray-800 dark:text-gray-100;
   }
   ::selection {
     @apply bg-brand-200 text-brand-900 dark:bg-brand-700 dark:text-white;
@@ -70,10 +70,7 @@
 @layer components {
   /* Plain workspace background */
   .app-backdrop {
-    background-color: theme('colors.gray.50');
-  }
-  .dark .app-backdrop {
-    background-color: theme('colors.gray.950');
+    background-color: rgb(var(--paper));
   }
 
   /* Range inputs */

@@ -42,7 +42,7 @@ const ToolBtn = ({ item, on, names, onClick, extra = null, ...rest }) => {
   const t = useT(); const Icon = item.icon;
   return (
     <button type="button" data-tool={item.id} onClick={onClick} aria-pressed={!!on} aria-label={t(item.label)} title={`${t(item.label)}${item.keys ? ` (${showKeys(item.keys)})` : ''}${item.about ? `\n${t(item.about)}` : ''}`} {...rest}
-      className={cn('relative shrink-0 flex items-center justify-center transition-colors', names ? 'h-11 min-w-[3rem] px-1.5 flex-col gap-0.5 rounded-lg' : 'w-8 h-8 rounded-full', pill(on))}>
+      className={cn('relative shrink-0 flex items-center justify-center transition-colors', names ? 'h-11 min-w-[3rem] px-1.5 flex-col gap-0.5 rounded-lg' : 'w-8 h-8 rounded-lg', pill(on))}>
       <Icon size={17} />{names && <span className="text-[10px] leading-none font-medium whitespace-nowrap">{t(item.name)}</span>}{extra}
     </button>
   );
@@ -189,7 +189,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
         {known && folded.length > 0 && <>
           {divider}
           <Popover free align="right" className="w-80 p-2" menu={t('More tools')} button={({ toggle, aria }) => (
-            <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>
+            <button type="button" data-more-tools onClick={toggle} {...aria} aria-label={inMore ? `${t('More tools')}: ${t(inMore.name)}` : t('More tools')} title={t('More tools')} className={cn('shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold', pill(!!inMore))}>{inMore ? <inMore.icon size={17} /> : <Ellipsis size={17} />}{!bareMore && t(inMore ? inMore.name : 'More')}</button>
           )}>
             {({ close }) => <ToolGrid items={folded} active={active} onItem={(x) => { close(); pick(x); }} />}
           </Popover>
@@ -212,8 +212,8 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
       {masters.length > 1 && current !== null && <MasterStrip masters={masters} frame={frame} current={current} onPick={onMaster} />}
       {phone ? (
         <div className="flex-1 min-w-0 flex items-center gap-1">
-          <button type="button" onClick={() => onSheet('tools')} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('shrink-0 flex items-center justify-center gap-1.5 h-10 min-w-10 px-2.5 rounded-full text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} className="shrink-0" />{(!sheetItem || t(sheetItem.name).length <= 7) && t(sheetItem ? sheetItem.name : 'Tools') /* (a long name stands in the strip at the foot; here it would push the row) */}</button>
-          <button type="button" onClick={() => onSheet('pages')} aria-haspopup="dialog" aria-label={t('Pages: Space, Forms, Design, Styles, Info')} className="flex items-center gap-1 h-10 px-2 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 min-w-0"><Files size={17} className="shrink-0" /><span className="truncate">{t('Pages')}</span></button>
+          <button type="button" onClick={() => onSheet('tools')} aria-haspopup="dialog" aria-label={sheetItem ? `${t('Tools')}: ${t(sheetItem.name)}` : t('Tools')} className={cn('shrink-0 flex items-center justify-center gap-1.5 h-10 min-w-10 px-2.5 rounded-lg text-xs font-semibold', pill(!!sheetItem))}><SheetIcon size={17} className="shrink-0" />{(!sheetItem || t(sheetItem.name).length <= 7) && t(sheetItem ? sheetItem.name : 'Tools') /* (a long name stands in the strip at the foot; here it would push the row) */}</button>
+          <button type="button" onClick={() => onSheet('pages')} aria-haspopup="dialog" aria-label={t('Pages: Space, Forms, Design, Styles, Info')} className="flex items-center gap-1 h-10 px-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 min-w-0"><Files size={17} className="shrink-0" /><span className="truncate">{t('Pages')}</span></button>
           <span id={WORDS_SLOT} className="shrink-0 flex" />
         </div>
       ) : (
@@ -230,7 +230,7 @@ const StudioToolbar = ({ names = true, low = false, tool, mode, inText, onTool, 
         )}
       </Popover></div>
       {inText && zoom && (
-        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-7 w-11 rounded-full text-center text-[11px] font-semibold tabular-nums bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
+        <div className={cn(aside)}><Popover align="right" className="w-32 py-1" menu={t('Zoom')} button={({ toggle, aria }) => <button type="button" onClick={toggle} {...aria} aria-label={t('Zoom')} className="hidden sm:block h-8 w-11 rounded-lg text-center text-[11px] font-semibold tabular-nums hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200">{Math.round(zoom * 100)}%</button>}>
           {({ close }) => [['fit', t('Fit')], [0.25, '25%'], [0.5, '50%'], [1, '100%'], [2, '200%'], [4, '400%']].map(([z, label]) => <button key={label} type="button" role="menuitem" onClick={() => { onZoom(z); close(); }} className="w-full px-3 py-1 text-left text-[13px] text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800">{label}</button>)}
         </Popover></div>
       )}

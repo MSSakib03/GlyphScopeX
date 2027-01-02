@@ -52,7 +52,7 @@ const PartsPanel = ({ project, apply, current, pointSel, onOpenGlyph = null, mai
   const remove = (part) => {
     const at = listParts().findIndex(p => p.name === part.name); const left = removePart(part.name); setParts(left);
     if (left.some(p => p.name === part.name)) { toast.error(t('The part could not be deleted.')); return; }
-    toast(x => <span className="flex items-center gap-3">{t('Deleted “{n}”.', { n: part.name })}<button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => { setParts(restorePart(part, Math.max(0, at))); toast.dismiss(x.id); }}>{t('Undo')}</button></span>, { duration: 8000 });
+    toast(x => <span className="flex items-center gap-3">{t('Deleted “{n}”.', { n: part.name })}<button type="button" className="font-medium text-ink hover:underline" onClick={() => { setParts(restorePart(part, Math.max(0, at))); toast.dismiss(x.id); }}>{t('Undo')}</button></span>, { duration: 8000 });
   };
   const [way, setWay] = useState({ turn: 0, flipX: false, flipY: false }); const asSet = !way.turn && !way.flipX && !way.flipY; // how the next part is laid: turned and flipped by the three buttons
   const place = (part) => {

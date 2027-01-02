@@ -36,6 +36,7 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
     const left = Math.min(0, bbox.x1);
     const right = Math.max(adv, bbox.x2, upm * 0.3);
     const pad = upm * 0.12;
+    const side = upm * 0.4; // (room for the names of the lines beside the letter; the same on both sides, and with the lines off, so that the letter stands still)
     // On-curve points, off-curve control points and their handles
     const on = [];
     const off = [];
@@ -50,8 +51,8 @@ const MetricsPreview = ({ g, showMetrics, showPoints }) => {
       on, off, handles,
       d: pathToD(path, 1),
       adv, m,
-      viewBox: `${left - pad} ${top - pad} ${right - left + pad * 2} ${bottom - top + pad * 2}`,
-      x1: left - pad, x2: right + pad,
+      viewBox: `${left - side} ${top - pad} ${right - left + side * 2} ${bottom - top + pad * 2}`,
+      x1: left - side, x2: right + side,
       sw: upm / 400,
     };
   }, [g]);

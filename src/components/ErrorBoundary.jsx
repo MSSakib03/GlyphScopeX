@@ -39,7 +39,7 @@ export default class ErrorBoundary extends React.Component {
     const { error, resetting, withWork } = this.state;
     if (!error) return this.props.children;
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-gray-50 dark:bg-gray-950 text-gray-800 dark:text-gray-100">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-paper text-gray-800 dark:text-gray-100">
         <div className="max-w-md w-full rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xl space-y-4">
           <h1 className="text-lg font-semibold">Something went wrong</h1>
           <p className="text-sm text-gray-600 dark:text-gray-300">GlyphScopeX hit an error and couldn't show this page. Reloading usually fixes it. If it keeps happening, reload without your saved settings and remembered fonts. Your Studio projects stay.</p>
