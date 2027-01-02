@@ -2777,7 +2777,7 @@ ${samples}
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
+                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-9 2xl:pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); searchInputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
