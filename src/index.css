@@ -36,6 +36,7 @@
   }
   html.dark {
     color-scheme: dark;
+    scrollbar-color: rgb(var(--gray-400) / 0.5) transparent; /* (the browser's own bar of a dark page is a brown grey) */
   }
   body {
     @apply bg-paper text-gray-800 dark:text-gray-100;
