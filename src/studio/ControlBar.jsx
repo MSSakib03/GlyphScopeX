@@ -44,7 +44,7 @@ import { alignChosen, distributeShapes, pickedContours, keysOfContours } from '.
 import { rememberBrush } from '../fontlab/engine/brushes';
 import { brushInHand } from './kitHand';
 import { KitPanel, KitRow } from './StyleKit';
-import { kitNow, kitTool } from './kitNow';
+import { kitForStroke, kitNow, kitTool } from './kitNow';
 import { shapesOf } from '../fontlab/engine/live';
 import { BrushButtons, BrushGroups, BrushPanel } from './BrushPanel';
 import { LastStrokeToo, SmoothSlider, WakeStrokes } from './StrokeSets';
@@ -176,7 +176,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
   const drawnNames = useMemo(() => (docked && toolSlot ? project.glyphs.filter(x => !x.removed && x.contours?.length).map(x => x.name) : []), [docked, !toolSlot, project.glyphs]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!g) return null;
   const set = (patch) => setTab(patch);
-  const { brush, size } = brushInHand(tab, project, g); const kit = kitNow({ project, g, tab, tool, brush, set, onTool, apply: onLearn, t }); const kitHere = kitTool(kit, tool); const { most } = widthRange(project.upm);
+  const { brush, size } = brushInHand(tab, project, g); const kit = kitNow({ project, g, tab, tool, brush, set, onTool, apply: onLearn, t }); const kitHere = kitTool(kit, tool); const again = tool === 'stroke' && strokes?.picked ? kitForStroke({ project, g, item: strokes.picked, onChange: strokes.onChange, t }) : null; const { most } = widthRange(project.upm);
   // (the Rotate and the Scale tool keep a place of their own: the numbers and the drag go about the same one)
   const turns = tool === 'rotate' || tool === 'scale'; const origin = turns ? aboutOf(tab) : tab.origin || 'bl'; const setOrigin = (v) => setTab(turns ? { turnAt: v } : { origin: v });
   const sel = pointSel.size ? pointSel : null;
@@ -619,7 +619,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
     </div>, rowSlot);
   const toolTab = show && createPortal(<>
     <div className="px-3 h-9 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 text-xs font-semibold text-gray-900 dark:text-white">{own && <own.icon size={15} aria-hidden="true" />}<span className="flex-1">{t(own?.name || '')}</span>{own?.keys && <kbd className="text-[11px] font-normal text-gray-500 dark:text-gray-400">{showKeys(own.keys)}</kbd>}</div>
-    {kitHere && <KitPanel kit={kit} />}{more && <Panel id="tool-options" title="Options"><div className="[&_[role=radiogroup]]:flex-wrap [&_[role=radiogroup]]:!shrink [&_[role=radiogroup]]:max-w-full">{wrap(main || left)}</div></Panel>}{groups}
+    {(kitHere || again) && <KitPanel kit={kitHere ? kit : again} />}{more && <Panel id="tool-options" title="Options"><div className="[&_[role=radiogroup]]:flex-wrap [&_[role=radiogroup]]:!shrink [&_[role=radiogroup]]:max-w-full">{wrap(main || left)}</div></Panel>}{groups}
     {onWays && !empty && <div className="px-3 py-2 border-b border-gray-200 dark:border-gray-800"><TextBtn icon={Shapes} data-ways onClick={onWays} className="-ml-2" title={t('Choose another way to draw this glyph')}>{t('Another way to draw this letter…')}</TextBtn></div>}
     {own && own.how.length > 0 && <Panel id="tool-how" title="How it works" defaultOpen={!groups}><p className="text-[11px] leading-snug text-gray-700 dark:text-gray-200">{keyText(t(own.about))}</p><dl className="mt-2 space-y-1.5">{own.how.map(([act, does]) => <div key={act} className="text-[11px] leading-snug"><dt className="inline font-semibold text-gray-800 dark:text-gray-100">{keyText(t(act))}</dt><dd className="inline text-gray-600 dark:text-gray-300">: {keyText(t(does))}</dd></div>)}</dl></Panel>}
   </>, toolSlot);
@@ -641,7 +641,7 @@ const ControlBar = ({ tool, tab, setTab, project, g, contours, pointSel, setPoin
         <div data-dims className={cn('absolute bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none', low ? 'top-1 left-1 right-1' : phone ? 'top-1 left-1 right-1' : leftHand ? (two ? 'top-6 left-[6.5rem] right-2' : 'top-6 left-[4.25rem] right-2') : two ? 'top-6 left-7 right-24' : 'top-6 left-7 right-12')}>
           {all && optionsRow}
           {aidsHere && aids && aidsOpen && <AidsPanel raw={{ on: isRaw(aids, tab), set: (on) => { const p = setRaw(on, aids, tab); onAids(p.aids); set(p.tab); } }} tool={tool} aids={aids} onAids={onAids} axis={axis} middle={() => middle} onAxis={onAxis} rulers={rulers.list.length} lays={rulers.lay} onLay={rulers.onLay ? (id) => { setAidsOpen(false); rulers.onLay(id); } : null} onRulerTool={() => { setAidsOpen(false); onTool('ruler'); }} onUsual={onUsual} onAgain={() => { setAidsOpen(false); onAgain(); }} canAgain={canAgain} onClose={() => setAidsOpen(false)} />}
-          {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel open={brushOpen} sheet={phone || low} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} size={strokes.picked.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} stroke={strokes.handles ? strokes.picked : null} onNibs={(nibs) => strokes.onChange({ nibs })} onAllJoins={strokes.onAllJoins} />}
+          {tool === 'stroke' && brushOpen && strokes?.picked && <BrushPanel kit={again} open={brushOpen} sheet={phone || low} brush={strokes.picked.brush} glyphNames={glyphNames} shapeOf={shapeOf} size={strokes.picked.size} upm={project.upm} onSize={(v) => strokes.onChange({ size: v })} onChange={(b) => strokes.onChange({ brush: b })} onClose={() => setBrushOpen(null)} stroke={strokes.handles ? strokes.picked : null} onNibs={(nibs) => strokes.onChange({ nibs })} onAllJoins={strokes.onAllJoins} />}
           {tool === 'brush' && brushOpen && <BrushPanel kit={kit} script={penScript(project.design?.settings?.scripts)} glyphNames={glyphNames} shapeOf={shapeOf} open={brushOpen} sheet={phone || low} brush={brush} size={size} upm={project.upm} onSize={(v) => set({ brush: v })} onChange={(b) => { set({ brushTip: b }); rememberBrush(b, size, project.upm); }} onClose={() => setBrushOpen(null)} onAllJoins={strokes?.onAllJoins} project={project} gid={strokes?.gid} onUpdate={strokes?.onUpdate} />}
         </div>
       )}

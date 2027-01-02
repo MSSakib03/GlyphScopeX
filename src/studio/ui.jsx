@@ -36,11 +36,14 @@ export const Kbd = ({ children }) => (
   <kbd className="for-keys px-1 py-px rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-sans text-gray-500 dark:text-gray-400">{children}</kbd>
 );
 
+// (only the list it stands in scrolls: scrollIntoView moves everything around it too, also the page itself, which then stands cut off at the top)
+const toTop = (el) => { let box = el?.parentElement; while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement; if (box && box !== document.scrollingElement) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top; };
+
 /** A folding section of the inspector. Its open state is remembered by `id`. */
 export const Panel = ({ id, title, summary, children, actions, defaultOpen = true }) => {
   const t = useT();
   const [open, setOpen] = useState(() => (folded.has(id) ? false : folded.has(`+${id}`) ? true : defaultOpen)); const at = useRef(null);
-  useEffect(() => { const on = (e) => { if (e.detail !== id) return; setOpen(true); requestAnimationFrame(() => at.current?.scrollIntoView({ block: 'start' })); }; window.addEventListener(PANEL_OPEN, on); return () => window.removeEventListener(PANEL_OPEN, on); }, [id]);
+  useEffect(() => { const on = (e) => { if (e.detail !== id) return; setOpen(true); requestAnimationFrame(() => toTop(at.current)); }; window.addEventListener(PANEL_OPEN, on); return () => window.removeEventListener(PANEL_OPEN, on); }, [id]);
   const toggle = () => {
     setOpen(o => !o);
     folded.delete(id); folded.delete(`+${id}`);

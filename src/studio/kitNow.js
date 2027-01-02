@@ -6,7 +6,7 @@ import { drawnOf } from '../fontlab/engine/headStyle';
 import { rememberBrush } from '../fontlab/engine/brushes';
 import { loadPathOps } from '../fontlab/engine/pathops';
 import { shapes } from '../fontlab/engine/shapeWorker';
-import { kitFor, kitLeads, kitSize, kitUnits, toolSet } from './kitHand';
+import { forLetter, kitFor, kitLeads, kitSize, kitUnits, toolSet } from './kitHand';
 import { typeWords } from './typeWords';
 
 /** Put a finish on the whole font, or take it off, as the page Designs does: worked out beside the page, then one step that can be undone. */
@@ -34,3 +34,8 @@ export const kitNow = ({ project, g, tab, tool, brush, set, onTool, apply, t }) 
 };
 /** Whether the kit has to do with the tool in hand: it does with the brush and with the tools it names. */
 export const kitTool = (kit, tool) => !!kit && (tool === 'brush' || kit.steps.some(s => s.tool?.id === tool));
+/** The pens of the kit for a stroke that is drawn: pressing one writes the stroke anew with it, as wide as the kit has it for this letter. */
+export const kitForStroke = ({ project, g, item, onChange, t }) => {
+  const { script, type, kit } = kitFor(project, g); const pens = kit.filter(s => s.brush); if (!pens.length) return null;
+  return { title: t('For {n}', { n: t(typeWords(script, type)[0]) }), steps: pens.map(s => ({ ...s, on: item.brush?.id === s.brush.id, press: () => onChange({ brush: forLetter(s.brush, g), size: kitSize(s, project, g, script, type) }) })) };
+};
