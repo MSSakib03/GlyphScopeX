@@ -259,9 +259,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
   const [sideTall, setSideTall] = useState(false); // on a phone: the panels over the whole view
   const phone = useNarrow(768); const tiny = useNarrow(640); const docked = !tiny && !low; // tiny: the status line has nothing to say on pages without a glyph
-  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
+  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(phone ? { sheet: ui.inspector } : narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow, phone]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
-  useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
+  useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, phone, viewNow }; if (was && was.narrow === narrow && was.phone === phone && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, phone, viewNow]);
+  // the panels beside the letter on a desk are no wish for the sheet over it on a phone: each keeps its own state when the window goes from one to the other
+  const sideWas = useRef({ phone, desk: false }); useEffect(() => { const w = sideWas.current; if (w.phone === phone) return; w.phone = phone; patchUi((u) => { if (!phone) return { inspector: w.desk }; w.desk = u.inspector; return { inspector: !!keptView().sheet }; }); }, [phone, patchUi]);
   // the open tabs are written down for this project, on this device, a moment after they change and when the page is left (glyphTabs.js)
   const keepTabs = useRef(null); const chosen = ui.current;
   useEffect(() => {
