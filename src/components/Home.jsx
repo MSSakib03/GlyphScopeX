@@ -1,4 +1,4 @@
-// The first page, before any font is open: making fonts and seeing them, side by side, a letter of any of twelve scripts on its lines,
+// The first page, where the app opens each time: making fonts and seeing them, side by side, a letter of any of twelve scripts on its lines,
 // and along the foot what one can do with any font. It has a bar of its own in place of the app's header and rail.
 
 import React, { useRef, useState } from 'react';
@@ -30,7 +30,8 @@ const Scripts = ({ at, onPick }) => {
   );
 };
 
-const Home = ({ onOpenFonts, onLab, ...top }) => {
+const Home = ({ onOpenFonts, onLab, onTask, ...top }) => {
+  const open = top.fonts?.[top.shown] || null;
   const [at, setAt] = useState(SHOWN[0][0]); const narrow = useNarrow(640);
   return (
     <div data-home className="one-ink h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-paper text-ink flex flex-col">
@@ -56,7 +57,7 @@ const Home = ({ onOpenFonts, onLab, ...top }) => {
           <Scripts at={at} onPick={setAt} />
         </div>
       </main>
-      <Tasks onOpenFonts={onOpenFonts} />
+      <Tasks onOpenFonts={onOpenFonts} onTask={onTask} open={open} />
     </div>
   );
 };

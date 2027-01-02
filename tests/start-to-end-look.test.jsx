@@ -28,6 +28,13 @@ describe('the pages before a font is open', () => {
     vi.stubGlobal('window', { location: { pathname: '/', search: '', hash: '', protocol: 'https:' }, innerWidth: 1280, addEventListener: none, removeEventListener: none });
     try { const page = renderToString(<Home onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toMatch(/own font\.<\/h2>[^]*New font[^]*and glyphs\.<\/h2>[^]*Open a font/); ['See every glyph', 'Save as SVG or PNG', 'Try it on your text', 'Compare fonts', 'Languages, features', 'Ready for the web'].forEach(x => expect(page).toContain(x)); expect(page.match(/role="tab"/g)).toHaveLength(12); } finally { vi.unstubAllGlobals(); }
   });
+  it('the first page holds the fonts still open, the one last shown first, and does a task with it at once', () => {
+    vi.stubGlobal('window', { location: { pathname: '/', search: '', hash: '', protocol: 'https:' }, innerWidth: 1280, addEventListener: none, removeEventListener: none });
+    try {
+      const page = renderToString(<Home onOpenFonts={none} onGo={none} onLab={none} onTask={none} onFont={none} fonts={[{ id: 1, name: 'Amiri' }, { id: 2, name: 'Abril' }]} shown={1} />).replace(/<!-- -->/g, '');
+      expect(page).toMatch(/Go on with[^]*Abril[^]*Amiri/); expect(page).toContain('See every glyph: with Abril'); expect(page).not.toContain('open a font first'); expect(page).toContain('Open a font<input');
+    } finally { vi.unstubAllGlobals(); }
+  });
 });
 
 describe('a message that can wait', () => {

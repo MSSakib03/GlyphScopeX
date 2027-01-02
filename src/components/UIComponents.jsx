@@ -142,7 +142,7 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
 };
 
 /**
- * The app's logo and name. With `onHome` it is a button that goes back to the glyphs; on the
+ * The app's logo and name. With `onHome` it is a button that goes to the first page; on the
  * glyphs themselves it is left plain, so clicking it there does nothing.
  */
 export const AppLogo = ({ compact = false, ink = false, onHome }) => {
@@ -150,7 +150,7 @@ export const AppLogo = ({ compact = false, ink = false, onHome }) => {
   const Tag = onHome ? 'button' : 'div';
   return (
   <Tag
-    {...(onHome ? { type: 'button', onClick: onHome, title: 'Back to the glyphs', 'aria-label': 'GlyphScopeX: back to the glyphs' } : {})}
+    {...(onHome ? { type: 'button', onClick: onHome, title: 'Home', 'aria-label': 'GlyphScopeX: home' } : {})}
     className={cn("flex items-center gap-3 shrink-0 text-left", onHome && "rounded-xl -m-1 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
   >
     <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

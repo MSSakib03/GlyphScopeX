@@ -146,6 +146,8 @@ export default function GlyphScopeX() {
   const [filterMode, setFilterMode] = useState(() => pref('filterMode', 'unicode', ['unicode', 'all']));
   const [isBusy, setIsBusy] = useState(false);
   const [rememberFonts, setRememberFonts] = useState(() => pref('rememberFonts', true));
+  const [homeOpen, setHomeOpen] = useState(true); // the app opens on its first page each time, also when the fonts of last time come back
+  const [openedByHand, setOpenedByHand] = useState(null); // { task }: a font the person has just opened, and what it was opened for
   const [fontsRestored, setFontsRestored] = useState(false); // stored fonts loaded (or nothing to load)
   const nextFontIdRef = useRef(1);
   const [variationsByFont, setVariationsByFont] = useState({}); // font id -> axis coordinates
@@ -1198,7 +1200,7 @@ export default function GlyphScopeX() {
     const show = () => {
       const wanted = fresh.length ? fresh[0].id : newerId ?? alreadyOpen; const at = fontListRef.current.findIndex(f => f.id === wanted);
       if (fresh.length) setSearchInput(''); // what was looked for in the last font would hide most of this one
-      if (at >= 0) showFont(at);
+      if (at >= 0) { showFont(at); if (!taskRef.current) setHomeOpen(false); setOpenedByHand({ task: taskRef.current }); }
     };
     if (already > 0) toast(`${already === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
     newer.forEach(f => replaceFont(openIndexOf(f), f));
@@ -1287,8 +1289,7 @@ export default function GlyphScopeX() {
         const { loadStoredFonts } = storeModule;
         const { fonts: stored, activeKey } = await loadStoredFonts();
         if (cancelled || stored.length === 0) return;
-        startBusy();
-        setBusy = true;
+        if (pageOfLocation(window.location)) { startBusy(); setBusy = true; } // (the first page can be used meanwhile)
         const restored = [];
         const unreadable = [];
         for (const rec of stored) {
@@ -2144,7 +2145,7 @@ ${samples}
 
   const isToolView = TOOL_VIEWS.includes(viewMode);
   const labChrome = viewMode === 'lab' ? editorChrome || 'full' : editorChrome; // (before the canvas the Studio is a window of its own)
-  const atHome = !font && navOf(viewMode) === 'glyphs'; // the first page: it has a bar of its own, and no rail
+  const atHome = (homeOpen || !font) && navOf(viewMode) === 'glyphs'; // the first page: it has a bar of its own, and no rail
   // On a phone the sidebar floats over the page: close it once something has been picked in it
   const closeSidebarOnPhone = () => setIsDrawerOpen(false);
   const closeDownloadSheet = useCallback(() => setIsDownloadSheetOpen(false), []);
@@ -2158,7 +2159,7 @@ ${samples}
   }, [currentPage, viewMode, activeBlockName]);
   const goToView = (mode) => {
     if (!isToolView && TOOL_VIEWS.includes(mode)) focusBeforeToolRef.current = document.activeElement;
-    closeSidebarOnPhone(); startTransition(() => { setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); });
+    closeSidebarOnPhone(); startTransition(() => { setHomeOpen(false); setViewMode(mode); setCurrentPage(1); setFocusedGlyphIndex(null); setInspectIndex(null); });
   };
 
   // Keyboard focus follows the view: into a tool view, the inspector or the phone sidebar when it
@@ -2219,14 +2220,23 @@ ${samples}
 
   // The address follows the pages that have one (/typetester, /overview…), and Back and Forward
   // move in and out of them
-  const pageView = viewMode in PAGES ? viewMode : null;
+  // The first page and the glyphs share the address '/': the entry says which of the two it is
+  const pageView = viewMode in PAGES ? viewMode : null; const shownHome = atHome; const inPlaceRef = useRef(true); // at the start and after Back the entry is put right, not followed by a new one
   useEffect(() => {
-    if (pageOfLocation(window.location) === pageView) return;
-    try { window.history.pushState(null, '', addressForPage(window.location, pageView)); } catch { /* address can't change here */ }
-  }, [pageView]);
+    const inPlace = inPlaceRef.current; inPlaceRef.current = false;
+    const samePage = pageOfLocation(window.location) === pageView;
+    if (samePage && (pageView || window.history.state?.home === shownHome)) return;
+    const state = pageView ? null : { home: shownHome };
+    try {
+      if (samePage && inPlace) window.history.replaceState({ ...window.history.state, ...state }, '');
+      else window.history.pushState(state, '', addressForPage(window.location, pageView));
+    } catch { /* address can't change here */ }
+  }, [pageView, shownHome]);
   useEffect(() => {
     const onPop = () => {
       const p = pageOfLocation(window.location);
+      const home = window.history.state?.home; inPlaceRef.current = true;
+      if (!p && home !== undefined) { setHomeOpen(home); setInspectIndex(null); }
       setViewMode(v => (p || (v in PAGES ? 'all' : v)));
     };
     window.addEventListener('popstate', onPop);
@@ -2245,10 +2255,10 @@ ${samples}
   // settings (even before a font is open), Compare's once two fonts are open, and an open Lab
   // project. Overview, the Lab's start page and Create font fill the window instead (on phones the
   // panel there holds just the open fonts), and so does the start page before any font is open.
-  const hasPanel = place === 'tester' || (place === 'glyphs' && !!font) || (place === 'compare' && fontList.length > 1);
+  const hasPanel = place === 'tester' || (place === 'glyphs' && !atHome) || (place === 'compare' && fontList.length > 1);
   const goToPlace = (id) => {
     if (id === 'lab') { if (viewMode !== 'lab') goToView('lab'); return; }
-    if (id === 'glyphs') { if (navOf(viewMode) !== 'glyphs' || viewMode !== 'all') { setActiveBlockName(null); goToView('all'); } return; }
+    if (id === 'glyphs') { if (atHome || viewMode !== 'all') { setActiveBlockName(null); goToView('all'); } return; }
     if (id === 'overview') { if (navOf(viewMode) !== 'overview') goToView('overview'); return; }
     if (viewMode !== id) goToView(id);
   };
@@ -2266,12 +2276,14 @@ ${samples}
     import('./desktop/autoBackup').then((m) => { if (!gone) stop = m.startAutoBackup({ onFault: (words) => toast.error(`The automatic backup was not made whole: ${words}. The Studio’s first page has its settings.`, { id: 'auto-backup', duration: 12000 }) }); }).catch(err => console.error(err));
     return () => { gone = true; deaf(); stop(); };
   }, []);
-  // what was asked for on the first page before a font was open: done as soon as one is
-  const taskRef = useRef(null); const hasFont = !!font;
-  useEffect(() => {
-    const task = taskRef.current; if (!hasFont || !task) return; taskRef.current = null;
+  const goHome = () => { closeSidebarOnPhone(); setInspectIndex(null); startTransition(() => { setHomeOpen(true); setViewMode('all'); }); };
+  // what was asked for on the first page: done at once with the font that is open, else as soon as the one asked for is
+  const taskRef = useRef(null);
+  const doTask = (task) => {
+    if (task === 'save' || task === 'web') setHomeOpen(false); // (the others go to a page of their own, in one step: Back leads here again)
     if (task === 'save') { setSidebarTab('export'); if (window.innerWidth < 768) setIsDownloadSheetOpen(true); else setIsSidebarOpen(true); } else if (task === 'web') setCssModalOpen(true); else goToPlace(task);
-  }, [hasFont]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  useEffect(() => { taskRef.current = null; if (openedByHand?.task) doTask(openedByHand.task); }, [openedByHand]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
@@ -2318,6 +2330,7 @@ ${samples}
         // The glyph grid isn't showing in tool views, so don't silently drop a selection there.
         // Overview, Kerning and Specimen close, as the shortcut list says; the Type Tester, Compare
         // and the Studio hold work of their own and stay
+        if (atHome) return;
         if (isToolView) { if (['overview', 'kerning', 'specimen'].includes(viewMode)) showAll(); return; }
         deselectAllGlyphs();
         setFocusedGlyphIndex(null);
@@ -2331,9 +2344,9 @@ ${samples}
       // in the Studio single letters are its tools: C or L must not throw one out of a drawing
       if (!mod && viewMode === 'lab' && key.length === 1) return;
       // Card size and guides belong to the glyph grid, which tool views hide
-      if (!mod && !isToolView && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
-      if (!mod && !isToolView && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
-      if (!mod && !isToolView && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
+      if (!mod && !isToolView && !atHome && (e.key === '+' || e.key === '=')) { e.preventDefault(); changeCardSize(1); return; }
+      if (!mod && !isToolView && !atHome && (e.key === '-' || e.key === '_')) { e.preventDefault(); changeCardSize(-1); return; }
+      if (!mod && !isToolView && !atHome && key === 'g') { e.preventDefault(); setShowGuidelines(v => !v); return; }
       if (!mod && key === 't') { e.preventDefault(); if (viewMode === 'tester') showAll(); else goToView('tester'); return; }
       if (!mod && key === 'o' && font) { e.preventDefault(); if (viewMode === 'overview') showAll(); else goToView('overview'); return; }
       if (!mod && key === 'c') { e.preventDefault(); if (viewMode === 'compare') showAll(); else goToView('compare'); return; }
@@ -2344,13 +2357,13 @@ ${samples}
       // Undo and redo change glyph settings, which tool views don't show. There the keys are left alone:
       // the Studio has an undo of its own, and takes only a key nobody has claimed
       if (mod && (key === 'z' || key === 'y')) {
-        if (isToolView) return;
+        if (isToolView || atHome) return;
         e.preventDefault();
         if (key === 'z' && !e.shiftKey) handleUndo(); else handleRedo();
         return;
       }
       if (mod && key === 'f' && searchInputRef.current) { e.preventDefault(); searchInputRef.current.focus(); return; }
-      if (isToolView || navGlyphs.length === 0) return;
+      if (isToolView || atHome || navGlyphs.length === 0) return;
       if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) return;
       // Not the browser's select-all either: with only fixed cards on screen it would select the page text
       if (mod && key === 'a') {
@@ -2753,7 +2766,7 @@ ${samples}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Button data-menu-button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(true)} title={!hasPanel ? 'Show the open fonts' : pageView ? 'Open the side panel: fonts, settings and export' : 'Open the side panel: fonts, settings, export, blocks'} aria-label={!hasPanel ? 'Show the open fonts' : 'Open the side panel'} className="md:hidden"><Menu size={20} /></Button>
               {/* The logo sits above the main menu's rail; the name of the place you are in always shows */}
-              <span className="shrink-0 md:pl-5 lg:pl-4"><span className="lg:hidden"><AppLogo compact onHome={viewMode === 'all' ? undefined : showAll} /></span><span className="hidden lg:block"><AppLogo onHome={viewMode === 'all' ? undefined : showAll} /></span></span>
+              <span className="shrink-0 md:pl-5 lg:pl-4"><span className="lg:hidden"><AppLogo compact onHome={goHome} /></span><span className="hidden lg:block"><AppLogo onHome={goHome} /></span></span>
               <span className="hidden sm:block w-px h-7 bg-gray-200 dark:bg-gray-700" aria-hidden="true" />
               {(() => { const it = navItem(place); const Icon = it.icon; return (
                 <h1 className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-0 shrink-0"><Icon size={16} className="shrink-0 text-brand-600 dark:text-brand-400" /><span className="truncate">{it.title}</span></h1>
@@ -2818,7 +2831,7 @@ ${samples}
             <Button variant="ghost" size="icon" onClick={() => setDarkMode(d => !d)} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </Button>
-            {font && !isToolView && (
+            {font && !isToolView && !atHome && (
               <div className="flex items-center gap-2 sm:pl-2 sm:ml-1 sm:border-l border-gray-200 dark:border-gray-700">
                 {/* Small screens: one button that opens every download choice */}
                 <Button variant="primary" size="sm" onClick={() => setIsDownloadSheetOpen(true)} disabled={glyphs.length === 0} title="Download" className="md:hidden">{isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}<span className="max-[359px]:hidden">Download</span></Button>
@@ -2851,7 +2864,7 @@ ${samples}
         selectedIndices={selectedIndices} onSelectBlock={selectBlock}
         compareFontIndex={compareFontIndex} setCompareFontIndex={setCompareFontIndex}
         showGuidelines={showGuidelines} setShowGuidelines={setShowGuidelines}
-        onHome={viewMode === 'all' ? undefined : showAll}
+        onHome={goHome}
         handleLab={() => editActiveInLab()} handleTypeTester={() => (viewMode === 'tester' ? showAll() : goToView('tester'))} testerOpen={viewMode === 'tester'} compareOpen={viewMode === 'compare'} compareTab={compareTab} setCompareTab={setCompareTab} compareSlotRef={setCompareSlot} handleCompare={() => (viewMode === 'compare' ? showAll() : goToView('compare'))} activeView={viewMode} testerSlotRef={setTesterSlot} testerExportSlotRef={setTesterExportSlot} testerTab={testerTab} setTesterTab={setTesterTab} handleSubsetExport={handleSubsetClick} handleSpriteExport={() => setSpriteModal(p => ({ ...p, isOpen: true }))} handleCSSExport={() => setCssModalOpen(true)}
         handleIconPack={() => withLicenseCheck('Making an icon pack', 'subset', exportIconPack)}
         handleKerning={() => (viewMode === 'kerning' ? showAll() : goToView('kerning'))}
@@ -2869,7 +2882,7 @@ ${samples}
 
       <main ref={mainRef} className={cn('flex-1 flex flex-col h-full overflow-hidden relative min-w-0', labChrome !== 'full' && !atHome && 'pb-[calc(4rem+max(0.25rem,env(safe-area-inset-bottom)))] md:pb-0')}>
 
-        {font && !isToolView && (
+        {font && !isToolView && !atHome && (
           <div className="px-3 sm:px-4 lg:px-8 py-2 border-b border-gray-200/70 dark:border-gray-800 bg-white/60 dark:bg-gray-900/40 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400 shrink-0">
             <span className="font-semibold text-gray-800 dark:text-gray-100 truncate max-w-[10rem] sm:max-w-[16rem]" title={activeFont.fileName}>{activeFont.name}</span>
             {isVariable && (
@@ -2901,7 +2914,7 @@ ${samples}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets (not on the pages that show
             every open font: Compare would forget its pair) */}
-        {atHome && (() => { const first = { onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
+        {atHome && (() => { const first = { fonts: fontList.map(f => ({ id: f.id, name: f.name })), shown: font ? activeFontIndex : -1, onFont: (i) => { showFont(i); goToPlace('glyphs'); }, onTask: doTask, onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
         <div ref={contentScrollRef} className={atHome ? 'hidden' : viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {atHome ? null : !font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} />
@@ -2942,7 +2955,7 @@ ${samples}
               {viewMode === 'lab' && (
                 <ViewErrorBoundary key="lab" onClose={showAll}>
                   <Suspense fallback={<div className="py-24 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
-                    <Studio onLeave={() => goToPlace('glyphs')} fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => { setTesterFontId(lastLabFontRef.current); goToView('tester'); }} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
+                    <Studio onLeave={goHome} fontList={fontList} activeFontId={fontList[activeFontIndex]?.id ?? null} onOpenFonts={handleFileUpload} onAddFont={addLabFont} onCompare={compareLabFont} onTester={() => { setTesterFontId(lastLabFontRef.current); goToView('tester'); }} request={labRequest} onRequestDone={() => setLabRequest(null)} onChrome={setLabChrome} darkMode={darkMode} onToggleDark={() => setDarkMode(d => !d)} />
                   </Suspense>
                 </ViewErrorBoundary>
               )}
@@ -3072,7 +3085,7 @@ ${samples}
           </div>
         )}
 
-        {selectedIndices.size > 0 && !isToolView && (
+        {selectedIndices.size > 0 && !isToolView && !atHome && (
           <div
             ref={floatingElRef}
             onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={handleFloatingPointerUp} onPointerCancel={handleFloatingPointerUp}
