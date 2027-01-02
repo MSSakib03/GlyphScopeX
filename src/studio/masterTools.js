@@ -159,13 +159,16 @@ export const runInMasters = (p, steps, gids, whole = p) => {
   // designs would be in the drawing for good. Points are tidied and sides are set on what is shown.
   const runs = []; steps.forEach((s) => { const deep = reshapes(s); if (runs.at(-1)?.deep === deep) runs.at(-1).list.push(s); else runs.push({ deep, list: [s] }); });
   const all = { changed: new Set(), failed: new Set(), lost: new Set(), also: new Set(), not: new Set() }; let cut = 0; let q = p;
+  // (whether the other masters are done too is a matter of the whole list: a slant alone leaves them, a slant and then points at the extremes does not)
+  const bare = runs.length > 1 && whole === p && mastersOf(p).masters.length ? drawnBefore(drawnOf(p)) : null; const every = !!bare && runDrawn(bare, steps, gids, bare).also?.length > 0;
   runs.forEach(({ deep, list }) => {
-    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids, (x, l, ids) => runDrawn(x, l, ids, x))) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
+    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids, (x, l, ids) => runDrawn(x, l, ids, x, every))) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
     Object.keys(all).forEach(k => (r[k] || []).forEach(x => all[k].add(x))); cut += r.cut || 0;
   });
   return { project: q, ...Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].filter(x => k !== 'not' || !all.also.has(x))])), ...(cut && { cut }) };
 };
-const runDrawn = (p, steps, gids, whole) => {
+/** `every`: in the other masters too, though the points would fit without. */
+const runDrawn = (p, steps, gids, whole, every = false) => {
   const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
   if (!masters.length) return { ...res, lost: [] };
   // another master is shown: it has to fit the main one, which this change leaves alone
@@ -180,7 +183,7 @@ const runDrawn = (p, steps, gids, whole) => {
   // new points go where the main master got them
   const same = new Map(names.map(name => [name, new Map(off.get(name).map((i) => { const want = res.project.glyphs[i].contours; const cs = samePoints(resolveContours(p, i), want, inkOf(i, name).contours); return [i, cs && sameShape(cs, want) ? cs : null]; }))]));
   let q = res.project; const tidy = steps.every(s => !actionById(s.id) || actionById(s.id).group === 'Contours'); // (each shape stays as it is)
-  if (names.every(name => [...same.get(name).values()].every(Boolean))) {
+  if (!every && names.every(name => [...same.get(name).values()].every(Boolean))) {
     names.forEach(name => same.get(name).forEach((contours, i) => { q = setMasterGlyph(q, i, name, { contours, advance: inkOf(i, name).advance }); }));
     return { ...res, project: q, lost: [], also: [], not: names };
   }
