@@ -26,7 +26,7 @@ export const emptySource = () => ({
 });
 
 /** Per-glyph fields, all optional. */
-export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions', 'asleep', 'cells'];
+export const META_KEYS = ['built', 'matra', 'hold', 'penMade', 'sliders', 'flag', 'tags', 'note', 'noExport', 'metrics', 'kern', 'recipe', 'background', 'guides', 'locked', 'gdef', 'carets', 'masters', 'selections', 'colorLayers', 'image', 'conjunct', 'guide', 'live', 'curs', 'headed', 'madeAs', 'madeWide', 'paints', 'widthSet', 'hangul', 'vadvance', 'like', 'mirror', 'layers', 'sidesBy', 'designed', 'shapes', 'begun', 'versions', 'asleep', 'cells'];
 
 /** Keep only known, non-empty fields. */
 export const cleanMeta = (m) => {
@@ -224,6 +224,9 @@ export const pushTextHistory = (p, text) => {
   return setSource(p, { textHistory: [t, ...h.filter(x => x !== t)].slice(0, 30) });
 };
 
+// the further marks of a letter put together from parts (families.js): each can have one more after it
+const marksAfter = (built) => (built.also ? [built.also.mark, ...marksAfter(built.also)] : []);
+const swapAfter = (also, swap) => ({ ...also, mark: swap(also.mark), ...(also.also && { also: swapAfter(also.also, swap) }) });
 /** Update names inside source data when a glyph is renamed. */
 export const renameInSource = (p, oldName, newName) => {
   if (!oldName || !newName || oldName === newName) return p;
@@ -259,7 +262,7 @@ export const renameInSource = (p, oldName, newName) => {
     // (the rules of a conjunct shown with its sign are kept with it: conjunctStyle.js)
     const named = (x) => x.output === oldName || x.input?.some(n => n === oldName); const aside = m.conjunct?.aside?.some(named) ? m.conjunct.aside.map(x => (named(x) ? { ...x, input: x.input.map(swap), output: swap(x.output) } : x)) : m.conjunct?.aside;
     const conjunct = m.conjunct?.parts?.some(x => x.glyph === oldName) || aside !== m.conjunct?.aside ? { ...m.conjunct, parts: m.conjunct.parts.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)), ...(aside && { aside }) } : m.conjunct;
-    const built = m.built && [m.built.base, m.built.mark, m.built.ref, m.built.also?.mark].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: { ...m.built.also, mark: swap(m.built.also.mark) } } : {}) } : m.built;
+    const built = m.built && [m.built.base, m.built.mark, m.built.ref, ...marksAfter(m.built)].includes(oldName) ? { ...m.built, base: swap(m.built.base), ...(m.built.mark ? { mark: swap(m.built.mark) } : {}), ...(m.built.ref ? { ref: swap(m.built.ref) } : {}), ...(m.built.also ? { also: swapAfter(m.built.also, swap) } : {}) } : m.built;
     const like = m.like?.glyph === oldName ? { ...m.like, glyph: newName } : m.like; const sliders = m.sliders?.some(x => x.glyph === oldName) ? m.sliders.map(x => (x.glyph === oldName ? { ...x, glyph: newName } : x)) : m.sliders;
     if (like === m.like && sliders === m.sliders && built === m.built && metrics === m.metrics && recipe === m.recipe && colorLayers === m.colorLayers && conjunct === m.conjunct && m === g.meta && asleep === m.asleep && versions === m.versions && paints === m.paints) return g;
     return { ...g, meta: { ...m, metrics, recipe, ...(colorLayers ? { colorLayers } : {}), ...(conjunct ? { conjunct } : {}), ...(asleep ? { asleep } : {}), ...(versions ? { versions } : {}), ...(built ? { built } : {}), ...(like ? { like } : {}), ...(sliders ? { sliders } : {}), ...(paints ? { paints } : {}) } };

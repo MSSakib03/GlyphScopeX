@@ -10,7 +10,10 @@ import { darkBtn, fieldBox, ring } from './frontUi';
 const WAYS = [['draw', 'Empty canvas'], ['pictures', 'Photos of letters'], ['sheet', 'A scanned page'], ['svg', 'SVG files'], ['copy', 'A font']];
 
 /** The button that makes the font, here or at the foot of a small screen. */
-export const Create = ({ f, className }) => { const t = useT(); const draws = f.begin === 'empty' && !f.start; return <button type="button" data-create onClick={f.create} disabled={f.busy || !f.cps.length || !!f.lacks} className={cn(darkBtn, 'h-12', className)}>{t(f.busy ? 'Making the font…' : draws ? 'Create and draw' : 'Create the font')}</button>; };
+const Create = ({ f, className }) => { const t = useT(); const draws = f.begin === 'empty' && !f.start; return <button type="button" data-create onClick={f.create} disabled={f.busy || !f.cps.length || !!f.lacks} className={cn(darkBtn, 'h-12', className)}>{t(f.busy ? 'Making the font…' : draws ? 'Create and draw' : 'Create the font')}</button>; };
+
+/** The same with what it still waits for over it, if anything. */
+export const Foot = ({ f, className }) => { const t = useT(); return <div className={className}>{f.lacks && <p role="status" className="mb-2 text-note text-ink/75">{t(f.lacks)}</p>}<Create f={f} className="w-full" /></div>; };
 
 /** `lines`: [id, name, what is settled] each; `page`: the one that is open, in its place under its line. */
 const SetUpColumn = ({ f, at, lines, page, onPage, onOpenFonts, foot = true }) => {
@@ -32,7 +35,7 @@ const SetUpColumn = ({ f, at, lines, page, onPage, onOpenFonts, foot = true }) =
           {lines.map(([id, name, value]) => { const open = page === id; return <li key={id} className="border-b border-line"><button type="button" data-page={id} aria-expanded={open} aria-controls={`set-${id}`} onClick={(e) => { onPage(open ? null : id); const li = e.currentTarget.parentElement; if (!open) requestAnimationFrame(() => li.scrollIntoView({ block: 'start', behavior: 'smooth' })); }} className={cn('w-full flex items-center gap-2 h-[33px] [@media(pointer:coarse)]:h-11 text-sm text-left rounded', ring)}><span className="shrink-0 text-quiet">{t(name)}</span><span className="min-w-0 flex-1 truncate text-right font-medium text-ink">{value}</span><ChevronDown size={15} aria-hidden="true" className={cn('shrink-0 text-quiet transition-transform', open && 'rotate-180')} /></button>{open && <div id={`set-${id}`} className="pt-2 pb-5"><Settled id={id} f={f} script={at} /></div>}</li>; })}
         </ul>
       </div>
-      {foot && <div className="shrink-0 px-5 pt-2 pb-4">{f.lacks && <p role="status" className="mb-2 text-note text-ink/75">{t(f.lacks)}</p>}<Create f={f} className="w-full" /></div>}
+      {foot && <Foot f={f} className="shrink-0 px-5 pt-2 pb-4" />}
     </div>
   );
 };

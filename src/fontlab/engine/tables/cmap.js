@@ -34,7 +34,8 @@ const readSubtable = (bytes, at, map) => {
     const n = r.u32();
     for (let i = 0; i < n; i++) {
       const s = r.u32(); const e = r.u32(); const g = r.u32();
-      for (let c = s; c <= e && c - s < 0x110000; c++) { const gid = format === 12 ? g + (c - s) : g; if (gid && !map.has(c)) map.set(c, gid); }
+      const last = Math.min(e, 0x10FFFF, format === 12 ? s + 0xFFFF - g : e); // (a damaged one names characters and glyphs that can't be, by the million)
+      for (let c = s; c <= last; c++) { const gid = format === 12 ? g + (c - s) : g; if (gid && !map.has(c)) map.set(c, gid); }
     }
   } else if (format === 10) {
     r.u16(); r.u32(); r.u32();
