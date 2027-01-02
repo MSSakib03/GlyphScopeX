@@ -626,6 +626,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
+- **For old programs (ANSI)** (a choice in Export; `studio/AnsiExport.jsx`, `fontlab/ansiExport.js`, `engine/ansiTable.js`, `engine/ansi.js`): a TTF of 256 places
+  by a code table (CSV, TSV, or pasted) that the person brings; none is shipped, and the example to download is plain Latin. `readAnsiTable` tells every line it can't use.
+  Each entry is set with HarfBuzz in the font as it would be downloaded (`ansiSource`; a variable one pinned to a style): a conjunct is the font's own glyph, or its pieces
+  put together; a sign, or a letter with the joining sign, is tried beside the letters of its script (`besideLetters`), and what most of them leave is taken, at the
+  middle one of its places, so a sign without width hangs on the letter typed before it. The file's map is Unicode (3,1) at the characters of Windows' page 1252, with
+  Mac Roman (1,0) beside it (`writeAnsiCmap`), not a symbol map: text typed already stays text, and programs that ask for a western font find it. OS/2 names page 1252 only,
+  the names are for (3,1) and (1,0), and GSUB, GPOS and GDEF are left out. The project is only read; table and name are remembered in this browser (`gsx-ansi-<id>`).
 - **To try in apps** (`fontlab/tryPack.js`, a choice in Export): a ZIP with the TTF, a sample in the font's scripts (text and `.docx`) and a page that shows
   how it should look, with a checklist. Clusters go in only when HarfBuzz joins them in the very file that goes out.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen

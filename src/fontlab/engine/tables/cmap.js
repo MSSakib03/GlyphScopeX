@@ -54,7 +54,7 @@ const readSubtable = (bytes, at, map) => {
 
 /**
  * @returns {{ map: Map<number, number>, symbol: boolean, uvs: Uint8Array|null }}
- * symbol: the font only has a (3,0) "symbol" subtable (old Bijoy-style fonts); written back as such.
+ * symbol: the font only has a (3,0) "symbol" subtable (Wingdings, old 8-bit fonts); written back as such.
  */
 export const readCmap = (bytes) => {
   const r = new Reader(bytes);
@@ -187,4 +187,15 @@ export const writeCmap = (map, { symbol = false, uvs = null } = {}) => {
   subtables.forEach(s => w.u16(s.p).u16(s.e).u32(offsets.get(s.data)));
   [...offsets.keys()].forEach(d => w.bytes(d));
   return w.toBytes();
+};
+
+/**
+ * The map of a font for programs without Unicode: each code's glyph at the character that Windows makes of the code (3,1), and at
+ * the code of that character in Mac Roman (1,0), which old Macs and some printer drivers read. `map`: character → glyph id.
+ */
+export const writeAnsiCmap = (map) => {
+  const f4 = format4([...map].sort((a, b) => a[0] - b[0])); const mac = MAC_ROMAN.map(c => map.get(c.codePointAt(0)) || 0); const bytes = mac.every(g => g < 256);
+  const w = new Writer(20 + 522 + f4.length); w.u16(0).u16(2).u16(1).u16(0).u32(20).u16(3).u16(1).u32(20 + (bytes ? 262 : 522));
+  if (bytes) { w.u16(0).u16(262).u16(0); mac.forEach(g => w.u8(g)); } else { w.u16(6).u16(522).u16(0).u16(0).u16(256); mac.forEach(g => w.u16(g)); }
+  w.bytes(f4); return w.toBytes();
 };
