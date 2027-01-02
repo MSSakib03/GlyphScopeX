@@ -114,7 +114,7 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
 * **Check and fix.** Finds clipped glyphs, missing characters, broken conjuncts and wrong outlines, with a fix for each. Checks for a font you want to send to Google Fonts can be switched on, and the whole result can be saved as a page.
 * **Versions and backups.** Keep versions of a font and compare them side by side, or back up all projects in one ZIP. After an export the Studio tells which letters, spacing and rules have changed since, and writes it in the font log if you like.
 * **Your own files.** In Chrome and Edge on a computer, `Ctrl+S` saves the project into the same `.gsx` file each time, a UFO folder for Git gets only the files that changed, and a font installed on the computer opens from a list.
-* **Export** as TTF, OTF, WOFF2, a web kit or UFO (all masters with a designspace), with a choice of hinting. Also a specimen page, and a pack to try the font in other apps. On a phone the file can be shared straight to another app.
+* **Export** as TTF, OTF, WOFF2, a web kit or UFO (all masters with a designspace), with a choice of hinting. Also a specimen page, a pack to try the font in other apps, and a font of 256 places for old programs without Unicode, by a code table you bring. On a phone the file can be shared straight to another app.
 
 ### ✍️ Type Tester and 🆚 Compare
 

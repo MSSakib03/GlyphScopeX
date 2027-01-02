@@ -14,7 +14,7 @@ const List = ({ project, use, family, onShowGlyphs }) => {
   const { issues, passed } = found;
   return (
     <div className="space-y-2">
-      <p role="status" data-google={issues.length} className={cn('flex items-start gap-2 text-sm', issues.length ? 'text-gray-800 dark:text-gray-200' : 'text-emerald-700 dark:text-emerald-400')}>{!issues.length && <CheckCircle2 size={16} className="shrink-0 mt-0.5" />}{issues.length ? `${plural(issues.length, 'thing')} to put right, ${passed.length} as they should be.` : `All ${passed.length} are as they should be.`}</p>
+      <p role="status" data-google={issues.length} className={cn('flex items-start gap-2 text-sm', issues.length ? 'text-gray-800 dark:text-gray-200' : 'text-ink')}>{!issues.length && <CheckCircle2 size={16} className="shrink-0 mt-0.5" />}{issues.length ? `${plural(issues.length, 'thing')} to put right, ${passed.length} as they should be.` : `All ${passed.length} are as they should be.`}</p>
       <ul className="space-y-2" aria-label="For Google Fonts">{issues.map(issue => <IssueCard key={issue.id} issue={issue} project={project} family={family} use={use} onShowGlyphs={onShowGlyphs} />)}</ul>
       {passed.length > 0 && <details className="text-xs text-gray-600 dark:text-gray-400"><summary className="cursor-pointer [@media(pointer:coarse)]:py-2.5">As they should be: {passed.length}</summary><p className="mt-1">{passed.join(' · ')}</p></details>}
     </div>

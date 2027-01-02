@@ -34,13 +34,13 @@ export const setsOf = (which, script) => { const own = Object.entries(LOCAL_FORM
 /**
  * The sets that would give something to draw in a font with these characters, for languages by code: [{ id, set, codes, shows }]. What stands in the
  * font already in the right shape (ș) is left out. `drawn`: the letters have drawings, so forms put together from them can be made too;
- * else those come with `later`. `ligatures`: the font joins f and i, or has small capitals; only there the Turkish i differs.
+ * else those come with `later`. `own`: (set, letter) → the font's own rules have it already. `ligatures`: the font joins f and i, or has small capitals; only there the Turkish i differs.
  */
-export const formsWanted = (codes, cps, { drawn = false, ligatures = false } = {}) => {
+export const formsWanted = (codes, cps, { drawn = false, ligatures = false, own = null } = {}) => {
   const want = new Set(codes); const has = (c) => cps.has(c.codePointAt(0));
   return Object.entries(LOCAL_FORMS).flatMap(([id, set]) => {
     const mine = set.codes.split(' ').filter(c => want.has(c)); if (!mine.length) return []; if (id === 'turkish' && !ligatures) return [];
-    const shows = [...new Set(set.letters)].filter(c => has(c) && (!set.only || set.only.includes(c))).join(' ') || Object.keys(set.instead || {}).filter(has).join(' ') || (!set.letters && set.shows && [...set.shows].every(has) ? set.shows : ''); if (!shows) return [];
+    const shows = [...new Set(set.letters)].filter(c => has(c) && !own?.(set, c) && (!set.only || set.only.includes(c))).join(' ') || Object.keys(set.instead || {}).filter(c => has(c) && !own?.(set, c)).join(' ') || (!set.letters && set.shows && [...set.shows].every(has) && !own?.(set, set.shows[0]) ? set.shows : ''); if (!shows) return [];
     return [{ id, set, codes: mine, shows, ...((set.shows || set.mark) && !drawn && { later: true }) }];
   });
 };

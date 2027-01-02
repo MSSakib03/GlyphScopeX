@@ -143,7 +143,7 @@ const BrushPicker = ({ kit = null, script = undefined, brush, onPick, onClose, g
               <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) pick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="mt-2 space-y-1">
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400" htmlFor="own-motif">{t('Or repeat a shape you drew: the name of its glyph')}</label>
                 <div className="flex gap-1.5"><input id="own-motif" value={own1} onChange={(e) => setOwn1(e.target.value)} list="own-motif-names" placeholder="A" className={cn('flex-1 min-w-0 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-xs', sheet ? 'h-10' : 'h-7')} /><datalist id="own-motif-names">{glyphNames.slice(0, 400).map(n => <option key={n} value={n} />)}</datalist>
-                  <button type="submit" disabled={!known} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{t('Use it')}</button></div>
+                  <button type="submit" disabled={!known} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-onpress hover:bg-press/85 disabled:opacity-40">{t('Use it')}</button></div>
               </form>
             )}
           </section>

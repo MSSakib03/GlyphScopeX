@@ -52,6 +52,6 @@ describe('the languages a font writes, quickly', () => {
     let flip = false; const changed = best(() => { flip = !flip; languageCoverage(flip ? b : a); }, 15); // every call with other characters than the last
     const same = best(() => languageCoverage({ ...a }), 15);
     console.log(`languageCoverage: ${LANGUAGES.length} languages, ${a.glyphs.length} glyphs: was ${slow.toFixed(1)} ms; now ${changed.toFixed(2)} ms when the characters changed, ${same.toFixed(2)} ms when they did not`);
-    expect(changed).toBeLessThan(slow / 4); expect(same).toBeLessThan(slow / 4); expect(changed).toBeLessThan(12);
+    expect(changed).toBeLessThan(slow / 4); expect(same).toBeLessThan(slow / 4); expect(changed).toBeLessThan((12 * LANGUAGES.length) / 296); // (12 ms was set with 296 languages: the work grows with their number)
   });
 });

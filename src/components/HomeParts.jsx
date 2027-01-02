@@ -33,7 +33,7 @@ export const HomeTop = ({ onGo, onProject, darkMode, onToggleDark, onInstall = n
   return (
     <>
       <header className="shrink-0 border-b border-line px-4 sm:px-6 lg:px-10 flex flex-wrap items-center gap-x-8 md:h-[58px]">
-        <div className="flex items-center gap-3 h-[58px]"><AppLogo compact ink /><span className="text-row font-semibold">GlyphScopeX</span></div>
+        <div className="flex items-center gap-3 h-[58px]"><AppLogo compact /><span className="text-row font-semibold">GlyphScopeX</span></div>
         <nav aria-label="Main" className="order-last md:order-none max-md:basis-full max-md:-mt-2 max-md:pb-2 flex max-md:justify-between gap-x-3 md:gap-x-6 text-sm sm:text-row text-ink/80">
           {[['lab', 'Studio'], ['overview', 'Viewer'], ['tester', 'Type Tester'], ['compare', 'Compare']].map(([id, label]) => place(id, label))}
           <a href={guideUrl()} target="_blank" rel="noopener" className={link}>Guides</a>

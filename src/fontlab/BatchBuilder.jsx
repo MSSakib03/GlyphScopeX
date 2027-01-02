@@ -211,7 +211,7 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont }) => {
           <Button disabled={!!busy || !formats.length || !fonts.length} onClick={run}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} {busy || `Change ${plural(fonts.length, 'font')} and download`}</Button>
           {done && (
             <div className="space-y-1.5">
-              <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={14} /> {plural(done.count, 'file')} in {done.zipName}.</p>
+              <p className="text-xs text-ink flex items-center gap-1.5"><CheckCircle2 size={14} /> {plural(done.count, 'file')} in {done.zipName}.</p>
               <ul className="text-[11px] text-gray-600 dark:text-gray-300 space-y-0.5">
                 {done.report.map((r, i) => <li key={i}><span className="font-medium text-gray-800 dark:text-gray-100">{r.name}:</span> {r.changes.length ? r.changes.join(', ') : 'nothing to change'}{r.skipped.length ? ` (left as they were: ${r.skipped.join(', ')})` : ''}</li>)}
               </ul>

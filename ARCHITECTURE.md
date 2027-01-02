@@ -300,8 +300,12 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   goes by its own width: caption, order and size move into one button when there is little room.
 - **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
   favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
-  avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
-  `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
+  avoid a flash. All colours are CSS variables in `src/index.css`, mapped in
+  `tailwind.config.js`: one ink blue and white, in the dark theme with their places changed. By purpose: `ink`, `quiet`,
+  `edge`, `line`, `wash`, `paper`, `press` with `onpress` (a filled button and its words); the scales `gray` and `brand` are
+  made of the same ink. `mark` (orange) is only for the points and handles of an outline, which are told apart by shape.
+  `.on-paper` gives what lies on a ground that is white in both themes (a photo, a card's white canvas) the light colours.
+  Words on `bg-brand-600` are `text-onpress`, not `text-white`: in the dark theme that ground is white.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
   action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
@@ -544,8 +548,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the pale letter's stems, by `data/modelHeights.json`; `kitSize` wider for capitals), `kitNow.js` what pressing a step does, `StyleKit.jsx` shows the steps: first in the Tool tab, in the bar while that is folded, first in the sheet of
   brushes. `tests/style-kits.test.js` measures each kit against the letters of its model. A brush sets serifs itself (`serif`: `engine/serifEnds.js`), has an edge as ink leaves it (`worn`: `engine/inkEdge.js`, also in
   the design Worn print), or fills the curve it is given (`filled`).
-- **The look before the canvas** (`frontUi.js`, `.one-ink` in `index.css`, the `sheet` of `tailwind.config.js`): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
-  Orange (`mark`) is only for the points and handles of an outline. `.one-ink` gives the same colour to parts taken over from the rest of the app.
+- **The look** (`frontUi.js` for the pages before the canvas; the colours: §5, Theming): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
 - **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
@@ -628,6 +631,13 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Drawings from other programs** (`engine/svgImport.js`, `engine/pdfRead.js`): the shapes of an SVG or a PDF page go through
   `paintedOutline` (`engine/painted.js`), which gives what they show: shapes of one colour are one, a shape of another colour in
   one is a hole, and the paper's colour takes ink away. PathKit joins them only where they lie across one another.
+- **For old programs (ANSI)** (a choice in Export; `studio/AnsiExport.jsx`, `fontlab/ansiExport.js`, `engine/ansiTable.js`, `engine/ansi.js`): a TTF of 256 places
+  by a code table (CSV, TSV, or pasted) that the person brings; none is shipped, and the example to download is plain Latin. `readAnsiTable` tells every line it can't use.
+  Each entry is set with HarfBuzz in the font as it would be downloaded (`ansiSource`; a variable one pinned to a style): a conjunct is the font's own glyph, or its pieces
+  put together; a sign, or a letter with the joining sign, is tried beside the letters of its script (`besideLetters`), and what most of them leave is taken, at the
+  middle one of its places, so a sign without width hangs on the letter typed before it. The file's map is Unicode (3,1) at the characters of Windows' page 1252, with
+  Mac Roman (1,0) beside it (`writeAnsiCmap`), not a symbol map: text typed already stays text, and programs that ask for a western font find it. OS/2 names page 1252 only,
+  the names are for (3,1) and (1,0), and GSUB, GPOS and GDEF are left out. The project is only read; table and name are remembered in this browser (`gsx-ansi-<id>`).
 - **To try in apps** (`fontlab/tryPack.js`, a choice in Export): a ZIP with the TTF, a sample in the font's scripts (text and `.docx`) and a page that shows
   how it should look, with a checklist. Clusters go in only when HarfBuzz joins them in the very file that goes out.
 - **Many fonts at once** (`BatchBuilder`, `engine/batch.js`): `applyBatch` runs the chosen

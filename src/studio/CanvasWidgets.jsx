@@ -45,7 +45,7 @@ export const GlyphWidget = ({ note = null, g, advance, inkBox = null, onSpacing,
       {!low && st.fields.filter(f => f.key === 'advance' || sides).map(f => <NumberField key={f.key} label={f.sign} ariaLabel={t(f.label)} title={t(f.label)} value={f.value} min={f.min} onChange={(v) => onSpacing(spacingPatch(f.key, v, { lsb, rsb }))} {...field} />)}
       {!low && !tight && <SidesNote note={note} />}
       {!(!left && upNext && !low) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={cn(step, '-ml-1.5', !low && big)}>›</button>}
-      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none"><Stand>{upNext.ch}</Stand></span><ArrowRight size={12} /></button>}
+      {!low && upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-7 [@media(pointer:coarse)]:h-9 px-2.5 max-sm:px-2 sm:-mr-1 rounded-full bg-brand-600 hover:bg-press/85 text-onpress text-xs font-medium whitespace-nowrap"><span className="max-sm:hidden">{t('Next')}</span> <span className="text-base leading-none"><Stand>{upNext.ch}</Stand></span><ArrowRight size={12} /></button>}
     </div>
   );
 };
@@ -114,7 +114,7 @@ export const StatusGlyph = ({ note = null, g, advance, inkBox = null, onSpacing,
       </span>
       {st.ink && <span className="shrink-0 max-2xl:hidden" title={t('The size of the ink: width × height')}>{t('ink')} {st.ink}</span>}
       {!(!left && upNext) && <button type="button" onClick={() => onStep(left ? -1 : 1)} title={left ? `${t(PREV)} (,)` : `${t(NEXT)} (.)`} aria-label={t(left ? 'Previous glyph' : 'Next glyph')} className={step}>›</button>}
-      {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-5 px-2 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium whitespace-nowrap">{t('Next')} <span className="text-[13px] leading-none">{upNext.ch}</span><ArrowRight size={11} /></button>}
+      {upNext && <button type="button" onClick={() => onOpenGlyph(upNext.gid)} title={t('The next letter to draw')} className="shrink-0 flex items-center gap-1 h-5 px-2 rounded-full bg-brand-600 hover:bg-press/85 text-onpress text-[11px] font-medium whitespace-nowrap">{t('Next')} <span className="text-[13px] leading-none">{upNext.ch}</span><ArrowRight size={11} /></button>}
     </span>
   );
 };
@@ -148,7 +148,7 @@ export const SourcesStrip = ({ project, conjunct, frame, onOpenGlyph, onBuild, t
       <div className="flex gap-1.5">
         {gids.map((gid, i) => <button key={i} type="button" onClick={() => onOpenGlyph(gid)} title={t('Draw this letter')} className="w-20 h-20 p-1 rounded-md border border-gray-200 dark:border-gray-700 hover:border-brand-400 text-gray-900 dark:text-white"><GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" /></button>)}
       </div>
-      <button type="button" onClick={onBuild} className="flex items-center justify-center gap-1.5 h-7 rounded-md bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium"><Combine size={13} /> {t('Build from these letters')}</button>
+      <button type="button" onClick={onBuild} className="flex items-center justify-center gap-1.5 h-7 rounded-md bg-brand-600 hover:bg-press/85 text-onpress text-[11px] font-medium"><Combine size={13} /> {t('Build from these letters')}</button>
     </div>
   );
 };
@@ -179,7 +179,7 @@ export const StartCard = ({ kit = null, sheet = false, from = null, tool, drawn,
         <button type="button" onClick={onClose} title={`${t('Close')} (Esc)`} aria-label={t('Close')} className="p-1 rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white"><X size={14} /></button></div>
       {rows.map((row) => { const [, title, hint, go] = row; const RowIcon = row[0]; return (
         <button key={title} type="button" onClick={go} aria-current={now === go || undefined} className={cn('w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-brand-50 dark:hover:bg-gray-800', now === go && 'bg-brand-50 dark:bg-gray-800')}>
-          <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><RowIcon size={17} /></span>
+          <span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-onpress flex items-center justify-center"><RowIcon size={17} /></span>
           <span><span className="block text-[13px] font-medium text-gray-900 dark:text-white">{t(title)}{now === go && <span className="ml-1.5 text-[10px] font-normal text-brand-700 dark:text-brand-300">{t('in use')}</span>}</span><span className="block text-[11px] text-gray-500 dark:text-gray-400">{t(hint)}</span></span>
         </button>
       ); })}

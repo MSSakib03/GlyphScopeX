@@ -23,7 +23,7 @@ const NeighbourGrid = ({ project, buffer, letters, onOpen }) => {
     try { const words = rows.flatMap(a => cols.map(b => (side === 'before' ? a + b : b + a))); const got = shapeWords(hb, buffer, words); return got.map((w, i) => { const at0 = side === 'before' ? 0 : cols[i % cols.length].length; const at = w.glyphs.findIndex(g => g.cluster === at0); return { ...w, at }; }); } catch { return null; }
   }, [hb, buffer, side, from, letters]); // eslint-disable-line react-hooks/exhaustive-deps
   if (letters.length < 2) return null;
-  const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
+  const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium', on ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
   return (
     <Card title={t('Which shape beside which neighbour')} text={t('Every pair as the font sets it now. The letter of the row is dark. Click a pair to open the shape that was used.')}>
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('Where the neighbour stands')}>{[['before', 'The neighbour after it'], ['after', 'The neighbour before it']].map(([id, l]) => <button key={id} type="button" aria-pressed={side === id} onClick={() => setSide(id)} className={chip(side === id)}>{t(l)}</button>)}

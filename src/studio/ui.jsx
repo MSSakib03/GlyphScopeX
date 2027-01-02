@@ -1,4 +1,4 @@
-// Small building blocks of the Studio window, in the app's own look (brand colours, stone greys).
+// Small building blocks of the Studio window, in the app's own look (one colour and white: src/index.css).
 
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';

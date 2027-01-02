@@ -56,7 +56,7 @@ const Parts = ({ aids, onAids, axis, middle, onAxis, rulers, lays = [], onLay = 
   const num = { className: 'flex items-center gap-1', inputClassName: '!mt-0 !py-0.5 w-[4.2rem]' };
   const handChecks = <>
         {raw && <Check on={raw.on} onChange={raw.set} title={t('One switch for all of it: no steadying, straightening, tidying or corners at a pause. Switched off, your own settings come back.')}>{t('Leave my lines as I draw them')}</Check>}
-        <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A blue dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
+        <Check on={aids.pause !== false} onChange={(pause) => onAids({ pause })} title={t('A dot says when a corner was set')}>{t('Rest a moment while drawing: a sharp corner')}</Check>
         <Check on={aids.follow !== false} onChange={(follow) => onAids({ follow })}>{t('Steady a finger, a mouse and a slow hand more')}</Check>
   </>;
   const squareChoice = <Choice wide label="Which strokes are set straight" value={aids.square || 'off'} options={[['off', 'Off'], ['stems', 'Upright', 'A stroke that is nearly upright becomes a true stem; everything else stays as drawn'], ['level', 'Level', 'A stroke that is nearly level becomes level and meets the headline or another line of the font near it'], ['both', 'Both']]} onChange={(square) => onAids({ square })} />;

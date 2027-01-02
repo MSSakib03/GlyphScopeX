@@ -63,7 +63,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
     <div className="space-y-4">
       <div className={cn(panelCls, 'p-4 flex flex-wrap items-center gap-3')}>
         {issues.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><CheckCircle2 size={18} className="text-green-600" /> No problems found.</div>
+          <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><CheckCircle2 size={18} className="text-ink" /> No problems found.</div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             {counts.error > 0 && <span className={cn('font-semibold', TONE.error)}>{plural(counts.error, 'problem')}</span>}
@@ -79,7 +79,7 @@ const CheckMode = ({ project, apply, onShowGlyphs, family, originalFamily, buffe
         {progress.total > 0 && (
           <div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700 dark:text-gray-200" data-fix-progress>
             <span className="font-medium tabular-nums">{progress.done === progress.total ? `All ${progress.total} solved` : `${progress.done} of ${progress.total} solved`}</span>
-            <div className="flex-1 min-w-[6rem] max-w-md h-1.5 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-emerald-600 motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+            <div className="flex-1 min-w-[6rem] max-w-md h-1.5 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="progressbar" aria-label="Problems solved" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><div className="h-full rounded-full bg-press motion-safe:transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
             {progress.done > 0 && <><span className="min-w-0 text-gray-600 dark:text-gray-400">Solved: {progress.solved.slice(0, 4).join(' · ')}</span><button type="button" className="text-brand-700 dark:text-brand-300 hover:underline max-md:min-h-10 [@media(pointer:coarse)]:min-h-10" onClick={() => { looked.delete(fontKey(seen)); again(n => n + 1); setSeen({ ...seen }); }}>Count anew</button></>}
           </div>
         )}

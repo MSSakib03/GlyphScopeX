@@ -169,8 +169,8 @@ const GlyphCard = React.memo(function GlyphCard({
     ? { backgroundColor: settings.color }
     : settings.backgroundColor === 'transparent'
       ? {
-        backgroundColor: glyphIsLight ? '#292524' : '#ffffff',
-        backgroundImage: `radial-gradient(${glyphIsLight ? '#44403c' : '#e7e5e4'} 1px, transparent 1px)`,
+        backgroundColor: glyphIsLight ? '#14233a' : '#ffffff',
+        backgroundImage: `radial-gradient(${glyphIsLight ? '#334055' : '#e4e6ea'} 1px, transparent 1px)`,
         backgroundSize: '12px 12px',
       }
       : { backgroundColor: settings.backgroundColor };
@@ -256,7 +256,7 @@ const GlyphCard = React.memo(function GlyphCard({
           {/* Nothing to draw: a space and the like is blank on purpose; an outline that can't be read is not */}
           {!layout && !/^\p{Cc}$/u.test(g.unicode === undefined || g.unicode === null ? '' : String.fromCodePoint(g.unicode)) && (damaged
             ? <span className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 text-[9px] leading-none font-medium text-red-600" title="The outline of this glyph is damaged in the font file"><AlertTriangle size={14} />damaged</span>
-            : <span className={cn('absolute inset-0 z-10 flex items-center justify-center text-[9px] leading-none', glyphIsLight ? 'text-gray-400' : 'text-gray-500')}>blank</span>)}
+            : <span className={cn('absolute inset-0 z-10 flex items-center justify-center text-[9px] leading-none', glyphIsLight ? 'text-white' : 'on-paper text-gray-500')}>blank</span>)}
         </div>
       </div>
       <div className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gray-50/80 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 text-center pointer-events-none flex flex-col justify-center min-h-[28px] sm:min-h-[40px]">

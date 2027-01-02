@@ -287,7 +287,7 @@ export default function GlyphScopeX() {
     const onStale = () => !partsLoading() && toast((t) => ( // (a part of a page is asked for again, and says itself what is wrong)
       <span className="flex items-center gap-3">
         <span>A new version of GlyphScopeX is out. Reload to keep working.</span>
-        <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Reload</button>
+        <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Reload</button>
       </span>
     ), { id: 'new-version', duration: Infinity });
     window.addEventListener('vite:preloadError', onStale);
@@ -1063,12 +1063,12 @@ export default function GlyphScopeX() {
     setEarlyDrop(0);
     processFiles(files);
   }, [unicodeData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const processFiles = (fileList) => {
+  const processFiles = (fileList, task = null) => { // (`task`: what they are opened for, see doTask)
     const files = Array.from(fileList || []);
     if (!unicodeData) { toast('Still loading, please try again in a moment.'); return Promise.resolve(); }
     if (files.length === 0) return Promise.resolve();
     startBusy();
-    const run = loadQueueRef.current.then(() => loadFiles(files))
+    const run = loadQueueRef.current.then(() => loadFiles(files, task))
       .catch((err) => { console.error(err); toast.error(`Could not open ${files.length === 1 ? files[0].name : 'the fonts'}: ${err?.message || err}`); }).finally(endBusy);
     loadQueueRef.current = run;
     return run;
@@ -1140,7 +1140,7 @@ export default function GlyphScopeX() {
     setHeldGlyph(null);
     setErrorIndices(moved); // until the new outlines have been checked
   };
-  const loadFiles = async (files) => {
+  const loadFiles = async (files, task) => {
     const newFonts = [];
     let alreadyOpen = null; // the id of a chosen font that is open already
     for (const file of files) {
@@ -1149,7 +1149,7 @@ export default function GlyphScopeX() {
         toast((t) => (
           <span className="flex items-center gap-3">
             <span>{file.name} is not a font file. Font projects (.gsx, .glyphs, UFO in a ZIP) are opened in the Studio.</span>
-            <button type="button" onClick={() => { toast.dismiss(t.id); goToView('lab'); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Go to the Studio</button>
+            <button type="button" onClick={() => { toast.dismiss(t.id); goToView('lab'); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Go to the Studio</button>
           </span>
         ), { id: 'project-file', duration: 9000 });
         continue;
@@ -1200,7 +1200,7 @@ export default function GlyphScopeX() {
     const show = () => {
       const wanted = fresh.length ? fresh[0].id : newerId ?? alreadyOpen; const at = fontListRef.current.findIndex(f => f.id === wanted);
       if (fresh.length) setSearchInput(''); // what was looked for in the last font would hide most of this one
-      if (at >= 0) { showFont(at); if (!taskRef.current) setHomeOpen(false); setOpenedByHand({ task: taskRef.current }); }
+      if (at >= 0) { showFont(at); if (!task) setHomeOpen(false); setOpenedByHand({ task }); }
     };
     if (already > 0) toast(`${already === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
     newer.forEach(f => replaceFont(openIndexOf(f), f));
@@ -1417,12 +1417,12 @@ export default function GlyphScopeX() {
   }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion, globalSettings.positioning]);
 
   /** Open fonts from a file field's event, or from a plain list of files (the Studio's start page). */
-  const handleFileUpload = (e) => {
-    if (!e?.target) { processFiles(e); return; }
+  const handleFileUpload = (e, task = null) => {
+    if (!e?.target) { processFiles(e, task); return; }
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = ''; // allow re-selecting the same file
     e.target.blur(); // so the arrow keys go back to the glyph grid
-    processFiles(files);
+    processFiles(files, task);
   };
 
   /** Make a font the one shown; the one before keeps its own adjustments. (Read from the refs: a load that took a while calls this too.) */
@@ -2237,6 +2237,8 @@ ${samples}
       const p = pageOfLocation(window.location);
       const home = window.history.state?.home; inPlaceRef.current = true;
       if (!p && home !== undefined) { setHomeOpen(home); setInspectIndex(null); }
+      // a dialog belongs to the page it was opened on
+      setConfirmState(c => ({ ...c, isOpen: false })); setSubsetModal(m => ({ ...m, isOpen: false })); setSpriteModal(m => ({ ...m, isOpen: false })); setCssModalOpen(false); setIsDownloadSheetOpen(false); setShowShortcuts(false);
       setViewMode(v => (p || (v in PAGES ? 'all' : v)));
     };
     window.addEventListener('popstate', onPop);
@@ -2278,12 +2280,11 @@ ${samples}
   }, []);
   const goHome = () => { closeSidebarOnPhone(); setInspectIndex(null); startTransition(() => { setHomeOpen(true); setViewMode('all'); }); };
   // what was asked for on the first page: done at once with the font that is open, else as soon as the one asked for is
-  const taskRef = useRef(null);
   const doTask = (task) => {
     if (task === 'save' || task === 'web') setHomeOpen(false); // (the others go to a page of their own, in one step: Back leads here again)
     if (task === 'save') { setSidebarTab('export'); if (window.innerWidth < 768) setIsDownloadSheetOpen(true); else setIsSidebarOpen(true); } else if (task === 'web') setCssModalOpen(true); else goToPlace(task);
   };
-  useEffect(() => { taskRef.current = null; if (openedByHand?.task) doTask(openedByHand.task); }, [openedByHand]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (openedByHand?.task) doTask(openedByHand.task); }, [openedByHand]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
@@ -2636,6 +2637,14 @@ ${samples}
   ].find(holds) || glyphs;
   const inspectPos = inspectIndex !== null && !isToolView ? inspectList.findIndex(g => g.index === inspectIndex) : -1;
   const inspectGlyph = inspectPos !== -1 ? inspectList[inspectPos] : null;
+  // The size of the cards: in the row over the glyphs, and in the menu of the search while the inspector takes that row's room
+  const cardSizer = (extra) => (
+    <div className={cn('flex items-center gap-0.5', extra)} role="group" aria-label="Card size">
+      <button type="button" onClick={() => changeCardSize(-1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === 0} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Smaller cards (−)" aria-label="Smaller cards"><ZoomOut size={14} /></button>
+      <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20 sm:w-24 mx-1" aria-label="Card size" title="Card size (+ / −)" />
+      <button type="button" onClick={() => changeCardSize(1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === CARD_SIZE_ORDER.length - 1} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Bigger cards (+)" aria-label="Bigger cards"><ZoomIn size={14} /></button>
+    </div>
+  );
   // The page that shows a glyph, so stepping in the inspector turns the grid's page with it
   const pageOf = (glyphIndex) => {
     if (viewMode === 'errors') {
@@ -2729,7 +2738,7 @@ ${samples}
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${navGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName={messagesAt === 'line' ? 'app-toasts !hidden' : 'app-toasts'} containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
+      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName={messagesAt === 'line' ? 'app-toasts !hidden' : 'app-toasts'} containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', success: { iconTheme: { primary: 'rgb(var(--ink))', secondary: 'rgb(var(--paper))' } }, style: { borderRadius: '8px', background: 'rgb(var(--paper))', color: 'rgb(var(--ink))', border: '1px solid rgb(var(--edge))' } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 
@@ -2755,7 +2764,7 @@ ${samples}
 
       <div role="status" className="sr-only">{isBusy ? 'Loading fonts…' : ''}</div>
       {isBusy && (<div aria-hidden="true" className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-press/90 flex flex-col items-center justify-center text-onpress backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-onpress/80 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
             {!labChrome && !atHome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.
@@ -2777,7 +2786,7 @@ ${samples}
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
+                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-9 2xl:pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); searchInputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
@@ -2785,7 +2794,7 @@ ${samples}
                 )}
               </div>
               <div className="relative" ref={searchMenuRef}>
-                <button type="button" aria-haspopup="true" aria-expanded={isSearchMenuOpen} aria-label="Search options" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-brand-100 text-brand-700 border-brand-200 dark:bg-brand-900/40 dark:text-brand-300 dark:border-brand-800" : "bg-gray-100 text-gray-600 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title="Search filters"><Filter size={18} /></button>
+                <button type="button" aria-haspopup="true" aria-expanded={isSearchMenuOpen} aria-label="Search options" onClick={() => setIsSearchMenuOpen(!isSearchMenuOpen)} className={cn("p-2 rounded-xl border transition-all", isSearchMenuOpen ? "bg-brand-100 text-brand-700 border-brand-200 dark:bg-brand-900/40 dark:text-brand-300 dark:border-brand-800" : "bg-gray-100 text-gray-600 border-transparent hover:bg-gray-200 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:bg-gray-700")} title={inspectGlyph ? 'Search filters and card size' : 'Search filters'}><Filter size={18} /></button>
                 {isSearchMenuOpen && (
                   <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 z-50 animate-pop">
                     <h4 className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-2"><Settings2 size={12} /> Search by</h4>
@@ -2797,6 +2806,10 @@ ${samples}
                         </label>
                       ))}
                     </div>
+                    {inspectGlyph && <div className="hidden lg:max-2xl:block mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
+                      <h4 className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Card size</h4>
+                      {cardSizer('-ml-1')}
+                    </div>}
                   </div>
                 )}
               </div>
@@ -2903,18 +2916,14 @@ ${samples}
             {activeFont.removed?.length > 0 && (<><span className="text-gray-300 dark:text-gray-600">•</span><button type="button" onClick={restoreRemovedGlyphs} className="tap-more hover:text-brand-600 dark:hover:text-brand-400 underline decoration-dotted underline-offset-2" title="Put the removed glyphs back">{activeFont.removed.length.toLocaleString()} removed · Restore</button></>)}
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden lg:inline tabular-nums text-[11px]" title="Export format, PNG scale and canvas size">{exportFormat === 'both' ? 'SVG + PNG' : exportFormat.toUpperCase()}{exportFormat !== 'svg' ? ` @${pngScale}x` : ''} · {exportOptions.trim ? 'trimmed to ink' : `${globalSettings.canvasWidth}×${globalSettings.canvasHeight}`}{exportOptions.currentColor ? ' · currentColor' : ''}</span>
-              <div className="flex items-center gap-0.5" role="group" aria-label="Card size">
-                <button type="button" onClick={() => changeCardSize(-1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === 0} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Smaller cards (−)" aria-label="Smaller cards"><ZoomOut size={14} /></button>
-                <input type="range" min={0} max={CARD_SIZE_ORDER.length - 1} step={1} value={CARD_SIZE_ORDER.indexOf(cardSize)} onChange={(e) => setCardSize(CARD_SIZE_ORDER[Number(e.target.value)])} className="range-input w-20 sm:w-24 mx-1" aria-label="Card size" title="Card size (+ / −)" />
-                <button type="button" onClick={() => changeCardSize(1)} disabled={CARD_SIZE_ORDER.indexOf(cardSize) === CARD_SIZE_ORDER.length - 1} className="tap-more p-1 rounded-md hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 disabled:opacity-40 disabled:pointer-events-none" title="Bigger cards (+)" aria-label="Bigger cards"><ZoomIn size={14} /></button>
-              </div>
+              {cardSizer(inspectGlyph && 'lg:max-2xl:hidden')}
             </div>
           </div>
         )}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets (not on the pages that show
             every open font: Compare would forget its pair) */}
-        {atHome && (() => { const first = { fonts: fontList.map(f => ({ id: f.id, name: f.name })), shown: font ? activeFontIndex : -1, onFont: (i) => { showFont(i); goToPlace('glyphs'); }, onTask: doTask, onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
+        {atHome && (() => { const first = { fonts: fontList.map(f => ({ id: f.id, name: f.name })), shown: font ? activeFontIndex : -1, onFont: (i) => { showFont(i); goToPlace('glyphs'); }, onTask: doTask, onOpenFonts: handleFileUpload, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
         <div ref={contentScrollRef} className={atHome ? 'hidden' : viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {atHome ? null : !font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} />
@@ -3093,7 +3102,7 @@ ${samples}
             className={cn("absolute z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur text-gray-700 dark:text-gray-200 pl-2 pr-2 py-1.5 rounded-2xl shadow-2xl shadow-gray-900/10 flex items-center gap-1 border border-gray-200 dark:border-gray-700 cursor-move touch-none select-none animate-fade-in max-w-[calc(100%-1rem)]", !floatingPos && "left-1/2 -translate-x-1/2", !floatingPos && (totalPages > 1 ? "bottom-32 md:bottom-20" : "bottom-20"), !barReady && "pointer-events-none")}
             title="Drag to move"
           >
-            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
+            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-onpress text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
             <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
             <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Type size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>

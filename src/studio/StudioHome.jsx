@@ -36,7 +36,7 @@ const Bar = ({ page, onPage, onNew, onLeave, busy, darkMode, onToggleDark }) => 
   return (
     <aside ref={ref} className="relative z-20 shrink-0 md:w-[224px] bg-paper border-b md:border-b-0 md:border-r border-line flex md:flex-col md:h-full max-md:items-center max-md:h-14 max-md:px-4 max-md:gap-3">
       <div className="flex items-center gap-2.5 md:h-[60px] md:pt-1 md:pl-4 md:pr-2.5 flex-1 md:flex-none min-w-0">
-        <AppLogo compact ink /><span className="text-row font-semibold text-ink truncate md:flex-1"><span className="md:hidden">{t(here)}</span><span className="max-md:hidden">Studio</span></span>
+        <AppLogo compact /><span className="text-row font-semibold text-ink truncate md:flex-1"><span className="md:hidden">{t(here)}</span><span className="max-md:hidden">Studio</span></span>
         {onToggleDark && <button type="button" onClick={onToggleDark} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} className={cn('ml-auto h-10 w-10 hidden md:flex items-center justify-center rounded-lg text-quiet hover:text-ink hover:bg-wash', ring)}><Theme size={17} /></button>}
       </div>
       <button type="button" onClick={onNew} disabled={!!busy} className={cn(dark, 'md:hidden h-10 px-3.5 text-sm gap-1.5')}><Plus size={16} aria-hidden="true" /> {t('New font')}</button>
@@ -191,7 +191,7 @@ const StudioHome = ({ page = 'fonts', onPage, onLeave, darkMode, onToggleDark, c
     onDrop: (e) => { e.preventDefault(); e.stopPropagation(); setDrag(false); window.dispatchEvent(new Event('dragend')); if (e.dataTransfer.files?.length) onOpenFiles([...e.dataTransfer.files]); },
   };
   return (
-    <div data-studio-window className="one-ink h-full flex flex-col md:flex-row bg-paper text-ink" {...drops}>
+    <div data-studio-window className="h-full flex flex-col md:flex-row bg-paper text-ink" {...drops}>
       <Bar page={page} onPage={onPage} onNew={onNew} onLeave={onLeave} busy={busy} darkMode={darkMode} onToggleDark={onToggleDark} />
       <input ref={fileRef} type="file" multiple hidden accept={OPENS} onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onOpenFiles(f); }} />
       <div ref={main} className={cn('relative flex-1 min-w-0 min-h-0 overflow-y-auto custom-scrollbar', drag && 'ring-2 ring-inset ring-ink')}>

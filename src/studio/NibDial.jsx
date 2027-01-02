@@ -78,7 +78,7 @@ const NibDial = ({ angle, thinness = 0.1, onChange, onThinness = null, off = fal
       <div className="min-w-0 space-y-1.5">
         <p className={cn('text-[11px] leading-snug text-gray-500 dark:text-gray-400', size < 120 && 'sr-only')}>{t(off ? 'This nib turns with the line, so its angle is not held.' : 'Turn the bar: it is the edge of your nib on the baseline. Strokes along it are thin, across it thick.')}</p>
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('Usual pen angles')}>
-          {chips.map(([deg, label, about]) => <button key={deg} type="button" onClick={() => onChange(deg)} aria-pressed={angle === deg} title={t(about)} className={cn('h-7 max-md:h-10 max-md:min-w-10 px-2 rounded-full border text-[11px] tabular-nums', angle === deg ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{t(label)}</button>)}
+          {chips.map(([deg, label, about]) => <button key={deg} type="button" onClick={() => onChange(deg)} aria-pressed={angle === deg} title={t(about)} className={cn('h-7 max-md:h-10 max-md:min-w-10 px-2 rounded-full border text-[11px] tabular-nums', angle === deg ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{t(label)}</button>)}
         </div>
       </div>
     </div>

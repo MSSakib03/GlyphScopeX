@@ -14,7 +14,8 @@ import { fontSample, startWith } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, spacedMarkup, spacedPieces, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
-const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
+// Each at least 3:1 on the white ground and on the ink of the dark theme: pure blue could not be read there
+const AUTO_COLORS = ['#EF4444', '#3B82F6', '#16A34A', '#EA580C', '#A855F7', '#0D9488', '#EC4899', '#A16207'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
 
 /** CSS checkerboard used behind the canvases (no external image needed, works offline). */
@@ -1232,7 +1233,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
             </div>
             {!settingsSlot && !exportSlot && onShowSettings && (
               <button type="button" onClick={onShowSettings} title="Size, spacing, features, canvas and download options" className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
-                <SlidersHorizontal size={13} /> Settings{changedFeatures > 0 && <span className="min-w-[1.1rem] px-1 rounded-full bg-brand-600 text-white text-[10px] leading-4 text-center">{changedFeatures}</span>}
+                <SlidersHorizontal size={13} /> Settings{changedFeatures > 0 && <span className="min-w-[1.1rem] px-1 rounded-full bg-brand-600 text-onpress text-[10px] leading-4 text-center">{changedFeatures}</span>}
               </button>
             )}
           </div>
@@ -1244,7 +1245,7 @@ const TypeTester = ({ fontList, mainFont = null, darkMode, variations = {}, onVa
           <TextCursorInput size={28} className="text-brand-600 dark:text-brand-400" />
           <span className="text-base font-semibold text-gray-900 dark:text-white">Open a font to see your text in it</span>
           <span className="text-xs text-gray-500 dark:text-gray-400">Type or pick a sample above and set it up in the side panel; every open font shows here, one under another or on top of each other.</span>
-          <span className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700"><FolderOpen size={16} /> Open fonts</span>
+          <span className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-onpress text-sm font-semibold hover:bg-press/85"><FolderOpen size={16} /> Open fonts</span>
           {onOpenFonts && <input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} />}
         </label>
       ) : !isReady && <div className="text-center py-10 text-gray-500 dark:text-gray-400 animate-pulse">Loading fonts…</div>}

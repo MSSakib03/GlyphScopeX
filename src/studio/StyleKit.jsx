@@ -10,7 +10,7 @@ import { Panel } from './ui';
 import { TOOLS } from './tools';
 import { BrushSample } from './BrushPicker';
 
-const Picture = ({ s, className }) => { if (s.brush) return <BrushSample brush={s.brush} size={13} className={className} />; const Icon = s.tool && TOOLS.find(x => x.id === s.tool.id)?.icon; return <span aria-hidden="true" className={cn('flex items-center justify-center', className)}>{Icon ? <Icon size={16} /> : <span className={cn('h-4 w-4 flex items-center justify-center rounded border', s.on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-400 dark:border-gray-500')}>{s.on && <Check size={12} strokeWidth={3} />}</span>}</span>; };
+const Picture = ({ s, className }) => { if (s.brush) return <BrushSample brush={s.brush} size={13} className={className} />; const Icon = s.tool && TOOLS.find(x => x.id === s.tool.id)?.icon; return <span aria-hidden="true" className={cn('flex items-center justify-center', className)}>{Icon ? <Icon size={16} /> : <span className={cn('h-4 w-4 flex items-center justify-center rounded border', s.on ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-400 dark:border-gray-500')}>{s.on && <Check size={12} strokeWidth={3} />}</span>}</span>; };
 
 /** The steps, each with its picture, its name and what it is for. */
 export const KitSteps = ({ kit, sheet = false, onDone = null }) => {

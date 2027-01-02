@@ -15,7 +15,7 @@ import { entryOf, shortName } from './scriptList';
 import useNewFont from './useNewFont';
 import ScriptColumn from './ScriptColumn';
 import StyleColumn from './StyleColumn';
-import SetUpColumn, { Create } from './SetUpColumn';
+import SetUpColumn, { Foot } from './SetUpColumn';
 import { useLines } from './newFontLines';
 import { chip, darkBtn, lightBtn, ring } from './frontUi';
 
@@ -45,23 +45,23 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
   ];
   const cancel = <button type="button" onClick={onBack} className={cn('ml-auto -mr-2.5 h-10 px-2.5 rounded-lg text-row text-quiet hover:text-ink', ring)}>{t('Cancel')}</button>;
   if (small) return (
-    <div data-wizard className="one-ink h-full flex flex-col bg-paper text-ink">
+    <div data-wizard className="h-full flex flex-col bg-paper text-ink">
       <header className="shrink-0 h-14 flex items-center gap-3 px-4 sm:px-8 border-b border-line">
-        <span className="max-sm:hidden"><AppLogo compact ink /></span><h1 className="text-row font-semibold text-ink max-sm:sr-only">{t('New font')}</h1>
+        <span className="max-sm:hidden"><AppLogo compact /></span><h1 className="text-row font-semibold text-ink max-sm:sr-only">{t('New font')}</h1>
         <ol aria-label={t('Steps')} className="flex items-center gap-1 sm:gap-2 sm:ml-6 max-sm:-ml-2.5">{STEPS.map((name, n) => <li key={name}><button type="button" data-step={n} aria-current={step === n ? 'step' : undefined} onClick={() => setStep(n)} className={cn('h-10 px-2.5 rounded-lg text-row hover:bg-wash', ring, step === n ? 'font-semibold text-ink' : 'text-quiet')}><Mark n={n} name={t(name)} /></button></li>)}</ol>
         {cancel}
       </header>
       <div ref={middle} data-column={step} className={cn('flex-1 min-h-0', step === 0 ? 'overflow-hidden' : 'overflow-y-auto quiet-scrollbar px-4 sm:px-8 py-4')}>{step === 1 && tabs && <div className="mb-3">{tabs}</div>}{step === 2 ? <div className="max-w-xl sm:mx-auto">{columns[2]}</div> : columns[step]}</div>
-      <footer className="shrink-0 flex items-center gap-3 px-4 sm:px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line">
+      <footer className="shrink-0 flex items-end gap-3 px-4 sm:px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line">
         {step > 0 && <button type="button" onClick={() => setStep(step - 1)} className={cn(lightBtn, 'h-12')}>{t('Back')}</button>}
-        {step < 2 ? <button type="button" onClick={() => setStep(step + 1)} className={cn(darkBtn, 'h-12 flex-1')}>{t('Next: {n}', { n: STEPS[step + 1] })}</button> : <Create f={f} className="flex-1" />}
+        {step < 2 ? <button type="button" onClick={() => setStep(step + 1)} className={cn(darkBtn, 'h-12 flex-1')}>{t('Next: {n}', { n: STEPS[step + 1] })}</button> : <Foot f={f} className="flex-1 min-w-0" />}
       </footer>
     </div>
   );
   const title = (n, more = '') => <h2 className={cn('shrink-0 h-11 flex items-center text-row font-semibold text-ink', more)}><Mark n={n} name={t(STEPS[n])} /></h2>;
   return (
-    <div data-wizard className="one-ink h-full flex flex-col bg-paper text-ink">
-      <header className="shrink-0 h-[46px] flex items-center gap-2.5 px-5 border-b border-line"><AppLogo compact ink /><h1 className="text-row font-semibold text-ink">{t('New font')}</h1>{cancel}</header>
+    <div data-wizard className="h-full flex flex-col bg-paper text-ink">
+      <header className="shrink-0 h-[46px] flex items-center gap-2.5 px-5 border-b border-line"><AppLogo compact /><h1 className="text-row font-semibold text-ink">{t('New font')}</h1>{cancel}</header>
       <div className="flex-1 min-h-0 grid grid-cols-[248px_minmax(0,1fr)_292px] 2xl:grid-cols-[280px_minmax(0,1fr)_340px]">
         <section data-column="0" aria-label={t('Script')} className="min-h-0 flex flex-col border-r border-line">{title(0, 'px-5')}<div className="flex-1 min-h-0">{columns[0]}</div></section>
         <section data-column="1" aria-label={t('Style')} className="min-h-0 flex flex-col"><div className="shrink-0 min-h-11 flex flex-wrap items-center gap-x-5 px-6">{title(1)}{tabs}</div><div ref={middle} className="flex-1 min-h-0 overflow-y-auto quiet-scrollbar pl-6 pr-4 pt-0.5 pb-5">{columns[1]}</div></section>
