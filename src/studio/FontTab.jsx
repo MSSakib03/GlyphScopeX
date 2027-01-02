@@ -341,15 +341,15 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       <div className="flex-1 min-w-0 flex flex-col" onKeyDown={onKey}>
         <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
           <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
-          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-28' : 'w-36')}>
+          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-32' : 'w-36')}>
             {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label}{r.count === undefined ? '' : ` (${r.count})`}</option>)}
             {[['Tags', groups.tags], ['Flags', groups.flags]].map(([name, rows]) => rows.length > 0 && <optgroup key={name} label={tr(name)}>{rows.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}</optgroup>)}
             {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
-              className={cn(fieldCls, 'pl-7 pr-7')} />
+            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={tight ? tr('Search') : `Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
+              className={cn(fieldCls, 'pl-7 text-ellipsis', typed ? 'pr-7' : 'pr-1')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {typed && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
