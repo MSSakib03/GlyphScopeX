@@ -795,7 +795,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           ))}
         </div>
       </div>
-      {inline && <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
+      {inline && <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
         {field('Drawn', glyphViewControl)}
         {field('Match the size by', matchControl)}
         <div className="max-sm:col-span-2">{cellSlider}</div>
