@@ -25,7 +25,7 @@ describe('practice', () => {
   beforeAll(() => loadPathOps());
   it('fills a row with the letter, the first one dark, and leaves a ruled row; strokes are dotted with numbers', async () => {
     const p = await font(); const [page, ...more] = sheetPages(p, [word(p, 'n'), word(p, 'o')], { kind: 'pale', body: 12, title: 'P & Q' }); expect(more).toEqual([]);
-    expect(page.match(/fill="#111"/g)).toHaveLength(2); expect(page.match(/fill="#cfcfcf"/g).length).toBeGreaterThan(12); expect(page).toContain('P &amp; Q'); expect((page.match(/stroke="#4a648c"/g) || []).length).toBe(4); // four baselines: two rows and an empty one after each
+    expect(page.match(/fill="#111"/g)).toHaveLength(2); expect(page.match(/fill="#cfcfcf"/g).length).toBeGreaterThan(12); expect(page).toContain('P &amp; Q'); expect((page.match(/stroke="#14233a"/g) || []).length).toBe(4); // four baselines: two rows and an empty one after each
     const dots = sheetPages(p, [word(p, 'o')], { kind: 'dots', body: 12, empty: false })[0]; expect(dots).toMatch(/>1<\/text>.*>2<\/text>/s); expect(sheetPages(p, [word(p, 'n')], { kind: 'dots', body: 12 })[0]).toContain('stroke-dasharray'); expect(strokesOf(p.glyphs[at(p, 'o')])).toHaveLength(2);
     const many = sheetPages(p, Array.from({ length: 30 }, () => word(p, 'n')), { body: 20 }); expect(many.length).toBeGreaterThan(3); expect(sheetFile(many, 'x').match(/<img/g)).toHaveLength(many.length); expect(sheetPages(p, [], { kind: 'lines', body: 10 })[0]).not.toContain('<use');
   });
