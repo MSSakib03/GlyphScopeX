@@ -66,7 +66,7 @@ export const Tick = ({ checked, onChange, children, disabled = false }) => (
 export const Step = ({ n, title, hint, children }) => (
   <section className="space-y-1">
     <h3 className="flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-white">
-      {n !== undefined && <span className="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] flex items-center justify-center shrink-0">{n}</span>}{title}
+      {n !== undefined && <span className="w-5 h-5 rounded-full bg-brand-600 text-onpress text-[11px] flex items-center justify-center shrink-0">{n}</span>}{title}
     </h3>
     {hint && <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">{hint}</p>}
     {children}
@@ -114,7 +114,7 @@ export const PictureStage = ({ pic, label, children, html = null, className, pad
       {shown && (
         <div className="relative shrink-0 shadow-sm" style={{ width: Math.round(pic.width * s), height: Math.round(pic.height * s) }}>
           <canvas ref={canvas} role="img" aria-label={label} className="absolute inset-0 w-full h-full bg-white" />
-          <svg data-stage-svg viewBox={`0 0 ${pic.width} ${pic.height}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible touch-none select-none">{children?.(s)}</svg>
+          <svg data-stage-svg viewBox={`0 0 ${pic.width} ${pic.height}`} preserveAspectRatio="none" className="on-paper absolute inset-0 w-full h-full overflow-visible touch-none select-none">{children?.(s)}</svg>
           {html?.(s)}
         </div>
       )}
@@ -144,7 +144,7 @@ export const CropHandles = ({ w, h, s, crop, onChange, names }) => {
           <g key={id} role="slider" tabIndex={0} aria-label={names[id]} aria-valuenow={Math.round(100 * (id.includes('w') ? crop.x0 : id.includes('e') ? crop.x1 : id.includes('n') ? crop.y0 : crop.y1))} aria-valuemin={0} aria-valuemax={100}
             onPointerDown={begin(id)} onKeyDown={key(id)} style={{ cursor: CURSOR[id] }} className="outline-none group">
             <circle cx={cx} cy={cy} r={20 * u} fill="transparent" />
-            <rect x={cx - 6 * u} y={cy - 6 * u} width={12 * u} height={12 * u} rx={2 * u} className="fill-white stroke-brand-600 group-focus-visible:stroke-amber-500" strokeWidth={2 * u} />
+            <rect x={cx - 6 * u} y={cy - 6 * u} width={12 * u} height={12 * u} rx={2 * u} className="fill-paper stroke-brand-600 group-focus-visible:stroke-amber-500" strokeWidth={2 * u} />
           </g>
         );
       })}

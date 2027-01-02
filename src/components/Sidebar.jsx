@@ -138,7 +138,7 @@ const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', 
             {/* The count sits on the icon so it never squeezes the tab's name */}
             <span className="relative shrink-0 flex">
               <Icon size={14} />
-              {badges[id] ? <span className="absolute -top-2 -left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
+              {badges[id] ? <span className="absolute -top-2 -left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-onpress text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
             </span>
             <span className="truncate">{label}</span>
           </button>
@@ -386,7 +386,7 @@ const Sidebar = ({
                           onClick={() => onVariationChange(inst.coordinates)}
                           title={Object.entries(inst.coordinates).map(([k, v]) => `${k} ${v}`).join(' · ')}
                           className={cn("px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all",
-                            active ? "bg-brand-600 border-brand-600 text-white" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
+                            active ? "bg-brand-600 border-brand-600 text-onpress" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
                         >
                           {inst.name}
                         </button>

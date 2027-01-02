@@ -52,7 +52,7 @@ const PairView = ({ project, pair, gids = null, onValue, onAuto, onStep, at, tot
       </div>
       {onWord && words.length > 0 && <div className="w-full flex items-center sm:justify-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Words with this pair">
         <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">In words</span>
-        {words.map(w => <button key={w} type="button" aria-pressed={word === w} onClick={() => onWord(word === w ? '' : w)} className={cn('shrink-0 h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs', word === w ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{w}</button>)}
+        {words.map(w => <button key={w} type="button" aria-pressed={word === w} onClick={() => onWord(word === w ? '' : w)} className={cn('shrink-0 h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs', word === w ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{w}</button>)}
       </div>}
       {from && onOnly && <label className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300"><input type="checkbox" checked={only} onChange={e => onOnly(e.target.checked)} className="rounded text-brand-600 accent-brand-600" /> Only these two glyphs: an exception to {from}</label>}
       {onKernPair && <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center"><span className="for-keys">Drag the gap, or use <Kbd>←</Kbd> <Kbd>→</Kbd> for 1 unit (<Kbd>Shift</Kbd>: 10). <Kbd>↑</Kbd> <Kbd>↓</Kbd> go to the next pair.</span></p>}

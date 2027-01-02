@@ -34,14 +34,14 @@ const LetterLine = ({ line, project, gid, onOpen, onType, style, className, colu
   return (
     <div role="button" tabIndex={0} aria-label={`${t('Preview text')}: ${line}. ${t('Click a letter to open it, or beside the letters to type')}`} data-letter-line dir="auto" onClick={open} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onType(); } }}
       data-columns={columns || undefined} className={cn('h-full cursor-text', columns ? 'min-w-full overflow-y-auto no-scrollbar [writing-mode:vertical-lr]' : 'w-full flex items-center whitespace-pre', 'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500', className)} style={style}>
-      <span className="opacity-90">{parts.map((c, i) => { const now = showsGlyph(g, c); return <span key={i} data-at={/\S/.test(c) ? i : undefined} data-now={now || undefined} title={/\S/.test(c) && !now && onOpen ? t('Open {c}', { c }) : undefined} className={cn(/\S/.test(c) && 'cursor-pointer', now ? 'text-blue-600 dark:text-blue-300' : /\S/.test(c) && 'hover:text-blue-500')}>{c}</span>; })}</span>
+      <span className="opacity-90">{parts.map((c, i) => { const now = showsGlyph(g, c); return <span key={i} data-at={/\S/.test(c) ? i : undefined} data-now={now || undefined} title={/\S/.test(c) && !now && onOpen ? t('Open {c}', { c }) : undefined} className={cn(/\S/.test(c) && 'cursor-pointer', now ? 'shadow-[inset_0_-2px_0_rgb(var(--ink))]' : /\S/.test(c) && 'hover:text-quiet')}>{c}</span>; })}</span>
     </div>
   );
 };
 
 /** Words with the letter in hand, at the start, inside and at the end: a click sets one in the line. */
 const WordChips = ({ slim, project, ch, words, line, own, onText }) => {
-  const t = useT(); const chip = (on) => cn('shrink-0 h-6 [@media(pointer:coarse)]:h-9 px-2 rounded-full border text-xs whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
+  const t = useT(); const chip = (on) => cn('shrink-0 h-6 [@media(pointer:coarse)]:h-9 px-2 rounded-full border text-xs whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
   return (
     <div className={cn('shrink-0 flex items-center gap-1.5 [@media(pointer:coarse)]:h-11 px-3', slim ? 'h-7' : 'h-8', ' overflow-x-auto no-scrollbar')} role="group" aria-label={t('Words with this letter')}>
       <button type="button" aria-pressed={!own} title={t('The letter at the start, inside and at the end of a word; the words change with the letter')} onClick={() => onText(undefined)} className={chip(!own)}>{t('{c} in words', { c: ch })}</button>

@@ -65,7 +65,7 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
     className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-sm', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
-    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-ink font-semibold' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
   </button>
 );
 
@@ -435,7 +435,7 @@ const optionOf = (it, selected) => (it.ghost ? { role: 'option', 'aria-selected'
 // small marks in a cell's corner: built from parts, outline problem, changed
 const infoMark = (i, g, problem, madeHere) => (
   <span className="absolute top-0.5 right-0.5 flex gap-0.5">
-    {i?.composite && <Puzzle size={10} className="text-sky-500" aria-label="Built from parts" />}
+    {i?.composite && <Puzzle size={10} className="text-quiet" aria-label="Built from parts" />}
     {problem && <span className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600" title="The outline could be tidier: see “Outlines to tidy”" />}
     {g.edited && !madeHere && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
     {g.meta?.noExport && <span className="text-[11px] leading-none text-gray-500 dark:text-gray-400" title="Left out of downloads">⊘</span>}

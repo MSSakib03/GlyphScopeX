@@ -213,7 +213,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">{here ? 'Before you try it' : 'Before you download'}</div>
               {!issues ? <div className="flex gap-2 text-gray-600 dark:text-gray-400"><CheckCircle2 size={14} className="shrink-0 opacity-40" /> Checking the letters…</div> : errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
-              ) : !gaps.length && <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
+              ) : !gaps.length && <div className="flex gap-2 text-ink"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {gaps.map(g => (
                 <div key={g.id} data-gap={g.id} className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{g.text}{' '}
                   {g.draw.length > 0 && <button type="button" className="underline font-medium" onClick={() => (onDraw ? onDraw(g.draw[0]) : onShowProblems())}>{g.sign ? `Draw ${g.sign}` : 'Show them'}</button>}

@@ -34,7 +34,7 @@ const Home = ({ onOpenFonts, onLab, onTask, ...top }) => {
   const open = top.fonts?.[top.shown] || null;
   const [at, setAt] = useState(SHOWN[0][0]); const narrow = useNarrow(640);
   return (
-    <div data-home className="one-ink h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-paper text-ink flex flex-col">
+    <div data-home className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-paper text-ink flex flex-col">
       <HomeTop {...top} />
       <main className="md:flex-1 grid md:max-lg:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,58fr)_minmax(0,60fr)] gap-x-8 lg:gap-x-9 px-4 sm:px-6 lg:px-10 lg:min-h-[360px]">
         <div className="self-center py-7 md:max-lg:pt-12 lg:py-5">

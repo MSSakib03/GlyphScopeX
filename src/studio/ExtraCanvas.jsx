@@ -96,8 +96,8 @@ const ExtraCanvas = ({ x, handRef, pointer, X, Y, gx, gy, size, touch }) => {
     <g data-arc-hand={`${Math.round(shown.a.x)},${Math.round(shown.a.y)} ${Math.round(shown.b.x)},${Math.round(shown.b.y)} ${Math.round(shown.bow * 10) / 10}`}>
       {arc && <path ref={band} data-arc-band data-width={held && arc.id ? held.item.size : lineWidth(x)} transform={`matrix(${s},0,0,${-s},${X(0)},${Y(0)})`} className={inked} />}
       <polyline points={pts.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')} fill="none" className="stroke-brand-600 dark:stroke-brand-300" strokeWidth={1.5} />
-      {[['a', shown.a], ['b', shown.b]].map(([k, p]) => <circle key={k} data-arc-grip={k} cx={X(p.x)} cy={Y(p.y)} r={R} className="fill-white stroke-brand-600" strokeWidth={2} />)}
-      <rect data-arc-grip="bow" x={X(top.x) - R} y={Y(top.y) - R} width={2 * R} height={2 * R} transform={`rotate(45 ${X(top.x)} ${Y(top.y)})`} className="fill-white stroke-violet-600" strokeWidth={2} />
+      {[['a', shown.a], ['b', shown.b]].map(([k, p]) => <circle key={k} data-arc-grip={k} cx={X(p.x)} cy={Y(p.y)} r={R} className="fill-paper stroke-brand-600" strokeWidth={2} />)}
+      <rect data-arc-grip="bow" x={X(top.x) - R} y={Y(top.y) - R} width={2 * R} height={2 * R} transform={`rotate(45 ${X(top.x)} ${Y(top.y)})`} className="fill-paper stroke-ink" strokeWidth={2} />
     </g>
   );
 };

@@ -98,7 +98,7 @@ const FontMapPanel = ({ onEmpty = null, onCopySvg = null, onSaveSvg = null, proj
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
                 style={{ position: 'absolute', left: `${((at % COLS) * 100) / COLS}%`, top: Math.floor(at / COLS) * ROW, width: `${100 / COLS}%`, height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
-                className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
+                className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-onpress dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
                   {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-500')}><Stand>{ch || (g.meta?.conjunct?.text ?? '')}</Stand></span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>

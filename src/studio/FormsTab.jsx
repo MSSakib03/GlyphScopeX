@@ -54,7 +54,7 @@ const isRtl = (id) => SCRIPT_BY_ID[id]?.dir === 'rtl';
 /** Glyphs by character and by name. */
 const useIndex = (project) => useMemo(() => { const cp = new Map(); const name = new Map(); project.glyphs.forEach((g, i) => { if (g.removed) return; if (!name.has(g.name)) name.set(g.name, i); g.unicodes.forEach(c => { if (!cp.has(c)) cp.set(c, i); }); }); return { cp, name }; }, [project]);
 
-const STATE = { drawn: ['Drawn', 'border-gray-200 dark:border-gray-700'], parts: ['From parts', 'border-emerald-300 dark:border-emerald-800'], copy: ['A copy: draw it', 'border-amber-300 dark:border-amber-700 border-dashed'], empty: ['Not drawn', 'border-gray-300 dark:border-gray-700 border-dashed'] };
+const STATE = { drawn: ['Drawn', 'border-gray-200 dark:border-gray-700'], parts: ['From parts', 'border-gray-400 dark:border-gray-500'], copy: ['A copy: draw it', 'border-amber-300 dark:border-amber-700 border-dashed'], empty: ['Not drawn', 'border-gray-300 dark:border-gray-700 border-dashed'] };
 /** One glyph as a button. */
 /** Whether drawings made by hand may be replaced: asked in the app's own window. */
 const replaceDrawn = (t, chars) => ask({ title: t('Replace the drawing?'), text: t(chars.length === 1 ? '{n} is drawn by hand. Undo brings the drawing back.' : 'Drawn by hand: {n}. Undo brings the drawings back.', { n: chars.join(' ') }), yes: t('Replace'), danger: true });
@@ -100,9 +100,9 @@ const Stage = ({ project, apply, gid, onOpen, onPick, at, onRemake }) => {
       </svg>
       <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300 min-w-0 flex-1 basis-56">
         <p className="text-sm font-semibold text-gray-900 dark:text-white">{g.name}</p>
-        {forms.length > 1 && <div className="flex flex-wrap gap-1">{forms.map(([i, l]) => <button key={l} type="button" aria-pressed={i === gid} onClick={() => onPick(i)} className={cn('px-2 py-1 rounded-md', i === gid ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200')}>{t(l)}</button>)}</div>}
+        {forms.length > 1 && <div className="flex flex-wrap gap-1">{forms.map(([i, l]) => <button key={l} type="button" aria-pressed={i === gid} onClick={() => onPick(i)} className={cn('px-2 py-1 rounded-md', i === gid ? 'bg-brand-600 text-onpress' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200')}>{t(l)}</button>)}</div>}
         {marks.length > 0 ? <>
-          <p>{t('Drag the blue marks to where they should sit.')} <span className="for-keys">{t('Arrow keys move them by 1, Shift by 10.')}</span></p>
+          <p>{t('Drag the marks to where they should sit.')} <span className="for-keys">{t('Arrow keys move them by 1, Shift by 10.')}</span></p>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} className="accent-brand-600" />{t('Move them on every letter of this shape')}</label>
           {(built.dx || built.dy) && <button type="button" onClick={() => move(0, 0)} className="flex items-center gap-1 text-brand-700 dark:text-brand-300 hover:underline"><RotateCcw size={12} /> {t('Put them back')}</button>}
         </> : <p>{built ? t('This form is the shape itself, without marks.') : parts.length ? t('This glyph is put together from other glyphs, but not here: it follows those, and its marks stay where they are.') : t('This glyph is drawn by hand. It does not follow the shape.')}</p>}

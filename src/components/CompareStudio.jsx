@@ -30,7 +30,7 @@ const shownChar = (cp) => {
 };
 // One colour per font: on screen through the theme's text colours, in downloads as fixed colours
 const TONES = [
-  { text: 'text-brand-600 dark:text-brand-400', chip: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900', hex: '#1e3a5f', label: 'A' },
+  { text: 'text-brand-600 dark:text-brand-400', chip: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-900', hex: '#14233a', label: 'A' },
   { text: 'text-amber-700 dark:text-amber-400', chip: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900', hex: '#d97706', label: 'B' },
   { text: 'text-rose-600 dark:text-rose-400', chip: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900', hex: '#e11d48', label: 'C' },
   { text: 'text-teal-700 dark:text-teal-400', chip: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900', hex: '#0d9488', label: 'D' },
@@ -452,7 +452,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const field = (label, control) => <div className="space-y-1.5 min-w-0"><span className={cn(fieldLabel, 'block')}>{label}</span>{control}</div>;
   const sampleChips = (
     <div className="flex flex-wrap gap-1">
-      {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" aria-pressed={text === s.text} onClick={() => { setTextCut(false); set({ text: s.text, mode: 'text' }); }} className={cn('text-[11px] px-2 py-0.5 rounded-full border', text === s.text ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300')}>{s.label}</button>)}
+      {COMPARE_SAMPLES.map(s => <button key={s.label} type="button" aria-pressed={text === s.text} onClick={() => { setTextCut(false); set({ text: s.text, mode: 'text' }); }} className={cn('text-[11px] px-2 py-0.5 rounded-full border', text === s.text ? 'bg-brand-600 text-onpress border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:border-brand-700 dark:hover:text-brand-300')}>{s.label}</button>)}
     </div>
   );
 
@@ -791,7 +791,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
         </select>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Which characters">
           {[['all', 'All', data.ca.size + data.onlyB.length], ['both', 'In both', data.both.length], ['different', 'Different widths', differentCount], ['onlyA', `Only ${letter(0)}`, data.onlyA.length], ['onlyB', `Only ${letter(1)}`, data.onlyB.length]].map(([v, label, n]) => (
-            <button key={v} type="button" aria-pressed={glyphFilter === v} onClick={() => { set({ glyphFilter: v }); setGlyphPage(1); }} className={cn('px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap', glyphFilter === v ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>{label}{n !== null ? ` · ${n.toLocaleString()}` : ''}</button>
+            <button key={v} type="button" aria-pressed={glyphFilter === v} onClick={() => { set({ glyphFilter: v }); setGlyphPage(1); }} className={cn('px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap', glyphFilter === v ? 'bg-brand-600 text-onpress border-brand-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>{label}{n !== null ? ` · ${n.toLocaleString()}` : ''}</button>
           ))}
         </div>
       </div>
@@ -996,7 +996,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{fontList.length ? 'Open one more font to compare' : 'Open two fonts to compare them'}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">See the characters, features, scripts and metrics that differ, the same text set in each, and every glyph drawn on top of its counterpart.</p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={16} /> Open fonts<input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} /></label>
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-onpress text-sm font-semibold hover:bg-press/85 cursor-pointer relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500"><Upload size={16} /> Open fonts<input type="file" className="sr-only" accept=".ttf,.otf,.woff,.woff2,.ttc,.otc" multiple onChange={onOpenFonts} /></label>
             <Button variant="outline" size="md" onClick={onClose}>Back to glyphs</Button>
           </div>
         </div>

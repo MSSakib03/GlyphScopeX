@@ -14,7 +14,7 @@ import { Card } from './pageBits';
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
 const Meter = ({ label, left, whole, bad: said = 'units too far' }) => { const share = Math.max(0, Math.min(1, left / Math.max(1, whole))); const bad = left < 0; return (
   <div className="min-w-0"><div className="flex justify-between gap-2 text-xs"><span className="text-gray-700 dark:text-gray-200">{label}</span><span className={cn('tabular-nums font-medium', bad ? 'text-red-700 dark:text-red-400' : 'text-gray-900 dark:text-gray-100')}>{bad ? `${-left} ${said}` : `${left} units left`}</span></div>
-    <div className="mt-1 h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(whole)} aria-valuenow={Math.max(0, Math.round(left))}><div className={cn('h-full rounded-full', bad ? 'bg-red-600' : share < 0.06 ? 'bg-amber-500' : 'bg-emerald-600')} style={{ width: `${bad ? 100 : Math.max(3, share * 100)}%` }} /></div></div>
+    <div className="mt-1 h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(whole)} aria-valuenow={Math.max(0, Math.round(left))}><div className={cn('h-full rounded-full', bad ? 'bg-red-600' : share < 0.06 ? 'bg-amber-500' : 'bg-press')} style={{ width: `${bad ? 100 : Math.max(3, share * 100)}%` }} /></div></div>
 ); };
 
 /** `buffer`: the font as a file, made from this very project (else it is made here). */

@@ -15,7 +15,7 @@ import { typedInto } from './typedInto';
 import ProofRange from './ProofRange';
 import { LOOK_VIEWS, PROOF_VIEWS, WATERFALL, sampleFor, unitsToEm, wordsWith, writerOf } from './proofTexts';
 
-const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
+const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
 const PixelPage = lazyPart(() => import('./PixelPage')); const LegibilityPage = lazyPart(() => import('./LegibilityPage'));
 const DOWNWARDS = { id: 'down', label: 'Downwards' };
 const paper = 'rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-50';
@@ -99,7 +99,7 @@ const ProofPage = ({ project, family, view: startView = 'waterfall' }) => {
         <div className="flex flex-wrap gap-1.5" aria-label="Words to try">{sample.words.map(wordButton)}</div>
         {letters.length > 0 && <div className="space-y-2">
           <div className={labelCls}>A letter in its places: at the start, inside and at the end of a word</div>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Letter to look at">{letters.map(c => <button key={c} type="button" aria-pressed={pick === c} onClick={() => setPick(pick === c ? '' : c)} className={cn('min-w-8 h-8 max-md:min-w-10 [@media(pointer:coarse)]:min-w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 px-1.5 rounded-md border text-base', pick === c ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }}>{c}</button>)}</div>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Letter to look at">{letters.map(c => <button key={c} type="button" aria-pressed={pick === c} onClick={() => setPick(pick === c ? '' : c)} className={cn('min-w-8 h-8 max-md:min-w-10 [@media(pointer:coarse)]:min-w-10 max-md:h-10 [@media(pointer:coarse)]:h-10 px-1.5 rounded-md border text-base', pick === c ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 hover:border-brand-400')} style={{ fontFamily: mine.fontFamily }}>{c}</button>)}</div>
           {pick && <dl className="grid gap-2 sm:grid-cols-3">{[['At the start', places.start], ['Inside', places.middle], ['At the end', places.end]].map(([name, list]) => <div key={name} className={cn(paper, 'px-3 py-2 min-w-0')}><dt className={cn(labelCls, 'font-sans')}>{name}</dt><dd dir={dir} className="mt-1 text-2xl leading-relaxed break-words" style={{ fontFamily: mine.fontFamily }}>{list.length ? list.slice(0, 8).join(' ') : <span className="block font-sans text-xs leading-normal text-gray-500 dark:text-gray-400">No word here has it there.</span>}</dd></div>)}</dl>}
         </div>}
       </>}

@@ -230,7 +230,7 @@ const GlyphClassesPage = ({ project, apply }) => {
       actions={<Button size="sm" variant="outline" onClick={guessLigatures}>Class ligatures by name</Button>}>
       <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Show">
         {[['ligature', 'Ligatures'], ['mark', 'Marks'], ['base', 'Letters'], ['component', 'Parts'], ['none', 'No class'], ['all', 'All']].map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id} className={cn('px-2 py-1 rounded-md', filter === id ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300')}>{label}</button>
+          <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id} className={cn('px-2 py-1 rounded-md', filter === id ? 'bg-brand-600 text-onpress' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300')}>{label}</button>
         ))}
         <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name or character" aria-label="Find a glyph" className={cn(fieldCls, 'ml-auto w-48')} />
       </div>
@@ -352,14 +352,14 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
       actions={<Button size="sm" onClick={run} disabled={!buffer}><Play size={14} /> Test</Button>}>
       {options.length > 1 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to test">
-          {options.map(o => <button key={o.id} type="button" onClick={() => setWhich(o.id)} aria-pressed={mode === o.id} className={cn('px-2.5 py-1 rounded-full border text-xs', mode === o.id ? 'border-brand-500 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{o.label}</button>)}
+          {options.map(o => <button key={o.id} type="button" onClick={() => setWhich(o.id)} aria-pressed={mode === o.id} className={cn('px-2.5 py-1 rounded-full border text-xs', mode === o.id ? 'border-brand-500 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{o.label}</button>)}
         </div>
       )}
       {mode !== 'joining' && <textarea rows={2} value={list} onChange={(e) => setLists(l => ({ ...l, [mode]: e.target.value }))} aria-label="Clusters to test" dir="auto" className={cn(fieldCls, 'text-sm')} />}
       {counts && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-green-700 dark:text-green-400">{counts.ok} {mode === 'joining' ? 'join in every position' : 'join'}</span>
+            <span className="text-ink">{counts.ok} {mode === 'joining' ? 'join in every position' : 'join'}</span>
             <span className="text-amber-700 dark:text-amber-300">{counts.broken} {mode === 'joining' ? 'lack forms' : 'don’t join'}</span>
             {mode !== 'joining' && <span className="text-gray-500 dark:text-gray-400">{counts.missing} wait for a drawing</span>}
             {mode === 'joining' && counts.broken > 0 && <Button size="sm" variant="secondary" onClick={makeAll}>Make all missing forms</Button>}
@@ -368,7 +368,7 @@ const ConjunctsPage = ({ project, apply, buffer, onEditGlyph, onConjunct }) => {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
             {shown.slice(0, 300).map(r => (
-              <div key={r.text} className={cn('rounded-lg border p-2 text-xs', r.status === 'ok' ? 'border-green-200 dark:border-green-900' : r.status === 'broken' ? 'border-amber-300 dark:border-amber-800' : 'border-gray-200 dark:border-gray-800')}>
+              <div key={r.text} className={cn('rounded-lg border p-2 text-xs', r.status === 'ok' ? 'border-gray-300 dark:border-gray-700' : r.status === 'broken' ? 'border-amber-300 dark:border-amber-800' : 'border-gray-200 dark:border-gray-800')}>
                 <div className="flex items-center gap-2"><span className="text-2xl leading-none">{r.text}</span>
                   {r.status === 'broken' && <button type="button" onClick={() => make(r)} className="ml-auto text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:underline">Make it</button>}
                 </div>

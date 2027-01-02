@@ -46,7 +46,7 @@ const FontList = ({ fontList, activeFontIndex, switchFont, removeFont, handleFil
               <div key={f.id} className={cn('group rounded-lg border transition-colors', isActive ? 'bg-brand-50 border-brand-200 dark:bg-brand-950/40 dark:border-brand-800' : 'bg-white border-gray-100 dark:bg-gray-800/50 dark:border-gray-800 hover:border-brand-200 dark:hover:border-brand-900')}>
                 <div className="flex items-center gap-1.5 p-1">
                   <button type="button" onClick={() => switchFont(idx)} aria-current={isActive ? 'true' : undefined} aria-label={`${f.name}${isActive ? ' (active font)' : ''}`} className="flex-1 min-w-0 flex items-center gap-2 text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                    <span className={cn('w-7 h-7 rounded-md flex items-center justify-center text-[11px] font-semibold shrink-0', isActive ? 'bg-brand-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300')}>Aa</span>
+                    <span className={cn('w-7 h-7 rounded-md flex items-center justify-center text-[11px] font-semibold shrink-0', isActive ? 'bg-brand-600 text-onpress' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300')}>Aa</span>
                     <span className="flex-1 min-w-0">
                       <span className={cn('block text-xs font-semibold truncate', isActive ? 'text-brand-900 dark:text-brand-100' : 'text-gray-700 dark:text-gray-300')} title={f.fileName}>{f.name}</span>
                       <span className="block text-[10px] text-gray-500 dark:text-gray-400">{f.glyphs.length !== f.originalCount ? `${f.glyphs.length.toLocaleString()} / ` : ''}{plural(f.originalCount, 'glyph')}{isVar ? ' · variable' : ''}</span>

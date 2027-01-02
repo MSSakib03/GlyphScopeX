@@ -300,8 +300,12 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
   goes by its own width: caption, order and size move into one button when there is little room.
 - **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
   favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
-  avoid a flash. Brand colours are CSS variables (`--brand-50`…`--brand-950`) mapped in
-  `tailwind.config.js`; Tailwind's `gray` is mapped to `stone`.
+  avoid a flash. All colours are CSS variables in `src/index.css`, mapped in
+  `tailwind.config.js`: one ink blue and white, in the dark theme with their places changed. By purpose: `ink`, `quiet`,
+  `edge`, `line`, `wash`, `paper`, `press` with `onpress` (a filled button and its words); the scales `gray` and `brand` are
+  made of the same ink. `mark` (orange) is only for the points and handles of an outline, which are told apart by shape.
+  `.on-paper` gives what lies on a ground that is white in both themes (a photo, a card's white canvas) the light colours.
+  Words on `bg-brand-600` are `text-onpress`, not `text-white`: in the dark theme that ground is white.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
   action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
@@ -539,8 +543,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   joined with one another, the basic set always in; `presetsOf`, `toggleAll`, `toggleSets`, `withBasics`), `MoreLetters.jsx` under them (the presets that do not fit in the row, languages, Unicode blocks, an alphabet of one's own, whose letters without a code become glyphs: `noCode.js`, `engine/sequenceLetters.js`), the sizes of a
   large set (`stepSets.js`), and every style with a word in it (`typeWords.js`, `data/typeCards`). `SetUpColumn.jsx` has the name and what to begin from; what is settled already opens in its place (`NewFontPages.jsx`).
   Sets made of several languages are `bengali`, `ethiopic`, `reach:…` and `every:<script>` in `targetSet` (`glyphSets.js`).
-- **The look before the canvas** (`frontUi.js`, `.one-ink` in `index.css`, the `sheet` of `tailwind.config.js`): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
-  Orange (`mark`) is only for the points and handles of an outline. `.one-ink` gives the same colour to parts taken over from the rest of the app.
+- **The look** (`frontUi.js` for the pages before the canvas; the colours: §5, Theming): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
 - **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the

@@ -35,7 +35,7 @@ const AlternatesPage = ({ project, apply, family, onOpenGlyph }) => {
   return (
     <Card title="Other shapes of a letter" text="A second a, a simpler g, an older অ: another drawing of a letter, kept beside the usual one in a set with a name. In Word, InDesign, Figma or CSS the reader switches the set on; until then the usual shapes are used.">
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sets">
-        {sets.map(s => <button key={s.tag} type="button" aria-pressed={s === now} onClick={() => setTag(s.tag)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', s === now ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{s.name || `Set ${Number(s.tag.slice(2))}`}{s.items.length > 0 && <span className="ml-1.5 opacity-80 tabular-nums">{s.items.length}</span>}</button>)}
+        {sets.map(s => <button key={s.tag} type="button" aria-pressed={s === now} onClick={() => setTag(s.tag)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', s === now ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{s.name || `Set ${Number(s.tag.slice(2))}`}{s.items.length > 0 && <span className="ml-1.5 opacity-80 tabular-nums">{s.items.length}</span>}</button>)}
         <Button size="sm" variant="outline" onClick={newSet} className={finger}><Plus size={14} /> New set</Button>
       </div>
       {now && <div className="flex flex-wrap items-end gap-2">

@@ -19,7 +19,7 @@ import StrokeReplay from './StrokeReplay';
 import { SHEET_KINDS, drillsFor, howNear, linesWithin, sheetFile, sheetPages, strokesOf } from './practice';
 
 const finger = 'max-md:min-h-10 [@media(pointer:coarse)]:min-h-10';
-const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
+const chip = (on) => cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-3 rounded-full border text-xs font-medium whitespace-nowrap', on ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400');
 
 /** Warm-up: pale strokes to follow, painted over with the brush in hand. Nothing of it goes into the font. */
 const WarmUp = ({ script, ready }) => {

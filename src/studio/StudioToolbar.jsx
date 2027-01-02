@@ -36,7 +36,7 @@ const STACKS = { shape: SHAPES, bend: BENDS };
 /** Where there is room for a list with names (More, the sheet of a phone) the tools of such a button stand there themselves. */
 const spread = (items) => items.flatMap(x => (STACKS[x.id] ? STACKS[x.id].map(id => ITEMS[id]) : [x]));
 
-const pill = (on) => (on ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
+const pill = (on) => (on ? 'bg-brand-600 text-onpress' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800');
 /** One tool in the open: its icon, and its name under it where there is room. */
 const ToolBtn = ({ item, on, names, onClick, extra = null, ...rest }) => {
   const t = useT(); const Icon = item.icon;
@@ -54,7 +54,7 @@ const ToolGrid = ({ items, active, onItem, cols = 'grid-cols-4' }) => {
   return (
     <div className={cn('grid gap-1', cols)}>
       {items.map(x => (
-        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} data-tool={x.id} aria-label={t(x.label)} title={`${t(x.label)}${x.keys ? ` (${showKeys(x.keys)})` : ''}`} onClick={() => onItem(x)} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', x.id === active ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+        <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === active} data-tool={x.id} aria-label={t(x.label)} title={`${t(x.label)}${x.keys ? ` (${showKeys(x.keys)})` : ''}`} onClick={() => onItem(x)} className={cn('flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 py-1.5 rounded-lg text-center', x.id === active ? 'bg-brand-600 text-onpress' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
           <x.icon size={18} /><span className="text-[11px] leading-tight font-medium">{t(x.name)}</span>
         </button>
       ))}
@@ -88,7 +88,7 @@ const Stack = ({ head, ids, active, names, onPick }) => {
         extra={<svg aria-hidden viewBox="0 0 6 6" className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 fill-current"><path d="M6 0V6H0Z" /></svg>} />
     )}>
       {({ close }) => ids.map((id) => { const x = ITEMS[id]; const here = id === active; return (
-        <button key={id} type="button" role="menuitemradio" aria-checked={here} data-tool={id} aria-label={t(x.label)} onClick={() => { close(); onPick(x); }} className={cn('w-full flex items-center gap-2.5 px-2.5 min-h-10 rounded-md text-left text-[13px]', here ? 'bg-brand-600 text-white' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
+        <button key={id} type="button" role="menuitemradio" aria-checked={here} data-tool={id} aria-label={t(x.label)} onClick={() => { close(); onPick(x); }} className={cn('w-full flex items-center gap-2.5 px-2.5 min-h-10 rounded-md text-left text-[13px]', here ? 'bg-brand-600 text-onpress' : 'text-gray-700 dark:text-gray-200 hover:bg-brand-50 dark:hover:bg-gray-800')}>
           <x.icon size={17} /><span className="flex-1">{t(x.name)}</span><span className={cn('text-[11px]', here ? 'text-white' : 'text-gray-500 dark:text-gray-400')}>{showKeys(x.keys)}</span>
         </button>
       ); })}
@@ -171,7 +171,7 @@ const ToolsRow = memo(({ names, low, active, tool, inText, onTool, onMode, onTex
   const stack = (x) => <Stack key={x.id} head={x} ids={STACKS[x.id]} active={active} names={namedAt(fit, x.id === 'bend' ? 'change' : x.id)} onPick={pick} />;
   const view = (
     <Popover key="show" free align="right" className="w-[22rem] py-1" menu={t('What the canvas shows')} button={({ toggle, aria }) => (
-      <ToolBtn item={changed > 0 ? { ...SHOW, about: `${changed} changed from the usual` } : SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
+      <ToolBtn item={changed > 0 ? { ...SHOW, about: `${changed} changed from the usual` } : SHOW} names={fit.names === true} on={false} onClick={toggle} {...aria} disabled={!inText || !onDisplay} extra={changed > 0 ? <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-600 text-onpress text-[9px] leading-[14px] font-semibold text-center">{changed}</span> : null} />
     )}>
       {() => <ViewList display={display} tool={tool} onDisplay={onDisplay} />}
     </Popover>

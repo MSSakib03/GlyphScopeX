@@ -61,7 +61,7 @@ const CommandPalette = ({ commands, ctx, project, onRun = (c) => c.run(ctx), onG
             }}
           />
           <button ref={explainRef} type="button" aria-pressed={explain} onClick={() => { setExplain(x => !x); setAt(0); inputRef.current?.focus(); }} title={t('Read what each command, tool and page is for (or type ? first)')}
-            className={cn('shrink-0 inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', explain ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><CircleHelp size={14} aria-hidden="true" />{t('What does it do?')}</button>
+            className={cn('shrink-0 inline-flex items-center gap-1.5 h-8 [@media(pointer:coarse)]:h-10 px-2 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', explain ? 'bg-brand-600 text-onpress' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><CircleHelp size={14} aria-hidden="true" />{t('What does it do?')}</button>
         </div>
         <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="max-h-[55vh] overflow-y-auto custom-scrollbar py-1">
           {!results.length && <p className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Nothing matches.</p>}

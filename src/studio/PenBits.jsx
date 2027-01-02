@@ -30,10 +30,10 @@ export const EasyPreview = ({ at, knots, lines, busy, toUnits, toScreen, transfo
   const end = closing ? first : toScreen(to);
   return (
     <g className="pointer-events-none" data-pen-next={closing ? 'close' : 'next'}>
-      <g transform={transform}><path d={d} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1.5} strokeDasharray={closing ? undefined : '5 4'} className={closing ? 'stroke-green-600 dark:stroke-green-400' : 'stroke-brand-500 dark:stroke-brand-400'} /></g>
+      <g transform={transform}><path d={d} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1.5} strokeDasharray={closing ? undefined : '5 4'} className={closing ? 'stroke-ink' : 'stroke-brand-500 dark:stroke-brand-400'} /></g>
       {closing
-        ? <><circle cx={first[0]} cy={first[1]} r={11} className="fill-green-500/40 stroke-green-600" strokeWidth={2.5} />
-          <Beside x={first[0]} y={first[1]}><text x={16} y={-12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Close the shape')}</text></Beside></>
+        ? <><circle cx={first[0]} cy={first[1]} r={11} className="fill-ink/25 stroke-ink" strokeWidth={2.5} />
+          <Beside x={first[0]} y={first[1]}><text x={16} y={-12} className="fill-ink text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Close the shape')}</text></Beside></>
         : (lines !== !!c.alt
           ? <rect x={end[0] - 3.5} y={end[1] - 3.5} width={7} height={7} className="fill-white dark:fill-gray-950 stroke-brand-500" strokeWidth={1.5} />
           : <circle cx={end[0]} cy={end[1]} r={4} className="fill-white dark:fill-gray-950 stroke-brand-500" strokeWidth={1.5} />)}
@@ -66,7 +66,7 @@ export const PenChip = ({ last, size, top = 0, busy, touch, points, canClose, on
         </div>
       )}
       <button type="button" className={cn(btn, 'text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800')} onClick={onClose} disabled={!canClose} title={t('Close the shape: Enter, or a click on the first point')}><CornerDownLeft size={touch ? 15 : 13} />{t('Close')}</button>
-      <button type="button" className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700')} onClick={onDone} disabled={points < 2} title={t('Leave the shape as it is: Esc')}><Check size={touch ? 15 : 13} />{t('Done')}</button>
+      <button type="button" className={cn(btn, 'bg-brand-600 text-onpress hover:bg-press/85')} onClick={onDone} disabled={points < 2} title={t('Leave the shape as it is: Esc')}><Check size={touch ? 15 : 13} />{t('Done')}</button>
     </div>
   );
 };
@@ -87,19 +87,19 @@ export const SimplifyStrip = ({ amount, before, after, size, touch, onAmount, on
       <span data-simplify-count className="text-[11px] tabular-nums text-gray-600 dark:text-gray-300 shrink-0" aria-live="polite">{t('{a} → {b} points', { a: before, b: after })}</span>
       <span className="flex items-center gap-1 ml-auto">
         <button type="button" className={cn(btn, 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800')} onClick={onCancel} title="Esc"><X size={13} />{t('Cancel')}</button>
-        <button type="button" className={cn(btn, 'bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40')} onClick={onApply} disabled={after >= before}><Check size={13} />{t('Apply')}</button>
+        <button type="button" className={cn(btn, 'bg-brand-600 text-onpress hover:bg-press/85 disabled:opacity-40')} onClick={onApply} disabled={after >= before}><Check size={13} />{t('Apply')}</button>
       </span>
     </div>
   );
 };
 
-/** The sign that a line under way will close: a green ring at its start, with a word. */
+/** The sign that a line under way will close: a ring at its start, with a word. */
 export const CloseSign = ({ at }) => {
   const t = useT(); const c = useLive(at); if (!c) return null;
   return (
     <g className="pointer-events-none" data-close-sign>
-      <circle cx={c.x} cy={c.y} r={11} className="fill-green-500/30 stroke-green-600" strokeWidth={2.5} />
-      <Beside x={c.x} y={c.y}><text x={16} y={-12} className="fill-green-700 dark:fill-green-300 text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Closes here')}</text></Beside>
+      <circle cx={c.x} cy={c.y} r={11} className="fill-ink/25 stroke-ink" strokeWidth={2.5} />
+      <Beside x={c.x} y={c.y}><text x={16} y={-12} className="fill-ink text-[11px] font-medium" style={{ paintOrder: 'stroke' }} stroke="var(--canvas-paper, #fff)" strokeWidth={3}>{t('Closes here')}</text></Beside>
     </g>
   );
 };
