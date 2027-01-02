@@ -37,14 +37,16 @@ const Bar = ({ page, onPage, onNew, onLeave, busy, darkMode, onToggleDark }) => 
     <aside ref={ref} className="relative z-20 shrink-0 md:w-[224px] bg-paper border-b md:border-b-0 md:border-r border-line flex md:flex-col md:h-full max-md:items-center max-md:h-14 max-md:px-4 max-md:gap-3">
       <div className="flex items-center gap-2.5 md:h-[60px] md:pt-1 md:pl-4 md:pr-2.5 flex-1 md:flex-none min-w-0">
         <AppLogo compact ink /><span className="text-row font-semibold text-ink truncate md:flex-1"><span className="md:hidden">{t(here)}</span><span className="max-md:hidden">Studio</span></span>
-        {onToggleDark && <button type="button" onClick={onToggleDark} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} className={cn('ml-auto h-10 w-10 flex items-center justify-center rounded-lg text-quiet hover:text-ink hover:bg-wash', ring)}><Theme size={17} /></button>}
+        {onToggleDark && <button type="button" onClick={onToggleDark} title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'} className={cn('ml-auto h-10 w-10 hidden md:flex items-center justify-center rounded-lg text-quiet hover:text-ink hover:bg-wash', ring)}><Theme size={17} /></button>}
       </div>
+      <button type="button" onClick={onNew} disabled={!!busy} className={cn(dark, 'md:hidden h-10 px-3.5 text-sm gap-1.5')}><Plus size={16} aria-hidden="true" /> {t('New font')}</button>
       <button type="button" aria-expanded={open} aria-controls="studio-places" aria-label={t('The Studio’s places')} onClick={() => setOpen(o => !o)} className={cn('md:hidden h-10 w-10 -mr-2 flex items-center justify-center rounded-lg text-ink', ring)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
       <nav id="studio-places" aria-label="Studio" className={cn('md:flex-1 md:min-h-0 md:overflow-y-auto no-scrollbar flex flex-col gap-0.5 px-3 pb-3 md:pt-1', 'max-md:absolute max-md:inset-x-0 max-md:top-full max-md:bg-paper max-md:border-b max-md:border-line max-md:shadow-xl max-md:pt-3 max-md:max-h-[calc(100dvh-3.5rem)] max-md:overflow-y-auto', !open && 'max-md:hidden')}>
-        <button type="button" onClick={go(onNew)} disabled={!!busy} className={cn(dark, 'shrink-0 h-[42px] mb-3')}><Plus size={17} aria-hidden="true" /> {t('New font')}</button>
+        <button type="button" onClick={go(onNew)} disabled={!!busy} className={cn(dark, 'shrink-0 h-[42px] mb-3 max-md:hidden')}><Plus size={17} aria-hidden="true" /> {t('New font')}</button>
         {PLACES.map((p) => (p ? item(p) : <h2 key="from" className="shrink-0 px-3 pt-3.5 pb-1 text-note font-medium text-quiet">{t('From fonts you have')}</h2>))}
         <div className="mt-auto pt-3 flex flex-col gap-0.5">
           {item(['backup', Archive, 'Back up'])}
+          {onToggleDark && <button type="button" onClick={onToggleDark} className={cn(row, 'md:hidden text-ink/85 hover:bg-wash')}><Theme size={17} strokeWidth={1.75} aria-hidden="true" className="text-quiet" /> {t(darkMode ? 'Light theme' : 'Dark theme')}</button>}
           {onLeave && <button type="button" onClick={go(onLeave)} className={cn(row, 'text-ink/85 hover:bg-wash')}><ArrowLeft size={17} strokeWidth={1.75} aria-hidden="true" className="text-quiet" /> {t('Viewer and tools')}</button>}
         </div>
       </nav>

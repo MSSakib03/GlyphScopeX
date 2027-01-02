@@ -47,11 +47,13 @@ const Characters = ({ f }) => {
 
 /** The lines of the font drawn to scale, with a letter of its script standing on them. */
 const Lines = ({ f, script }) => {
-  const letter = useLetters()[script]; const m = f.metrics; const k = f.upm / 1000; const top = Math.max(m.ascender, 300) + 90; const low = Math.min(m.descender, 0) - 70; const h = top - low; const w = h * 1.35; const y = (v) => top - v; const b = letter && partsOf(letter).box; const shown = LINES.filter(([key]) => m[key]);
+  const letter = useLetters()[script]; const m = f.metrics; const k = f.upm / 1000; const top = Math.max(m.ascender, 300) + 90; const low = Math.min(m.descender, 0) - 70; const h = top - low; const w = h * 1.35; const y = (v) => top - v; const b = letter && partsOf(letter).box; const shown = LINES.filter(([key], i) => m[key] && !LINES.slice(0, i).some(([other]) => m[other] === m[key]));
+  // the letter stands as high as its own line does in this font
+  const own = b && (m.headline ? m.headline / -b[1] : letter.lines?.[0][0] === 'x-height' ? m.xHeight / letter.lines[0][1] : letter.lines?.[0][0] === 'Cap height' ? m.capHeight / letter.lines[0][1] : 1);
   return (
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="The font’s heights, drawn to scale" className={cn(box, 'w-full p-2.5')}>
       {[...shown.map(([key, name]) => [name, m[key]]), ['Baseline', 0]].map(([name, v]) => <g key={name}><line x1="0" x2={w} y1={y(v)} y2={y(v)} className={v ? 'stroke-edge' : 'stroke-quiet'} strokeWidth={h / 420} strokeDasharray={v ? `${h / 90} ${h / 110}` : undefined} /><text x={w} y={y(v) - h / 110} textAnchor="end" fontSize={h / 20} className="fill-quiet">{name} {Math.round(v * k)}</text></g>)}
-      {letter && <path d={letter.d} transform={`translate(${w * 0.38 - (b[0] + b[2]) / 2} ${y(0)})`} className="fill-ink" />}
+      {letter && <path d={letter.d} transform={`translate(${w * 0.38 - (own * (b[0] + b[2])) / 2} ${y(0)}) scale(${own})`} className="fill-ink" />}
     </svg>
   );
 };
