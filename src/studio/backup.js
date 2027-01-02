@@ -3,6 +3,7 @@
 
 import { loadProject, projectIds, saveProject } from '../fontlab/projectStore';
 import { addMissing, addVersions, wholeVersions } from '../fontlab/versionStore';
+import { projectFace } from '../fontlab/engine/projectFace';
 import { familyName, newProjectId, styleName } from '../fontlab/engine/project';
 import { readSfnt } from '../fontlab/engine/sfnt';
 import { sameBytes } from '../fontlab/engine/binary';
@@ -35,6 +36,8 @@ export const backUpAll = async (known, { onStep = null } = {}) => {
   return { blob: count ? zip.end() : null, count, failed, partly };
 };
 
+/** What the list shows of a project: its letters and how far it is. One that can't be told does not keep the project out. */
+const faceOf = (p) => { try { return projectFace(p); } catch (err) { console.error(err); return null; } };
 const isGsx = (e) => /\.gsx$/i.test(e.name) && !/(^|\/)(__MACOSX\/|\._)/.test(e.name);
 /** The project files in a ZIP, or null when it holds none (a UFO, a designspace…) or can't be read as a ZIP. `torn` on the list: the ZIP is damaged or was cut off, these are the ones still found in it. */
 export const projectsIn = async (blob) => { try { const all = await zipEntries(blob, { rescue: true }); const list = all.filter(isGsx); return list.length ? Object.assign(list, { torn: !!all.torn }) : null; } catch { return null; } };
@@ -65,7 +68,7 @@ export const bringBack = async (entries, known, { parseCff, onStep = null } = {}
       if (same) { here++; await kept(() => addMissing(same, got.versions)); continue; }
       const names = new Set(list.map(p => p.name)); let own = name; for (let k = 1; names.has(own); k++) own = `${name} (from backup${k > 1 ? ` ${k}` : ''})`;
       const now = Date.now(); const at = got.savedAt && got.savedAt < now ? got.savedAt : now; const id = newProjectId();
-      const meta = await saveProject({ id, name: own, family: familyName(project), style: styleName(project), sourceName: got.sourceName, sourceKey: '', createdAt: got.createdAt || at, bytes, original, glyphCount: project.glyphs.filter(g => !g.removed).length }, { at });
+      const meta = await saveProject({ id, name: own, family: familyName(project), style: styleName(project), sourceName: got.sourceName, sourceKey: '', createdAt: got.createdAt || at, bytes, original, glyphCount: project.glyphs.filter(g => !g.removed).length, face: faceOf(project) }, { at });
       added.push(meta); list.push({ id, name: own }); await kept(() => addVersions(id, got.versions));
     } catch (err) { console.error(err); failed.push({ name: label, why: ['QuotaExceededError', 'DataError'].includes(err?.name) ? 'there is not enough storage left' : why(err) }); }
   }
