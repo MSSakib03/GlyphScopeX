@@ -27,8 +27,8 @@ export const ansiFont = (hb, buffer, p) => {
 /** A text as the font sets it: [{ gid, x, y }] with y up, and the whole width. */
 const setText = ({ hb, buffer, p, contours }, text, features = '') => {
   const { width, glyphs } = layoutLine(hb, buffer, text, { fontSize: p.upm, features }); const all = glyphs.map(g => ({ gid: g.id, x: Math.round(g.x), y: Math.round(-g.y) }));
-  // (joiners and the like leave glyphs without width and drawing)
-  const parts = all.filter(g => g.gid === 0 || contours(g.gid).length || p.glyphs[g.gid]?.advance); return { parts: parts.length ? parts : all.slice(0, 1), width: Math.round(width) };
+  // (joiners and the like leave the glyph of a space, without width; what a real space takes up is in the whole width)
+  const parts = all.filter(g => g.gid === 0 || contours(g.gid).length || (p.glyphs[g.gid]?.advance && !p.glyphs[g.gid].unicodes.some(isBlank))); return { parts: parts.length ? parts : all.slice(0, 1), width: Math.round(width) };
 };
 
 /** Letters that a sign is tried on: those of its script the font has, or Latin ones. */
@@ -67,7 +67,8 @@ const named = (font, name) => { const gid = font.byName.get(name) ?? font.byName
 /** One line of the table in this font: { parts, advance, how } or { why } when it can't be had. */
 export const standsFor = (font, { text, glyph }) => {
   const { p, map, contours } = font; const one = (gid, how) => ({ parts: [{ gid, x: 0, y: 0 }], advance: Math.round(p.glyphs[gid].advance), how });
-  const drawn = (got) => { const ink = got.parts.some(g => contours(g.gid).length); return ink || (!glyph && [...text].every(c => isBlank(c.codePointAt(0)))) || (got.parts.length === 1 && p.glyphs[got.parts[0].gid].unicodes.some(isBlank)) ? got : { why: `${glyph || (text[0] === '/' && text.length > 1) ? 'the glyph' : shows(text)} has no drawing yet`, missing: true }; };
+  const empty = (g) => !contours(g.gid).length && !p.glyphs[g.gid].unicodes.some(isBlank);
+  const drawn = (got) => { const gone = got.parts.find(empty); return gone && !(!glyph && [...text].every(c => isBlank(c.codePointAt(0)))) ? { why: `${nameOf(font, gone.gid)} has no drawing yet`, missing: true } : got; };
   const byName = (name) => { const gid = named(font, name); return gid === undefined ? null : drawn(one(gid, `the glyph ${nameOf(font, gid)}`)); };
   if (glyph) { const got = byName(glyph.replace(/^\/(?=.)/, '')); if (got) return got; if (!text) return { why: `the font has no glyph called “${glyph}”`, missing: true }; }
   if (/^\/[^\s/]{1,}$/.test(text)) return byName(text.slice(1)) || { why: `the font has no glyph called “${text.slice(1)}”`, missing: true };

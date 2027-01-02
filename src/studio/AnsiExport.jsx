@@ -28,10 +28,10 @@ const Place = React.memo(({ code, place, glyph, upm, top, height, on, onPick }) 
   const label = `Code ${code}${!place ? ', free' : `, ${place.text.trim() || 'space'}${missing ? ', missing' : ''}${place.again.length ? ', given more than once' : ''}`}`;
   return (
     <button type="button" data-code={code} data-state={place ? place.state : 'free'} aria-label={label} aria-pressed={on} tabIndex={on ? 0 : -1} onClick={() => onPick(code)}
-      className={cn('relative h-12 min-w-0 flex flex-col items-center rounded border px-px focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', on ? 'border-brand-500 ring-1 ring-brand-500 bg-brand-50 dark:bg-brand-950/60' : missing ? 'border-dashed border-amber-400 dark:border-amber-700' : place ? 'border-gray-200 dark:border-gray-700' : 'border-transparent')}>
+      className={cn('h-14 min-w-0 flex flex-col items-center rounded border px-px focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', on ? 'border-brand-500 ring-1 ring-brand-500 bg-brand-50 dark:bg-brand-950/60' : missing ? 'border-dashed border-amber-400 dark:border-amber-700' : place ? 'border-gray-200 dark:border-gray-700' : 'border-transparent')}>
       <span className={cn('text-[11px] leading-[14px]', missing ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400')}>{code}{place?.again.length ? <span className="text-amber-700 dark:text-amber-400">×{place.again.length + 1}</span> : null}</span>
-      {missing ? <span className="text-sm leading-7 text-amber-700 dark:text-amber-400" aria-hidden="true">?</span>
-        : glyph && <svg viewBox={box} className="w-full h-7 text-gray-900 dark:text-white" aria-hidden="true"><path d={d} transform="scale(1,-1)" className="fill-current" /></svg>}
+      {missing ? <span className="text-sm leading-9 text-amber-700 dark:text-amber-400" aria-hidden="true">?</span>
+        : glyph && <svg viewBox={box} className="w-full h-9 text-gray-900 dark:text-white" aria-hidden="true"><path d={d} transform="scale(1,-1)" className="fill-current" /></svg>}
     </button>
   );
 });
@@ -73,6 +73,7 @@ const AnsiExport = ({ id, project, variable, fontNow, input, onReady }) => {
     return () => onReady(null);
   }, [ok, fresh, name, onReady]);
 
+  const shown = !!fresh; useEffect(() => { if (!shown) return; const g = grid.current; const c = g.querySelector('[data-code="32"]'); g.scrollTop = c.offsetTop - g.offsetTop - 4; }, [shown]); // (the codes below 32 are seldom used)
   const take = (text, source) => { if (text.length > MOST) { toast.error('This file is too long to be a table of 256 codes.'); return; } setTable(text); setFrom(source); };
   const openFile = async (f) => { if (!f) return; if (f.size > MOST * 4) { toast.error('This file is too long to be a table of 256 codes.'); return; } const { text, guessed } = decodeTable(await f.arrayBuffer()); if (text.includes('\0') || text.startsWith('PK')) { toast.error('This is not a text file. Save the table as CSV or as text with tabs, then choose it.'); return; } take(text, f.name); setTyping(false); if (guessed) toast('The file is not in UTF-8, so letters other than Latin ones may be wrong. Save it again as “CSV UTF-8”.', { duration: 9000 }); };
   const keys = (e) => {

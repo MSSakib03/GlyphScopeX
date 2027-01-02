@@ -71,7 +71,6 @@ describe('the font', () => {
     const v = new DataView(tables.get('cmap').buffer, tables.get('cmap').byteOffset); expect([v.getUint16(2), v.getUint16(4), v.getUint16(6), v.getUint16(12), v.getUint16(14)]).toEqual([2, 1, 0, 3, 1]);
     expect(f.tables.os2.ulCodePageRange1).toBe(1); expect(f.tables.os2.ulCodePageRange2).toBe(0); expect(f.tables.os2.ulUnicodeRange1).toBe(3); expect(f.tables.os2.fsType).toBe(kolmi.os2.fsType); expect(f.tables.os2.usWinAscent).toBe(kolmi.os2.usWinAscent);
     const names = readName(tables.get('name')); expect(getName(names, 1)).toBe('Trial ANSI'); [0, 13, 14].forEach(i => expect(getName(names, i)).toBe(getName(kolmi.names, i))); expect([...new Set(names.map(r => `${r.platformID} ${r.encodingID}`))].sort()).toEqual(['1 0', '3 1']); expect(names.some(r => r.platformID === 1 && r.nameID === 1 && r.value === 'Trial ANSI')).toBe(true); expect(names.some(r => [1, 3, 4, 6, 16].includes(r.nameID) && /Kolmi|কলমি/.test(r.value))).toBe(false);
-    fs.mkdirSync('node_modules/.cache/ansi', { recursive: true }); fs.writeFileSync('node_modules/.cache/ansi/kolmi.ttf', new Uint8Array(got.buf));
   });
   it('the project stays as it is', async () => {
     const before = JSON.stringify(kolmi.glyphs.slice(0, 400)); const { glyphs, names, os2, raw } = kolmi; await write(kolmi, '65,ক্ষ\n66,ু', { hinting: 'auto', removeOverlaps: true });
@@ -97,5 +96,23 @@ describe('other sources', () => {
     const src = await open(makeTestFontBuffer()); const { read, p, at } = await write(src, '65,A'); expect(p.glyphs[at(32)].advance).toBe(250); expect(at(160)).toBe(at(32)); expect(read.counts.asked).toBe(1);
     expect(nameTrouble(familyName(src), src).stop).toBeTruthy(); expect(nameTrouble('', src).stop).toBeTruthy(); expect(nameTrouble('কলমি ANSI', src).warn).toBeTruthy(); expect(nameTrouble('A name that is far too long for them', src).warn).toBeTruthy(); expect(nameTrouble('Test ANSI', src)).toBe(null);
   });
+  it('a letter without a drawing is missing, a space is not', async () => {
+    const src = await open(makeTestFontBuffer()); const p = { ...src, glyphs: src.glyphs.map(g => (g.name === 'V' ? { ...g, contours: [], edited: true } : g)) }; const { read, at } = await write(p, '65,V\n66,AV\n67," "\n68,A');
+    expect([65, 66, 67, 68].map(c => read.places.get(c).state)).toEqual(['missing', 'missing', 'ready', 'ready']); expect(read.problems.map(x => x.line)).toEqual([1, 2]); expect(at(65)).toBe(-1);
+  });
   it('the example is read whole', () => { const t = readAnsiTable(EXAMPLE_TABLE.map(r => r.join(',')).join('\n')); expect(t.rows).toHaveLength(EXAMPLE_TABLE.length - 1); expect(t.problems).toEqual([]); });
+});
+
+describe('other open fonts', () => {
+  const from = async (file) => { const { woff2ToSfnt } = await import('../src/utils/woff2.js'); const b = fs.readFileSync(`public/models/${file}-400-normal.woff2`); return open(await woff2ToSfnt(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))); };
+  it('Devanagari: half forms and reph as they stand before a letter, conjuncts whole', async () => {
+    const { font, read, p, at } = await write(await from('mukta-devanagari'), '65,क\n66,क्\n67,र्\n68,क्ष\n69,ि\n70,ु\n71,क्\u200C\n72,्र'); expect(read.problems).toEqual([]); const of = (c) => read.places.get(c); const name = (c) => of(c).parts.map(g => font.p.glyphs[g.gid].name).join(' ');
+    [66, 67, 68].forEach((c) => { expect(of(c).parts, name(c)).toHaveLength(1); expect(font.p.glyphs[of(c).parts[0].gid].unicodes).toEqual([]); }); expect(of(66).advance).toBeLessThan(of(65).advance); expect(inkBounds(p, at(67)).xMax).toBeLessThanOrEqual(120); expect(of(71).parts.length).toBe(2); expect(of(69).how).toContain('before its letter');
+  }, 30000);
+  it('Bengali script in two other designs', async () => {
+    for (const f of ['atma-bengali', 'galada-bengali']) {
+      const { read, p, at, font } = await write(await from(f), '65,ক\n66,ক্ষ\n67,ু\n68,্য\n69,র্\n70,ঁ\n71,ি\n72,ো'); expect(read.problems.map(x => x.line), f).toEqual([8]);
+      [66, 68, 69].forEach(c => expect(read.places.get(c).parts, `${f} ${c}`).toHaveLength(1)); const u = inkBounds(p, at(67)); expect((u.xMin + u.xMax) / 2, f).toBeLessThan(0);
+    }
+  }, 30000);
 });
