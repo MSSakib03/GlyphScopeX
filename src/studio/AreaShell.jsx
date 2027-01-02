@@ -41,14 +41,14 @@ const AreaShell = ({ area, tab, project, clusters, onPart, onPages, head = null,
   const keyOf = (x) => `${x.type}:${x.page || ''}`;
   return (
     <div className="h-full min-h-0 flex flex-col md:flex-row" data-area-shell={area}>
-      <div className="md:hidden touch-40 shrink-0 flex items-center gap-2 px-2 py-1 border-b border-gray-200 dark:border-gray-800 bg-paper">
+      <div className="md:hidden touch-40 shrink-0 flex items-center gap-2 px-2 py-1 border-b border-gray-200 dark:border-gray-800 bg-side">
         <button type="button" onClick={onPages} aria-haspopup="dialog" className="shrink-0 flex items-center gap-1.5 h-10 px-3 rounded-full bg-brand-600 text-onpress text-xs font-semibold"><Files size={16} />{t(it.name)}<ChevronDown size={14} /></button>
         {many && <select data-area-parts value={now ? keyOf(now) : ''} onChange={(e) => onPart(groups.flatMap(g => g.items).find(x => keyOf(x) === e.target.value))} aria-label={t('Parts of {n}', { n: t(it.name) })} className={cn(fieldCls, 'flex-1 min-w-0 h-10 !mt-0')}>
           {groups.map((g, i) => (g.title ? <optgroup key={i} label={t(g.title)}>{g.items.map(x => <option key={keyOf(x)} value={keyOf(x)}>{t(x.label)}</option>)}</optgroup> : g.items.map(x => <option key={keyOf(x)} value={keyOf(x)}>{t(x.label)}</option>)))}</select>}
         <PageWhat page={tab.type} side="right" className="ml-auto shrink-0" />
       </div>
-      {head && <div className="md:hidden shrink-0 px-2 py-1 border-b border-gray-200 dark:border-gray-800 bg-paper empty:hidden">{head}</div>}
-      {many && <nav aria-label={t('Parts of {n}', { n: t(it.name) })} data-area-list className="hidden md:flex touch-40 w-52 shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-paper overflow-y-auto custom-scrollbar p-2">
+      {head && <div className="md:hidden shrink-0 px-2 py-1 border-b border-gray-200 dark:border-gray-800 bg-side empty:hidden">{head}</div>}
+      {many && <nav aria-label={t('Parts of {n}', { n: t(it.name) })} data-area-list className="hidden md:flex touch-40 w-52 shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-side overflow-y-auto custom-scrollbar p-2">
         {head && <div className="pb-2">{head}</div>}
         {groups.map((g, i) => (
           <div key={i} role="group" aria-label={g.title ? t(g.title) : undefined} className={cn(i > 0 && 'mt-3')}>

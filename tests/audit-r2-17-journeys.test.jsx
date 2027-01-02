@@ -100,7 +100,8 @@ describe('what a phone and small text need', () => {
     ['brand-300', 'gray-300', 'gray-400'].forEach(t => expect(ratio(mix(night['brand-900'], night.paper, 0.5), night[t]), `dark: ${t} on a chosen row`).toBeGreaterThanOrEqual(4.5));
     ['brand-700', 'gray-500'].forEach(t => ['brand-50', 'paper'].forEach(on => expect(ratio(day[on], day[t]), `${t} on ${on}`).toBeGreaterThanOrEqual(4.5)));
     sets.forEach(c => expect(ratio(c['brand-600'], c.onpress)).toBeGreaterThanOrEqual(4.5));
-    // no gray and no accent of another hue than the ink's: none is greener or redder than it is blue
-    sets.forEach(c => Object.entries(c).filter(([k]) => k !== 'mark').forEach(([k, [red, green, blue]]) => expect(red <= green && green <= blue, k).toBe(true)));
+    // the light theme has no gray and no accent of another hue than the ink's; in the dark one the grounds are a warm black and the accent is green
+    Object.entries(day).filter(([k]) => k !== 'mark').forEach(([k, [red, green, blue]]) => expect(red <= green && green <= blue, k).toBe(true));
+    Object.entries(night).forEach(([k, [red, green, blue]]) => expect(/^brand|^press/.test(k) ? green > blue && green > red : red >= green && green >= blue, `dark: ${k}`).toBe(true));
   });
 });

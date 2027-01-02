@@ -139,7 +139,7 @@ const GlyphInspector = ({
 
   // Checkerboard behind the export preview: dark when the glyph is light, so a white glyph stays visible
   const darkChecker = settings.renderMode !== 'negative' && isLightColor(settings.color);
-  const [checkA, checkB] = darkChecker ? ['#334055', '#14233a'] : ['#e4e6ea', '#ffffff'];
+  const [checkA, checkB] = darkChecker ? ['rgb(var(--gray-700))', 'rgb(var(--gray-800))'] : ['#e4e6ea', '#ffffff'];
   const checkerStyle = {
     backgroundImage: `linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%),linear-gradient(45deg,${checkA} 25%,transparent 25%,transparent 75%,${checkA} 75%)`,
     backgroundSize: '12px 12px', backgroundPosition: '0 0,6px 6px', backgroundColor: checkB,

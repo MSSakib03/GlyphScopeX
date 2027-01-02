@@ -7,7 +7,7 @@ const brand = shades('brand');
 
 // The same colours by what they are for: white and one colour, the ink, and what is lighter of
 // it (in the dark theme the two change places); orange (mark) only for the points and handles of an outline (src/index.css)
-const sheet = Object.fromEntries(['ink', 'quiet', 'paper', 'wash', 'line', 'edge', 'press', 'onpress', 'mark'].map(n => [n, `rgb(var(--${n}) / <alpha-value>)`]));
+const sheet = Object.fromEntries(['ink', 'quiet', 'paper', 'side', 'wash', 'line', 'edge', 'press', 'onpress', 'mark'].map(n => [n, `rgb(var(--${n}) / <alpha-value>)`]));
 
 module.exports = {
   darkMode: 'class',

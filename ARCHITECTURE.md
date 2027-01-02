@@ -301,11 +301,11 @@ Everything read back is validated (`mergeSaved`, `cleanOverrides`, `cleanTesterP
 - **Theming**: `darkMode` toggles the `dark` class and `color-scheme` on `<html>` and swaps the
   favicon (`utils/favicon.js`). `public/theme-init.js` applies the same rule before first paint to
   avoid a flash. All colours are CSS variables in `src/index.css`, mapped in
-  `tailwind.config.js`: one ink blue and white, in the dark theme with their places changed. By purpose: `ink`, `quiet`,
+  `tailwind.config.js`: one ink blue and white; the dark theme is a warm black and a deep green. By purpose: `ink`, `quiet`, `side`,
   `edge`, `line`, `wash`, `paper`, `press` with `onpress` (a filled button and its words); the scales `gray` and `brand` are
   made of the same ink. `mark` (orange) is only for the points and handles of an outline, which are told apart by shape.
   `.on-paper` gives what lies on a ground that is white in both themes (a photo, a card's white canvas) the light colours.
-  Words on `bg-brand-600` are `text-onpress`, not `text-white`: in the dark theme that ground is white.
+  Words on `bg-brand-600` are `text-onpress`, not `text-white`, so that the sheet alone decides both.
 - **Error boundaries**: `ErrorBoundary` wraps the app and offers "Reload" or "Reload without saved
   data" (clears the settings kept in localStorage and the font store; Studio projects stay, and the brushes, parts,
   action sets and scripts made there unless their box is ticked). `ViewErrorBoundary` wraps
@@ -548,7 +548,7 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the pale letter's stems, by `data/modelHeights.json`; `kitSize` wider for capitals), `kitNow.js` what pressing a step does, `StyleKit.jsx` shows the steps: first in the Tool tab, in the bar while that is folded, first in the sheet of
   brushes. `tests/style-kits.test.js` measures each kit against the letters of its model. A brush sets serifs itself (`serif`: `engine/serifEnds.js`), has an edge as ink leaves it (`worn`: `engine/inkEdge.js`, also in
   the design Worn print), or fills the curve it is given (`filled`).
-- **The look** (`frontUi.js` for the pages before the canvas; the colours: §5, Theming): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
+- **The look** (`frontUi.js` for the pages before the canvas; the colours: §5, Theming): white and one colour, the ink, and what is lighter of it; the dark theme is a warm black and a deep green.
 - **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the

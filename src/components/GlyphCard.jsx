@@ -169,8 +169,8 @@ const GlyphCard = React.memo(function GlyphCard({
     ? { backgroundColor: settings.color }
     : settings.backgroundColor === 'transparent'
       ? {
-        backgroundColor: glyphIsLight ? '#14233a' : '#ffffff',
-        backgroundImage: `radial-gradient(${glyphIsLight ? '#334055' : '#e4e6ea'} 1px, transparent 1px)`,
+        backgroundColor: glyphIsLight ? 'rgb(var(--gray-900))' : '#ffffff',
+        backgroundImage: `radial-gradient(${glyphIsLight ? 'rgb(var(--gray-700))' : '#e4e6ea'} 1px, transparent 1px)`,
         backgroundSize: '12px 12px',
       }
       : { backgroundColor: settings.backgroundColor };

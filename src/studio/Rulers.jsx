@@ -85,7 +85,7 @@ const Rulers = ({ view: drawn, moving = still, size, at, cursor, chosen = null, 
     else onGuide({ x: Math.round((d.px - ox) / s - zx) });
   };
   const preview = drag && drag.px > RULER ? (drag.axis === 'y' ? Math.round((oy - drag.px) / s - zy) : Math.round((drag.px - ox) / s - zx)) : null;
-  const bar = 'absolute bg-paper border-gray-200 dark:border-gray-800 select-none';
+  const bar = 'absolute bg-side/95 border-gray-200 dark:border-gray-800 select-none';
   return (
     <>
       <svg width={size.w} height={RULER} className={`${bar} top-0 left-0 border-b cursor-s-resize`} style={{ touchAction: 'none' }}

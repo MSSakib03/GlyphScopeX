@@ -260,7 +260,7 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   return (
     <div className="touch-40 h-full flex min-h-0 max-md:flex-wrap max-md:content-start max-md:overflow-y-auto">
       {/* the conjuncts */}
-      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-paper max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
+      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-side max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
         <div className="p-2 space-y-1.5">
           <div className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />

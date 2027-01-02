@@ -146,7 +146,7 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
  * glyphs themselves it is left plain, so clicking it there does nothing.
  */
 export const AppLogo = ({ compact = false, onHome }) => {
-  const cell = 'fill-onpress';
+  const cell = 'fill-onpress dark:fill-gray-950';
   const Tag = onHome ? 'button' : 'div';
   return (
   <Tag
@@ -154,7 +154,7 @@ export const AppLogo = ({ compact = false, onHome }) => {
     className={cn("flex items-center gap-3 shrink-0 text-left", onHome && "rounded-xl -m-1 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
   >
     <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-press" />
+      <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-press dark:fill-brand-300" />
       <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
       <rect x="18.8" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="28.1" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
@@ -168,7 +168,7 @@ export const AppLogo = ({ compact = false, onHome }) => {
       <rect x="9.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="18.8" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
       <rect x="28.1" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
-      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className="stroke-onpress" />
+      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className="stroke-onpress dark:stroke-gray-950" />
       <rect x="37.3" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="46.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="9.6" y="37.3" width="7.8" height="7.8" rx="1.7" className={cell} />

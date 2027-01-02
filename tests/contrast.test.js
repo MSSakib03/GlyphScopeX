@@ -10,11 +10,11 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
 const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 
 describe('text on the colour of what is chosen', () => {
-  // (in the dark theme a filled button is white with words in the ink, as on the first page: its words are `onpress`, never white)
+  // (the words on a filled button are `onpress` in both themes, so that one sheet can change them)
   it('the words of a filled button read on brand 600 and on press in both themes (4.5 to 1 or more)', () => {
     for (const block of [light, dark]) for (const on of ['brand-600', 'press']) expect(contrast(tone(block, 'onpress'), tone(block, on))).toBeGreaterThanOrEqual(4.5);
   });
-  it('no class list sets white words on brand 500 or 600, or on press: in the dark theme these are white themselves', () => {
+  it('no class list sets white words on brand 500 or 600, or on press; they take the colour of the sheet', () => {
     const files = fs.readdirSync(new URL('../src', import.meta.url), { recursive: true }).filter(f => /\.jsx?$/.test(f)).map(f => f.replaceAll('\\', '/'));
     const bad = files.flatMap(f => (src(f).match(/'[^'\n]*'|"[^"\n]*"/g) || []).filter(c => /(^|[\s'"])!?bg-(brand-[56]00|press)(?=[\s'"])/.test(c) && /(^|[\s'"])!?text-white(?=[\s'"])/.test(c)).map(c => `${f}: ${c.slice(0, 80)}`));
     expect(files.length).toBeGreaterThan(200); expect(bad).toEqual([]);
