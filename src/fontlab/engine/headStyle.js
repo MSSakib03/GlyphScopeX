@@ -231,6 +231,8 @@ const donorOf = (p, g) => {
   if (conj) { const { parts, preset } = conj; const x = find((preset === 'reph' && parts.length > 1 ? parts[1] : parts[0])?.glyph); return x && x.name !== g.name ? x : null; }
   if (g.unicodes.length || !g.name.includes('.') || g.name.startsWith('.')) return null; return find(g.name.split('.')[0]) || null;
 };
+/** A glyph of parts as donorOf reads one that is made from letters: of its first part. */
+const asOfParts = (p, g) => ({ ...g, meta: { conjunct: { parts: [{ glyph: p.glyphs[g.components[0].glyph]?.name }] } } });
 /**
  * `made`, a project of drawings that came of `drawn` (= drawnOf(shown)), with the styles that `shown` has. A glyph that did not change
  * shows what it showed; one made from letters takes the style of its first letter.
@@ -244,7 +246,9 @@ export const dressing = function* (made, shown, drawn = drawnOf(shown)) {
   const one = function* (g, i) {
     const was = drawn.glyphs[i]; const seen = shown.glyphs[i]; if (g === was) return seen; any = true;
     const headed = seen?.meta?.headed; let how = headed; let from = seen;
-    if (!headed) { if (!g.contours?.length || g.components?.length || (was && (was.contours === g.contours || !g.meta?.conjunct))) return g; layers ||= layerNames(made); from = layers.has(g.name) ? null : donorOf(shown, g); how = from?.meta?.headed; if (!how || !headedBase(from)) return g; }
+    if (!headed) { // (a letter that was built from parts and is drawn out now has the style its parts had: theirs is not in its drawing)
+      const out = !!was?.components?.length && !g.components?.length; if (!g.contours?.length || g.components?.length || (was && !out && (was.contours === g.contours || !g.meta?.conjunct))) return g; layers ||= layerNames(made);
+      from = layers.has(g.name) ? null : donorOf(shown, out ? asOfParts(shown, { ...g, components: was.components }) : g); how = from?.meta?.headed; if (!how || !headedBase(from)) return g; }
     if (!g.contours?.length) return g.meta ? { ...g, meta: { ...g.meta, ...(headed && was?.contours === g.contours && { headed }) } } : g;
     if (headed && !headedBase(seen)) return was.contours === g.contours ? { ...g, meta: { ...g.meta, headed } } : g; // drawn on by an older version: it has no style
     // a master that came with this change takes the style too, one that was plain beside a style stays so
@@ -521,7 +525,7 @@ export const followHeadline = (prev, next) => {
 };
 /** A glyph of parts as one outline, with the drawing under the styles of its parts, for when it is drawn out. Null without a style in it. */
 const drawnOut = (p, gid) => {
-  const d = drawnOf(p); const g = p.glyphs[gid]; const from = donorOf(p, { ...g, meta: { conjunct: { parts: [{ glyph: p.glyphs[g.components[0].glyph]?.name }] } } }); const how = from?.meta?.headed; if (!how || !headedBase(from)) return null;
+  const d = drawnOf(p); const g = p.glyphs[gid]; const from = donorOf(p, asOfParts(p, g)); const how = from?.meta?.headed; if (!how || !headedBase(from)) return null;
   const contours = resolveContours(p, gid); const masters = {}; const at = {};
   mastersOf(p).masters.forEach(({ name }) => { const m = masterDrawnOut(p, gid, name); const base = m && masterDrawnOut(d, gid, name); if (!m?.contours.length || !base) return; masters[name] = m; at[name] = kept(base.contours, m.contours); });
   return { ...g, contours, components: [], meta: { masters, headed: { style: how.style, amount: how.amount, ...kept(resolveContours(d, gid), contours), masters: at } } };
