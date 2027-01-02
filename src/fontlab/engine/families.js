@@ -223,6 +223,18 @@ const OLD_PLACES = new Set(['above', 'below', 'foot', 'touch', 'horn', 'arm']);
 const MARK_NAMES = new Set(Object.values(MARKS).map(m => m.name).filter(Boolean));
 /** Arabic letters carry their dots in the bowl or over it, and an Indic nukta fits in beside the foot; every other letter takes a mark as accentSpots.js says. */
 const inBowl = (p, built, at) => p.glyphs[at.name.get(built.mark)]?.unicodes.some(cp => NUKTA.has(cp)) || [built.base, built.base.split('.')[0], built.mark].some(n => MARK_NAMES.has(n) || p.glyphs[at.name.get(n)]?.unicodes.some(cp => scriptOf(cp) === 'Arab'));
+/** The marks after the first one, each a second mark of the one before it: { mark, n, at, also }. */
+const laterMarks = (built) => { const out = []; for (let m = built.also; m; m = m.also) out.push(m); return out; };
+const glyphsOf = (built) => [built.base, built.mark, built.ref, ...laterMarks(built).map(m => m.mark)];
+/** A letter with three marks or more: the last one is set as a second one is, and clears each of those before it. */
+const layoutMany = (p, built, at, marks) => {
+  const last = marks[marks.length - 1]; const before = marks.slice(0, -1).reduceRight((also, m) => ({ ...m, also }), null);
+  const one = layoutBuilt(p, { ...built, also: before }, at); const two = one && layoutBuilt(p, { ...built, ...last, also: null, stacked: last.stacked || false }, at); if (!two) return null;
+  const inkOf = (cs) => exactBounds(cs.flatMap(c => resolveContours(p, c.glyph).map(l => l.map(q => ({ ...q, x: q.x + c.dx, y: q.y + c.dy }))))); const mine = two.components.slice(1); const z = inkOf(mine); const gap = p.upm * 0.1 * markStyle(p).gap * 0.6; let up = 0; let k = 1;
+  const boxes = [built, ...marks.slice(0, -1)].map(({ n }) => { const b = inkOf(one.components.slice(k, k + n)); k += n; return b; }).filter(Boolean);
+  if (z && ['above', 'below'].includes(last.at)) boxes.sort((a, b) => (last.at === 'above' ? a.yMin - b.yMin : b.yMax - a.yMax)).forEach((a) => { if (a.xMin < z.xMax && z.xMin < a.xMax && a.yMin < z.yMax + up + gap && z.yMin + up < a.yMax + gap) up = last.at === 'above' ? a.yMax + gap - z.yMin : a.yMin - gap - z.yMax; });
+  const tan = up ? leanOf(p) : 0; return { ...one, components: [...one.components, ...mine.map(c => ({ ...c, dx: r(c.dx + tan * up), dy: r(c.dy + up) }))] };
+};
 /** How far two marks move, up or down, to stand one over the other in the opening of a bowl (the first under the second), or null where they don't fit. */
 const bowlWith = (p, base, a, z, gap) => {
   const l = crossings(resolveContours(p, base), (a.xMin + a.xMax) / 2); const mid = (a.yMin + a.yMax) / 2; const i = l.findIndex((y, k) => k % 2 === 1 && y < mid && l[k + 1] > mid); if (i < 0) return null;
@@ -230,7 +242,7 @@ const bowlWith = (p, base, a, z, gap) => {
 };
 /**
  * The components of a letter from its base and mark.
- * @param {{ base, mark, n, at, stacked, over, also, dx, dy, ref, ink }} built glyph names and places; `also` is a second mark { mark, n, at };
+ * @param {{ base, mark, n, at, stacked, over, also, dx, dy, ref, ink }} built glyph names and places; `also` is a second mark { mark, n, at }, which can have an `also` of its own;
  *   `ink`: placed by accentSpots.js. A mark moved by hand before there was that (dx, dy without ink) is still counted from where it stood then.
  * @returns {{ components, advance }|null}
  */
@@ -239,6 +251,7 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   const part = (glyph, dx = 0, dy = 0) => ({ glyph, a: 1, b: 0, c: 0, d: 1, dx: r(dx), dy: r(dy) });
   const advance = p.glyphs[b].advance; const base = [part(b)];
   if (!built.n || !built.mark) return { components: base, advance };
+  if (built.also?.also) return layoutMany(p, built, at, laterMarks(built));
   if (built.also) {
     const one = layoutBuilt(p, { ...built, also: null }, at); const two = one && layoutBuilt(p, { ...built, ...built.also, also: null, stacked: built.also.stacked || false }, at); if (!two) return null;
     // on the side of the first mark it stands outside that (ݰ: two dots, and a small tah over them)
@@ -456,7 +469,7 @@ const followThere = (prev, next, name) => {
   const seen = new Set();
   const redo = (i) => {
     const g = now.glyphs[i]; const b = g?.meta?.built; if (!b || seen.has(i) || g.removed || g.contours?.length || !g.components?.length) return; seen.add(i);
-    const parts = [b.base, b.mark, b.ref, b.also?.mark].map(n => at.name.get(n)).filter(n => n !== undefined); parts.forEach(redo);
+    const parts = glyphsOf(b).map(n => at.name.get(n)).filter(n => n !== undefined); parts.forEach(redo);
     const own = next.glyphs[i].meta?.masters?.[name]; if (own?.other) return; const main = next.glyphs[i]; const before = prev.glyphs[i]; const had = before?.meta?.masters?.[name]; const b0 = before?.meta?.built;
     const bare = (o, x) => !o?.parts || (o.advance === x.advance && x.components?.length === o.parts.length && o.parts.every((c, k) => c.dx === x.components[k].dx && c.dy === x.components[k].dy));
     const touched = parts.some(n => moved.has(n)); const again = style || !b0 || how(b0) !== how(b);
@@ -498,7 +511,7 @@ const followMain = (prev, next) => {
   let q = loose ? replaceGlyphs(next, loose) : next;
   if (!changed.size) return q;
   for (let i = 0, more = true; more && i < 6; i++) { more = false; q.glyphs.forEach((g) => { if (!changed.has(g.name) && g.components?.some(c => changed.has(q.glyphs[c.glyph]?.name))) { changed.add(g.name); more = true; } }); }
-  return rebuild(q, b => changed.has(b.base) || changed.has(b.mark) || changed.has(b.ref) || changed.has(b.also?.mark), prev);
+  return rebuild(q, b => glyphsOf(b).some(n => changed.has(n)), prev);
 };
 
 // ---------------------------------------------------------------------------
