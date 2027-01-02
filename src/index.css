@@ -48,6 +48,10 @@
     outline: 2px solid rgb(var(--brand-500));
     outline-offset: 2px;
   }
+  /* (the row of tools cuts off what reaches past it, so the ring lies inside the button there) */
+  [data-tools-room] :focus-visible {
+    outline-offset: -2px;
+  }
   /* The example of what to type has to be readable too (5:1 on the grey fields) */
   input::placeholder, textarea::placeholder {
     color: rgb(var(--quiet));
