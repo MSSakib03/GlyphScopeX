@@ -67,7 +67,7 @@
   }
   /* (the browser's own empty box of a dark page is a brown grey) */
   :where(html.dark input:is([type='checkbox'], [type='radio']):not(:checked, :indeterminate)) {
-    appearance: none; border: 1px solid rgb(var(--quiet)); border-radius: 3px; background-color: transparent;
+    appearance: none; flex-shrink: 0; width: 13px; height: 13px; border: 1px solid rgb(var(--quiet)); border-radius: 3px; background-color: transparent;
   }
   :where(html.dark input[type='radio']:not(:checked)) { border-radius: 9999px; }
 }
