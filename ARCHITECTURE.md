@@ -539,6 +539,11 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   joined with one another, the basic set always in; `presetsOf`, `toggleAll`, `toggleSets`, `withBasics`), `MoreLetters.jsx` under them (the presets that do not fit in the row, languages, Unicode blocks, an alphabet of one's own, whose letters without a code become glyphs: `noCode.js`, `engine/sequenceLetters.js`), the sizes of a
   large set (`stepSets.js`), and every style with a word in it (`typeWords.js`, `data/typeCards`). `SetUpColumn.jsx` has the name and what to begin from; what is settled already opens in its place (`NewFontPages.jsx`).
   Sets made of several languages are `bengali`, `ethiopic`, `reach:…` and `every:<script>` in `targetSet` (`glyphSets.js`).
+- **What draws each style** (`src/data/styleKits.js`): for every type of `fontTypes.json` the steps one takes on the canvas: a brush with its size, a tool, or a design as a finish. Data only: `engine/styleKits.js`
+  makes the brushes of it (`kitOf`, `kitBrush`), `kitHand.js` knows which is in hand for the script of the letter that is open (kept for each font and script; a brush chosen by hand stays; `kitUnits` makes a pen as wide as
+  the pale letter's stems, by `data/modelHeights.json`; `kitSize` wider for capitals), `kitNow.js` what pressing a step does, `StyleKit.jsx` shows the steps: first in the Tool tab, in the bar while that is folded, first in the sheet of
+  brushes. `tests/style-kits.test.js` measures each kit against the letters of its model. A brush sets serifs itself (`serif`: `engine/serifEnds.js`), has an edge as ink leaves it (`worn`: `engine/inkEdge.js`, also in
+  the design Worn print), or fills the curve it is given (`filled`).
 - **The look before the canvas** (`frontUi.js`, `.one-ink` in `index.css`, the `sheet` of `tailwind.config.js`): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
   Orange (`mark`) is only for the points and handles of an outline. `.one-ink` gives the same colour to parts taken over from the rest of the app.
 - **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two

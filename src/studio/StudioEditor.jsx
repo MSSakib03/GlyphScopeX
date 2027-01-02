@@ -119,6 +119,7 @@ import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
+import { noteBrush, openKit } from './kitHand';
 import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
@@ -246,7 +247,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   });
   uiRef.current = ui;
   // every script with a profile has a pen of its own (and a hand of it may have another). A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
-  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); return own; });
+  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); openKit(docKey, ui.brushFirst); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
@@ -1085,7 +1086,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   } else if (tab.type === 'text') {
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={drawn(applyShown)} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
-        tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
+        tab={tab} setTab={(patch) => { noteBrush(tab, patch, project, project.glyphs[current]); setTab(tab.id, patch); }} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} hands={hands} onHands={openHands} history={history} onStatus={coords.set} fits={fits} active={!dialog && !pictures && palette === null && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onOut={() => showTab('font')} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} canvasDo={canvasDo} onCommand={(id, ask = false) => { const c = commands.find(x => x.id === id); if (!c) return false; const ok = c.when ? c.when() : true; if (ask) return ok === true; if (ok === true) run(c); else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' }); return ok === true; }} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}

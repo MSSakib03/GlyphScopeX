@@ -31,7 +31,9 @@ import { askRub, ledBand, ledPoints, missingOf, rubMarks, rubOf } from './rubAwa
 import { pointsUnder } from '../fontlab/engine/rubTips';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { lifts } from './lifts';
-import { brushById, brushOf, deadPress, handOf, knowsBarrel, pressless, isNewBrush, rememberBrush, tipRing } from '../fontlab/engine/brushes';
+import { serifFrom } from '../fontlab/engine/serifEnds';
+import { beginWith, brushInHand, forLetter } from './kitHand';
+import { brushById, deadPress, handOf, knowsBarrel, pressless, isNewBrush, rememberBrush, tipRing } from '../fontlab/engine/brushes';
 import { penOn, penStart, penAdd, penPull, penShift, penSharp, penBack, penClose, penNext, levelHandle, penMarksOf } from '../fontlab/engine/penTool';
 import { couldBeEasy, easyAdd, easyBack, easyClose, easyDone, easyInsert, easyMove, easyOn, easyRemove, easyStart, easyTurn, keepPenMode, knotsOf, penModeOf, stillEasy } from './easyPenTool';
 import { addPointAt, bendStretch, cubicOnly, giveTension, mendSpot, nearestOnOutline, pointsMeant, pullTension, removePoints, settled, simplifyOutline, slidePoint, squareHandle, tensionAt, tensionLines, togglePointAt, weakSpots } from './pointEdits';
@@ -46,7 +48,7 @@ import { caughtAlong, drawnSides, hardlyMoved, keysOf, lowCanvas, sidesOf, sides
 import { FORMS, SHAPE_BOOLS, aliveRecipes, boolPick, changeShape, contourOf, formOf, liveShapesOf, plainShape, recipeFromDrag, roundSide, shapeUnder, withShape } from './shapeLive';
 import { moveShapeHandle, shapeContours, shapeHandles } from '../fontlab/engine/liveShapes';
 import { cleanOf, findMade, flatLine, pencilShape, readyLine, redrawOn, unitFor } from './pencilLine';
-import { addKnot, addPiece, bendStroke, changePieces, drawPiece, hasJoined, joinStrokes, livePieces, openLine, partStrokes, pieceNow, rejoin, removePiece, shapesOf, strokeKnots, strokePiece, strokesAround, strokesOf } from '../fontlab/engine/live';
+import { addKnot, addPiece, bendStroke, changePieces, drawPiece, hasJoined, joinStrokes, livePieces, minds, openLine, partStrokes, pieceNow, rejoin, removePiece, shapesOf, strokeKnots, strokePiece, strokesAround, strokesOf } from '../fontlab/engine/live';
 import { cutStroke, drawnAgain, endFollows, endNear, goOn, nibLine, transformJoined, transformStroke } from '../fontlab/engine/strokeEdit';
 import { StrokeGhost, StrokeLayer, StrokeShape } from './StrokeHandles';
 import { sidesState } from '../fontlab/engine/sidesAfterStroke';
@@ -877,7 +879,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   /** An outline sized or turned by `m` (`next`: as its points say): the strokes in it are made again from their lines. While the hand is at it (`show`) only seen. */
   const withPens = (next, live, m, turn) => {
     if (!live.ids.size || !pathOpsReady() || live.ids.size > 24) return next;
-    const made = new Map(); livePieces(g).filter(x => live.ids.has(x.item.id)).forEach((x) => { const it = sizedPiece(pieceNow(x), m, turn); made.set(x.idx[0], drawPiece(project, it, it.brush?.thinJoins ? strokesAround(g) : null)); });
+    const made = new Map(); livePieces(g).filter(x => live.ids.has(x.item.id)).forEach((x) => { const it = sizedPiece(pieceNow(x), m, turn); made.set(x.idx[0], drawPiece(project, it, minds(it.brush) ? strokesAround(g) : null)); });
     return next.map((c, i) => (made.has(i) || !live.idx.has(i) ? c : null)).flatMap((c, i) => made.get(i) || (c ? [c] : []));
   };
   const takeUp = useRef(null); // what was sized stays chosen: its strokes have new outlines by then
@@ -903,7 +905,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
   };
   // a stroke of the letter drawn again (the Stroke tool's "Draw it again"): the next line of the brush takes its place, with the brush and width it has
   const [redoing, setRedoing] = useState(null); const redoItem = redoing && redoing.gid === current && tool === 'brush' && mode === 'draw' && g ? strokesOf(g).find(x => x.item.id === redoing.id)?.item || null : null;
-  const tabBrush = brushOf(tab, project.upm); const fontJoins = Number(sourceOf(project).settings?.thinJoins) || 0; const ownTip = useMemo(() => (fontJoins && isNewBrush(tabBrush.brush) && tabBrush.brush.thinJoins === undefined ? { ...tabBrush.brush, thinJoins: fontJoins } : tabBrush.brush), [tabBrush.brush, fontJoins]); const [barrel, setBarrel] = useState(knowsBarrel); const heldTip = redoItem ? redoItem.brush : ownTip; const brushTip = useMemo(() => forBarrel(heldTip, barrel), [heldTip, barrel]); const brushWidth = redoItem ? redoItem.size : tabBrush.size;
+  const tabBrush = brushInHand(tab, project, g); const fontJoins = Number(sourceOf(project).settings?.thinJoins) || 0; const ownTip = useMemo(() => (fontJoins && isNewBrush(tabBrush.brush) && tabBrush.brush.thinJoins === undefined ? { ...tabBrush.brush, thinJoins: fontJoins } : tabBrush.brush), [tabBrush.brush, fontJoins]); const [barrel, setBarrel] = useState(knowsBarrel); const letterTip = useMemo(() => forLetter(ownTip, g), [ownTip, g?.unicodes?.[0]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heldTip = redoItem ? redoItem.brush : letterTip; const brushTip = useMemo(() => forBarrel(heldTip, barrel), [heldTip, barrel]); const brushWidth = redoItem ? redoItem.size : tabBrush.size;
   /** A stroke as the brush paints it by itself: straight with Shift, or when it was as good as straight. */
   const plainLine = (pts, shift, straighten = true) => {
     const opts = { ys: snap ? [...lines.map(l => l.y), ...glyphGuides.filter(gd => Number.isFinite(gd.y)).map(gd => gd.y)] : [], reach: 14 / s };
@@ -954,7 +957,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     }
     const lines = own ? null : sidesOf(got.pts, d.pts, axis, 10 / s).map(l => (d.held && l.pts.length > 2 ? { pts: l.pts, raw: l.pts } : l));
     if (d.led) return;
-    const nib = d.kind === 'eraser' && !!rubTip; ink.set({ stroke: { id: d, kind: nib ? 'brush' : d.kind, rub: nib, pts: d.pts, ahead: own ? d.ahead : null, lines, grow: own, size: brush ? brushWidth : rubWide, brush: nib ? rubTip : brushTip, steadyBy: brush && got.pts.length > 2 && !exact ? steadyOf(d, false) : 0, shapeOf: shapesOf(project) } });
+    const nib = d.kind === 'eraser' && !!rubTip; ink.set({ stroke: { id: d, kind: nib ? 'brush' : d.kind, rub: nib, pts: d.pts, ahead: own ? d.ahead : null, lines, grow: own, size: brush ? brushWidth : rubWide, brush: nib ? rubTip : d.tip || brushTip, steadyBy: brush && got.pts.length > 2 && !exact ? steadyOf(d, false) : 0, shapeOf: shapesOf(project) } });
   };
   // under a finger the change comes when it lifts: a word at that place says what was done to the line, for a moment
   const [liftedAt] = useState(() => liveStore(null)); const [liftedSays] = useState(() => liveStore(null)); const liftedFor = useRef(0); useEffect(() => () => clearTimeout(liftedFor.current), []);
@@ -990,7 +993,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const on = kind === 'brush' && !redoItem ? endAt(L) : null; if (on) { first.x = on.x; first.y = on.y; if (L.touch) navigator.vibrate?.(8); ink.set({ mark: null }); }
     drag.current = { kind, pts: [first], ...(on ? { goOn: on } : {}), ...(kind === 'brush' && redoItem ? { redo: redoItem } : {}), touch: L.touch, pointerType: L.touch ? 'touch' : e.pointerType }; says.set(coming(drag.current)); strokeOn.set(true);
     if (kind === 'eraser' && !['free', 'line'].includes(rub.lead)) { drag.current.led = true; ink.set({ dots: null }); showGoing(drag.current); return; } // (a box, a loop or a gap: shown as what it covers)
-    const nib = kind === 'eraser' && !!rubTip; ink.set({ dots: null, stroke: { id: drag.current, kind: nib ? 'brush' : kind, rub: nib, pts: drag.current.pts, grow: !axis, lines: axis ? mirrorLine(drag.current.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: l.pts })) : null, size: kind === 'brush' ? brushWidth : rubWide, brush: nib ? rubTip : brushTip, steadyBy: 0, shapeOf: shapesOf(project) } });
+    const nib = kind === 'eraser' && !!rubTip; ink.set({ dots: null, stroke: { id: drag.current, kind: nib ? 'brush' : kind, rub: nib, pts: drag.current.pts, grow: !axis, lines: axis ? mirrorLine(drag.current.pts, axis, { reach: 10 / s }).map(l => ({ pts: l.pts, raw: l.pts })) : null, size: kind === 'brush' ? brushWidth : rubWide, brush: nib ? rubTip : (drag.current.tip = brushTip.serif && g ? serifFrom(brushTip, brushWidth, [L.gx, L.gy], strokesAround(g)) : brushTip), steadyBy: 0, shapeOf: shapesOf(project) } });
     if (ways?.open) setWays({ gid: current, open: false }); // (the card was asked for and the hand has chosen)
     if (kind !== 'eraser') watchHold(drag.current);
     if (kind === 'brush' && L.touch) { const d = drag.current; ink.set({ print: { kind: 'brush', sx: L.sx, sy: L.sy, turn: first.turn, held: true, size: brushWidth, brush: brushTip } }); setTimeout(() => { ink.set({ print: null }); if (drag.current === d) ink.paint(); }, 350); }
@@ -1085,12 +1088,12 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     // the hand's own line: its ends calmed, a corner where it rested (brushLine.js)
     if (free && d.kind === 'brush' && !d.flat) { const ready = readyStroke(got.pts, s, { pause: aids.pause !== false, size: ringWidth }); if (ready !== got.pts) got = { ...got, pts: ready }; }
     // the letter's other strokes: a brush that thins its joins is painted with them in view, and an end let go near one is carried onto it
-    const around = g && !sketch && (Number(brushTip.thinJoins) > 0 || tab.brushSnap) ? strokesAround(g) : [];
+    const around = g && !sketch && (minds(brushTip) || tab.brushSnap) ? strokesAround(g) : [];
     if (tab.brushSnap && around.length && !got.tidy && !axis) {
       const whole = got.pts === d.pts; const hit = snapEnd(d.pts, around, { reach: 10 / s });
       if (hit.snaps.some(q => q.moved)) { d = { ...d, pts: hit.pts }; got = { ...got, pts: whole ? hit.pts : snapEnd(got.pts, around, { reach: 10 / s }).pts }; onSay?.(tr(hit.snaps.length > 1 ? 'Both ends joined to strokes' : 'The end joined to a stroke')); }
     }
-    const thin = Number(brushTip.thinJoins) > 0 && around.length > 0; const adding = !!tab.brushAdd && !sketch && own.length > 0;
+    const thin = minds(brushTip) && around.length > 0; const adding = !!tab.brushAdd && !sketch && own.length > 0;
     const steady = steadyOf(d); const tolerance = Math.max(1, Math.min(1.2 / s, brushWidth * 0.05));
     const make = (pts, straight, exact) => sidesOf(pts, d.pts, axis, 10 / s).map(l => strokePiece({ line: l.pts, raw: l.raw, size: brushWidth, brush: brushTip, steadyBy: straight ? 0 : steady, tolerance: exact ? 1 : tolerance, exact }));
     // in the place of a stroke that is there: the one gone on with from its end, or the one drawn again
@@ -1111,7 +1114,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
     const tidied = twice ? make(got.pts, true, true) : []; // (the hand's own line first, the tidy one as a second step)
     const of = shapesOf(project); const turn = lifts.begin(current);
     Promise.all([Promise.all([...items, ...tidied].map(it => shapes.paint(it, of, { key: current, around: thin ? around : null }))), thin ? loadPathOps() : null]).then(([bands]) => turn.land(() => {
-      rememberBrush(brushTip, brushWidth, project.upm); draftGoes();
+      rememberBrush(tabBrush.brush, brushWidth, project.upm); draftGoes();
       const first = items.map((it, i) => ({ it, band: bands[i] })).filter(x => x.band.length);
       if (!first.length) return;
       if (stillHere()) setPointSel(new Set()); // the shape chosen before is not what Scale and the like mean now
@@ -3120,7 +3123,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           : <GlyphWidget note={sidesNote} low={low} room={size.w / rem} g={g} advance={shownWidth ?? g.advance} inkBox={inkBox} onSpacing={setSides} onStep={onStep} upNext={mode === 'draw' ? upNext : null} onOpenGlyph={onOpenGlyph} busy={strokeOn} />)}
         {mode === 'draw' && act && conjunct && !empty && <SourcesStrip top={under} project={project} conjunct={conjunct} frame={frame} onOpenGlyph={onOpenGlyph} onBuild={() => onConjunct(conjunct.text)} />}
         {mode === 'draw' && act && !(g.unicodes[0] <= 0x20 || g.unicodes[0] === 0xA0) && (waysOpen
-          ? <StartCard from={beginOffer && { ...beginOffer, run: () => begin(() => apply(p => beginLetter(p, beginOffer.ch, { parent: parentOf(beginOffer.ch) }).project, `Began ${beginOffer.ch} from ${beginOffer.from}`)) }} top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
+          ? <StartCard kit={((k) => k && { ...k, run: () => begin(() => { onTool(k.tool); setTab(k.set); }) })(beginWith(project, g))} from={beginOffer && { ...beginOffer, run: () => begin(() => apply(p => beginLetter(p, beginOffer.ch, { parent: parentOf(beginOffer.ch) }).project, `Began ${beginOffer.ch} from ${beginOffer.from}`)) }} top={under} sheet={phone} tool={tool} drawn={!empty} hasPicture={!!img} onClose={closeWays} onBrush={() => begin(() => onTool('brush'))} onDraw={() => begin(() => onTool('pen'))} onPicture={() => begin(onPlaceImage)} onSheet={() => begin(onSheet)} onConjuncts={conjunct ? () => begin(() => onConjunct(conjunct.text)) : null}
             onClear={() => { setPointSel(new Set()); apply(p => setMeta(setOutline(p, current, { contours: [], components: [] }), [current], { live: undefined, built: undefined }), `Cleared the drawing of ${g.name}`); setWays({ gid: current, open: true }); }} />
           : null)}
         {mode === 'draw' && tool === 'pen' && pen && act && g.contours[pen.ci] && !solid && (() => {

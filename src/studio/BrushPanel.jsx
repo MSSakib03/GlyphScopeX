@@ -242,6 +242,6 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
  * What opens under the brush's buttons. `size`, `onSize`: the width painted with, set beside the nib;
  * `sheet`: on a phone, from the bottom.
  */
-export const BrushPanel = ({ script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, ...more }) => (open === 'kinds'
-  ? <BrushPicker script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
+export const BrushPanel = ({ kit = null, script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, ...more }) => (open === 'kinds'
+  ? <BrushPicker kit={kit} script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
   : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} size={size} onSize={onSize} upm={upm} sheet={sheet} {...more} /> : null);
