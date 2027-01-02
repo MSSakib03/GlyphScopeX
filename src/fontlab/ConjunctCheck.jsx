@@ -69,7 +69,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
         {stale ? <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"><Loader2 size={14} className="animate-spin" /> Testing…</span> : results?.error ? <span className="text-xs text-red-600">{results.error}</span> : (
           <div className="flex items-center gap-2 text-sm">
             {broken.length + missing.length === 0
-              ? <span className="flex items-center gap-1.5 text-green-700 dark:text-green-400"><CheckCircle2 size={16} /> All {ok.length} join</span>
+              ? <span className="flex items-center gap-1.5 text-ink"><CheckCircle2 size={16} /> All {ok.length} join</span>
               : <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400"><AlertTriangle size={16} /> {ok.length} {ok.length === 1 ? 'joins' : 'join'}, {broken.length} {broken.length === 1 ? 'breaks' : 'break'}{missing.length ? `, ${missing.length} ${missing.length === 1 ? 'needs' : 'need'} letters the font lacks` : ''}</span>}
           </div>
         )}
@@ -85,7 +85,7 @@ const ConjunctCheck = ({ project, apply, buffer, family, onEditGlyph, onShowGlyp
             <li key={r.text} className={cn('rounded-xl border p-2 flex flex-col gap-1', r.status === 'ok' ? 'border-gray-200 dark:border-gray-800' : r.status === 'broken' ? 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-500/5' : 'border-gray-300 dark:border-gray-700 border-dashed')}>
               <div className="flex items-baseline justify-between gap-1">
                 <span className="text-xs text-gray-500 dark:text-gray-400">{r.text}</span>
-                {r.status === 'ok' && <CheckCircle2 size={12} className="text-green-600 shrink-0" aria-label="Joins" />}
+                {r.status === 'ok' && <CheckCircle2 size={12} className="text-ink shrink-0" aria-label="Joins" />}
               </div>
               <div className="text-center text-gray-900 dark:text-gray-100 leading-tight py-1" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 40 }}>{r.text}</div>
               {r.status !== 'ok' && <p className="text-[11px] text-gray-600 dark:text-gray-400 leading-snug">{r.reason}</p>}

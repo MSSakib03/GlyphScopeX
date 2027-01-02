@@ -184,7 +184,7 @@ const MastersPage = ({ project, apply, onOpenProject, onShowGlyphs }) => {
               {m.adjust && status[m.name] && <span className="flex items-center gap-2 ml-auto text-amber-700 dark:text-amber-300">Adjusts {plural(status[m.name].same.length + status[m.name].differs.length, 'letter')}<button type="button" onClick={() => apply(p => removeMaster(p, m.name), `Removed the master ${m.name}`)} aria-label={`Remove the master ${m.name}`} className="p-1 [@media(pointer:coarse)]:p-3 rounded text-gray-500 dark:text-gray-400 hover:text-red-600"><Trash2 size={14} /></button></span>}
               {!m.main && !m.adjust && status[m.name] && (
                 <span className="flex items-center gap-2 ml-auto">
-                  <span className="text-green-700 dark:text-green-400">{status[m.name].same.length} match</span>
+                  <span className="text-ink">{status[m.name].same.length} match</span>
                   {status[m.name].differs.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].differs)} className="text-amber-700 dark:text-amber-300 hover:underline">{status[m.name].differs.length} differ</button>}
                   {status[m.name].none.length > 0 && <button type="button" onClick={() => onShowGlyphs(status[m.name].none)} className="text-gray-500 dark:text-gray-400 hover:underline">{status[m.name].none.length} not drawn</button>}
                   {status[m.name].differs.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => matchAll(m.name)}><Wand2 size={13} /> Match points</Button>}

@@ -52,8 +52,8 @@ const StrokeLayerPlain = ({ strokes, pickedId, live, x, y, s, shapeOf, dot = nul
           </g>
         );
       })}
-      {curls.map(h => <g key={`c${h.side}`}><line x1={X(knots[k].x)} y1={Y(knots[k].y)} x2={X(h.x)} y2={Y(h.y)} className="stroke-white dark:stroke-gray-900" strokeWidth={3} /><line x1={X(knots[k].x)} y1={Y(knots[k].y)} x2={X(h.x)} y2={Y(h.y)} className="stroke-brand-500" strokeWidth={1.25} /><rect data-curl-handle={h.side} x={X(h.x) - 4 * big} y={Y(h.y) - 4 * big} width={8 * big} height={8 * big} className="fill-white stroke-brand-600" strokeWidth={1.75} /></g>)}
-      {knots.map((q, n) => <circle key={q.i} data-stroke-knot={q.i} cx={X(q.x)} cy={Y(q.y)} r={5 * big} className={n === k ? 'fill-brand-600 stroke-white dark:stroke-gray-900' : 'fill-white stroke-brand-600'} strokeWidth={2} />)}
+      {curls.map(h => <g key={`c${h.side}`}><line x1={X(knots[k].x)} y1={Y(knots[k].y)} x2={X(h.x)} y2={Y(h.y)} className="stroke-white dark:stroke-gray-900" strokeWidth={3} /><line x1={X(knots[k].x)} y1={Y(knots[k].y)} x2={X(h.x)} y2={Y(h.y)} className="stroke-brand-500" strokeWidth={1.25} /><rect data-curl-handle={h.side} x={X(h.x) - 4 * big} y={Y(h.y) - 4 * big} width={8 * big} height={8 * big} className="fill-paper stroke-brand-600" strokeWidth={1.75} /></g>)}
+      {knots.map((q, n) => <circle key={q.i} data-stroke-knot={q.i} cx={X(q.x)} cy={Y(q.y)} r={5 * big} className={n === k ? 'fill-brand-600 stroke-white dark:stroke-gray-900' : 'fill-paper stroke-brand-600'} strokeWidth={2} />)}
     </g>
   );
 };

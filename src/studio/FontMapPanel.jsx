@@ -68,7 +68,7 @@ const FontMapPanel = ({ onEmpty = null, onCopySvg = null, onSaveSvg = null, proj
   const tally = useMemo(() => countDrawn(project), [project]); const left = tally.empty;
 
   return (
-    <aside className="will-change-[opacity] hidden md:flex w-[180px] min-[1440px]:w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900" aria-label={t('Font map')}>
+    <aside className="will-change-[opacity] hidden md:flex w-[180px] min-[1440px]:w-[236px] shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 bg-paper" aria-label={t('Font map')}>
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         <span className="flex-1 truncate">{t('Font map')}</span>
         {left > 0 && <span className="normal-case font-normal tracking-normal text-gray-500 dark:text-gray-400 mr-1" title={`${drawnText(tally)} · ${t('Letters not drawn yet')}: ${left.toLocaleString()}`}>{t('{n} to draw', { n: left.toLocaleString() })}</span>}
@@ -98,7 +98,7 @@ const FontMapPanel = ({ onEmpty = null, onCopySvg = null, onSaveSvg = null, proj
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type)); setOver(null); if (files.length) { e.preventDefault(); e.stopPropagation(); onFiles(files, gid); } }}
                 style={{ position: 'absolute', left: `${((at % COLS) * 100) / COLS}%`, top: Math.floor(at / COLS) * ROW, width: `${100 / COLS}%`, height: ROW, ...(g.meta?.flag && !on ? { boxShadow: `inset 0 3px 0 ${g.meta.flag}` } : {}) }}
-                className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
+                className={cn('flex flex-col border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-onpress dark:bg-brand-600' : 'bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 hover:bg-brand-50 dark:hover:bg-gray-800', over === gid && 'ring-2 ring-inset ring-brand-500')}>
                 <span className="flex-1 min-h-0 w-full flex items-center justify-center p-1">
                   {over === gid ? <ImagePlus size={18} /> : isEmpty(g) ? <span className={cn('text-xl leading-none', on ? 'text-white/70' : 'text-gray-400 dark:text-gray-500')}><Stand>{ch || (g.meta?.conjunct?.text ?? '')}</Stand></span> : <GlyphThumb project={project} gid={gid} frame={frame} className="w-full h-full" />}
                 </span>

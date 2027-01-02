@@ -174,7 +174,7 @@ const StylesTab = ({ project, doc, projects = [], tab, setTab, onOpenProject, on
                   <button key={s.key} type="button" role="checkbox" aria-checked={on} disabled={s.asIs} onClick={() => toggle(s.key)}
                     className={cn('text-left rounded-lg border px-3 py-2 min-w-0', on ? 'border-brand-400 dark:border-brand-600 bg-brand-50/60 dark:bg-brand-950/40' : 'border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700', current?.key === s.key && 'ring-1 ring-brand-400')}>
                     <span className="flex items-center gap-2 text-xs">
-                      <span className={cn('w-4 h-4 rounded border flex items-center justify-center shrink-0', on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-600')}>{on && <Check size={12} />}</span>
+                      <span className={cn('w-4 h-4 rounded border flex items-center justify-center shrink-0', on ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-300 dark:border-gray-600')}>{on && <Check size={12} />}</span>
                       <span className="font-medium text-gray-900 dark:text-white">{s.name}</span><span className="text-gray-500 dark:text-gray-400 tabular-nums">{s.weight}</span>
                       <span className="flex-1" />
                       {(s.asIs || own || s.master) && <span className="text-[11px] text-brand-700 dark:text-brand-300 truncate">{s.asIs ? 'This project' : own ? 'Your own project' : 'Drawn as a master'}</span>}

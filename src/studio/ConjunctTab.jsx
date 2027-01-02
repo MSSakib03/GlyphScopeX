@@ -42,7 +42,7 @@ const InText = ({ script, shaped }) => {
   return (
     <div data-in-text={script.id} className="px-2 pb-2 text-[11px] leading-snug text-gray-600 dark:text-gray-300 space-y-1">
       {now !== null && <><p className="font-medium text-gray-800 dark:text-gray-100">{t('This font joins {n}% of the conjuncts in running text', { n: perCent(now) })}</p>
-        <span className="block h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden"><span className="block h-full bg-emerald-500" style={{ width: `${now * 100}%` }} /></span></>}
+        <span className="block h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden"><span className="block h-full bg-press" style={{ width: `${now * 100}%` }} /></span></>}
       <p>{t(script.id === 'Beng' ? 'Most needed first. With reph, ra-phala and ya-phala, the first {n} cover {k}%.' : 'Most needed first. With the reph, the first {n} cover {k}%.', { n: first, k: perCent(shareOfFirst(script.id, first)) })}</p>
       <p className="text-gray-500 dark:text-gray-400">{t('Counted in')} <a href={c.url} target="_blank" rel="noreferrer" className="underline">{c.source}</a>, {c.date.slice(0, 4)}, {c.licence}</p>
     </div>
@@ -260,14 +260,14 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
   return (
     <div className="touch-40 h-full flex min-h-0 max-md:flex-wrap max-md:content-start max-md:overflow-y-auto">
       {/* the conjuncts */}
-      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
+      <aside className="w-[200px] shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-paper max-md:w-full max-md:border-r-0 max-md:border-b" aria-label={t('Conjuncts')}>
         <div className="p-2 space-y-1.5">
           <div className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && typed) { setText(canAdd || listed.includes(typed) ? typed : shownList[0] || typed); setQuery(''); } }}
               placeholder={t('Find or add: ক ত')} aria-label={t('Find or add a conjunct')} className={cn(fieldCls, 'pl-7 py-1.5 text-sm')} />
           </div>
-          {canAdd && <button type="button" onClick={() => { setText(typed); setQuery(''); }} className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-brand-600 text-white text-xs font-medium"><Plus size={13} /> {t('Build {n}', { n: typed })}</button>}
+          {canAdd && <button type="button" onClick={() => { setText(typed); setQuery(''); }} className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-brand-600 text-onpress text-xs font-medium"><Plus size={13} /> {t('Build {n}', { n: typed })}</button>}
           {/* (what is built here acts in text only once the sign it is typed with is drawn: gaps.js) */}
           {signGaps.map(g => (
             <p key={g.id} data-gap={g.id} role="status" className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[11px] leading-snug text-amber-900 dark:text-amber-200">
@@ -282,9 +282,9 @@ const ConjunctTab = ({ project, apply, buffer, text, setText, onOpenGlyph, onFil
             const on = tx === active; const seen = shaped.get(tx); const byForms = !gl && seen?.status === 'ok' && seen.glyphs.length > 1; const how = byForms ? t('In the font, from the forms of its letters') : rough ? t('In the font as a draft, better drawn by hand') : drawn ? t('In the font') : gl ? t('Waiting for its letters') : t('Not made yet');
             return (
               <button key={tx} type="button" onClick={() => setText(tx)} aria-pressed={on} aria-label={`${tx}: ${how}`} title={how}
-                className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-white dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
+                className={cn('relative h-14 max-md:w-14 max-md:shrink-0 flex items-center justify-center border-r border-b border-gray-200 dark:border-gray-800', on ? 'bg-brand-600 text-onpress dark:bg-brand-600' : 'bg-white dark:bg-gray-950 hover:bg-brand-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100')}>
                 {drawn ? <GlyphThumb project={project} gid={id} frame={frame} className="w-11 h-11" /> : <span className={cn('text-lg', on ? 'text-white/80' : 'text-gray-500 dark:text-gray-400')}>{tx}</span>}
-                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', byForms || (drawn && !rough) ? 'bg-emerald-500' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
+                <span className={cn('absolute top-1 right-1 w-1.5 h-1.5 rounded-full', byForms || (drawn && !rough) ? 'bg-press' : gl ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-700')} />
               </button>
             );
           })}

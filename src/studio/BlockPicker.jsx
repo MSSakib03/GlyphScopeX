@@ -51,13 +51,13 @@ const BlockPicker = ({ project = null, selected = [], onToggle, className, listC
             <li key={b.name}>
               <button type="button" onClick={() => onToggle(b.name)} aria-pressed={picked}
                 className={cn('w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs', picked ? 'bg-brand-50 dark:bg-brand-950/50' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60')}>
-                <span className={cn('w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center', picked ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-600')}>{picked && <Check size={10} />}</span>
+                <span className={cn('w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center', picked ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-300 dark:border-gray-600')}>{picked && <Check size={10} />}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-gray-800 dark:text-gray-100">{b.name}</span>
                   <span className="block truncate text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">{blockRangeLabel(b)}</span>
                 </span>
                 <span className="hidden sm:block w-20 truncate text-right text-sm text-gray-500 dark:text-gray-400">{sampleOf(b)}</span>
-                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>
+                <span className={cn('w-24 shrink-0 text-right text-[11px] tabular-nums', done ? 'text-ink' : 'text-gray-500 dark:text-gray-400')}>
                   {project ? `${have.toLocaleString()} / ${total.toLocaleString()}` : total.toLocaleString()}
                 </span>
               </button>

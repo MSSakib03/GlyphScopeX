@@ -6,48 +6,28 @@
 @font-face { font-family: 'EB Garamond Display'; src: url('/models/eb-garamond-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: block; }
 
 @layer base {
-  /* Accent colour: ink blue in light mode, deep green in dark mode (space-separated RGB) */
-  :root {
-    --brand-50: 242 246 250;
-    --brand-100: 230 237 245;
-    --brand-200: 200 214 231;
-    --brand-300: 162 187 216;
-    --brand-400: 112 151 196;
-    --brand-500: 63 106 156;
-    --brand-600: 30 58 95;
-    --brand-700: 24 47 78;
-    --brand-800: 19 38 63;
-    --brand-900: 15 30 50;
-    --brand-950: 11 23 38;
-    /* the neutrals of the whole app (tailwind.config.js) */
-    --gray-50: 250 250 249; --gray-100: 245 245 244; --gray-200: 231 229 228; --gray-300: 214 211 209; --gray-400: 168 162 158; --gray-500: 116 109 104;
-    --gray-600: 87 83 78; --gray-700: 68 64 60; --gray-800: 41 37 36; --gray-900: 28 25 23; --gray-950: 12 10 9;
-    /* the pages before the canvas: the ink, what is lighter of it, and white */
+  /* One colour and white (space-separated RGB): the ink #14233A and what is lighter of it. In the dark theme the two change places:
+     the ground is the ink, what is drawn on it is white. There is no second sheet: every page takes its colours from here.
+     `.on-paper`: what lies on a ground that is white in both themes (a photo of a page, a card with a white canvas). */
+  :root, .on-paper {
+    /* by what they are for: the ink, the quieter ink, edges of controls, hairlines, a pale ground, the paper, a filled button and the words on it */
     --ink: 20 35 58; --quiet: 91 102 120; --edge: 196 201 208; --line: 228 230 234; --wash: 244 245 246; --paper: 255 255 255; --press: 20 35 58; --onpress: 255 255 255;
+    /* only for the points and handles of an outline */
     --mark: 229 83 61;
+    /* the neutrals (tailwind.config.js) */
+    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 196 201 208; --gray-400: 138 145 157; --gray-500: 91 102 120;
+    --gray-600: 79 91 109; --gray-700: 55 68 88; --gray-800: 37 51 73; --gray-900: 20 35 58; --gray-950: 20 35 58;
+    /* what is chosen or can be pressed: the ink itself from 500 on; 50 to 200 are the grounds of what is chosen, a step darker than the gray under the pointer */
+    --brand-50: 236 238 241; --brand-100: 224 227 232; --brand-200: 196 201 208; --brand-300: 138 145 157; --brand-400: 91 102 120; --brand-500: 20 35 58;
+    --brand-600: 20 35 58; --brand-700: 20 35 58; --brand-800: 20 35 58; --brand-900: 20 35 58; --brand-950: 20 35 58;
   }
   html.dark {
-    --brand-50: 236 247 242;
-    --brand-100: 211 238 227;
-    --brand-200: 168 220 199;
-    --brand-300: 111 195 163;
-    --brand-400: 74 168 134;
-    --brand-500: 47 138 107;
-    --brand-600: 31 111 86;
-    --brand-700: 31 95 74;
-    --brand-800: 23 74 58;
-    --brand-900: 18 57 46;
-    --brand-950: 15 46 37;
     --ink: 255 255 255; --quiet: 185 190 197; --edge: 91 102 120; --line: 51 64 85; --wash: 32 46 69; --paper: 20 35 58; --press: 255 255 255; --onpress: 20 35 58;
-  }
-  /* On those pages the parts taken over from the rest of the app (the builders, fields, hints) wear the same one colour */
-  .one-ink {
-    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 196 201 208; --gray-400: 138 145 157; --gray-500: 91 102 120; --gray-600: 79 91 109; --gray-700: 55 68 88; --gray-800: 37 51 73; --gray-900: 20 35 58; --gray-950: 20 35 58;
-    --brand-50: 244 245 246; --brand-100: 228 230 234; --brand-200: 196 201 208; --brand-300: 138 145 157; --brand-400: 91 102 120; --brand-500: 20 35 58; --brand-600: 20 35 58; --brand-700: 20 35 58; --brand-800: 20 35 58; --brand-900: 20 35 58; --brand-950: 20 35 58;
-  }
-  html.dark .one-ink {
-    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 208 212 217; --gray-400: 185 190 197; --gray-500: 161 167 176; --gray-600: 114 123 137; --gray-700: 91 102 120; --gray-800: 51 64 85; --gray-900: 20 35 58; --gray-950: 20 35 58;
-    --brand-50: 255 255 255; --brand-100: 244 245 246; --brand-200: 244 245 246; --brand-300: 255 255 255; --brand-400: 255 255 255; --brand-500: 255 255 255; --brand-600: 79 91 109; --brand-700: 91 102 120; --brand-800: 67 79 99; --brand-900: 43 57 79; --brand-950: 32 46 69;
+    --gray-50: 250 250 251; --gray-100: 244 245 246; --gray-200: 228 230 234; --gray-300: 208 212 217; --gray-400: 185 190 197; --gray-500: 168 174 183;
+    --gray-600: 114 123 137; --gray-700: 79 91 109; --gray-800: 43 57 79; --gray-900: 20 35 58; --gray-950: 20 35 58;
+    /* up to 600 white: words, signs, rings and filled buttons (their words are onpress); from 700 on edges and grounds of what is chosen */
+    --brand-50: 255 255 255; --brand-100: 244 245 246; --brand-200: 244 245 246; --brand-300: 255 255 255; --brand-400: 255 255 255; --brand-500: 255 255 255;
+    --brand-600: 255 255 255; --brand-700: 91 102 120; --brand-800: 79 91 109; --brand-900: 79 91 109; --brand-950: 79 91 109;
   }
   html {
     color-scheme: light;
@@ -56,9 +36,10 @@
   }
   html.dark {
     color-scheme: dark;
+    scrollbar-color: rgb(var(--gray-400) / 0.5) transparent; /* (the browser's own bar of a dark page is a brown grey) */
   }
   body {
-    @apply bg-gray-50 text-gray-800 dark:bg-gray-950 dark:text-gray-100;
+    @apply bg-paper text-gray-800 dark:text-gray-100;
   }
   ::selection {
     @apply bg-brand-200 text-brand-900 dark:bg-brand-700 dark:text-white;
@@ -67,13 +48,17 @@
     outline: 2px solid rgb(var(--brand-500));
     outline-offset: 2px;
   }
+  /* (the row of tools cuts off what reaches past it, so the ring lies inside the button there) */
+  [data-tools-room] :focus-visible {
+    outline-offset: -2px;
+  }
   /* The example of what to type has to be readable too (5:1 on the grey fields) */
   input::placeholder, textarea::placeholder {
-    color: #6b6560;
+    color: rgb(var(--quiet));
     opacity: 1;
   }
   html.dark :is(input, textarea)::placeholder {
-    color: theme('colors.gray.400');
+    color: rgb(var(--quiet));
   }
   input[type='number']::-webkit-inner-spin-button {
     opacity: 0.4;
@@ -85,15 +70,17 @@
   input[type='checkbox'], input[type='radio'] {
     accent-color: rgb(var(--brand-600));
   }
+  /* (the browser's own empty box of a dark page is a brown grey) */
+  :where(html.dark input:is([type='checkbox'], [type='radio']):not(:checked, :indeterminate)) {
+    appearance: none; flex-shrink: 0; width: 13px; height: 13px; border: 1px solid rgb(var(--quiet)); border-radius: 3px; background-color: transparent;
+  }
+  :where(html.dark input[type='radio']:not(:checked)) { border-radius: 9999px; }
 }
 
 @layer components {
   /* Plain workspace background */
   .app-backdrop {
-    background-color: theme('colors.gray.50');
-  }
-  .dark .app-backdrop {
-    background-color: theme('colors.gray.950');
+    background-color: rgb(var(--paper));
   }
 
   /* Range inputs */
@@ -182,7 +169,7 @@
 /* Scrollbars (Chromium/Electron + Firefox) */
 .custom-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: rgba(156, 163, 175, 0.45) transparent;
+  scrollbar-color: rgb(var(--gray-400) / 0.5) transparent;
 }
 .custom-scrollbar::-webkit-scrollbar {
   width: 8px;
@@ -192,7 +179,7 @@
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.45);
+  background-color: rgb(var(--gray-400) / 0.5);
   border-radius: 20px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -419,7 +406,7 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 
 /* pressing by resting (dwell.js): the ring that fills round the pointer */
 @keyframes dwell-fill { from { transform: translate(-50%, -50%) scale(1.6); opacity: .25; } to { transform: translate(-50%, -50%) scale(.5); opacity: 1; } }
-.dwell-ring { position: fixed; z-index: 200; width: 30px; height: 30px; border-radius: 9999px; border: 4px solid #2563eb; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; animation: dwell-fill linear forwards; }
+.dwell-ring { position: fixed; z-index: 200; width: 30px; height: 30px; border-radius: 9999px; border: 4px solid rgb(var(--ink)); box-shadow: 0 0 0 1.5px rgb(var(--paper)); pointer-events: none; animation: dwell-fill linear forwards; }
 /* the size of the words under the drawing: upright beside a mouse's small icons, level under a finger */
 @media (pointer: fine) { .size-upright { writing-mode: vertical-lr; direction: rtl; } }
 /* a message without a button lets the finger through to what lies under it */

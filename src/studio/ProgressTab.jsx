@@ -35,7 +35,7 @@ const NO_LANGUAGES = { supported: [], toDraw: [], near: [] }; // (until they are
 
 const Bar = ({ done, total }) => (
   <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-    <div className={cn('h-full rounded-full', done >= total ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
+    <div className={cn('h-full rounded-full', 'bg-press')} style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
   </div>
 );
 
@@ -57,7 +57,7 @@ const Groups = ({ project, groups, onGo, apply }) => {
           return (
             <li key={i}>
               <button type="button" onClick={() => setOpen(shown === i ? -1 : i)} aria-expanded={shown === i} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
-                <span className={cn('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0', full ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : i === now ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{full ? <Check size={13} /> : i + 1}</span>
+                <span className={cn('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0', full ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/50 dark:text-brand-300' : i === now ? 'bg-brand-600 text-onpress' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{full ? <Check size={13} /> : i + 1}</span>
                 <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{several && <span className="text-gray-500 dark:text-gray-400">{q.shared ? 'Shared by scripts' : scriptName(q.script)} · </span>}{groupTitle(q)}{'\u200C'}{shown !== i && <bdi className="ml-3 text-gray-500 dark:text-gray-400">{q.glyphs.map(x => (/\p{M}/u.test(x.ch) ? `◌${x.ch}` : x.ch)).join(' \u200C')}</bdi> /* (letters that join must not join the title's, nor each other) */}</span>
                 <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{q.done}/{q.glyphs.length}</span>
               </button>
@@ -72,7 +72,7 @@ const Groups = ({ project, groups, onGo, apply }) => {
                   </div>
                   <BeginLetters project={project} apply={apply} chars={q.glyphs.filter(x => !x.drawn).map(x => x.ch)} onOpen={gid => onGo('text', gid)} className="mt-2.5" />
                   <div className="mt-2.5 flex flex-wrap gap-2">
-                    {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
+                    {left && <button type="button" onClick={() => onGo('text', left.gid)} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg bg-brand-600 hover:bg-press/85 text-onpress text-xs font-medium"><PenTool size={13} /> Draw {/\p{M}/u.test(left.ch) ? `◌${left.ch}` : left.ch}</button>}
                     {(() => { const bare = lettersWithoutForms(project, q.glyphs.filter(x => x.drawn).map(x => x.gid)); return bare.length > 0 && <button type="button" onClick={async () => { try { await loadPathOps(); } catch { toast.error('The shape tools could not load.'); return; } let made = 0; apply((p) => { const r = beginForms(p, bare); made = r.made; return r.project; }, 'Began joining forms'); setTimeout(() => toast[made ? 'success' : 'error'](made ? `${plural(made, 'form')} begun. Words join now; open each form and bend it into shape.` : 'Nothing could be begun.', { id: 'forms' }), 0); }} title={`${bare.map(x => x.ch).join(' ')}: ${formsText([...new Set(bare.flatMap(x => x.forms))])}`} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg border border-brand-300 dark:border-brand-800 text-brand-800 dark:text-brand-200 hover:bg-brand-50 dark:hover:bg-gray-800 text-xs font-medium"><Shapes size={13} /> Begin the joining forms of <bdi>{bare.slice(0, 6).map(x => x.ch).join(' \u200C')}</bdi></button>; })()}
                     {line && <button type="button" onClick={() => onGo('line', { text: line, mode: 'space', gid: q.glyphs.find(x => x.drawn).gid })} className="flex items-center gap-1.5 px-3 h-8 [@media(pointer:coarse)]:h-10 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400 text-xs font-medium"><MoveHorizontal size={13} /> Space them</button>}
                   </div>
@@ -209,13 +209,13 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
         </header>
 
         <section className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/60 dark:bg-brand-950/40 p-4 flex items-center gap-4">
-          <span className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0"><next.icon size={20} /></span>
+          <span className="w-10 h-10 rounded-xl bg-brand-600 text-onpress flex items-center justify-center shrink-0"><next.icon size={20} /></span>
           <div className="flex-1 min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{tr('Next')}</div>
             <div className="text-sm font-semibold text-gray-900 dark:text-white">{tr(next.title)}</div>
             <div className="text-xs text-gray-600 dark:text-gray-300">{tr(next.text)}</div>
           </div>
-          <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{tr(next.action)}</button>
+          <button type="button" onClick={next.go} className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-press/85 text-onpress text-sm font-medium">{tr(next.action)}</button>
         </section>
 
         {groups.length > 0 && <Groups project={project} groups={groups} onGo={onGo} apply={apply} />}
@@ -232,7 +232,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
                     <span className="flex-1 text-sm text-gray-800 dark:text-gray-100">{r.label}</span>
                     <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{r.done} / {r.total}</span>
                     {largerSet(r.id) && !aimed(largerSet(r.id).id) && <button type="button" onClick={() => toggleSet(largerSet(r.id).id)} title="Aim for them as well" className="text-xs text-brand-700 dark:text-brand-300 hover:underline">+ {largerSet(r.id).step ? `the next ${largerSet(r.id).more.toLocaleString('en')}` : largerSet(r.id).words}</button>}
-                    {r.done >= r.total && <Check size={14} className="text-emerald-600" />}
+                    {r.done >= r.total && <Check size={14} className="text-ink" />}
                   </div>
                   <Bar done={r.done} total={r.total} />
                   {(r.missing.length > 0 || r.empty.length > 0) && (
@@ -248,7 +248,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
           <div className={cn('mt-3 flex flex-wrap gap-2', LATER)}>
             {TARGET_SETS.map(t => {
               const on = aimed(t.id);
-              return <button key={t.id} type="button" onClick={() => toggleSet(t.id)} aria-pressed={on} className={cn('px-2.5 py-1 rounded-full border text-xs', on ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{on ? '✓ ' : '+ '}{t.label}</button>;
+              return <button key={t.id} type="button" onClick={() => toggleSet(t.id)} aria-pressed={on} className={cn('px-2.5 py-1 rounded-full border text-xs', on ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>{on ? '✓ ' : '+ '}{t.label}</button>;
             })}
           </div>
         </section>
@@ -260,7 +260,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
             {byScript.map(([sc, langs]) => (
               <div key={sc} className={LATER}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{scriptName(sc)} · {langs.length}</div>
-                <div className="flex flex-wrap gap-1">{langs.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-[11px] text-emerald-800 dark:text-emerald-300" title={l.code}>{l.name}</span>)}{langs.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{langs.length - 60}</span>}</div>
+                <div className="flex flex-wrap gap-1">{langs.slice(0, 60).map(l => <span key={l.code} className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px] text-gray-700 dark:text-gray-200" title={l.code}>{l.name}</span>)}{langs.length > 60 && <span className="text-[11px] text-gray-500 dark:text-gray-400">+{langs.length - 60}</span>}</div>
               </div>
             ))}
             {coverage.toDraw.length > 0 && (
@@ -301,7 +301,7 @@ const ProgressTab = ({ project, apply, doc, issues, groups = [], onGo, onAddChar
             {steps.map((st, i) => (
               <li key={st.id}>
                 <button type="button" onClick={st.go} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60">
-                  <span className={cn('w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0', st.done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{st.done ? <Check size={14} /> : i + 1}</span>
+                  <span className={cn('w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0', st.done ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/50 dark:text-brand-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>{st.done ? <Check size={14} /> : i + 1}</span>
                   <span className="flex-1 min-w-0"><span className="block text-sm font-medium text-gray-900 dark:text-white">{tr(st.title)}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{tr(st.text)}</span></span>
                   <ChevronRight size={16} className="text-gray-500 dark:text-gray-400" />
                 </button>

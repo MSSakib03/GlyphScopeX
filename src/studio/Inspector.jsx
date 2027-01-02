@@ -133,7 +133,7 @@ const TransformPanel = ({ project, apply, current, pointSel, setPointSel = null,
         <div className="space-y-2.5">
           <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">On: <span className="text-gray-700 dark:text-gray-200">{target}</span></p>
           <div className="flex gap-2 items-end">
-            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-100 dark:bg-gray-800" role="radiogroup" aria-label="Origin" onKeyDown={(e) => originKeys(e, t.origin, (origin) => set({ origin }))}>
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-300 dark:bg-gray-800" role="radiogroup" aria-label="Origin" onKeyDown={(e) => originKeys(e, t.origin, (origin) => set({ origin }))}>
               {ORIGINS.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={t.origin === id} tabIndex={t.origin === id ? 0 : -1} aria-label={label} title={`Origin: ${label}`} onClick={() => set({ origin: id })} className={cn('w-3.5 h-3.5 rounded-sm', t.origin === id ? 'bg-brand-600' : 'bg-white dark:bg-gray-600 hover:bg-brand-200')} />)}
             </div>
             <NumberField label="Move x" value={t.dx} onChange={(v) => set({ dx: v })} className="flex-1" />
@@ -306,7 +306,7 @@ const SelectionsPanel = ({ project, apply, current, pointSel, setPointSel }) => 
         {pointSel.size > 0 && (
           <div className="flex gap-1.5">
             <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder={`Name the ${pointSel.size} points`} aria-label="Selection name" className={fieldCls} />
-            <button type="button" onClick={save} className="shrink-0 px-2 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700">Save</button>
+            <button type="button" onClick={save} className="shrink-0 px-2 rounded-md text-xs font-medium bg-brand-600 text-onpress hover:bg-press/85">Save</button>
           </div>
         )}
         {!names.length && <p className="text-[11px] text-gray-500 dark:text-gray-400">Select points (a stem, a serif) and save them, to pick the same points again in one click.</p>}
@@ -431,7 +431,7 @@ const Inspector = ({ onMarks = null, firstUp = null, doc, apply, shown = null, a
         ) : (
           <div className="space-y-2.5">
             <p className="text-xs text-gray-500 dark:text-gray-400">{firstUp ? 'Click a letter to see its settings, double-click to draw it.' : 'Click a letter to see its settings.'}</p>
-            {firstUp && <button type="button" onClick={() => onOpenGlyph(firstUp.gid)} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">Draw <span className="text-lg leading-none">{/\p{M}/u.test(firstUp.ch) ? `◌${firstUp.ch}` : firstUp.ch}</span></button>}
+            {firstUp && <button type="button" onClick={() => onOpenGlyph(firstUp.gid)} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-brand-600 hover:bg-press/85 text-onpress text-sm font-medium">Draw <span className="text-lg leading-none">{/\p{M}/u.test(firstUp.ch) ? `◌${firstUp.ch}` : firstUp.ch}</span></button>}
           </div>
         )}
       </Panel>}

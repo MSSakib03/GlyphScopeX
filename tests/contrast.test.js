@@ -7,16 +7,17 @@ const [light, dark] = css.split(/\.dark\s*\{/);
 const tone = (block, name) => block.match(new RegExp(`--${name}:\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)`)).slice(1).map(Number);
 const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-const WHITE = [255, 255, 255];
 const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 
 describe('text on the colour of what is chosen', () => {
-  it('white reads on brand 600 in both themes (4.5 to 1 or more)', () => {
-    expect(contrast(WHITE, tone(light, 'brand-600'))).toBeGreaterThanOrEqual(4.5); expect(contrast(WHITE, tone(dark, 'brand-600'))).toBeGreaterThanOrEqual(4.5);
+  // (in the dark theme a filled button is white with words in the ink, as on the first page: its words are `onpress`, never white)
+  it('the words of a filled button read on brand 600 and on press in both themes (4.5 to 1 or more)', () => {
+    for (const block of [light, dark]) for (const on of ['brand-600', 'press']) expect(contrast(tone(block, 'onpress'), tone(block, on))).toBeGreaterThanOrEqual(4.5);
   });
-  it('white does not read well enough on the dark theme’s brand 500, so no chosen row is set on it', () => {
-    expect(contrast(WHITE, tone(dark, 'brand-500'))).toBeLessThan(4.5);
-    for (const f of ['studio/ElementsPanel.jsx', 'studio/FontMapPanel.jsx', 'studio/ConjunctTab.jsx', 'studio/CommandPalette.jsx', 'studio/VersionsPanel.jsx', 'studio/StudioTour.jsx', 'studio/PageWhat.jsx']) expect(src(f)).not.toMatch(/text-white dark:bg-brand-500/);
+  it('no class list sets white words on brand 500 or 600, or on press: in the dark theme these are white themselves', () => {
+    const files = fs.readdirSync(new URL('../src', import.meta.url), { recursive: true }).filter(f => /\.jsx?$/.test(f)).map(f => f.replaceAll('\\', '/'));
+    const bad = files.flatMap(f => (src(f).match(/'[^'\n]*'|"[^"\n]*"/g) || []).filter(c => /(^|[\s'"])!?bg-(brand-[56]00|press)(?=[\s'"])/.test(c) && /(^|[\s'"])!?text-white(?=[\s'"])/.test(c)).map(c => `${f}: ${c.slice(0, 80)}`));
+    expect(files.length).toBeGreaterThan(200); expect(bad).toEqual([]);
   });
   it('the red of a button that deletes reads on its pale ground', () => {
     const red700 = [185, 28, 28]; const red50 = [254, 242, 242]; expect(contrast(red700, red50)).toBeGreaterThanOrEqual(4.5); expect(src('components/UIComponents.jsx')).toMatch(/danger: "bg-red-50 text-red-700/);

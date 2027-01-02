@@ -287,7 +287,7 @@ export default function GlyphScopeX() {
     const onStale = () => !partsLoading() && toast((t) => ( // (a part of a page is asked for again, and says itself what is wrong)
       <span className="flex items-center gap-3">
         <span>A new version of GlyphScopeX is out. Reload to keep working.</span>
-        <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Reload</button>
+        <button type="button" onClick={() => { toast.dismiss(t.id); window.location.reload(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Reload</button>
       </span>
     ), { id: 'new-version', duration: Infinity });
     window.addEventListener('vite:preloadError', onStale);
@@ -1149,7 +1149,7 @@ export default function GlyphScopeX() {
         toast((t) => (
           <span className="flex items-center gap-3">
             <span>{file.name} is not a font file. Font projects (.gsx, .glyphs, UFO in a ZIP) are opened in the Studio.</span>
-            <button type="button" onClick={() => { toast.dismiss(t.id); goToView('lab'); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Go to the Studio</button>
+            <button type="button" onClick={() => { toast.dismiss(t.id); goToView('lab'); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Go to the Studio</button>
           </span>
         ), { id: 'project-file', duration: 9000 });
         continue;
@@ -2729,7 +2729,7 @@ ${samples}
           return `${g.seq || (g.unicode !== undefined ? String.fromCodePoint(g.unicode) : '')} ${g.hex}, ${g.unicodeName}${pos >= 0 ? `, ${(pos + 1).toLocaleString()} of ${navGlyphs.length.toLocaleString()}` : ''}${selectedIndices.has(g.index) ? ', selected' : ''}`;
         })()}
       </div>
-      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName={messagesAt === 'line' ? 'app-toasts !hidden' : 'app-toasts'} containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', style: { borderRadius: '8px', ...(darkMode ? { background: '#292524', color: '#f5f5f4', border: '1px solid #44403c' } : {}) } }} />
+      <ToastRoom /><Toaster position={messagesAt === 'top' ? 'top-center' : 'bottom-right'} containerClassName={messagesAt === 'line' ? 'app-toasts !hidden' : 'app-toasts'} containerStyle={{ ...(messagesAt === 'top' && { top: 98 }), bottom: `max(var(--toast-over, 0px), calc(var(--toast-lift, 0px) + ${hasSelection && !isToolView ? (isPhone && totalPages > 1 ? 184 : 136) : 64}px))` /* (a screen with bars of its own at the bottom lifts the toasts over them by setting --toast-lift) */ }} toastOptions={{ className: 'text-sm', success: { iconTheme: { primary: 'rgb(var(--ink))', secondary: 'rgb(var(--paper))' } }, style: { borderRadius: '8px', background: 'rgb(var(--paper))', color: 'rgb(var(--ink))', border: '1px solid rgb(var(--edge))' } }} />
 
       <ShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
 
@@ -2755,7 +2755,7 @@ ${samples}
 
       <div role="status" className="sr-only">{isBusy ? 'Loading fonts…' : ''}</div>
       {isBusy && (<div aria-hidden="true" className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-brand-600/90 flex flex-col items-center justify-center text-white backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-press/90 flex flex-col items-center justify-center text-onpress backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
             {!labChrome && !atHome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.
@@ -2777,7 +2777,7 @@ ${samples}
             <div className="relative order-last basis-full sm:order-none sm:basis-36 sm:grow max-w-none sm:max-w-md w-full sm:w-auto sm:min-w-[9rem] flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" size={16} />
-                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
+                <input ref={searchInputRef} type="text" aria-label="Search glyphs" placeholder="Search glyphs…" value={searchInput} onChange={handleSearchChange} className="w-full pl-9 pr-9 2xl:pr-16 py-2 bg-gray-100 dark:bg-gray-800/80 border border-transparent focus:border-brand-300 dark:focus:border-brand-700 rounded-xl text-sm focus:ring-4 focus:ring-brand-500/15 outline-none transition" />
                 {searchInput ? (
                   <button type="button" onClick={() => { setSearchInput(''); setCurrentPage(1); searchInputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-600 hover:bg-gray-200 dark:hover:text-gray-200 dark:hover:bg-gray-700" title="Clear search"><X size={14} /></button>
                 ) : (
@@ -3093,7 +3093,7 @@ ${samples}
             className={cn("absolute z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur text-gray-700 dark:text-gray-200 pl-2 pr-2 py-1.5 rounded-2xl shadow-2xl shadow-gray-900/10 flex items-center gap-1 border border-gray-200 dark:border-gray-700 cursor-move touch-none select-none animate-fade-in max-w-[calc(100%-1rem)]", !floatingPos && "left-1/2 -translate-x-1/2", !floatingPos && (totalPages > 1 ? "bottom-32 md:bottom-20" : "bottom-20"), !barReady && "pointer-events-none")}
             title="Drag to move"
           >
-            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-white text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
+            <span className="flex items-center gap-2 pl-2 pr-3 text-sm font-semibold"><span className="min-w-[1.5rem] text-center bg-brand-600 text-onpress text-xs px-1.5 py-0.5 rounded-full">{selectedIndices.size.toLocaleString()}</span><span className="hidden sm:inline">selected</span></span>
             <span className="h-6 w-px bg-gray-200 dark:bg-gray-700" />
             <button type="button" onClick={() => handleDownload('selection')} disabled={isProcessing} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300 disabled:opacity-50" title="Download selected glyphs"><Download size={15} />{barLabels && <span className="hidden md:inline">Download</span>}</button>
             <button type="button" onClick={copySelectedText} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-300" title="Copy the selected characters as text"><Type size={15} />{barLabels && <span className="hidden md:inline">Copy text</span>}</button>

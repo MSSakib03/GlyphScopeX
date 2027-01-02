@@ -7,7 +7,7 @@ const Choice = ({ label, hint, count, onClick, disabled, primary }) => (
   <button
     type="button" onClick={onClick} disabled={disabled || count === 0}
     className={primary
-      ? 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-brand-600 text-white active:scale-[0.99] disabled:opacity-40'
+      ? 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-brand-600 text-onpress active:scale-[0.99] disabled:opacity-40'
       : 'w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 active:bg-gray-50 dark:active:bg-gray-700 disabled:opacity-40'}
   >
     <Download size={18} className="shrink-0" />

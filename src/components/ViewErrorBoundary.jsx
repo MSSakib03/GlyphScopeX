@@ -30,8 +30,8 @@ export default class ViewErrorBoundary extends React.Component {
         <AlertTriangle size={28} className="text-amber-500" />
         <p className="text-sm max-w-sm">{this.state.notLoaded ? 'This view could not load. Check the connection and try again. If the app was updated in the meantime, reload the page.' : 'This view could not open. If the app was updated, reloading the page usually fixes it.'}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          {this.state.notLoaded && <button type="button" onClick={this.again} className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white">Try again</button>}
-          <button type="button" onClick={() => window.location.reload()} className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white">Reload</button>
+          {this.state.notLoaded && <button type="button" onClick={this.again} className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-brand-600 hover:bg-press/85 text-onpress">Try again</button>}
+          <button type="button" onClick={() => window.location.reload()} className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-brand-600 hover:bg-press/85 text-onpress">Reload</button>
           <button type="button" onClick={this.props.onClose} className="px-3 py-1.5 rounded-lg text-sm font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">Back to glyphs</button>
         </div>
       </div>

@@ -2679,23 +2679,23 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
         const X = SX(act.ox + p.x); const Y = SY(act.by + p.y);
         if (!p.on && !shown(pi)) return;
         if (!p.on) {
-          s >= 0.16 && [-1, 1].forEach((dd) => { const q = c[(pi + dd + n) % n]; if (q.on) handleLines.push(<line key={`h${ci}:${pi}:${dd}`} x1={X} y1={Y} x2={SX(act.ox + q.x)} y2={SY(act.by + q.y)} className="stroke-gray-400 dark:stroke-gray-500" strokeWidth={1} />); });
+          s >= 0.16 && [-1, 1].forEach((dd) => { const q = c[(pi + dd + n) % n]; if (q.on) handleLines.push(<line key={`h${ci}:${pi}:${dd}`} x1={X} y1={Y} x2={SX(act.ox + q.x)} y2={SY(act.by + q.y)} className="stroke-mark/60" strokeWidth={1} />); });
         }
         const key = keyOf(ci, pi);
         const on = pointSel.has(key);
-        // FontLab's marks: red square corner, green round smooth point (darker when level or
-        // upright), purple triangle where a line runs into a curve, yellow diamond handles
+        // One colour, told apart by their shapes: a square corner, a round smooth point (with a bar when level or
+        // upright), a triangle where a line runs into a curve, diamond handles, an arrow at the first point
         const ink = (stroke, full) => cn(stroke, on ? full : 'fill-white dark:fill-gray-950');
-        if (!p.on) { if (s < 0.16 && !on) return; const d = on ? 5 : 4; pointMarks.push(<path key={key} d={`M${X - d},${Y} L${X},${Y - d} L${X + d},${Y} L${X},${Y + d} Z`} className={ink('stroke-amber-500', 'fill-amber-400')} strokeWidth={1.3} />); return; }
-        if (onLines.has(p.y) && s >= 0.16) pointMarks.push(<line key={`l${key}`} data-on-line={p.y} x1={X - 11} x2={X + 11} y1={Y} y2={Y} className="stroke-pink-500" strokeWidth={2} />); // (it stands on a line of the font, or on a guide)
+        if (!p.on) { if (s < 0.16 && !on) return; const d = on ? 5 : 4; pointMarks.push(<path key={key} d={`M${X - d},${Y} L${X},${Y - d} L${X + d},${Y} L${X},${Y + d} Z`} className={ink('stroke-mark', 'fill-mark')} strokeWidth={1.3} />); return; }
+        if (onLines.has(p.y) && s >= 0.16) pointMarks.push(<line key={`l${key}`} data-on-line={p.y} x1={X - 11} x2={X + 11} y1={Y} y2={Y} className="stroke-mark" strokeWidth={2} />); // (it stands on a line of the font, or on a guide)
         const a = c[(pi - 1 + n) % n]; const b = c[(pi + 1) % n];
         const first = pi === c.findIndex(q => q.on);
-        if (first && n > 1) { const deg = (Math.atan2(-(b.y - p.y), b.x - p.x) * 180) / Math.PI; pointMarks.push(<path key={`s${ci}`} d="M8,-4.5 L15,0 L8,4.5 Z" transform={`translate(${X},${Y}) rotate(${deg})`} className="fill-sky-500" />); }
+        if (first && n > 1) { const deg = (Math.atan2(-(b.y - p.y), b.x - p.x) * 180) / Math.PI; pointMarks.push(<path key={`s${ci}`} d="M8,-4.5 L15,0 L8,4.5 Z" transform={`translate(${X},${Y}) rotate(${deg})`} className="fill-mark" />); }
         const z = s < 0.16 ? (on ? 3 : 2) : on ? 5 : 4;
-        if (first) pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} rx={p.smooth ? z : 0} className={ink('stroke-sky-500', 'fill-sky-500')} strokeWidth={1.6} />);
-        else if (p.smooth && a.on !== b.on) pointMarks.push(<path key={key} d={`M${X},${Y - z - 1} L${X + z + 1},${Y + z} L${X - z - 1},${Y + z} Z`} className={ink('stroke-purple-600 dark:stroke-purple-400', 'fill-purple-600 dark:fill-purple-400')} strokeWidth={1.5} />);
-        else if (p.smooth) { const straight = Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1; pointMarks.push(<circle key={key} cx={X} cy={Y} r={z + 0.4} className={straight ? ink('stroke-green-700 dark:stroke-green-500', 'fill-green-700 dark:fill-green-500') : ink('stroke-lime-500', 'fill-lime-500')} strokeWidth={1.6} />); if (straight) { const up = Math.abs(a.x - b.x) < 1; pointMarks.push(<line key={`b${key}`} data-straight={up ? 'upright' : 'level'} x1={X - (up ? 0 : z + 3)} x2={X + (up ? 0 : z + 3)} y1={Y - (up ? z + 3 : 0)} y2={Y + (up ? z + 3 : 0)} className="stroke-green-800 dark:stroke-green-300 pointer-events-none" strokeWidth={1.4} />); } }
-        else pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} className={ink('stroke-red-600 dark:stroke-red-500', 'fill-red-600 dark:fill-red-500')} strokeWidth={1.6} />);
+        if (first) pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} rx={p.smooth ? z : 0} className={ink('stroke-mark', 'fill-mark')} strokeWidth={1.6} />);
+        else if (p.smooth && a.on !== b.on) pointMarks.push(<path key={key} d={`M${X},${Y - z - 1} L${X + z + 1},${Y + z} L${X - z - 1},${Y + z} Z`} className={ink('stroke-mark', 'fill-mark')} strokeWidth={1.5} />);
+        else if (p.smooth) { const straight = Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1; pointMarks.push(<circle key={key} cx={X} cy={Y} r={z + 0.4} className={ink('stroke-mark', 'fill-mark')} strokeWidth={1.6} />); if (straight) { const up = Math.abs(a.x - b.x) < 1; pointMarks.push(<line key={`b${key}`} data-straight={up ? 'upright' : 'level'} x1={X - (up ? 0 : z + 3)} x2={X + (up ? 0 : z + 3)} y1={Y - (up ? z + 3 : 0)} y2={Y + (up ? z + 3 : 0)} className="stroke-mark pointer-events-none" strokeWidth={1.4} />); } }
+        else pointMarks.push(<rect key={key} x={X - z} y={Y - z} width={2 * z} height={2 * z} className={ink('stroke-mark', 'fill-mark')} strokeWidth={1.6} />);
       });
     });
   }
@@ -2746,8 +2746,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
       if (!v && i !== activeIdx) return;
       kernBadges.push(
         <g key={`k${i}`} transform={`translate(${SX(it.x)},${SY(it.by + frame.bottom) + 14})`}><g className="stands">
-          <rect x={-16} y={-9} width={32} height={18} rx={4} className={v < 0 ? 'fill-brand-600' : v > 0 ? 'fill-amber-500' : 'fill-gray-300 dark:fill-gray-700'} />
-          <text textAnchor="middle" y={4} className="fill-white text-[10px] font-semibold tabular-nums">{v}</text>
+          <rect x={-16} y={-9} width={32} height={18} rx={4} className={v < 0 ? 'fill-press' : v > 0 ? 'fill-amber-500' : 'fill-gray-300 dark:fill-gray-700'} />
+          <text textAnchor="middle" y={4} className={cn('text-[10px] font-semibold tabular-nums', v < 0 ? 'fill-onpress' : v > 0 ? 'fill-gray-950 dark:fill-gray-950' : 'fill-ink')}>{v}</text>
         </g></g>,
       );
     });
@@ -2859,8 +2859,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             <g>
               {tool === 'image' && (
                 <g>
-                  <rect x={SX(act.ox + img.x)} y={SY(act.by + img.y)} width={img.w * s} height={img.h * s} fill="none" className={img.lock ? 'stroke-gray-400' : 'stroke-cyan-500'} strokeWidth={1} strokeDasharray="5 3" />
-                  {!img.lock && [[img.x, img.y], [img.x + img.w, img.y], [img.x, img.y - img.h], [img.x + img.w, img.y - img.h]].map(([x, y], k) => <rect key={k} x={SX(act.ox + x) - 4} y={SY(act.by + y) - 4} width={8} height={8} className="fill-white stroke-cyan-600" strokeWidth={1.5} />)}
+                  <rect x={SX(act.ox + img.x)} y={SY(act.by + img.y)} width={img.w * s} height={img.h * s} fill="none" className={img.lock ? 'stroke-gray-400' : 'stroke-ink'} strokeWidth={1} strokeDasharray="5 3" />
+                  {!img.lock && [[img.x, img.y], [img.x + img.w, img.y], [img.x, img.y - img.h], [img.x + img.w, img.y - img.h]].map(([x, y], k) => <rect key={k} x={SX(act.ox + x) - 4} y={SY(act.by + y) - 4} width={8} height={8} className="fill-paper stroke-ink" strokeWidth={1.5} />)}
                 </g>
               )}
             </g>
@@ -2900,8 +2900,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {/* the current glyph's width */}
           {act && (
             <g>
-              {leaning ? <g data-leaning>{(() => { const at = (x, y) => `${SX(act.x + x + leanAt(project, y))},${SY(act.by + y)}`; const { top, bottom } = frame; return <><polygon points={[at(0, top), at(act.advance, top), at(act.advance, bottom), at(0, bottom)].join(' ')} className="fill-brand-500/[0.05] dark:fill-brand-400/[0.08]" />{[0, act.advance].map((x, k) => <polyline key={k} points={`${at(x, top)} ${at(x, bottom)}`} fill="none" className="stroke-brand-400" strokeWidth={1} />)}</>; })()}</g>
-                : <rect x={SX(act.x)} y={SY(act.by + frame.top)} width={act.advance * s} height={(frame.top - frame.bottom) * s} className="fill-brand-500/[0.04] dark:fill-brand-400/[0.06]" />}
+              {leaning ? <g data-leaning>{(() => { const at = (x, y) => `${SX(act.x + x + leanAt(project, y))},${SY(act.by + y)}`; const { top, bottom } = frame; return <><polygon points={[at(0, top), at(act.advance, top), at(act.advance, bottom), at(0, bottom)].join(' ')} className="fill-brand-500/[0.03] dark:fill-brand-400/[0.05]" />{[0, act.advance].map((x, k) => <polyline key={k} points={`${at(x, top)} ${at(x, bottom)}`} fill="none" className="stroke-brand-400" strokeWidth={1} />)}</>; })()}</g>
+                : <rect x={SX(act.x)} y={SY(act.by + frame.top)} width={act.advance * s} height={(frame.top - frame.bottom) * s} className="fill-brand-500/[0.025] dark:fill-brand-400/[0.04]" />}
               <line x1={SX(act.x)} x2={SX(act.x)} y1={SY(act.by + frame.top)} y2={SY(act.by + frame.bottom)} className={leaning ? 'stroke-brand-400/40' : 'stroke-brand-400/70'} strokeDasharray={leaning ? '2 4' : undefined} strokeWidth={1} />
               <line x1={SX(act.x + act.advance)} x2={SX(act.x + act.advance)} y1={SY(act.by + frame.top)} y2={SY(act.by + frame.bottom)} className={leaning ? 'stroke-brand-400/40' : 'stroke-brand-400/70'} strokeDasharray={leaning ? '2 4' : undefined} strokeWidth={1} />
             </g>
@@ -2994,7 +2994,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
               {pointMarks}
               {heavy && <HeavyMarks paths={heavy} />}
               {mode === 'draw' && display.directions && directionMarks(contours).map((m, k) => (
-                <path key={`dir${k}`} d="M-6,-4 L4,0 L-6,4 Z" transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(${-m.angle})`} className="fill-emerald-500" />
+                <path key={`dir${k}`} d="M-6,-4 L4,0 L-6,4 Z" transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(${-m.angle})`} className="fill-quiet" />
               ))}
               {mode === 'draw' && display.inflections && inflectionMarks(contours).map((m, k) => (
                 <rect key={`inf${k}`} x={-3.5} y={-3.5} width={7} height={7} transform={`translate(${SX(act.ox + m.x)},${SY(act.by + m.y)}) rotate(45)`} className="fill-amber-400 stroke-amber-700" strokeWidth={1} />
@@ -3016,7 +3016,7 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
                 return (
                   <g data-sel-box>
                     <rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" className="stroke-brand-500/70" strokeWidth={1} />
-                    {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - grip1} y={SY(act.by + y) - grip1} width={2 * grip1} height={2 * grip1} rx={grip1 > 5 ? 3 : 0} className="fill-white stroke-brand-600" strokeWidth={1.2} />)}
+                    {boxHandles(selBox).map(([id, x, y]) => <rect key={id} x={SX(act.ox + x) - grip1} y={SY(act.by + y) - grip1} width={2 * grip1} height={2 * grip1} rx={grip1 > 5 ? 3 : 0} className="fill-paper stroke-brand-600" strokeWidth={1.2} />)}
                     <text x={X1} y={Y1 + 13} textAnchor="end" className="fill-brand-700 dark:fill-brand-300 text-[10px] tabular-nums">{r(selBox.xMax - selBox.xMin)} × {r(selBox.yMax - selBox.yMin)}</text>
                   </g>
                 );
@@ -3057,18 +3057,18 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
           {rapid && act && (
             <g className="pointer-events-none">
               <polyline points={[...rapid, ...(cursorAt ? [{ x: (cursorAt.sx - SX(act.ox)) / s, y: (SY(act.by) - cursorAt.sy) / s }] : [])].map(p => `${SX(act.ox + p.x)},${SY(act.by + p.y)}`).join(' ')} fill="none" className="stroke-brand-600" strokeWidth={1.5} strokeDasharray="5 3" />
-              {rapid.map((p, i) => (p.smooth ? <circle key={i} cx={SX(act.ox + p.x)} cy={SY(act.by + p.y)} r={4.5} className="fill-white stroke-brand-600" strokeWidth={1.5} />
-                : <rect key={i} x={SX(act.ox + p.x) - 4} y={SY(act.by + p.y) - 4} width={8} height={8} className={i === 0 && rapid.length >= 3 ? 'fill-brand-600' : 'fill-white stroke-brand-600'} strokeWidth={1.5} />))}
+              {rapid.map((p, i) => (p.smooth ? <circle key={i} cx={SX(act.ox + p.x)} cy={SY(act.by + p.y)} r={4.5} className="fill-paper stroke-brand-600" strokeWidth={1.5} />
+                : <rect key={i} x={SX(act.ox + p.x) - 4} y={SY(act.by + p.y) - 4} width={8} height={8} className={i === 0 && rapid.length >= 3 ? 'fill-brand-600' : 'fill-paper stroke-brand-600'} strokeWidth={1.5} />))}
             </g>
           )}
           {pen?.easy && act && !solid && <PenKnots at={penHeld} contours={contours} pen={pen} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} phone={phone} />}
           {pen?.easy && act && !solid && <EasyPreview at={pointer} knots={knotsOf(contours[pen.ci], pen)} lines={penMode === 'lines'} busy={() => !!drag.current} transform={tf(act)} toScreen={(k) => [SX(act.ox + k.x), SY(act.by + k.y)]} toUnits={(c, last) => { const p = { x: (c.sx - SX(act.ox)) / s, y: (SY(act.by) - c.sy) / s }; return c.shift && last ? at45(last, p) : p; }} />}
-          {anchorSays && act && !solid && <g transform={T.back} className="in-window"><g data-anchor-says className="pointer-events-none" transform={`translate(${Math.max(8, Math.min(cursorAt.px + 16, size.w - textWide(anchorSays) - 12))},${Math.min(cursorAt.py + 24, size.h - 8)})`}><rect x={-5} y={-12} width={textWide(anchorSays) + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{anchorSays}</text></g></g>}
+          {anchorSays && act && !solid && <g transform={T.back} className="in-window"><g data-anchor-says className="pointer-events-none" transform={`translate(${Math.max(8, Math.min(cursorAt.px + 16, size.w - textWide(anchorSays) - 12))},${Math.min(cursorAt.py + 24, size.h - 8)})`}><rect x={-5} y={-12} width={textWide(anchorSays) + 10} height={17} rx={4} className="fill-gray-900/85 dark:fill-gray-100/90" /><text className="fill-white dark:fill-gray-900 text-[11px] font-medium">{anchorSays}</text></g></g>}
           {penSees && act && !solid && (
             <g className="pointer-events-none">
               {penSees.next && <path d={penSees.next} transform={tf(act)} fill="none" className="stroke-brand-600 dark:stroke-brand-400" strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />}
               {penSees.last && <PenHandles at={penHeld} sees={penSees} X={x => SX(act.ox + x)} Y={y => SY(act.by + y)} />}
-              {penSees.says && <g transform={T.back} className="in-window"><g transform={`translate(${cursorAt.px + 16},${cursorAt.py + 22})`}><rect x={-5} y={-12} width={textWide(penSees.says) + 10} height={17} rx={4} className="fill-gray-900/85" /><text className="fill-white text-[11px] font-medium">{penSees.says}</text></g></g>}
+              {penSees.says && <g transform={T.back} className="in-window"><g transform={`translate(${cursorAt.px + 16},${cursorAt.py + 22})`}><rect x={-5} y={-12} width={textWide(penSees.says) + 10} height={17} rx={4} className="fill-gray-900/85 dark:fill-gray-100/90" /><text className="fill-white dark:fill-gray-900 text-[11px] font-medium">{penSees.says}</text></g></g>}
             </g>
           )}
           {(tool === 'rotate' || tool === 'scale') && mode === 'draw' && act && contours.length > 0 && !solid && (() => { const b = boundsOfKeys(contours, pointSel.size ? pointSel : keysIn(contours, pick)); if (!b) return null; const o = drag.current?.about || aboutAt(b); const x = SX(act.ox + o.x); const y = SY(act.by + o.y); return <g data-about-place className="fill-none stroke-brand-600 dark:stroke-brand-300" strokeWidth={1.5} pointerEvents="none"><circle cx={x} cy={y} r={5} /><path d={`M${x - 9} ${y}h18M${x} ${y - 9}v18`} /></g>; })()}
@@ -3080,8 +3080,8 @@ const TextTab = ({ project, apply, buffer, current, setCurrent, tab, setTab, too
             for (let i = 0; i < 3; i++) lines.push([nodes[i], nodes[3 + i], nodes[6 + i]]);
             return (
               <g>
-                {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-violet-500" strokeWidth={1} />)}
-                {nodes.map((n, k) => { if (!stand.has(k)) return null; const [x, y] = P(n); const z = phone || coarse ? 12 : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-white stroke-violet-600" strokeWidth={1.5} />; })}
+                {lines.map((l, k) => <polyline key={k} points={l.map(n => P(n).join(',')).join(' ')} fill="none" className="stroke-quiet" strokeWidth={1} />)}
+                {nodes.map((n, k) => { if (!stand.has(k)) return null; const [x, y] = P(n); const z = phone || coarse ? 12 : 5; return <rect key={`n${k}`} x={x - z} y={y - z} width={2 * z} height={2 * z} rx={z > 5 ? 4 : 0} className="fill-paper stroke-ink" strokeWidth={1.5} />; })}
               </g>
             );
           })()}

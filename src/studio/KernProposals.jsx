@@ -20,7 +20,7 @@ const signed = (v) => (v > 0 ? `+${v}` : `${v}`);
 const KernProposals = ({ project, frame, list, total, mode, onMode, onAccept, onReject, onClose, onShow, stale = false, note = '', charOf = () => null, rtlOf = () => false }) => {
   const groups = useMemo(() => (mode === 'worst' ? worstProposals(project, list, 20) : groupProposals(project, list)), [project, list, mode]);
   const name = (gid) => charOf(project.glyphs[gid].name) || project.glyphs[gid].name;
-  const tab = (id, label) => <button type="button" aria-pressed={mode === id} onClick={() => onMode(id)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs font-medium', mode === id ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{label}</button>;
+  const tab = (id, label) => <button type="button" aria-pressed={mode === id} onClick={() => onMode(id)} className={cn('h-8 max-md:h-10 [@media(pointer:coarse)]:h-10 px-2.5 rounded-full border text-xs font-medium', mode === id ? 'border-brand-600 bg-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-brand-400')}>{label}</button>;
   return (
     <section aria-label="Proposed kerning" className="flex-1 min-h-0 flex flex-col max-lg:flex-none">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800 bg-brand-50/60 dark:bg-brand-950/30">

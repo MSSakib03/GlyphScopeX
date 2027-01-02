@@ -234,7 +234,7 @@ const VariableBuilder = ({ fontList, openSource, onBuilt, onOpenFonts }) => {
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">3. Do the glyphs match?</h3>
             {matched.fixed.length > 0 && <p className="text-xs text-gray-600 dark:text-gray-300">{plural(matched.fixed.length, 'glyph')} {matched.fixed.length === 1 ? 'was' : 'were'} matched by reordering {matched.fixed.length === 1 ? 'its' : 'their'} points; the shapes stay the same.</p>}
             {design.report.problems.length === 0 ? (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={14} /> All {plural(design.report.varying, 'glyph')} match point for point, so every glyph can change between the styles.</p>
+              <p className="text-xs text-ink flex items-center gap-1.5"><CheckCircle2 size={14} /> All {plural(design.report.varying, 'glyph')} match point for point, so every glyph can change between the styles.</p>
             ) : (
               <>
                 <p className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-1.5"><AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" /> {plural(design.report.varying, 'glyph')} {design.report.varying === 1 ? 'matches' : 'match'}. {plural(design.report.problems.length, 'glyph')} {design.report.problems.length === 1 ? 'doesn’t, so it stays as the default font draws it in every style. Fix it' : 'don’t, so they stay as the default font draws them in every style. Fix them'} in each font's project (same contours, same points, same order) and build again.</p>
