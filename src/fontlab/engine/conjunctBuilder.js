@@ -38,6 +38,7 @@ import { combine, removeOverlaps, offsetOutline, pathOpsReady } from './pathops'
 import { refit } from './curveFit';
 import { bandIn, headlineBand, reachesLine, keepBands } from './headline';
 import { drawnOf, headedBase, onDrawings, toolStepsOnDrawings } from './headStyle';
+import { shapeKey } from './variants';
 import { lateDesigns } from './lateDesigns';
 import { inOneGo } from './pieces';
 import { forFontAt } from './layerOps';
@@ -513,10 +514,10 @@ const drawnIn = (placed, { d, w, h, b }) => {
   const kx = (w - 2 * d) / w; const ky = (h - 2 * d) / h; const cx = (b.xMin + b.xMax) / 2; const cy = (b.yMin + b.yMax) / 2;
   return transformContours(placed, [kx, 0, 0, ky, cx * (1 - kx), cy * (1 - ky)]);
 };
-/** A placed part made thicker by what scaling took from its strokes, inside the same box. */
-const thicken = (placed, before, scale) => {
+/** A placed part made thicker by what scaling took from its strokes, inside the same box. It gives way between its steps (pieces.js): each can take a few hundredths of a second. */
+const thicken = function* (placed, before, scale) {
   const by = pathOpsReady() ? thickBy(placed, before, scale) : { d: 0 }; if (!by.d) return placed;
-  const out = refit(offsetOutline(drawnIn(placed, by), by.d), 1);
+  yield; const wide = offsetOutline(drawnIn(placed, by), by.d); yield; const out = refit(wide, 1);
   return out.length ? out : placed;
 };
 
@@ -542,11 +543,15 @@ const shiftTo = (band, from, to, foot) => {
 };
 const raised = (contours, y) => (y ? contours.map(c => c.map(pt => ({ ...pt, y: y(pt.y) }))) : contours);
 
+const shapeName = (part, weight) => `s ${[part.sx, part.sy, part.rot || 0, !!part.flipX, !!part.flipY, cropKey(part.crop), !!weight, pathOpsReady()].join()}`;
+/** What takes long in partOutline, worked out step by step and kept for it. */
+const partAhead = function* ({ part, contours, box }, weight) {
+  const name = shapeName(part, weight); if (kept.get(contours)?.has(name)) return; const shape = yield* shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight); keep(contours, name, () => shape); yield;
+};
 /** One part's outline cut to its crop and put in place. `head`: the font's headline, for a part that keeps its own. */
 export const partOutline = ({ part, contours, box }, { weight = false, head = null } = {}) => {
   // cut and thickened about its own middle, which is the same wherever it goes: letters that did not change keep it
-  const key = [part.sx, part.sy, part.rot || 0, !!part.flipX, !!part.flipY, cropKey(part.crop), !!weight, pathOpsReady()].join();
-  const shape = keep(contours, `s ${key}`, () => shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight)); const up = head && headlineShift(shape, { part, contours, box }, head);
+  const shape = keep(contours, shapeName(part, weight), () => inOneGo(shapePart({ part: { ...part, x: 0, y: 0 }, contours, box }, weight))); const up = head && headlineShift(shape, { part, contours, box }, head);
   return shape.map(k => k.map((pt) => { const y = pt.y + part.y; return { ...pt, x: r(pt.x + part.x), y: r(up ? up(y) : y) }; }));
 };
 const uncut = (c = NO_CROP) => !(c.t || c.r || c.b || c.l) || !pathOpsReady();
@@ -561,9 +566,9 @@ const kept = new WeakMap(); // outline → what was worked out from it, by a key
 const keep = (contours, key, make) => { const m = kept.get(contours) || kept.set(contours, new Map()).get(contours); if (!m.has(key)) { if (m.size > 400) m.clear(); m.set(key, make()); } return m.get(key); };
 const cropKey = (c) => ['t', 'r', 'b', 'l'].map(k => c?.[k] || 0).join();
 const cutPart = ({ part, contours, box }) => (uncut(part.crop) ? contours : keep(contours, cropKey(part.crop), () => combine(contours, [cutBox(box, part.crop)], 'intersect')));
-const shapePart = (it, weight) => {
+const shapePart = function* (it, weight) {
   const cs = cutPart(it); const placed = transformContours(cs, partMatrix(it.part, it.box));
-  return weight ? thicken(placed, cs, Math.sqrt(Math.abs(it.part.sx * it.part.sy))) : placed;
+  return weight ? yield* thicken(placed, cs, Math.sqrt(Math.abs(it.part.sx * it.part.sy))) : placed;
 };
 
 const idOf = new WeakMap(); let ids = 0; const numbered = (contours) => { if (!idOf.has(contours)) idOf.set(contours, ++ids); return idOf.get(contours); };
@@ -604,7 +609,7 @@ export const composing = function* (whole, list, items = []) {
   for (const conj of list) {
     const drawn = resolved(p, conj); yield; if (drawn.missing.length) return;
     const head = conj.weight ? { band: bandIn(p), upm: p.upm, auto: conj.auto !== false } : null;
-    for (const it of drawn.items) { cutPart(it); yield; partOutline(it, { weight: !!conj.weight, head }); yield; }
+    for (const it of drawn.items) { cutPart(it); yield; yield* partAhead(it, !!conj.weight); partOutline(it, { weight: !!conj.weight, head }); yield; }
   }
 };
 const compose = (p, conj, opts = {}) => {
@@ -618,7 +623,10 @@ const lastDesigns = (p, conj) => {
 /** Before a conjunct `gid` is built, in the masters `names` too: what those designs make of it is made by the worker (pieces.js `asks`). */
 const lastAhead = function* (p, gid, conj, names) {
   const late = lateDesigns(p); if (!late) return; const at = nameMap(p); for (const x of conj.parts) yield* late.ahead(at.get(x.glyph)); if (!lastDesigns(p, conj)) return;
+  for (const n of [null, ...names]) { yield; bandIn(p, n); } // (looked for once in new letters)
   yield; const one = composeRaw(p, conj); if (!one) return; const others = [];
+  // (what carriedRaw asks of each part in the main master, kept with the letters)
+  const head = conj.weight ? { band: bandIn(p), upm: p.upm, auto: conj.auto !== false } : null; if (names.some(n => !conj.masters?.[n]?.hand)) for (const it of one.items) { yield; partInMasters(it, { weight: conj.weight, head }); }
   for (const n of names) { if (conj.masters?.[n]?.hand) continue; yield; const got = carriedRaw(p, gid, conj, n, one); if (got) others.push({ name: n, contours: got.contours, advance: got.advance }); }
   const job = late.ask(one.contours, one.advance, { name: '', unicodes: [], meta: { conjunct: conj } }, others); if (job) job.keep(yield job);
 };
@@ -956,7 +964,8 @@ export const followingConjuncts = function* (prev, next, hold = null) {
       else {
         if (equal(b.contours, g.contours)) return;
         const made = carriedTo(next, gid, g.meta.conjunct, n) || compose(next, g.meta.conjunct, { master: n });
-        if (made && alike(b.contours, made.contours)) { q = setMasterGlyph(q, gid, n, made); return; }
+        // (what a thicker pen wrote of it in a master that is new was done by no hand: it is made of its letters there, as one built later)
+        if (made && (g.meta.penMade?.[n] === shapeKey(b.contours) || alike(b.contours, made.contours))) { q = setMasterGlyph(q, gid, n, made); return; }
         set = { hand: true };
       }
       const { conjunct } = q.glyphs[gid].meta; if (conjunct.masters?.[n]?.hand) return; q = setMeta(q, [gid], { conjunct: { ...conjunct, masters: { ...conjunct.masters, [n]: set } } });

@@ -46,7 +46,7 @@ import { buildFontFile, defaultFileStem } from '../fontlab/labExport';
 import { AIDS, nextTidy, readAids } from '../fontlab/engine/aids';
 import { middleOfInk } from '../fontlab/engine/mirror';
 import { proposedAsDrawn } from './beneathDesigns';
-import { MENUS, RUN_COMMAND, commandForKey, canRun, enterTaken, typingIn, copyGlyphs, pasteGlyphs, pasteContours, pointsLeft, copiedFor, builtFrom, deleteGlyphs, editMaster, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph, clearBackground, takeBack } from './commands';
+import { MENUS, RUN_COMMAND, commandForKey, canRun, enterTaken, typingIn, copyGlyphs, pasteGlyphs, pasteContours, pointsLeft, copiedFor, builtFrom, deleteGlyphs, editShown, mayJoin, conjunctLine, joinInMasters, pickAgain, rebuildEarly, sameOutline, emptyGlyph, clearBackground, takeBack } from './commands';
 import { MenuBar, IconBtn, Popover, CommandList, FoldedMenus } from './ui';
 import { whenIdle } from './useProjectDoc';
 import { afterPaint, useStages } from './useWorked';
@@ -211,7 +211,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     if (opts?.record === false || typeof fn !== 'function') return applyDoc(fn, label, opts);
     const hand = BY_HAND.test(label || ''); const own = (label || '').startsWith(SIDES_LABEL);
     return applyDoc((p) => {
-      const n = fn(p); if (!n || n === p || own || n.glyphs === p.glyphs) return n;
+      const n = opts?.beneath ? editShown(p, null, fn, true).project : fn(p); if (!n || n === p || own || n.glyphs === p.glyphs) return n;
       const changed = []; for (let i = 0; i < n.glyphs.length; i++) if (n.glyphs[i] !== p.glyphs[i]) changed.push(i);
       if (hand) { changed.forEach(i => fresh.current.delete(i)); return sidesByHand(n, changed); }
       const bare = (x) => !x || (!x.contours?.length && !x.components?.length);
@@ -372,7 +372,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const applyShown = useCallback((fn, label, opts) => {
     if (!master) return apply(fn, label, opts);
     let left = [];
-    const done = apply((p) => { const res = editMaster(p, master, fn); left = res.left; return res.project; }, `${label} (${master})`, opts);
+    const done = apply((p) => { const res = editShown(p, master, fn, opts?.beneath); left = res.left; return res.project; }, `${label} (${master})`, opts?.beneath ? { ...opts, beneath: false } : opts);
     if (left.length) toast(`${plural(left.length, 'glyph')} built from parts left as ${left.length === 1 ? 'it was' : 'they were'}: every master shares the parts. Show ${masterInfo.mainName} to change them.`, { id: 'master-parts', duration: 6000 });
     return done;
   }, [apply, master, masterInfo.mainName]);
@@ -779,7 +779,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       { id: 'open-glyph', label: 'Draw the glyph', keys: 'Enter', when: () => (onFontTab && current !== null ? true : 'Pick a glyph in the Font tab'), run: () => openGlyph(current) },
       { id: 'next-glyph', label: 'Next glyph', hint: 'In the order of Progress; a glyph that is not in it, in the order of the font', keys: ['.', 'Ctrl+]'], when: () => (current !== null ? true : noGlyph), run: () => stepTo(1) },
       { id: 'prev-glyph', label: 'Previous glyph', keys: [',', 'Ctrl+['], when: () => (current !== null ? true : noGlyph), run: () => stepTo(-1) },
-      { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? true : noGlyph), run: () => {
+      { id: 'remove-overlap', label: 'Remove overlap', keys: 'Ctrl+Shift+O', when: () => (targets().length ? mayJoin(project) : noGlyph), run: () => {
         const ids = targets(); const lives = ids.reduce((n, i) => n + strokesOf(project.glyphs[i]).length, 0);
         // what would be lost, or many letters at once: said before, with the number. A second press within a few seconds goes on
         const now = Date.now(); if ((lives > 1 || ids.length > 1) && !(overlapAsked.current?.key === ids.join() && now - overlapAsked.current.at < 8000)) {
@@ -1302,7 +1302,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
       {dialog === 'add' && <AddGlyphsDialog project={project} onClose={() => setDialog(null)} onAdd={addListed} />}
       {['actions', 'script', 'generate'].includes(dialog) && (
         <Suspense fallback={null}>
-          {dialog === 'actions' && <ActionsDialog project={seen} whole={project} apply={applySeen} gids={targets()} onClose={() => setDialog(null)} />}
+          {dialog === 'actions' && <ActionsDialog project={seen} whole={project} master={seen === project ? null : master} apply={applySeen} gids={targets()} onClose={() => setDialog(null)} />}
           {dialog === 'script' && <ScriptDialog project={project} apply={apply} selection={[...gridSel]} onClose={() => setDialog(null)} />}
           {dialog === 'generate' && <GenerateDialog project={project} apply={apply} onClose={() => setDialog(null)} />}
         </Suspense>

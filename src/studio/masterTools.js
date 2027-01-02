@@ -8,14 +8,14 @@ import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { forFont } from '../fontlab/engine/layerOps';
 import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
-import { conjunctsAlone, followingConjuncts, matchConjunct } from '../fontlab/engine/conjunctBuilder';
+import { conjunctsAlone, matchConjunct, refreshConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
 import { designsOn, drawnBefore, followTidied, masterWithDesigns, toolUnderDesigns } from '../fontlab/engine/designs';
 import { penFor } from '../fontlab/engine/family';
-import { inOneGo } from '../fontlab/engine/pieces';
+import { onDrawnConjuncts, reshapes } from '../fontlab/engine/reshape';
 import { penMaster } from '../fontlab/engine/penWeight';
 import { contoursToPath } from '../fontlab/engine/outline';
 
@@ -97,7 +97,11 @@ const alone = (p) => {
 };
 
 /** What a made master is made from: the main one's letters as drawn. The designs and headline styles that are on go on the new master as on the main one, once it is there. */
-export const plainFont = (p) => drawnBefore(drawnOf(alone(p)));
+export const plainFont = (p) => {
+  const d = drawnOf(alone(p)); const bare = drawnBefore(d); if (bare.glyphs === d.glyphs) return bare;
+  // (conjuncts that follow their letters have no drawing of their own to go back to: those the stems are measured on, the first of the font, are put together again)
+  const first = new Set(bare.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])).slice(0, 121)); return refreshConjuncts(bare, { only: (_, i) => first.has(i) });
+};
 /** A new master (`o` as addMaster takes it) of weight `weight`, the main one's strokes written with a thicker or thinner pen. `from`: the weight of the main one. */
 export const addPenMaster = (p, o, weight, from) => {
   const pen = penFor(plainFont(p), weight, from); return masterWithDesigns(p, (q) => { const res = addMaster(q, o); return { ...res, project: penMaster(res.project, o.name.trim(), pen) }; });
@@ -156,20 +160,11 @@ export const runInMasters = (p, steps, gids, whole = p) => {
   const runs = []; steps.forEach((s) => { const deep = reshapes(s); if (runs.at(-1)?.deep === deep) runs.at(-1).list.push(s); else runs.push({ deep, list: [s] }); });
   const all = { changed: new Set(), failed: new Set(), lost: new Set(), also: new Set(), not: new Set() }; let cut = 0; let q = p;
   runs.forEach(({ deep, list }) => {
-    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids)) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
+    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids, (x, l, ids) => runDrawn(x, l, ids, x))) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
     Object.keys(all).forEach(k => (r[k] || []).forEach(x => all[k].add(x))); cut += r.cut || 0;
   });
   return { project: q, ...Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].filter(x => k !== 'not' || !all.also.has(x))])), ...(cut && { cut }) };
 };
-/** A conjunct with another drawing, and nothing that says how its letters make it: it is a drawing of its own now, to be given the designs as a letter is. */
-const cutOff = (g, was) => { const c = g.meta?.conjunct; return c && c.live !== false && c === was?.meta?.conjunct && g.contours !== was.contours ? { ...g, meta: { ...g.meta, conjunct: { ...c, live: false } } } : g; };
-/** An action that takes conjuncts off their letters (Round corners, Shadow …) finds them as the letters without designs (`d`) make them, or a design would stay in them. */
-const onDrawnConjuncts = (shown, d, list, gids) => {
-  if (!list.some(s => !['slant', 'scale', 'condense', 'weight'].includes(s.id)) || !gids.some(i => d.glyphs[i]?.meta?.conjunct)) return runDrawn(d, list, gids, d);
-  const at = inOneGo(followingConjuncts(drawnOf(shown), d)); const r = runDrawn(at, list, gids, at); return { ...r, project: { ...r.project, glyphs: r.project.glyphs.map((g, i) => (g === at.glyphs[i] ? d.glyphs[i] : cutOff(g, at.glyphs[i]))) } };
-};
-/** Whether an action gives a letter another shape (and does not only tidy its points, or move and space it). */
-const reshapes = (s) => { const a = actionById(s.id); return !!a && a.group !== 'Contours' && !['width', 'sides'].includes(a.id); };
 const runDrawn = (p, steps, gids, whole) => {
   const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
   if (!masters.length) return { ...res, lost: [] };

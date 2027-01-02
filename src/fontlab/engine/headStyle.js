@@ -241,6 +241,7 @@ export const dressing = function* (made, shown, drawn = drawnOf(shown)) {
     if (same && names.every(n => g.meta.masters[n] === was.meta?.masters?.[n])) { const masters = g.meta?.masters && Object.fromEntries(Object.entries(g.meta.masters).map(([n, m]) => [n, m === was.meta?.masters?.[n] ? seen.meta.masters[n] : m])); const { layers: _, ...note } = trimmed(headed, names); const recs = many ? seen.meta.layers : null; const layers = recs ? null : layersToKeep(g, seen.contours); return shownInOne({ ...g, contours: seen.contours, vars: seen.vars, instructions: seen.instructions, meta: { ...g.meta, ...(recs && { layers: recs }), ...(masters && { masters }), headed: { ...note, ...(layers && { layers }) } } }, layers); }
     // the shown one that was changed by hand only moves along
     yield; const by = headed?.own && !same && !relaid && movedBy(was.contours, g.contours); const main = same && !(many && !headed.own && cut(g)) ? seen.contours : by ? shift(seen.contours, by.dx, by.dy) : null;
+    if (!main && !tool) for (const n of [null, ...names]) { bandIn(made, n); yield; } // (the headline of new letters is looked for once: a step of its own)
     if (!main) yield* get().ahead(g, how, names);
     const out = styledGlyph(get(), g, how, names, { main, own: !!main && !!headed.own, recs: main && many ? seen.meta.layers : null });
     names.forEach((n) => { if (same && headed && g.meta.masters[n] === was.meta?.masters?.[n] && headedBase(seen, n)) { out.meta.masters[n] = seen.meta.masters[n]; out.meta.headed.masters[n] = headed.masters[n]; } });

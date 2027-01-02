@@ -1,6 +1,6 @@
 // Scripting (FontLab, RoboFont and FontForge scripting, here in JavaScript): a code box, the
 // script's output and a short reference. The script runs in a worker on a copy of the font for
-// up to 10 seconds; its changes come back as one undo step labelled "Script".
+// up to 10 seconds (a minute where designs are put on the changed letters again); its changes come back as one undo step labelled "Script".
 
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Play, Code2, Save, Trash2, BookOpen } from 'lucide-react';
@@ -11,6 +11,8 @@ import { useT } from '../fontlab/i18n';
 import { SCRIPT_SNIPPETS, SCRIPT_API, mergeScriptResult, insertIndent, useEscape } from './toolHelpers';
 import { READY_SCRIPTS } from './readyScripts';
 import { mastersOf } from '../fontlab/engine/masters';
+import { designsOn } from '../fontlab/engine/designs';
+import { loadPathOps, pathKitParts } from '../fontlab/engine/pathops';
 import { fieldCls } from './styles';
 import { keyText } from './commands';
 
@@ -58,17 +60,19 @@ const ScriptDialog = ({ project, apply, selection, onClose }) => {
       }
     };
     // where a worker can't start (a page opened from a file), run here instead
-    const here = () => import('../fontlab/engine/scriptApi')
-      .then(({ runScript }) => done(runScript(project, code, { selection: sel })))
+    const designed = designsOn(project).length > 0; // (letters that are reshaped get their designs again: that asks for the shape tools)
+    const here = () => Promise.all([import('../fontlab/engine/scriptApi'), designed && loadPathOps()])
+      .then(([{ runScript }]) => done(runScript(project, code, { selection: sel })))
       .catch((err) => done({ output: [], error: String(err?.message || err), changed: false }));
     let w;
     try { w = new Worker(new URL('./scriptWorker.js', import.meta.url), { type: 'module' }); } catch { here(); return; }
     workerRef.current = w;
     let answered = false;
-    const timer = setTimeout(() => { w.terminate(); setRunning(false); setOut({ output: [], error: t('The script took longer than 10 seconds and was stopped. Nothing changed.') }); }, 10000);
+    const most = designed ? 60 : 10;
+    const timer = setTimeout(() => { w.terminate(); setRunning(false); setOut({ output: [], error: t('The script took longer than {n} seconds and was stopped. Nothing changed.', { n: most }) }); }, most * 1000);
     w.onmessage = (e) => { answered = true; clearTimeout(timer); w.terminate(); done(e.data); };
     w.onerror = (e) => { clearTimeout(timer); w.terminate(); if (!answered && !e.message) { here(); return; } setRunning(false); setOut({ output: [], error: e.message || t('The script could not run.') }); };
-    try { w.postMessage({ project: { ...project }, code, selection: sel }); } catch { clearTimeout(timer); w.terminate(); here(); }
+    (designed ? pathKitParts() : Promise.resolve(null)).then(tools => w.postMessage({ project: { ...project }, code, selection: sel, tools })).catch(() => { if (answered) return; clearTimeout(timer); w.terminate(); here(); });
   };
 
   const save = () => {
