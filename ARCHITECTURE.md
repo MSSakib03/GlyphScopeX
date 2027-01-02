@@ -89,7 +89,6 @@ and grid-only shortcuts.
 | `components/AppNav.jsx` | Main menu: left rail on wider screens, bottom bar on phones |
 | `components/FontList.jsx` | The open fonts: pick, add, remove, font details (main menu pop-over, phone panel) |
 | `components/Home.jsx`, `HomeParts.jsx`, `homeLooks.js` | The first page: making fonts and seeing them side by side, a letter of any of twelve scripts on its lines, and along the foot six things one can do with any font. Each of those asks for a font first and then goes there (`taskRef` in `App.jsx`). The bar at the top, the work of the last days and the six tasks are in `HomeParts.jsx` |
-| `components/HomeWall.jsx` | The other first page on trial, with `?home=3` in the address: a wall of letters, one of them in hand. Once one of the two is chosen, the other goes |
 | `components/StartPage.jsx` | A page that needs a font (Compare, Overview) while none is open |
 | `components/Letter.jsx`, `scriptLetters.js`, `data/letters/` | A letter of each script as an outline, plain or on the lines of its script with its points and handles; made from the open model fonts by `tools/script-letters.mjs`, which writes beside each the font it comes from |
 | `ProjectFace.jsx`, `projectWords.js` | A project in a list: its own first letters (`fontlab/engine/projectFace.js`, a small path kept with the project's record when it is saved), how far it has come, when it was worked on |

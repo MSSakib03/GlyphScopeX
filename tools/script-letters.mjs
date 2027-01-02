@@ -1,6 +1,6 @@
 // A letter of each script, as an outline with its points, for the first page and the list of scripts: taken from the open model fonts
 // (public/models, licences beside them; which font each letter comes from stands with it as a key of src/data/modelFiles.json).
-// The lines are measured on letters of the same font. Writes src/data/letters/first.json (the first page) more.json (the rest) and wall.json.
+// The lines are measured on letters of the same font. Writes src/data/letters/first.json (the first page) and more.json (the rest).
 //   npx vite-node tools/script-letters.mjs
 
 import fs from 'node:fs';
@@ -17,8 +17,6 @@ const FIRST = [
 ];
 const MORE = [['Kana', 'noto-serif-jp|japanese', 'あ'], ['Telu', 'tiro-telugu|telugu', 'అ'], ['Guru', 'tiro-gurmukhi|gurmukhi', 'ਅ'], ['Gujr', 'rasa|gujarati', 'ક'], ['Orya', 'noto-serif-oriya|oriya', 'ଅ'], ['Knda', 'tiro-kannada|kannada', 'ಕ'], ['Mlym', 'noto-serif-malayalam|malayalam', 'അ'], ['Sinh', 'noto-sans-sinhala|sinhala', 'අ'],
   ['Armn', 'noto-serif-armenian|armenian', 'Ա'], ['Geor', 'noto-serif-georgian|georgian', 'ქ'], ['Laoo', 'noto-serif-lao|lao', 'ກ'], ['Khmr', 'battambang|khmer', 'ក'], ['Mymr', 'padauk|myanmar', 'က'], ['Tibt', 'noto-serif-tibetan|tibetan', 'ཀ'], ['Tfng', 'noto-sans-tifinagh|tifinagh', 'ⵣ'], ['Mong', 'noto-sans-mongolian|mongolian', 'ᠮ']];
-// a second letter for some, so that the wall of letters (HomeWall.jsx) is full
-const WALL = [['Latn', 'great-vibes|latin', 'S'], ['Hani', 'noto-serif-sc|chinese-simplified', '字'], ['Arab', 'amiri|arabic', 'ك'], ['Cyrl', 'pt-serif|cyrillic', 'Я'], ['Hang', 'noto-serif-kr|korean', '글'], ['Grek', 'gfs-didot|greek', 'Ω'], ['Hebr', 'frank-ruhl-libre|hebrew', 'ש'], ['Taml', 'tiro-tamil|tamil', 'இ']];
 const inPack = (text, cp) => text.split(',').some((x) => { const [a, b = a] = x.split('-').map(v => parseInt(v, 36)); return cp >= a && cp <= b; });
 const fonts = new Map(); const fontAt = async (p) => { if (!fonts.has(p)) { const u = await wawoff2.decompress(fs.readFileSync(M + p)); fonts.set(p, opentype.parse(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength))); } return fonts.get(p); };
 const glyphOf = async (key, ch) => {
@@ -38,4 +36,4 @@ const make = async (rows) => {
   return out;
 };
 fs.mkdirSync('src/data/letters', { recursive: true });
-for (const [name, rows] of [['first', FIRST], ['more', MORE], ['wall', WALL]]) { const text = JSON.stringify(await make(rows)); fs.writeFileSync(`src/data/letters/${name}.json`, `${text}\n`); console.log(name, text.length); }
+for (const [name, rows] of [['first', FIRST], ['more', MORE]]) { const text = JSON.stringify(await make(rows)); fs.writeFileSync(`src/data/letters/${name}.json`, `${text}\n`); console.log(name, text.length); }

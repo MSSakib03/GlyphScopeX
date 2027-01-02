@@ -13,6 +13,10 @@ export const useLetters = () => {
   return now;
 };
 
+const SHORT = new Set(['eb', 'pt', 'gfs', 'sil', 'sc', 'tc', 'jp', 'kr']);
+/** The name of the font a letter was taken from: 'eb-garamond|latin' is EB Garamond. */
+export const fontOf = (l) => (l?.from || '').split('|')[0].split('-').map(w => (SHORT.has(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+
 const read = new WeakMap();
 /** The parts of an outline: its steps [letter, x, y, …] and the box around all its points, handles too. */
 export const partsOf = (l) => {

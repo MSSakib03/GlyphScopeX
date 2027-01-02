@@ -138,6 +138,9 @@
   .animate-pop {
     animation: pop-in 140ms ease-out;
   }
+  /* a letter of another script comes into its place on the first page */
+  .letter-in { animation: letter-in 220ms ease-out; }
+  @keyframes letter-in { from { opacity: 0; transform: translateY(5px); } }
   .animate-fade-in {
     animation: fade-in 160ms ease-out;
   }

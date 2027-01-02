@@ -37,9 +37,6 @@ const TypeTester = lazyPart(() => import('./components/TypeTester'), { kind: 'vi
 const KerningView = lazyPart(() => import('./components/KerningView'), { kind: 'view' });
 const SpecimenView = lazyPart(() => import('./components/SpecimenView'), { kind: 'view' });
 const CompareStudio = lazyPart(() => import('./components/CompareStudio'), { kind: 'view' });
-// the other first page on trial, with ?home=3 in the address; once one of the two is chosen this goes, with HomeWall.jsx or Home.jsx
-const HomeWall = lazyPart(() => import('./components/HomeWall'), { kind: 'view' });
-const HOME_WALL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('home') === '3';
 const Studio = lazyPart(() => import('./studio/Studio'), { kind: 'view' });
 import { SOURCE_KINDS } from './utils/ligatures';
 import { parseFontFile, decodeFontFile, yieldToBrowser, fileExtension, findBlockIndex } from './utils/fontLoader';
@@ -2904,7 +2901,7 @@ ${samples}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets (not on the pages that show
             every open font: Compare would forget its pair) */}
-        {atHome && (() => { const first = { onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return HOME_WALL ? <Suspense fallback={null}><HomeWall {...first} /></Suspense> : <Home {...first} />; })()}
+        {atHome && (() => { const first = { onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
         <div ref={contentScrollRef} className={atHome ? 'hidden' : viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {atHome ? null : !font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} />

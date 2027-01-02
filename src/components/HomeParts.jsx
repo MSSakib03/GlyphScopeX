@@ -1,4 +1,4 @@
-// What the two first pages on trial share (Home.jsx, HomeWall.jsx): the bar at the top, the work of the last days, and what one can do with any font.
+// Parts of the first page (Home.jsx): the bar at the top, the work of the last days, and what one can do with any font.
 import React, { useEffect, useState } from 'react';
 import { Code, Columns2, Download, Globe, LayoutGrid, MonitorDown, Moon, Sun, Type } from 'lucide-react';
 import { cn } from '../utils/utils';
@@ -59,11 +59,10 @@ export const HomeTop = ({ onGo, onProject, darkMode, onToggleDark, onInstall = n
 
 /** `onOpenFonts(event, task)`: a font is asked for first, and then the app goes where the task is done. */
 export const Tasks = ({ onOpenFonts }) => (
-    <section aria-label="With any font" className="shrink-0 border-t border-line bg-paper px-4 sm:px-6 lg:px-10 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 max-lg:py-3 lg:h-[120px] [@media(min-height:850px)]:lg:h-[144px]">
-      {TASKS.map((row, i) => { const [id, , name, text] = row; const Icon = row[1]; return (
-        <label key={id} title={`${name}: open a font first`} className={cn('group relative flex flex-col justify-center gap-1 cursor-pointer max-lg:py-3 pr-3 lg:px-4 border-line', i === 0 && 'lg:pl-0', i > 0 && 'lg:border-l', 'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ink rounded-sm')}>
-          <Icon size={19} strokeWidth={1.75} aria-hidden="true" className="mb-1 text-ink" />
-          <span className="text-sm font-semibold text-ink group-hover:underline underline-offset-4 decoration-edge">{name}</span><span className="text-note text-quiet">{text}</span>
+    <section aria-label="With any font" className="shrink-0 border-t border-line bg-paper px-4 sm:px-6 lg:px-10 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-x-5 max-lg:py-3 lg:h-[108px] xl:h-[92px] [@media(min-height:850px)]:xl:h-[120px]">
+      {TASKS.map((row) => { const [id, , name, text] = row; const Icon = row[1]; return (
+        <label key={id} title={`${name}: open a font first`} className={'group relative flex items-center cursor-pointer max-lg:py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ink rounded-sm'}>
+          <span className="min-w-0 flex max-xl:flex-col gap-2 xl:gap-3"><Icon size={19} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-ink" /><span className="min-w-0"><span className="block text-sm font-semibold text-ink group-hover:underline underline-offset-4 decoration-edge">{name}</span><span className="block text-note text-quiet">{text}</span></span></span>
           <input type="file" className="sr-only" accept={FONTS} multiple onChange={(e) => onOpenFonts(e, id)} />
         </label>
       ); })}

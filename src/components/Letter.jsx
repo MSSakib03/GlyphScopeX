@@ -24,12 +24,12 @@ export const LetterStudy = ({ of, narrow = false, bare = false, className }) => 
   });
   return (
     <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} className={cn('select-none', className)}>
-      {lines.map(([name, y]) => <g key={name}><path d={`M0 ${Y(-y)}H${W}`} className="stroke-edge" strokeDasharray={name === 'Baseline' ? undefined : '3 4'} /><text x="0" y={Y(-y) - 7} fontSize={narrow ? 15 : 11.5} className="fill-quiet">{name}</text></g>)}
-      {!bare && <path d={`M${X(0)} 0V${H}M${X(of.w)} 0V${H}`} className="stroke-edge" />}
+      {lines.map(([name, y]) => <g key={name}><path d={`M0 ${Y(-y)}H${W}`} className="stroke-edge" shapeRendering="crispEdges" strokeDasharray={name === 'Baseline' ? undefined : '3 4'} /><text x="0" y={Y(-y) - 7} fontSize={narrow ? 15 : 11.5} className="fill-quiet">{name}</text></g>)}
+      {!bare && <path d={`M${X(0)} 14V${H - 8}M${X(of.w)} 14V${H - 8}`} className="stroke-line" shapeRendering="crispEdges" />}
       <path d={of.d} transform={`translate(${X(0)} ${Y(0)}) scale(${k.toFixed(4)})`} className="fill-ink" />
-      <path d={arms.filter(s => s[0]).map(([p, q]) => `M${X(p[0])} ${Y(p[1])}L${X(q[0])} ${Y(q[1])}`).join('')} className="stroke-mark" strokeOpacity=".55" fill="none" />
-      {handles.map(([x, y], i) => <circle key={i} cx={X(x)} cy={Y(y)} r="2.5" className="fill-paper stroke-mark" />)}
-      {points.map(([x, y], i) => <rect key={i} x={X(x) - 2.75} y={Y(y) - 2.75} width="5.5" height="5.5" className="fill-mark" />)}
+      <path d={arms.filter(s => s[0]).map(([p, q]) => `M${X(p[0])} ${Y(p[1])}L${X(q[0])} ${Y(q[1])}`).join('')} className="stroke-mark" strokeOpacity=".5" strokeWidth=".8" fill="none" />
+      {handles.map(([x, y], i) => <circle key={i} cx={X(x)} cy={Y(y)} r="2" strokeWidth=".9" className="fill-paper stroke-mark" />)}
+      {points.map(([x, y], i) => <rect key={i} x={X(x) - 2.25} y={Y(y) - 2.25} width="4.5" height="4.5" className="fill-mark" />)}
     </svg>
   );
 };

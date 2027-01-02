@@ -8,7 +8,7 @@ import FontsHere from '../desktop/FontsHere';
 import { HomeTop, Tasks } from './HomeParts';
 import { FONTS, plain, quietLink, ring, ringIn } from './homeLooks';
 import { Letter, LetterStudy } from './Letter';
-import { FIRST_LETTERS, SHOWN } from './scriptLetters';
+import { FIRST_LETTERS, SHOWN, fontOf } from './scriptLetters';
 
 const half = 'text-[17px] 2xl:text-xl leading-6 font-semibold'; const words = 'mt-1.5 mb-4 text-sm lg:text-[14.5px] 2xl:text-[17px] leading-[1.5] text-ink/75';
 
@@ -33,7 +33,7 @@ const Home = ({ onOpenFonts, onLab, ...top }) => {
       <HomeTop {...top} />
       <main className="md:flex-1 grid md:max-lg:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,58fr)_minmax(0,60fr)] gap-x-8 lg:gap-x-9 px-4 sm:px-6 lg:px-10 lg:min-h-[360px]">
         <div className="self-center py-7 md:max-lg:pt-12 lg:py-5">
-          <h1 className="text-[38px] leading-[1.07] md:text-[52px] lg:text-[clamp(38px,3.9vw,72px)] font-semibold tracking-[-0.025em]">Make fonts. <br />See inside fonts.</h1>
+          <h1 className="text-[38px] leading-[1.07] md:text-[52px] lg:text-[clamp(40px,4.3vw,76px)] font-semibold tracking-[-0.03em]">Make fonts. <br />See inside fonts.</h1>
           <div className="mt-7 grid sm:grid-cols-2 max-sm:gap-y-7">
             <section aria-labelledby="make" className="flex flex-col items-start sm:pr-6 lg:pr-7">
               <h2 id="make" className={half}>Make</h2>
@@ -48,7 +48,7 @@ const Home = ({ onOpenFonts, onLab, ...top }) => {
           </div>
         </div>
         <div className="min-w-0 flex flex-col pb-4 md:pb-5">
-          <div id="script-letter" role="tabpanel" aria-labelledby={`script-${at}`} className="h-[290px] md:h-auto md:flex-1 md:min-h-[260px] lg:min-h-0 relative"><LetterStudy of={FIRST_LETTERS[at]} narrow={narrow} className="absolute inset-0 h-full w-full" /></div>
+          <div id="script-letter" role="tabpanel" aria-labelledby={`script-${at}`} className="h-[290px] md:h-auto md:flex-1 md:min-h-[260px] lg:min-h-0 relative"><LetterStudy key={at} of={FIRST_LETTERS[at]} narrow={narrow} className="letter-in absolute inset-0 h-full w-full" /><p className="absolute right-0 top-2.5 text-note text-quiet"><span className="font-semibold text-ink">{SHOWN.find(x => x[0] === at)[1]}</span><span className="ml-2">{fontOf(FIRST_LETTERS[at])}</span></p></div>
           <Scripts at={at} onPick={setAt} />
         </div>
       </main>
