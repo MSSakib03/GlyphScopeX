@@ -29,15 +29,15 @@ export const kitFor = (p, g) => { const script = scriptInHand(p, g); const type 
 
 /**
  * A share of the em of the style's model in units of this font: the pale letter stands as high as the font's own letters do (ghost.js
- * `sizeIn`), so a pen measured at the model is as much wider or narrower as that letter is.
+ * `sizeIn`, small letters and capitals each by their own height), so a pen measured at the model is as much wider or narrower as that letter is.
  */
-export const kitUnits = (share, p, script, type) => {
-  const by = (ALIGN[script] || ALIGN.Latn)[0][1]; const tall = HEIGHTS[script]?.[type?.id]; if (by === 'square' || !tall) return Math.max(2, Math.round(share * p.upm));
+export const kitUnits = (share, p, script, type, big = false) => {
+  const pairs = ALIGN[script] || ALIGN.Latn; const k = big && pairs.length > 1 && HEIGHTS[script]?.[type?.id]?.[1] ? 1 : 0; const by = pairs[k][1]; const tall = HEIGHTS[script]?.[type?.id]?.[k]; if (by === 'square' || !tall) return Math.max(2, Math.round(share * p.upm));
   const cap = p.os2?.sCapHeight || p.upm * 0.7; const own = by === 'headline' ? p.design?.settings?.headline || cap : by === 'capHeight' ? cap : p.os2?.sxHeight || p.upm * 0.5;
   return Math.max(2, Math.round(share * Math.max(p.upm * 0.4, Math.min(p.upm * 2.4, own / tall))));
 };
 /** How wide a pen of the kit is for this letter: wider for a capital where the style's capitals are heavier. */
-export const kitSize = (step, p, g, script, type) => kitUnits(step.size * (step.caps && /\p{Lu}/u.test(g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : '') ? step.caps : 1), p, script, type);
+export const kitSize = (step, p, g, script, type) => { const c = g?.unicodes?.length ? String.fromCodePoint(g.unicodes[0]) : ''; return kitUnits(step.size * (step.caps && /\p{Lu}/u.test(c) ? step.caps : 1), p, script, type, /[\p{L}\p{N}]/u.test(c) && !/\p{Ll}/u.test(c)); };
 /** The brush and its size (units) for the letter in hand. */
 export const brushInHand = (tab, p, g) => {
   const plain = brushOf(tab, p.upm); if (!now.on || !g) return plain;

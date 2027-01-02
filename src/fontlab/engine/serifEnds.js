@@ -52,7 +52,7 @@ export const serifsOf = (line, serif, width, { size, least = 2 }) => {
     const tx = (p.x - q.x) / L; const ty = (p.y - q.y) / L;
     // a stroke that bends into its end is no stem but a curve running out: one that hangs over, or swings back to the left, ends in a drop
     let gone = 0; let b = 1; while (b < n - 1 && gone < size * 1.5) { gone += Math.hypot(list[b].x - list[b - 1].x, list[b].y - list[b - 1].y); b++; } const c0 = list[Math.max(0, b - 3)]; const c1 = list[b]; const cl = Math.hypot(c0.x - c1.x, c0.y - c1.y) || 1; const bent = (tx * (c0.x - c1.x) + ty * (c0.y - c1.y)) / cl < 0.88;
-    if (bent || Math.abs(ty) < STEEP) return bent && serif.drop && (ty < -0.25 || tx < -0.3) ? { end: { kind: 'ball', size: serif.drop } } : null;
+    if (bent || Math.abs(ty) < STEEP) return bent && serif.drop && ((ty < -0.25 && p.y > Math.min(...line.map(q2 => q2.y)) + size * 0.6) || tx < -0.3) ? { end: { kind: 'ball', size: serif.drop } } : null;
     if (serif.style === 'plain') return { end: { kind: 'cut', angle: 0 } };
     const top = ty > 0; const how = !top ? serif.foot : serif.head === 'flag' && Math.abs(tx) > 0.22 ? 'both' : serif.head; if (how === 'none') return null;
     const w = width((Math.atan2(ty, tx) * 180) / Math.PI, start) / Math.abs(ty); const room = Math.max(w * 0.3, total / 2.2);

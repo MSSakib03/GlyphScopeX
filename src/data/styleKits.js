@@ -110,7 +110,7 @@ const KITS = {
     wood: [
       brush('main', 'Stems and bowls', 0.15, flat(0, 0.55, { serif: { style: 'tuscan', reach: 0.42, thick: 0.34, head: 'both', foot: 'both', spur: true } }), 'Heavy stems that part in two at both ends and have a spur in the middle'),
       brush('plain', 'Strokes with no serif', 0.08, even('flat'), 'Bars and tails'),
-      design('inline', 'Line inside', { inset: 30, width: 9 }, 'The white line cut along the middle of every heavy stroke'),
+      design('inline', 'Line inside', { inset: 48, width: 11 }, 'The white line cut along the middle of every heavy stroke'),
     ],
     slabblock: [
       heavier(1.2, brush('main', 'Stems and bowls', 0.23, oval(0, 0.66, { ends: both('flat'), serif: serif('slab', 0.19, 0.65, { low: 'left' }) }), 'Very heavy, with square feet. Draw wide: the counters stay small')),
@@ -130,7 +130,7 @@ const KITS = {
       design('stencil', 'Cut the bridges', { bridge: 30 }, 'Bridges through the thin places hold the counters, so the letter can be cut from a sheet'),
     ],
     deco: [
-      brush('main', 'Heavy stems', 0.2, even('flat', { serif: { style: 'plain' } }), 'One heavy upright in each letter, on its left side'),
+      heavier(1.19, brush('main', 'Heavy stems', 0.2, even('flat', { serif: { style: 'plain' } }), 'One heavy upright in each letter, on its left side')),
       brush('half', 'Filled halves', 0.02, { nib: { shape: 'ellipse', thinness: 1, angle: 0 }, filled: true }, 'Draw the outer curve of a bowl: it is closed by a straight line and filled'),
       brush('fine', 'Thin lines', 0.032, even('round'), 'The other side of the letter: one thin even line'),
     ],

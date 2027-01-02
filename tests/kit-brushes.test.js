@@ -7,6 +7,7 @@ import { paintStroke, BRUSH_SET } from '../src/fontlab/engine/brushes';
 import { cleanRecord } from '../src/fontlab/engine/brushSet';
 import { cleanSerif, serifAmong, serifFor, serifsOf } from '../src/fontlab/engine/serifEnds';
 import { inkEdge, seedOf } from '../src/fontlab/engine/inkEdge';
+import HEIGHTS from '../src/data/modelHeights.json';
 import { kitBrush, kitOf } from '../src/fontlab/engine/styleKits';
 import { brushAsMade, brushKey } from '../src/studio/brushList';
 import { withSerif, withWorn } from '../src/studio/brushMore';
@@ -78,7 +79,7 @@ describe('the brush in hand', () => {
   it('a pressed step belongs to its style: with another style that one’s kit leads', () => { openKit('c', true); const s = kitOf('Latn', 'serif')[1]; noteBrush({}, { brushTip: s.brush, brush: 30 }, font('serif'), n); expect(brushInHand({}, font('serif'), n).brush.id).toBe(s.brush.id); expect(brushInHand({}, font('modern'), n).brush.id).toBe('kit-Latn-modern-main'); });
   it('an older font keeps the brush it was drawn with until its style is chosen anew', () => { openKit('d', false); const own = BRUSH_SET[2]; expect(brushInHand({ brushTip: own, brush: 60 }, font('serif'), n).brush.id).toBe(own.id); kitLeads(); expect(brushInHand({}, font('serif'), n).brush.id).toBe('kit-Latn-serif-main'); });
   it('goes on with the letters in its width until one sets it: wider for a capital where the style has it so', () => {
-    openKit('e', true); const H = { ...n, name: 'H', unicodes: [0x48] }; const p = font('oldbook'); const s = kitOf('Latn', 'oldbook')[0]; const small = brushInHand({}, p, n).size; const big = brushInHand({}, p, H).size; expect(big / small).toBeCloseTo(s.caps, 1);
+    openKit('e', true); const H = { ...n, name: 'H', unicodes: [0x48] }; const p = font('oldbook'); const s = kitOf('Latn', 'oldbook')[0]; const small = brushInHand({}, p, n).size; const big = brushInHand({}, p, H).size; const [x, cap] = HEIGHTS.Latn.oldbook; expect(big / small).toBeCloseTo((s.caps * 700 * x) / (500 * cap), 1);
     noteBrush({}, { brushTip: s.brush, brush: small }, p, n); expect(brushInHand({}, p, H).size).toBe(big); noteBrush({}, { brush: 77 }, p, n); expect(brushInHand({}, p, H).size).toBe(77);
   });
   it('is as wide as the pale letter’s stems: the x-height of the font against that of the model', () => { const p = font('serif'); expect(kitUnits(0.08, p, 'Latn', { id: 'serif' })).toBe(Math.round((0.08 * 500) / 0.405)); });

@@ -61,5 +61,5 @@ describe('a kit for every style', () => {
 });
 
 describe('the heights of the models', () => it('are those the kits are fitted by', async () => {
-  for (const script of Object.keys(KITS)) { const pair = (ALIGN[script] || ALIGN.Latn)[0]; for (const type of TYPES[script]) { const key = modelOf(type); const tall = HEIGHTS[script]?.[type.id]; if (!key || !tall) continue; const cs = await modelLetter(key, pair[0]); expect(Math.abs(exactBounds(cs).yMax / 1000 - tall), type.id).toBeLessThan(0.003); } }
+  for (const script of Object.keys(KITS)) { for (const type of TYPES[script]) { const key = modelOf(type); const both = HEIGHTS[script]?.[type.id] || []; for (let k = 0; key && k < both.length; k++) { const cs = await modelLetter(key, (ALIGN[script] || ALIGN.Latn)[k][0]); expect(Math.abs(exactBounds(cs).yMax / 1000 - both[k]), type.id).toBeLessThan(0.003); } } }
 }));
