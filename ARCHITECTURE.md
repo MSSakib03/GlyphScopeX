@@ -675,7 +675,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
   property `\p{Script=…}` (no data file), `scriptOfName` from a glyph name; `mainScriptOf(p)` is
   the first chosen script that isn't Latin. Languages come from `data/languages.json`, the CLDR
-  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), read by
+  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), and 197 more that its
+  package leaves out, each with its source in `tools/languages-more.json` (`tools/gather-languages.mjs`), read by
   `studio/glyphSets.js` as target sets (`lang:xx`, `lang+:xx` with auxiliary letters,
   `script:Xxxx`) and for the coverage report (`languageCoverage`).
 - **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,
