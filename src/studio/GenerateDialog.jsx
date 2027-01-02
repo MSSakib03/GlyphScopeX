@@ -55,7 +55,7 @@ const GenerateDialog = ({ project, apply, onClose }) => {
     setBusy(true);
     try {
       await loadPathOps();
-      const res = await inPieces(making(project), { stop: () => !alive.current }); if (!res) return; // (closed meanwhile: nothing is made)
+      const res = await inPieces(making(project), { stop: () => !alive.current }); if (!res || !alive.current) return; // (closed meanwhile: nothing is made)
       if (!res.made.length) { toast(t('Nothing changed.')); return; }
       apply((p) => (p === project ? res.project : inOneGo(making(p)).project), 'Generated glyphs');
       toast.success(t('Made {n} and the rules that use them. Undo takes them away.', { n: plural(res.made.length, 'glyph') }));

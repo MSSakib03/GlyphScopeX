@@ -47,5 +47,7 @@ describe('small capitals and figures', () => {
       const go = nodes.find(n => n.props.onClick && /^Make 11 /.test(words(n.props.children))); const done = go.props.onClick(); if (close) h.away.forEach(f => f()); await done; return got;
     };
     expect(await run(false)).toBe(1); expect(await run(true)).toBe(0);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0); // a machine so fast that all is made in the first piece
+    try { expect(await run(false)).toBe(1); expect(await run(true)).toBe(0); } finally { clock.mockRestore(); }
   });
 });
