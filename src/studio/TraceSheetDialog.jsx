@@ -266,7 +266,7 @@ const TraceSheetDialog = ({ project, apply, onClose, onLineUp = null, onOpenGlyp
 
   const tone = (it) => (work && !columns && it.atoms.some(a => a.box < work.done) ? 'done' : it.out ? 'out' : !it.letter ? 'none' : it.twice ? 'twice' : it.low ? 'low' : 'fine');
   const STROKE = { done: 'stroke-emerald-600', out: 'stroke-red-500', none: 'stroke-gray-400', twice: 'stroke-amber-500', low: 'stroke-amber-500', fine: 'stroke-brand-600 dark:stroke-brand-400' };
-  const LABEL = { done: 'bg-emerald-700 text-white', out: 'bg-red-600 text-white', none: 'bg-[#5b6678] text-white', twice: 'bg-amber-500 text-gray-950', low: 'bg-amber-500 text-gray-950', fine: 'bg-brand-600 text-onpress' };
+  const LABEL = { done: 'bg-emerald-700 text-white', out: 'bg-red-600 text-white', none: 'bg-quiet text-paper', twice: 'bg-amber-500 text-gray-950', low: 'bg-amber-500 text-gray-950', fine: 'bg-brand-600 text-onpress' };
 
   const drawing = (s) => {
     if (!review) return null; const u = 1 / s; const first = inHand ? inHand.key : review.items[0]?.key;

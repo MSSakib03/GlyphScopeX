@@ -112,11 +112,11 @@ export const buildIconPack = async ({ glyphs, getSettings, fontName, family, wof
   root.file('demo.html', `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escapeXml(fontName)} icons</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:32px;color:#111}
-h1{font-size:20px}input{padding:8px 12px;width:280px;margin-bottom:16px;border:1px solid #ccc;border-radius:8px}
+body{font-family:system-ui,sans-serif;margin:32px;color:#14233a}
+h1{font-size:20px}input{padding:8px 12px;width:280px;margin-bottom:16px;border:1px solid #c4c9d0;border-radius:8px}
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px}
-figure{margin:0;padding:16px 8px;border:1px solid #eee;border-radius:12px;text-align:center}
-svg{width:40px;height:40px}figcaption{font-size:11px;color:#666;margin-top:8px;word-break:break-all}
+figure{margin:0;padding:16px 8px;border:1px solid #e0e3e8;border-radius:12px;text-align:center}
+svg{width:40px;height:40px}figcaption{font-size:11px;color:#5b6678;margin-top:8px;word-break:break-all}
 </style></head><body>
 <h1>${escapeXml(fontName)}: ${index.length} icons</h1>
 <input placeholder="Filter…" oninput="for(const f of document.querySelectorAll('figure'))f.hidden=!f.textContent.includes(this.value.toLowerCase())">
