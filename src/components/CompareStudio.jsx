@@ -531,9 +531,9 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
   const names = a && b ? [nameOf(a), nameOf(b)] : ['A', 'B'];
 
   const fontChip = (f, pick, i) => (
-    <div className={cn('flex items-center gap-2 min-w-0 flex-1 rounded-xl border pl-2.5 pr-1 py-1', tone(i).chip)}>
+    <div className={cn('flex items-center gap-2 max-sm:gap-1 min-w-0 flex-1 rounded-xl border pl-2.5 max-sm:pl-2 pr-1 max-sm:pr-0.5 py-1', tone(i).chip)}>
       <span className="text-xs font-bold shrink-0" aria-hidden="true">{letter(i)}</span>
-      <select aria-label={`Font ${letter(i)}`} value={f?.id ?? ''} onChange={(e) => pick(fontList.find(x => String(x.id) === e.target.value)?.id)} className="flex-1 min-w-0 w-full truncate bg-transparent text-sm font-semibold py-1 pr-6 rounded-md border-0 focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer [&>option]:text-gray-900 dark:[&>option]:text-gray-100 dark:[&>option]:bg-gray-900" title={f?.fileName}>
+      <select aria-label={`Font ${letter(i)}`} value={f?.id ?? ''} onChange={(e) => pick(fontList.find(x => String(x.id) === e.target.value)?.id)} className="flex-1 min-w-0 w-full truncate bg-transparent text-sm max-sm:text-xs font-semibold py-1 pr-6 max-sm:pr-0 rounded-md border-0 focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer [&>option]:text-gray-900 dark:[&>option]:text-gray-100 dark:[&>option]:bg-gray-900" title={f?.fileName}>
         {fontList.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>
     </div>
@@ -795,10 +795,10 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           ))}
         </div>
       </div>
-      {inline && <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
+      {inline && <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-3 items-end">
         {field('Drawn', glyphViewControl)}
         {field('Match the size by', matchControl)}
-        <div className="max-sm:col-span-2">{cellSlider}</div>
+        <div>{cellSlider}</div>
       </div>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
@@ -856,7 +856,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
           {inline && <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="w-44">{orderControl}</div><label className={checkRow}><input type="checkbox" className={checkCls} checked={onlyDiffBlocks} onChange={(e) => set({ onlyDiffBlocks: e.target.checked })} /> Only blocks that differ</label></div>}
         </div>
         {/* Wide screens: one table. Phones: one card per block */}
-        <div className={cn(panelCls, 'overflow-x-auto max-md:hidden')}>
+        <div className={cn(panelCls, 'overflow-x-auto max-lg:hidden')}>
           <table className="w-full text-xs">
             <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-left">
               <tr><th className="px-3 py-2 font-medium">Block</th><th className={cn('px-3 py-2 font-medium w-36 truncate', tone(0).text)}>{a.name}</th><th className={cn('px-3 py-2 font-medium w-36 truncate', tone(1).text)}>{b.name}</th><th className="px-3 py-2 font-medium">Missing from {letter(1)}</th><th className="px-3 py-2 font-medium">Missing from {letter(0)}</th></tr>
@@ -874,7 +874,7 @@ const CompareStudio = ({ initialPair = null, fontList, variations = {}, onVariat
             </tbody>
           </table>
         </div>
-        <div className="md:hidden space-y-2">
+        <div className="lg:hidden space-y-2">
           {!rows.length ? <p className="py-6 text-center text-xs text-gray-500 dark:text-gray-400">{emptyNote}</p> : rows.map(r => (
             <div key={r.name} className={cn(panelCls, 'p-3 space-y-2 text-xs')}>
               <button type="button" onClick={() => openBlock(r.name)} className="font-medium text-left text-gray-800 dark:text-gray-200 hover:text-brand-600 dark:hover:text-brand-400">{r.name}</button>

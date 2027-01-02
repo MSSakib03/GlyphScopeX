@@ -11,6 +11,11 @@ describe('the panels when the Studio is first opened', () => {
     expect(panelsAtStart({}, 390, 740, true)).toEqual({ preview: false, inspector: false, map: false });
     expect(panelsAtStart({}, 1024, 768, true).inspector).toBe(false);
   });
+  it('on a phone the sheet of panels stays as it was left there, whatever the panels of a desk were', () => {
+    expect(panelsAtStart({ inspector: true }, 360, 740, true).inspector).toBe(false);
+    expect(panelsAtStart({ inspector: false, sheet: true }, 360, 740, true).inspector).toBe(true);
+    expect(panelsAtStart({ sheet: true }, 1280, 590).inspector).toBe(false);
+  });
   it('what was set by hand stays', () => {
     expect(panelsAtStart({ map: true, preview: true, inspector: false }, 1366, 768)).toEqual({ preview: true, inspector: false, map: true });
   });

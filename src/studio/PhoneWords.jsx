@@ -25,7 +25,7 @@ const PhoneWords = ({ advice = false, project, gid, family }) => {
   const inked = !!(g?.contours?.length || g?.components?.length);
   const k = at.gid === gid ? at.k % Math.max(1, lines.length) : 0; const line = lines[k] || ''; const stands = useStands(line);
   // the row of tabs is measured when the line opens and when the window turns: the line lies exactly over it
-  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); window.addEventListener('resize', see); return () => window.removeEventListener('resize', see); }, [open]);
+  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); const row = document.querySelector('[aria-label="Open views"]')?.parentElement; const grows = row && globalThis.ResizeObserver ? new ResizeObserver(see) : null; grows?.observe(row); /* (the row gets its height for a finger a little after the window has turned) */ window.addEventListener('resize', see); return () => { grows?.disconnect(); window.removeEventListener('resize', see); }; }, [open]);
   const flip = (on) => { setOpen(on); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* private mode */ } };
   useEffect(() => () => holdSolid(false), []);
   const [slot, setSlot] = useState(null); useLayoutEffect(() => { setSlot(document.getElementById(WORDS_SLOT)); }, []); // eslint-disable-line react-hooks/set-state-in-effect -- (the place is there once the toolbar is drawn)
