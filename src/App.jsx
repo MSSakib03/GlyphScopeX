@@ -2763,7 +2763,7 @@ ${samples}
 
       <div role="status" className="sr-only">{isBusy ? 'Loading fonts…' : ''}</div>
       {isBusy && (<div aria-hidden="true" className="absolute inset-0 z-[60] bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center"><div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-xl flex items-center gap-3"><Loader2 className="animate-spin text-brand-600 dark:text-brand-400" size={24} /><span className="font-semibold text-gray-700 dark:text-gray-200">Loading fonts…</span></div></div>)}
-      {isDragging && (<div className="absolute inset-0 z-50 bg-press/90 flex flex-col items-center justify-center text-onpress backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-brand-200 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
+      {isDragging && (<div className="absolute inset-0 z-50 bg-press/90 flex flex-col items-center justify-center text-onpress backdrop-blur-sm pointer-events-none"><Upload size={64} className="mb-4 animate-bounce" /><h2 className="text-3xl font-semibold">Drop fonts here</h2><p className="text-onpress/80 mt-2">TTF, OTF, WOFF, WOFF2 and TTC collections</p></div>)}
 
             {!labChrome && !atHome && <header className="min-h-14 sm:min-h-16 py-2 bg-white/85 dark:bg-gray-900/85 backdrop-blur border-b border-gray-200/80 dark:border-gray-800 flex flex-wrap items-center justify-between pl-2 pr-3 sm:pr-4 lg:pr-6 md:pl-0 shrink-0 z-30 gap-x-2 sm:gap-x-3 gap-y-2">
           {/* On phones this group is "display: contents", so the search box can take its own row.

@@ -14,7 +14,8 @@ import { fontSample, startWith } from '../utils/specimen';
 import { glyphIdOf } from '../utils/codepoints';
 import { safeCanvasScale, wrapLines, loadTesterPrefs, saveTesterPrefs, TESTER_DEFAULTS, featureString, featureCss, featureOn, isColorFont, featureLabel, isShapingFeature, isToggleableFeature, applyCase, plainText, spacedFeatures, spacedMarkup, spacedPieces, missingChars, parseSizes, unusedSizes, rowBaselines, TESTER_LANGUAGES, colorNote, hasFlatColors, cssCoords, charactersSet, spacedTextX } from '../utils/typeTester';
 
-const AUTO_COLORS = ['#FF0000', '#0000FF', '#008000', '#FFA500', '#800080', '#008080', '#FF00FF', '#A52A2A'];
+// Each at least 3:1 on the white ground and on the ink of the dark theme: pure blue could not be read there
+const AUTO_COLORS = ['#EF4444', '#3B82F6', '#16A34A', '#EA580C', '#A855F7', '#0D9488', '#EC4899', '#A16207'];
 const getAutoColor = (index) => AUTO_COLORS[index % AUTO_COLORS.length];
 
 /** CSS checkerboard used behind the canvases (no external image needed, works offline). */
