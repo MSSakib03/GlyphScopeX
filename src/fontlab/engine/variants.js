@@ -11,6 +11,7 @@ import { resolveContours } from './project';
 import { handVary, seedOf } from './warps';
 import { headlineBand } from './headline';
 import { headedBase } from './headStyle';
+import { shapeKey } from './outline';
 import { designedBase, toolUnderDesigns } from './designs';
 import { drawnInMasters } from './generators';
 
@@ -66,8 +67,7 @@ const formsMade = (p, gids, { count = 2, amount = 30, again = false } = {}) => {
 export const drawingOf = (g) => { if (!g.meta?.headed && !g.meta?.designed) return g.contours; const contours = headedBase(g) || g.contours; return designedBase({ ...g, contours })?.contours || contours; };
 /** Whether a glyph a tool made was changed by hand since (one made before that was kept says no). */
 export const drawnSince = (g) => { const key = metaOf(g).madeAs; return key !== undefined && !!g.contours?.length && key !== shapeKey(drawingOf(g)); };
-/** A short key of an outline, to tell whether it was changed since. */
-export const shapeKey = (contours) => { let h = 2166136261; contours.forEach(c => c.forEach((pt) => { h = Math.imul(h ^ (Math.round(pt.x) & 0xFFFF), 16777619); h = Math.imul(h ^ (Math.round(pt.y) & 0xFFFF), 16777619) >>> 0; })); return h >>> 0; };
+export { shapeKey };
 
 /** Forms for the start or the end of a word (`.beg`, `.end`), copies of the letters, ready to redraw. */
 export const makeWordForms = (p, gids, where) => toolUnderDesigns(p, d => wordFormsMade(d, gids, where));

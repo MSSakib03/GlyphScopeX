@@ -308,3 +308,6 @@ export const correctDirections = (contours) => {
   const bad = new Set(wrongDirection(contours));
   return bad.size ? contours.map((c, i) => (bad.has(i) ? reverseContour(c) : c)) : contours;
 };
+
+/** A short key of an outline, to tell whether it was changed since. */
+export const shapeKey = (contours) => { let h = 2166136261; contours.forEach(c => c.forEach((pt) => { h = Math.imul(h ^ (Math.round(pt.x) & 0xFFFF), 16777619); h = Math.imul(h ^ (Math.round(pt.y) & 0xFFFF), 16777619) >>> 0; })); return h >>> 0; };
