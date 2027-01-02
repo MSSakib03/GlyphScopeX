@@ -520,7 +520,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
 - **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
   (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
-  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
+  keeps the recipe in `meta.built` (its table of Arabic bodies and dots follows the joining groups of Unicode's ArabicShaping.txt);
+  `followBuilt` lays them out again after every change. What a letter
   has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
   font the places the marks have there) and given back by `putBuilt`.
   A letter from a recipe (`engine/recipes.js`) is laid out once, in each master by the drawings there; one that takes the
@@ -589,6 +590,9 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
   Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
   keeps what designs made of an outline, so that the same is not made twice).
+  Letters that one language writes its own way are made by the designs with `how: 'make'` from `engine/localForms.js` (Turkish i, Polish accents,
+  the figures of Urdu and Sindhi…), only when asked for, each with its `locl` rule; `withLocal` in `rules.js` lets every other rule of the letter act on
+  that form too, and it is kerned as its letter.
   A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
   other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
   cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
@@ -684,7 +688,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
   property `\p{Script=…}` (no data file), `scriptOfName` from a glyph name; `mainScriptOf(p)` is
   the first chosen script that isn't Latin. Languages come from `data/languages.json`, the CLDR
-  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), read by
+  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), and 197 more that its
+  package leaves out, each with its source in `tools/languages-more.json` (`tools/gather-languages.mjs`), read by
   `studio/glyphSets.js` as target sets (`lang:xx`, `lang+:xx` with auxiliary letters,
   `script:Xxxx`) and for the coverage report (`languageCoverage`).
 - **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,

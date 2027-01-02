@@ -135,7 +135,7 @@ describe('the table of designs', () => {
   it('offers the same designs to every script, and to each script its own', () => {
     expect(idsFor('Latn').all).toEqual(['ends', 'corners', 'contrast', 'pen', 'slant', 'width', 'weight', 'round', 'traps', 'finish', 'dots', 'wear', 'inline', 'hollow', 'shadow', 'stencil']);
     expect(idsFor('Beng').all).not.toContain('stencil'); expect(idsFor('Thai').all).not.toContain('stencil'); expect(idsFor('Arab').all).toContain('stencil'); // left out where it was seen not to look right
-    expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'slant']);
+    expect(idsFor('Latn').own).toEqual(['serifs', 'x-height', 'extenders', 'latn-forms', 'slant']);
     expect(idsFor('Beng').own).toEqual(['head-reach', 'head-cut', 'head-brush', 'knots', 'head-styles']); expect(idsFor('Deva').own).toEqual([...idsFor('Beng').own, 'deva-forms']); expect(idsFor('Guru').own).toEqual(idsFor('Beng').own);
     expect(idsFor('Gujr').own).toEqual(['knots', 'loop-size', 'round']); // no headline: none of the headline designs
     expect(idsFor('Taml').own).toEqual(['knots', 'loop-size', 'round']); expect(idsFor('Telu').own).toEqual(['knots', 'top-height', 'loop-size', 'tick', 'round']); expect(idsFor('Orya').own).toEqual(['knots', 'top-height', 'loop-size', 'round']);

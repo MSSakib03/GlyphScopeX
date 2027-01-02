@@ -32,6 +32,8 @@ import { penWriter } from './penWeight';
 import { shapeKey } from './variants';
 import { exactBounds } from './outline';
 import { resolveContours } from './project';
+import { formOf } from './ownForms';
+import { LOCAL_FORMS, choicesOf, localParts, setsOf } from './localForms';
 import { finish, notches, stepTeeth } from './finishOps';
 import { asInFont, keepKnown, knownOf, layersBack, layersToKeep, shownInOne, stillKnown } from './layersKept';
 
@@ -58,13 +60,6 @@ export const roomFor = (before, after) => {
 
 /** How much of a round pen's width a flat pen's usual stroke has: a letter written again keeps about its weight. */
 const PEN_KINDS = { round: { thin: 100, pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay', cap: 'round' }, flat: { pressure: 0, swell: 0, speed: 0, start: 0, end: 0, turn: 'stay' } };
-
-/** Letters that a language writes in forms of its own beside its script's usual ones: a stylistic set for whoever wants it, and by itself (locl) where the text says its language. */
-const LOCAL_FORMS = {
-  bulgarian: { script: 'Cyrl', feature: 'ss01', suffix: 'bgr', langs: ['BGR'], letters: 'вгджзийклпттцчшщъьюДЛФ' }, serbian: { script: 'Cyrl', feature: 'ss02', suffix: 'srb', langs: ['SRB', 'MKD'], letters: 'бгдпт', only: 'б' },
-  marathi: { script: 'Deva', feature: 'ss01', suffix: 'mar', langs: ['MAR'], letters: 'लश' }, nepali: { script: 'Deva', feature: 'ss02', suffix: 'nep', langs: ['NEP'], letters: 'अझ५८९' },
-  urdu: { script: 'Arab', feature: 'ss01', suffix: 'urd', langs: ['URD'], letters: '۴۶۷' },
-};
 
 /** Sin, shin and the letters with their body (ص has another), alone and in their joining forms. */
 const SIN = new Set([0x633, 0x634, 0x69A, 0x69B, 0x69C, 0x6FA, 0x75C, 0x76D, 0x770, 0x77D, 0x77E]);
@@ -177,12 +172,14 @@ export const DESIGNS = [
   { id: 'crowns', group: 'alphabetic', how: 'outline', for: { scripts: ['Hebr'] }, only: g => g.unicodes.some(cp => CROWNED.has(cp)), letters: 'שנזגט', name: 'Crowns (tagin)', about: 'Three small strokes on the head of ש ע ט נ ז ג צ, as scribes write them in a Torah scroll. The strokes take their thickness from the font.',
     controls: [range('height', 'Height', 8, 40, 20, { unit: '% of the letter' }), range('thick', 'Thickness', 15, 70, 30, { unit: '% of a stroke' })],
     run: (cs, s, c) => { const { stems } = c.weigh(); return roomFor(cs, ops.crown(cs, { height: (c.m.xHeight * s.height) / 100, thick: Math.min(c.m.xHeight * s.height * 0.0024, Math.max(6 * c.k, (Math.min(stems.x, stems.y) * s.thick) / 100)), stem: stems.y })); } },
+  { id: 'latn-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Latn'] }, name: 'Forms for single languages', about: 'Turkish keeps the dot of i beside f and in small capitals. Romanian has a comma under ş and ţ. Polish has a steeper accent on ć ń ó ś ź: draw it once. Catalan sets the point of l·l close. Dutch has an accent on both letters of íj. Only text in that language shows them.',
+    controls: [choice('which', 'Language', choicesOf('Latn'), 'turkish')] },
   { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
-    controls: [choice('which', 'Forms', [['bulgarian', 'Bulgarian (stylistic set 1)'], ['serbian', 'Serbian (stylistic set 2)']], 'bulgarian')] },
+    controls: [choice('which', 'Forms', choicesOf('Cyrl'), 'bulgarian')] },
   { id: 'deva-forms', group: 'headline', how: 'make', for: { scripts: ['Deva'] }, name: 'Marathi and Nepali forms', about: 'Makes a second glyph of each letter that Marathi (ल श) or Nepali (अ झ ५ ८ ९) usually draws its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
-    controls: [choice('which', 'Forms', [['marathi', 'Marathi (stylistic set 1)'], ['nepali', 'Nepali (stylistic set 2)']], 'marathi')] },
-  { id: 'arab-forms', group: 'joined', how: 'make', for: { scripts: ['Arab'] }, name: 'Urdu figures', about: 'Persian and Urdu share the codes of their figures, but Urdu draws ۴ ۶ ۷ its own way. This makes a second glyph of each, to be redrawn. Urdu text shows them by itself, any other through stylistic set 1.',
-    controls: [choice('which', 'Forms', [['urdu', 'Urdu (stylistic set 1)']], 'urdu')] },
+    controls: [choice('which', 'Forms', choicesOf('Deva'), 'marathi')] },
+  { id: 'arab-forms', group: 'joined', how: 'make', for: { scripts: ['Arab'] }, name: 'Forms of Urdu, Sindhi, Kurdish, Malay and Kyrgyz', about: 'These languages share codes with Arabic and Persian, but draw some of them their own way: the figures ۴ ۶ ۷ in Urdu, Kashmiri, Sindhi and Kurdish, the last م in Sindhi, ھ in Kurdish, the high hamza in Malay, ئ in Kyrgyz. This makes a second glyph of each, to be redrawn. Text in that language shows them by itself, any other through the stylistic set.',
+    controls: [choice('which', 'Forms', choicesOf('Arab'), 'urdu')] },
   { id: 'tonos', group: 'alphabetic', how: 'outline', for: { scripts: ['Grek'] }, only: g => g.unicodes.some(cp => TONOS.has(cp)), name: 'Greek tonos: upright or leaning', about: 'The accent of ά έ ή ί ό ύ ώ stands upright or leans to the right. Only the accent turns.',
     controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s, c) => turnMark(cs, s.angle, !!c?.accent) },
 
@@ -699,25 +696,52 @@ export const guidesFollow = (p) => { const on = sourceOf(p).settings?.designs ||
 // --- glyphs that a design makes -----------------------------------------------------------------------
 
 const formSets = (script = null) => Object.values(LOCAL_FORMS).filter(x => !script || x.script === script);
-const isForm = (x, script = null) => x.kind === 'sub' && formSets(script).some(set => [set.feature, 'locl'].includes(x.feature) && x.input.length === 1 && x.output === `${x.input[0]}.${set.suffix}`);
+/** The set whose suffix a glyph's name has after its letter's: uni0645.snd, uni0645.snd.fina, i.trk.sc. */
+const setOfName = (name, script) => { const parts = name.split('.').slice(1); return formSets(script).find(x => parts.includes(x.suffix)) || null; };
+const FORM_FEATURES = ['locl', 'init', 'medi', 'fina', 'smcp', 'c2sc'];
+const isForm = (x, script = null) => {
+  if (x.local) return formSets(script).some(set => set.suffix === x.local); if (!['sub', 'ctx'].includes(x.kind) || typeof x.output !== 'string') return false;
+  const set = setOfName(x.output, script); if (!set || x.input.length !== 1 || ![set.feature, ...FORM_FEATURES].includes(x.feature)) return false; const root = (n) => n.split(`.${set.suffix}`)[0]; const [from] = [].concat(x.input[0]);
+  return root(from).split('.')[0] === root(x.output).split('.')[0] || x.feature === 'c2sc';
+};
+const partsKey = (cs) => `parts ${cs.map(c => `${c.glyph},${c.dx},${c.dy}`).join(' ')}`;
 const makeForms = (p, s, script) => {
-  const set = LOCAL_FORMS[s.which]?.script === script ? LOCAL_FORMS[s.which] : formSets(script)[0]; let q = p; let made = 0; const rules = []; const inMasters = drawnInMasters(p);
-  [...new Set(set.letters)].forEach((ch) => {
-    const cp = ch.codePointAt(0); const gid = q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(cp)); if (gid < 0) return; const g = q.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
-    if (!q.glyphs.some(x => !x.removed && x.name === name)) { // (a letter built from others is copied as an outline, to be redrawn)
-      q = addGlyph(q, { name, advance: g.advance, contours: resolveContours(p, gid).map(c => c.map(pt => ({ ...pt }))) }); const id = q.glyphs.length - 1; q = inMasters(q, id, gid, m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance })); made++;
-      const note = g.components?.length ? noteOfParts(p, gid) : null; if (note) q = setMeta(q, [id], { designed: note });
-    }
-    rules.push({ kind: 'sub', feature: set.feature, input: [g.name], output: name }); if (!set.only || set.only.includes(ch)) set.langs.forEach(lang => rules.push({ kind: 'sub', feature: 'locl', lang, input: [g.name], output: name })); // (Serbian г д п т differ in italics only: an upright font leaves them to the set)
+  let q = p; let made = 0; const rules = []; const inMasters = drawnInMasters(p); const gidOf = (name) => q.glyphs.findIndex(g => !g.removed && g.name === name); const withCode = (ch) => q.glyphs.findIndex(g => !g.removed && g.unicodes.includes(ch.codePointAt(0)));
+  const put = (name, { from, contours = null, advance = null, components = [], draw = null, masters = null, designed = null }) => { // (a form that is there stays as it is)
+    const there = gidOf(name); if (there >= 0) return there; const g = q.glyphs[from]; const own = contours || [];
+    q = addGlyph(q, { name, advance: advance ?? g.advance, contours: own.map(c => c.map(pt => ({ ...pt }))), components }); const id = q.glyphs.length - 1; if (draw) q = inMasters(q, id, from, draw); made++;
+    q = setMeta(q, [id], { madeAs: components.length ? partsKey(components) : shapeKey(own), ...(masters && { masters }), ...(designed && { designed }) }); return id;
+  };
+  /** A copy of a glyph as an outline, to be redrawn. */
+  const copy = (name, gid) => { const g = p.glyphs[gid]; return put(name, { from: gid, contours: resolveContours(p, gid), draw: m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance }), designed: g?.components?.length ? noteOfParts(p, gid) : null }); };
+  const upright = Math.abs(p.post?.italicAngle || 0) < 1;
+  setsOf(s.which, script).forEach((set) => {
+    const style = (from, to) => { if (set.feature) rules.push({ kind: 'sub', feature: set.feature, input: [from], output: to }); }; const bySet = (from, to, more = {}) => set.langs.forEach(lang => rules.push({ kind: 'sub', feature: 'locl', lang, input: [from], output: to, ...more }));
+    // an accent of its own, drawn once: the letters made of a letter and the accent are made of the new one
+    const accent = (set.mark || []).map(cp => withCode(String.fromCodePoint(cp))).find(i => i >= 0 && p.glyphs.some(g => !g.removed && [...set.letters].some(ch => g.unicodes.includes(ch.codePointAt(0))) && g.components?.some(c => c.glyph === i)));
+    const mark = accent === undefined ? null : copy(`${p.glyphs[accent].name}.${set.suffix}`, accent);
+    [...new Set(set.letters)].forEach((ch) => {
+      const gid = withCode(ch); if (gid < 0) return; const g = p.glyphs[gid]; const name = `${g.name}.${set.suffix}`;
+      if (mark !== null && g.components?.some(c => c.glyph === accent)) { const there = Object.entries(g.meta?.masters || {}).filter(([, m]) => m.parts && !m.contours?.length); put(name, { from: gid, components: g.components.map(c => ({ ...c, ...(c.glyph === accent && { glyph: mark }) })), masters: there.length ? Object.fromEntries(there) : null }); } else copy(name, gid);
+      style(g.name, name); if (!set.only || set.only.includes(ch) || !upright) bySet(g.name, name); // (Serbian г д п т differ in italics only: an upright font leaves them to the set)
+      (set.joined?.[ch] || []).forEach((form) => { const from = formOf(p, gid, form); if (from === undefined) return; copy(`${name}.${form}`, from); rules.push({ kind: 'sub', feature: form, input: [name], output: `${name}.${form}` }); style(p.glyphs[from].name, `${name}.${form}`); });
+    });
+    // letters that have a code of their own for the right shape (ș beside ş)
+    Object.entries(set.instead || {}).forEach(([from, to]) => { const a = withCode(from); if (a < 0) return; const b = withCode(to); if (b >= 0) bySet(p.glyphs[a].name, p.glyphs[b].name, { local: set.suffix }); else { const name = `${p.glyphs[a].name}.${set.suffix}`; copy(name, a); bySet(p.glyphs[a].name, name); } });
+    localParts(p, set).forEach((x) => {
+      if (x.link !== undefined) put(x.name, { from: x.from, components: [{ glyph: x.link, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); else put(x.name, { from: x.from, ...x.draw(p), draw: x.draw }); rules.push(...x.rules);
+    });
   });
   if (!rules.length) return { project: p, made: 0 }; q = withCopies(q); // (a form of a letter that shows designs was made from the letter's drawing)
-  return { project: { ...q, rules: [...(q.rules || []).filter(x => !isForm(x, script)), ...rules] }, made };
+  const key = (x) => JSON.stringify([x.kind, x.feature, x.lang || '', x.backtrack || [], x.input, x.lookahead || []]); const kept = (q.rules || []).filter(x => !isForm(x, script)); const had = new Set(kept.map(key)); // a rule of the person's own stays and decides
+  return { project: { ...q, rules: [...kept, ...rules.filter(x => !had.has(key(x)))] }, made };
 };
 /** Take away what the making design made: its rules, and the copies nobody redrew (a form somebody redrew stays, as a glyph the font no longer switches to). */
 const unmake = (p, script = null) => {
   const at = new Map(p.glyphs.flatMap((g, i) => (g.removed ? [] : [[g, i]]))); const drawing = (g) => designedBase(g)?.contours || (g.components?.length ? resolveContours(drawnBefore(p), at.get(g)) : g.contours);
   const rules = (p.rules || []).filter(x => !isForm(x, script)); const byName = new Map(p.glyphs.filter(g => !g.removed).map(g => [g.name, g])); let gone = 0;
-  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = formSets(script).find(x => g.name.endsWith(`.${x.suffix}`)); if (!set) return g; const from = byName.get(g.name.slice(0, -set.suffix.length - 1)); if (!from || !same(drawing(from), drawing(g))) return g; gone++; return { ...g, removed: true }; });
+  const asMade = (g, set) => { const was = g.meta?.madeAs; if (was !== undefined && was === (g.components?.length ? partsKey(g.components) : shapeKey(drawing(g)))) return true; const from = g.name.endsWith(`.${set.suffix}`) && byName.get(g.name.slice(0, -set.suffix.length - 1)); return !!from && same(drawing(from), drawing(g)); };
+  const glyphs = p.glyphs.map((g) => { if (g.removed) return g; const set = setOfName(g.name, script); if (!set || !asMade(g, set)) return g; gone++; return { ...g, removed: true }; });
   return { ...p, glyphs: gone ? glyphs : p.glyphs, rules: rules.length === (p.rules || []).length ? p.rules : rules };
 };
 
