@@ -1063,12 +1063,12 @@ export default function GlyphScopeX() {
     setEarlyDrop(0);
     processFiles(files);
   }, [unicodeData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const processFiles = (fileList) => {
+  const processFiles = (fileList, task = null) => { // (`task`: what they are opened for, see doTask)
     const files = Array.from(fileList || []);
     if (!unicodeData) { toast('Still loading, please try again in a moment.'); return Promise.resolve(); }
     if (files.length === 0) return Promise.resolve();
     startBusy();
-    const run = loadQueueRef.current.then(() => loadFiles(files))
+    const run = loadQueueRef.current.then(() => loadFiles(files, task))
       .catch((err) => { console.error(err); toast.error(`Could not open ${files.length === 1 ? files[0].name : 'the fonts'}: ${err?.message || err}`); }).finally(endBusy);
     loadQueueRef.current = run;
     return run;
@@ -1140,7 +1140,7 @@ export default function GlyphScopeX() {
     setHeldGlyph(null);
     setErrorIndices(moved); // until the new outlines have been checked
   };
-  const loadFiles = async (files) => {
+  const loadFiles = async (files, task) => {
     const newFonts = [];
     let alreadyOpen = null; // the id of a chosen font that is open already
     for (const file of files) {
@@ -1200,7 +1200,7 @@ export default function GlyphScopeX() {
     const show = () => {
       const wanted = fresh.length ? fresh[0].id : newerId ?? alreadyOpen; const at = fontListRef.current.findIndex(f => f.id === wanted);
       if (fresh.length) setSearchInput(''); // what was looked for in the last font would hide most of this one
-      if (at >= 0) { showFont(at); if (!taskRef.current) setHomeOpen(false); setOpenedByHand({ task: taskRef.current }); }
+      if (at >= 0) { showFont(at); if (!task) setHomeOpen(false); setOpenedByHand({ task }); }
     };
     if (already > 0) toast(`${already === 1 ? 'A font was' : 'Some fonts were'} already open.`, { icon: 'ℹ️' });
     newer.forEach(f => replaceFont(openIndexOf(f), f));
@@ -1417,12 +1417,12 @@ export default function GlyphScopeX() {
   }, [fontList, activeFontIndex, overrides, clipHistory, variationsByFont, rememberFonts, fontsRestored, keptFontsVersion, globalSettings.positioning]);
 
   /** Open fonts from a file field's event, or from a plain list of files (the Studio's start page). */
-  const handleFileUpload = (e) => {
-    if (!e?.target) { processFiles(e); return; }
+  const handleFileUpload = (e, task = null) => {
+    if (!e?.target) { processFiles(e, task); return; }
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = ''; // allow re-selecting the same file
     e.target.blur(); // so the arrow keys go back to the glyph grid
-    processFiles(files);
+    processFiles(files, task);
   };
 
   /** Make a font the one shown; the one before keeps its own adjustments. (Read from the refs: a load that took a while calls this too.) */
@@ -2237,6 +2237,8 @@ ${samples}
       const p = pageOfLocation(window.location);
       const home = window.history.state?.home; inPlaceRef.current = true;
       if (!p && home !== undefined) { setHomeOpen(home); setInspectIndex(null); }
+      // a dialog belongs to the page it was opened on
+      setConfirmState(c => ({ ...c, isOpen: false })); setSubsetModal(m => ({ ...m, isOpen: false })); setSpriteModal(m => ({ ...m, isOpen: false })); setCssModalOpen(false); setIsDownloadSheetOpen(false); setShowShortcuts(false);
       setViewMode(v => (p || (v in PAGES ? 'all' : v)));
     };
     window.addEventListener('popstate', onPop);
@@ -2278,12 +2280,11 @@ ${samples}
   }, []);
   const goHome = () => { closeSidebarOnPhone(); setInspectIndex(null); startTransition(() => { setHomeOpen(true); setViewMode('all'); }); };
   // what was asked for on the first page: done at once with the font that is open, else as soon as the one asked for is
-  const taskRef = useRef(null);
   const doTask = (task) => {
     if (task === 'save' || task === 'web') setHomeOpen(false); // (the others go to a page of their own, in one step: Back leads here again)
     if (task === 'save') { setSidebarTab('export'); if (window.innerWidth < 768) setIsDownloadSheetOpen(true); else setIsSidebarOpen(true); } else if (task === 'web') setCssModalOpen(true); else goToPlace(task);
   };
-  useEffect(() => { taskRef.current = null; if (openedByHand?.task) doTask(openedByHand.task); }, [openedByHand]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (openedByHand?.task) doTask(openedByHand.task); }, [openedByHand]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLabScreen = (screen) => { setLabRequest({ screen }); goToView('lab'); };
   const editActiveInLab = (mode = 'check') => { if (!activeFont) { goToView('lab'); return; } setLabRequest({ fontId: activeFont.id, mode }); goToView('lab'); };
   const showAll = () => { startTransition(() => setActiveBlockName(null)); goToView('all'); };
@@ -2914,7 +2915,7 @@ ${samples}
 
         {/* Re-mount the scroll area when the font changes so the scroll position resets (not on the pages that show
             every open font: Compare would forget its pair) */}
-        {atHome && (() => { const first = { fonts: fontList.map(f => ({ id: f.id, name: f.name })), shown: font ? activeFontIndex : -1, onFont: (i) => { showFont(i); goToPlace('glyphs'); }, onTask: doTask, onOpenFonts: (e, task = null) => { taskRef.current = task; handleFileUpload(e); }, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
+        {atHome && (() => { const first = { fonts: fontList.map(f => ({ id: f.id, name: f.name })), shown: font ? activeFontIndex : -1, onFont: (i) => { showFont(i); goToPlace('glyphs'); }, onTask: doTask, onOpenFonts: handleFileUpload, onGo: goToPlace, onLab: openLabScreen, onProject: (projectId) => { setLabRequest({ projectId }); goToView('lab'); }, darkMode, onToggleDark: () => setDarkMode(d => !d), onInstall: canInstall ? () => installApp() : null }; return <Home {...first} />; })()}
         <div ref={contentScrollRef} className={atHome ? 'hidden' : viewMode === 'lab' ? 'flex-1 min-h-0 relative overflow-hidden' : `flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 relative custom-scrollbar ${CARD_SIZES[cardSize] <= CARD_COMPACT_MAX ? 'cards-compact' : ''}`} key={['lab', 'compare', 'tester'].includes(viewMode) ? viewMode : activeFontKey} style={{ '--card-min': `${CARD_SIZES[cardSize]}px` }}>
           {atHome ? null : !font && viewMode !== 'lab' && viewMode !== 'tester' ? (
             <StartPage view={viewMode} onOpenFonts={handleFileUpload} />
