@@ -133,7 +133,7 @@ const TransformPanel = ({ project, apply, current, pointSel, setPointSel = null,
         <div className="space-y-2.5">
           <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">On: <span className="text-gray-700 dark:text-gray-200">{target}</span></p>
           <div className="flex gap-2 items-end">
-            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-100 dark:bg-gray-800" role="radiogroup" aria-label="Origin" onKeyDown={(e) => originKeys(e, t.origin, (origin) => set({ origin }))}>
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-gray-300 dark:bg-gray-800" role="radiogroup" aria-label="Origin" onKeyDown={(e) => originKeys(e, t.origin, (origin) => set({ origin }))}>
               {ORIGINS.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={t.origin === id} tabIndex={t.origin === id ? 0 : -1} aria-label={label} title={`Origin: ${label}`} onClick={() => set({ origin: id })} className={cn('w-3.5 h-3.5 rounded-sm', t.origin === id ? 'bg-brand-600' : 'bg-white dark:bg-gray-600 hover:bg-brand-200')} />)}
             </div>
             <NumberField label="Move x" value={t.dx} onChange={(v) => set({ dx: v })} className="flex-1" />
