@@ -26,7 +26,7 @@ describe('the pages before a font is open', () => {
   });
   it('the first page gives making and seeing the same room, and says what one can do with any font', () => {
     vi.stubGlobal('window', { location: { pathname: '/', search: '', hash: '', protocol: 'https:' }, innerWidth: 1280, addEventListener: none, removeEventListener: none });
-    try { const page = renderToString(<Home onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toMatch(/Make<\/h2>[^]*New font[^]*See<\/h2>[^]*Open a font/); ['See every glyph', 'Save as SVG or PNG', 'Try it on your text', 'Compare fonts', 'Languages and features', 'Ready for the web'].forEach(x => expect(page).toContain(x)); expect(page.match(/role="tab"/g)).toHaveLength(12); } finally { vi.unstubAllGlobals(); }
+    try { const page = renderToString(<Home onOpenFonts={none} onGo={none} onLab={none} />); expect(page).toMatch(/own font\.<\/h2>[^]*New font[^]*and glyphs\.<\/h2>[^]*Open a font/); ['See every glyph', 'Save as SVG or PNG', 'Try it on your text', 'Compare fonts', 'Languages, features', 'Ready for the web'].forEach(x => expect(page).toContain(x)); expect(page.match(/role="tab"/g)).toHaveLength(12); } finally { vi.unstubAllGlobals(); }
   });
 });
 

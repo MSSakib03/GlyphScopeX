@@ -11,7 +11,7 @@ import { howFar, when } from './projectWords';
 import { FONTS, ring } from './homeLooks';
 
 /** What one can do with any font: [what the app does once one is open, icon, name, words]. */
-const TASKS = [['glyphs', LayoutGrid, 'See every glyph', 'By script, code or name'], ['save', Download, 'Save as SVG or PNG', 'One glyph or all of them'], ['tester', Type, 'Try it on your text', 'Sizes, features, weights'], ['compare', Columns2, 'Compare fonts', 'Side by side, or overlaid'], ['overview', Globe, 'Languages, features', 'What a font covers'], ['web', Code, 'Ready for the web', 'Subsets, WOFF2 and CSS']];
+const TASKS = [['glyphs', LayoutGrid, 'See every glyph', 'By script, code or name'], ['save', Download, 'Save as SVG or PNG', 'One glyph or all of them'], ['tester', Type, 'Try it on your text', 'Sizes, features, weights'], ['compare', Columns2, 'Compare fonts', 'Side by side, or overlaid'], ['overview', Globe, 'Languages, features', 'What a font covers'], ['web', Code, 'Ready for the web', 'Subsets, WOFF2, CSS']];
 
 
 /** The projects last worked on, from this device; nothing where there are none or they can't be read. */
