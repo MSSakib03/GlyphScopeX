@@ -28,7 +28,7 @@ const MoreLetters = ({ f, script, presets = [] }) => {
   const found = useMemo(() => all.filter(l => !q || l.name.toLowerCase().includes(q) || l.code.toLowerCase() === q || languageName(l.code, l.code).toLowerCase().includes(q)).sort((a, b) => (q ? b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q) : 0)), [all, q]);
   const noCode = useMemo(() => noCodeLetters(f.extra).map(x => x.text), [f.extra]);
   return (
-    <div data-more-letters className="rounded-xl border border-line p-4 grid sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,.85fr)] gap-x-6 gap-y-5">
+    <div data-more-letters className="rounded-xl border border-line p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,.85fr)] gap-x-6 gap-y-5">
       {presets.length > 0 && <div role="group" aria-label={t('More presets')} className="col-span-full flex flex-wrap gap-1.5">{presets.map(r => <Preset key={r.name} f={f} at={script} r={r} />)}</div>}
       <section aria-label={t('Languages')}><h3 className={head}>{t('Languages')}</h3>
         {all.length ? <><label className="mb-1 flex items-center gap-2 h-8 [@media(pointer:coarse)]:h-10 px-2.5 rounded-lg border border-edge focus-within:border-ink"><Search size={13} aria-hidden="true" className="text-quiet" /><input value={words} onChange={e => setWords(e.target.value)} aria-label={t('Find a language')} placeholder={t('Find among {n}', { n: all.length })} className="min-w-0 flex-1 bg-transparent text-note text-ink focus:outline-none" /></label>

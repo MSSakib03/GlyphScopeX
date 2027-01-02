@@ -45,3 +45,14 @@ describe('the table of bodies and dots', () => {
     expect(marksOf('uni08C7.medi').map(m => m.name)).toEqual(['smalltah.mark']); expect(marksOf('uni0768').map(m => m.name)).toEqual(['dot.nuqta', 'smalltah.mark']);
   }, 60000);
 });
+describe('marks on real letterforms', () => {
+  it('a ring hangs from the arm of kaf and gaf; a tah clears the rim of a deep bowl, and goes into the bowl of hah with two dots', async () => {
+    const { default: wawoff2 } = await import('wawoff2'); const { readFileSync } = await import('node:fs'); const { openProject } = await import('../src/fontlab/engine/project.js'); const opentype = await import('opentype.js');
+    const raw = new Uint8Array(await wawoff2.decompress(readFileSync('public/models/vazirmatn-arabic-400-normal.woff2'))); const p0 = await openProject(raw.buffer, { opentype, fileName: 'v' });
+    const cps = [...'ګڰڻݨݯ'].map(c => c.codePointAt(0)); const p = buildLetters(p0, cps, { redo: true }).project;
+    const boxes = (c) => { const g = p.glyphs.find(x => x.unicodes.includes(c.codePointAt(0))); return g.components.map(k => { const b = exactBounds(resolveContours(p, k.glyph)); return { y0: b.yMin + k.dy, y1: b.yMax + k.dy, x1: b.xMax + k.dx }; }); };
+    for (const c of 'ګڰ') { const [base, ring] = boxes(c); expect((ring.y0 + ring.y1) / 2, c).toBeGreaterThan((base.y0 + base.y1) / 2); expect(ring.y1, c).toBeLessThan(base.y1); }
+    const [noon, tah] = boxes('ڻ'); expect(tah.y0).toBeGreaterThan(noon.y1); const [bowl, dot, small] = boxes('ݨ'); expect(dot.y1).toBeLessThan(bowl.y1); expect(small.y0).toBeGreaterThan(bowl.y1);
+    const hah = boxes('ݯ'); expect(Math.min(...hah.map(b => b.y0))).toBe(hah[0].y0); expect(hah[3].y0).toBeGreaterThan(hah[1].y1);
+  }, 60000);
+});

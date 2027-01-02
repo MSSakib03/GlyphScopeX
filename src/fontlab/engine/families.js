@@ -51,7 +51,7 @@ const LETTERS = {
   0x0683: ['hah', 'dot', 2, 'in', ['dot', 2, 'below']], 0x0684: ['hah', 'dot', 2, 'in', ['dot', 2, 'below'], true], 0x0687: ['hah', 'dot', 4, 'in', ['dot', 4, 'below']],
   0x0689: ['dal', 'ring', 1, 'touch'], 0x068A: ['dal', 'dot', 1, 'below'], 0x068C: ['dal', 'dot', 2, 'above'], 0x068D: ['dal', 'dot', 2, 'below'], 0x068F: ['dal', 'dot', 3, 'above', null, 'down'],
   0x0693: ['reh', 'ring', 1, 'touch'], 0x0696: ['reh', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x0699: ['reh', 'dot', 4, 'above'], 0x069A: ['seen', 'dot', 1, 'above', null, false, ['dot', 1, 'below']],
-  0x06A6: ['feh', 'dot', 4, 'above'], 0x06AB: ['kaf', 'ring', 1, 'touch'], 0x06B1: ['gaf', 'dot', 2, 'above'], 0x06B3: ['gaf', 'dot', 2, 'below', null, true],
+  0x06A6: ['feh', 'dot', 4, 'above'], 0x06AB: ['kaf', 'ring', 1, 'arm'], 0x06B1: ['gaf', 'dot', 2, 'above'], 0x06B3: ['gaf', 'dot', 2, 'below', null, true],
   0x0624: ['waw', 'hamza', 1, 'above'], 0x0629: ['heh', 'dot', 2, 'above'], 0x06C0: ['heh', 'hamza', 1, 'above'], 0x06C2: ['goal', 'hamza', 1, 'above'], 0x06C3: ['goal', 'dot', 2, 'above'], 0x06D3: ['barree', 'hamza', 1, 'above'],
   // the other letters that Unicode's ArabicShaping.txt describes as one of these shapes with dots, a v, a ring, a small tah and so on
   0x063B: ['kaf', 'dot', 2, 'above'], 0x063C: ['kaf', 'dot', 3, 'below'], 0x0762: ['kaf', 'dot', 1, 'above'], 0x0763: ['kaf', 'dot', 3, 'above'], 0x0764: ['kaf', 'dot', 3, 'below', null, 'up'], 0x088D: ['kaf', 'dot', 2, 'below', null, true], 0x08C2: ['kaf', 'vee', 1, 'above'],
@@ -67,7 +67,7 @@ const LETTERS = {
   0x06A2: ['feh', 'dot', 1, 'below'], 0x06A3: ['feh', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x06A5: ['feh', 'dot', 3, 'below'], 0x0760: ['feh', 'dot', 2, 'below'], 0x0761: ['feh', 'dot', 3, 'below', null, 'up'], 0x08A4: ['feh', 'dot', 1, 'below', null, false, ['dot', 3, 'above']], 0x08BB: ['feh', null, 0, 'below', ['dot', 1, 'below']],
   0x06A7: ['qaf', 'dot', 1, 'above'], 0x06A8: ['qaf', 'dot', 3, 'above'], 0x08A5: ['qaf', 'dot', 2, 'above', null, false, ['dot', 1, 'below']], 0x08B5: ['qaf', 'dot', 1, 'below'], 0x08BC: ['qaf', null, 0, 'above', ['dot', 1, 'above']], 0x08C4: ['qaf', 'dot', 3, 'above', ['dot', 1, 'above', ['dot', 3, 'above']]],
   0x06AC: ['arabkaf', 'dot', 1, 'above'], 0x06AE: ['arabkaf', 'dot', 3, 'below'], 0x077F: ['arabkaf', 'dot', 2, 'above'], 0x08B4: ['arabkaf', 'dot', 1, 'below'], 0x10EC4: ['arabkaf', 'dot', 2, 'below', null, true],
-  0x06B0: ['gaf', 'ring', 1, 'touch'], 0x06B2: ['gaf', 'dot', 2, 'below'], 0x06B4: ['gaf', 'dot', 3, 'above'],
+  0x06B0: ['gaf', 'ring', 1, 'arm'], 0x06B2: ['gaf', 'dot', 2, 'below'], 0x06B4: ['gaf', 'dot', 3, 'above'],
   0x06B5: ['lam', 'vee', 1, 'above'], 0x06B6: ['lam', 'dot', 1, 'above'], 0x06B7: ['lam', 'dot', 3, 'above'], 0x06B8: ['lam', 'dot', 3, 'below'], 0x076A: ['lam', 'cross', 1, 'on'], 0x08C7: ['lam', 'tah', 1, 'above'],
   0x06B9: ['noon', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x06BD: ['noon', 'dot', 3, 'above', ['dot', 3, 'below']], 0x0767: ['noon', 'dot', 1, 'above', null, false, ['dot', 2, 'below']], 0x0768: ['noon', 'dot', 1, 'above', null, false, ['tah', 1, 'above']], 0x0769: ['noon', 'dot', 1, 'above', null, false, ['vee', 1, 'above']], 0x0889: ['noon', 'caret', 1, 'above'], 0x08BD: ['noon', null, 0, 'above', ['dot', 1, 'above']],
   0x06C4: ['waw', 'ring', 1, 'touch'], 0x06C6: ['waw', 'vee', 1, 'above'], 0x06C7: ['waw', 'damma', 1, 'above'], 0x06C8: ['waw', 'alefabove', 1, 'above'], 0x06C9: ['waw', 'caret', 1, 'above'], 0x06CA: ['waw', 'dot', 2, 'above'], 0x06CB: ['waw', 'dot', 3, 'above'], 0x06CF: ['waw', 'dot', 1, 'above'], 0x08AB: ['waw', 'dot', 1, 'in'],
@@ -219,10 +219,15 @@ const cluster = (n, w, h, gap, at, stacked) => {
 };
 
 /** The places with a rule of their own in Arabic and in projects from before accentSpots.js. */
-const OLD_PLACES = new Set(['above', 'below', 'foot', 'touch', 'horn']);
+const OLD_PLACES = new Set(['above', 'below', 'foot', 'touch', 'horn', 'arm']);
 const MARK_NAMES = new Set(Object.values(MARKS).map(m => m.name).filter(Boolean));
 /** Arabic letters carry their dots in the bowl or over it, and an Indic nukta fits in beside the foot; every other letter takes a mark as accentSpots.js says. */
 const inBowl = (p, built, at) => p.glyphs[at.name.get(built.mark)]?.unicodes.some(cp => NUKTA.has(cp)) || [built.base, built.base.split('.')[0], built.mark].some(n => MARK_NAMES.has(n) || p.glyphs[at.name.get(n)]?.unicodes.some(cp => scriptOf(cp) === 'Arab'));
+/** How far two marks move, up or down, to stand one over the other in the opening of a bowl (the first under the second), or null where they don't fit. */
+const bowlWith = (p, base, a, z, gap) => {
+  const l = crossings(resolveContours(p, base), (a.xMin + a.xMax) / 2); const mid = (a.yMin + a.yMax) / 2; const i = l.findIndex((y, k) => k % 2 === 1 && y < mid && l[k + 1] > mid); if (i < 0) return null;
+  const [lo, hi] = [l[i], l[i + 1]]; const tall = a.yMax - a.yMin + z.yMax - z.yMin; const free = (hi - lo - tall) / 3; if (free < gap) return null; return [lo + free - a.yMin, lo + free * 2 + (a.yMax - a.yMin) - z.yMin];
+};
 /**
  * The components of a letter from its base and mark.
  * @param {{ base, mark, n, at, stacked, over, also, dx, dy, ref, ink }} built glyph names and places; `also` is a second mark { mark, n, at };
@@ -238,7 +243,11 @@ export const layoutBuilt = (p, built, at = index(p)) => {
     const one = layoutBuilt(p, { ...built, also: null }, at); const two = one && layoutBuilt(p, { ...built, ...built.also, also: null, stacked: built.also.stacked || false }, at); if (!two) return null;
     // on the side of the first mark it stands outside that (ݰ: two dots, and a small tah over them)
     const marks = two.components.slice(1); const inkOf = (cs) => exactBounds(cs.flatMap(c => resolveContours(p, c.glyph).map(l => l.map(q => ({ ...q, x: q.x + c.dx, y: q.y + c.dy }))))); const [a, z] = [inkOf(one.components.slice(1)), inkOf(marks)]; const gap = p.upm * 0.1 * markStyle(p).gap * 0.6; let up = 0;
-    if (a && z && a.xMin < z.xMax && z.xMin < a.xMax && a.yMin < z.yMax + gap && z.yMin < a.yMax + gap) up = built.also.at === 'above' ? Math.max(0, a.yMax + gap - z.yMin) : built.also.at === 'below' ? Math.min(0, a.yMin - gap - z.yMax) : 0; const tan = up ? leanOf(p) : 0;
+    // (ݯ: a tah under two dots that stand in the bowl goes in with them where there is room)
+    const inside = a && z && built.at === 'in' && built.also.at === 'below' && bowlWith(p, b, a, z, gap * 0.25); if (inside) return { ...one, components: [one.components[0], ...one.components.slice(1).map(c => ({ ...c, dy: r(c.dy + inside[0]) })), ...marks.map(c => ({ ...c, dy: r(c.dy + inside[1]) }))] };
+    if (a && z && a.xMin < z.xMax && z.xMin < a.xMax && a.yMin < z.yMax + gap && z.yMin < a.yMax + gap) up = built.also.at === 'above' ? Math.max(0, a.yMax + gap - z.yMin) : built.also.at === 'below' ? Math.min(0, a.yMin - gap - z.yMax) : 0;
+    // (ݨ, ݩ: the dot stands in the bowl of noon, and what is over it clears the rim)
+    if (up && built.also.at === 'above' && built.at === 'above') { const rim = exactBounds(resolveContours(p, b)).yMax; if (z.yMin + up < rim + gap) up = rim + gap - z.yMin; } const tan = up ? leanOf(p) : 0;
     return { ...one, components: [...one.components, ...(up ? marks.map(c => ({ ...c, dx: r(c.dx + tan * up), dy: r(c.dy + up) })) : marks)] };
   }
   const m = at.name.get(built.mark); if (m === undefined || !inked(p, m)) return null;
@@ -262,7 +271,10 @@ export const layoutBuilt = (p, built, at = index(p)) => {
     const xs = across(bb.yMin + (bb.yMax - bb.yMin) * 0.04); const right = xs.length ? Math.max(...xs) : bb.xMax; const low = crossings(cs, right - Math.min(w, right - bb.xMin) * 0.3)[0] ?? bb.yMin;
     return { components: [...base, at0(right - w / 2, low + lap - h / 2)], advance };
   }
-  if (built.at === 'touch') { const x = (bb.xMin + bb.xMax) / 2; return { components: [...base, at0(x, (crossings(cs, x)[0] ?? bb.yMin) + lap - h / 2)], advance }; }
+  if (built.at === 'arm') { // ګ ڰ: hangs from the under side of the arm of kaf, near its end (under the bar of gaf, not on it)
+    const top = cs.flat().reduce((m1, q) => (q.y > m1.y ? q : m1)); const x = top.x - w * 0.75; const low = crossings(cs, x).filter(y => y > bb.yMin + (bb.yMax - bb.yMin) * 0.5)[0]; if (low !== undefined) return { components: [...base, at0(x, low + lap - h / 2)], advance };
+  }
+  if (built.at === 'touch' || built.at === 'arm') { const x = (bb.xMin + bb.xMax) / 2; return { components: [...base, at0(x, (crossings(cs, x)[0] ?? bb.yMin) + lap - h / 2)], advance }; }
   const spots = cluster(built.n, w, h, w * style.between, built.at, built.stacked);
   const half = Math.max(...spots.map(s => Math.abs(s[0]))) + w / 2; const tall = Math.max(...spots.map(s => Math.abs(s[1]))) + h / 2;
   // over the head of the letter, or the middle of a bowl
@@ -272,7 +284,11 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   if (built.over === 'loop') { const xs = across(bb.yMax - (bb.yMax - bb.yMin) * 0.25); const from = xs.length ? Math.max(...xs) : bb.xMin; if (bb.xMax - from > w) cx = Math.max((from + bb.xMax) / 2, from + clear * 0.6 + half); }
   const ys = !old ? [] : [-1, -0.5, 0, 0.5, 1].map(k => crossings(cs, cx + k * half * 0.98)).filter(l => l.length);
   let cy;
-  if (built.at === 'above') cy = (ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax) + clear + tall;
+  if (built.at === 'above') {
+    const floor = ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax; cy = floor + clear + tall; const deep = bb.yMax - floor;
+    // (ڻ: a tah that the deep bowl of noon would swallow stands over the rim; a dot stays in it)
+    if (!built.over && built.n === 1 && built.mark !== MARKS.dot.name && tall * 2 > deep * 0.5 && tall * 2 < deep) cy = bb.yMax + clear * 0.6 + tall;
+  }
   else if (built.at === 'below') cy = (ys.length ? Math.min(...ys.map(l => l[0])) : bb.yMin) - clear - tall;
   else { // inside: the widest opening over the middle
     const l = crossings(cs, cx); let best = null; for (let i = 1; i + 1 < l.length; i += 2) if (!best || l[i + 1] - l[i] > best[1] - best[0]) best = [l[i], l[i + 1]];
