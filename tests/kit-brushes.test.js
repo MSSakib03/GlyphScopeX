@@ -102,3 +102,14 @@ describe('a bold made from letters with serifs and worn edges', () => {
     const again = await openProject(compileProject(p), { parseCff: (b) => opentype.parse(b) }); glyphs.forEach((g) => { const at = again.glyphs.findIndex(x => x.name === p.glyphs[g].name); expect(at, p.glyphs[g].name).toBeGreaterThan(0); expect(resolveContours(again, at).length).toBe(p.glyphs[g].contours.length); });
   });
 });
+
+describe('a style of one width', () => {
+  it('the first letter drawn keeps the width of the others, where a letter of another font is given sides of its own', async () => {
+    const { createFont, makeMonospaced, METRIC_PRESETS } = await import('../src/fontlab/engine/newFont'); const { proposeSides } = await import('../src/fontlab/engine/sidesAfterStroke');
+    const box = [[120, 0], [120, 500], [200, 500], [200, 0]].map(([x, y]) => ({ x, y, on: true }));
+    const drawn = (p) => { const at = p.glyphs.findIndex(g => g.unicodes.includes(0x6E)); return [{ ...p, glyphs: p.glyphs.map((g, i) => (i === at ? { ...g, contours: [box] } : g)) }, at]; };
+    const opentype = await import('opentype.js');
+    const plain = await createFont({ family: 'A', metrics: METRIC_PRESETS.latin, cps: Array.from({ length: 94 }, (_, i) => 0x21 + i), opentype });
+    expect(proposeSides(...drawn(plain))).not.toBeNull(); expect(proposeSides(...drawn(makeMonospaced(plain, 600)))).toBeNull();
+  });
+});

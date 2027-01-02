@@ -82,7 +82,7 @@ const KITS = {
       design('weight', 'Heavier still', { amount: 20 }, 'Every letter bolder at once'),
     ],
     uncial: [
-      brush('main', 'The level pen', 0.15, flat(10, 0.1, { serif: serif('wedge', 0.22, 0.5, { low: 'flag' }) }), 'Held nearly level: wide round letters with heavy sides and thin tops'),
+      heavier(1.12, brush('main', 'The level pen', 0.15, flat(10, 0.1, { serif: serif('wedge', 0.22, 0.5, { low: 'flag' }) }), 'Held nearly level: wide round letters with heavy sides and thin tops')),
       brush('fine', 'Thin strokes', 0.03, even('round'), 'Bars and the joins of a and e'),
     ],
     letterpress: [
@@ -135,7 +135,7 @@ const KITS = {
       brush('fine', 'Thin lines', 0.032, even('round'), 'The other side of the letter: one thin even line'),
     ],
     inline: [
-      brush('main', 'Four lines at once', 0.27, { nib: { shape: 'rect', thinness: 0.125, round: 0, angle: 0, tines: 4, gap: 0.55 }, follow: 0, ends: both('flat') }, 'One stroke draws four lines side by side, and they stay side by side in the turns'),
+      brush('main', 'Four lines at once', 0.246, { nib: { shape: 'rect', thinness: 0.142, round: 0, angle: 0, tines: 4, gap: 0.43 }, follow: 0, ends: both('flat') }, 'One stroke draws four lines side by side, and they stay side by side in the turns'),
       brush('one', 'One line', 0.035, even('flat'), 'A single line to close or to join'),
     ],
     pixel: [

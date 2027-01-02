@@ -119,7 +119,8 @@ import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
-import { noteBrush, openKit } from './kitHand';
+import { beginWith, noteBrush, openKit } from './kitHand';
+import { BEGIN_DRAWING } from './basicsStart';
 import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
@@ -486,6 +487,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     patchUi(u => ({ tool: id, ...(u.tool !== id ? { toolBefore: u.tool } : {}), lastTools: { ...(u.lastTools || {}), [group]: id } }));
     if (tab.type !== 'text') openGlyph(startGid()); else pickMode('draw');
   };
+  // a font that was just made begins with what its style is drawn with: the tool of its kit where that is not a brush (Pixel: the squares)
+  const begins = useRef(null); begins.current = () => { const k = beginWith(project, project.glyphs[current ?? startGid()]); if (!k?.tool) return; pickTool(k.tool); if (tab.type === 'text') setTab(tab.id, k.set); };
+  useEffect(() => { const on = () => begins.current(); window.addEventListener(BEGIN_DRAWING, on); return () => window.removeEventListener(BEGIN_DRAWING, on); }, []);
   /** The text tab to go to from another page: the one used last. */
   const lineTab = () => { const all = ui.tabs.filter(t => t.type === 'text' && !t.glyphWindow); return all.find(t => t.id === ui.lastText) || all[all.length - 1]; };
   /** Draw, side bearings or kerning. A glyph alone gets neighbours to space it against. */
