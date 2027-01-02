@@ -15,7 +15,7 @@ import { entryOf, shortName } from './scriptList';
 import useNewFont from './useNewFont';
 import ScriptColumn from './ScriptColumn';
 import StyleColumn from './StyleColumn';
-import SetUpColumn, { Create } from './SetUpColumn';
+import SetUpColumn, { Foot } from './SetUpColumn';
 import { useLines } from './newFontLines';
 import { chip, darkBtn, lightBtn, ring } from './frontUi';
 
@@ -52,9 +52,9 @@ const NewFontWizard = ({ fontList = [], onOpenFonts, openSource, onBack, onCreat
         {cancel}
       </header>
       <div ref={middle} data-column={step} className={cn('flex-1 min-h-0', step === 0 ? 'overflow-hidden' : 'overflow-y-auto quiet-scrollbar px-4 sm:px-8 py-4')}>{step === 1 && tabs && <div className="mb-3">{tabs}</div>}{step === 2 ? <div className="max-w-xl sm:mx-auto">{columns[2]}</div> : columns[step]}</div>
-      <footer className="shrink-0 flex items-center gap-3 px-4 sm:px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line">
+      <footer className="shrink-0 flex items-end gap-3 px-4 sm:px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line">
         {step > 0 && <button type="button" onClick={() => setStep(step - 1)} className={cn(lightBtn, 'h-12')}>{t('Back')}</button>}
-        {step < 2 ? <button type="button" onClick={() => setStep(step + 1)} className={cn(darkBtn, 'h-12 flex-1')}>{t('Next: {n}', { n: STEPS[step + 1] })}</button> : <Create f={f} className="flex-1" />}
+        {step < 2 ? <button type="button" onClick={() => setStep(step + 1)} className={cn(darkBtn, 'h-12 flex-1')}>{t('Next: {n}', { n: STEPS[step + 1] })}</button> : <Foot f={f} className="flex-1 min-w-0" />}
       </footer>
     </div>
   );
