@@ -16,6 +16,9 @@ import { makingConjuncts, lettersOf } from '../fontlab/engine/conjunctBuilder';
 import { viramaOf, makeClusterForms } from '../fontlab/engine/conjuncts';
 import { placingMarks, scriptsWithMarks } from '../fontlab/engine/anchors';
 import { loadPathOps } from '../fontlab/engine/pathops';
+import { composed, dotlessFor, makeSequenceLetters, noCodeLetters } from '../fontlab/engine/sequenceLetters';
+import { LOCAL_FORMS } from '../fontlab/engine/localForms';
+import { useDesign as putDesign } from '../fontlab/engine/designs';
 import { breath, inPieces } from '../fontlab/engine/pieces';
 
 const parseCff = (b) => opentype.parse(b);
@@ -37,7 +40,8 @@ export const charsFor = ({ picks = [], extra = '', kind = 'text', iconCount = 24
   if (kind !== 'icons' || picks.length) picks.forEach(id => (targetSet(id)?.cps || []).forEach(cp => out.add(cp)));
   Object.entries(types || {}).forEach(([s, t]) => TYPE_CHARS[`${s}:${t}`]?.forEach(cp => out.add(cp)));
   if (kind === 'mono') for (let cp = 0x21; cp < 0x7F; cp++) out.add(cp); // code is written in ASCII, whatever the language
-  [...extra].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
+  [...composed(extra)].forEach(ch => { if (ch.trim()) out.add(ch.codePointAt(0)); });
+  dotlessFor(noCodeLetters(extra)).forEach(cp => out.add(cp));
   if (kind === 'icons') for (let i = 0; i < iconCount; i++) out.add(0xE000 + i);
   return [...out];
 };
@@ -48,10 +52,10 @@ export const svgLeft = ({ skipped, lines }) => [skipped.length && `No filled sha
 
 /**
  * Make the font. `src`: a font to take the drawings from; `svgs`: [{ name, text }] to place; `touched`: the
- * proportions were set by hand (else a font to start from keeps its own).
+ * proportions were set by hand (else a font to start from keeps its own); `localForms`: the languages whose own shapes are made (ids of localForms.js).
  * @returns {Promise<{ project, notes: string[], left: string }>}  left: what of the SVG files did not come in (svgLeft)
  */
-export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null }) => {
+export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 1000, metrics, picks = [], extra = '', kind = 'text', iconCount = 24, clusters = seedsFor(scriptsOf(picks)), joining = true, designer = '', src = null, svgs = [], touched = false, types = null, localForms = [] }) => {
   const scripts = scriptsOf(picks); const cps = charsFor({ picks, extra, kind, iconCount, types }); await breath();
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
@@ -86,6 +90,11 @@ export const startFont = async ({ family = 'Untitled', style = 'Regular', upm = 
   await breath(); const marked = scriptsWithMarks(p);
   if (marked.length) p = (await inPieces(placingMarks(p, marked))).project;
   await breath();
+  // letters with marks that have no code: glyphs of their own, put together now or when their parts are drawn
+  const noCode = noCodeLetters(extra); if (noCode.length) { const res = makeSequenceLetters(p, noCode, { wait: true }); p = res.project; if (res.made.length) notes.push(`${plural(res.made.length, 'letter')} without a code, with ${res.made.length === 1 ? 'its rule' : 'their rules'}`); }
+  // letters that a chosen language writes its own way
+  let ways = 0; [...new Set(localForms.map(id => LOCAL_FORMS[id]?.script).filter(Boolean))].forEach((s) => { const res = putDesign(p, `${s.toLowerCase()}-forms`, { which: localForms.filter(id => LOCAL_FORMS[id]?.script === s).join('+') }); p = res.project; ways += res.made || 0; });
+  if (ways) notes.push(`${plural(ways, 'form')} for single languages`);
   // the lines of its script that the font's own lines do not show, as guides on the canvas
   if (kind !== 'icons' && scripts.length) { const before = sourceOf(p).settings?.guides?.length || 0; p = withStartGuides(p); const laid = (sourceOf(p).settings?.guides?.length || 0) - before; if (laid) notes.push(`${plural(laid, 'guide')} for the lines of ${SCRIPT_BY_ID[mainScriptOf(p)]?.name || 'the script'}`); }
   return { project: p, notes, left };

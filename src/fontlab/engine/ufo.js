@@ -251,11 +251,12 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
   const here = (g) => !!p.glyphs[g] && !p.glyphs[g].removed;
 
   // the rules of one subtable, or null when it can't be written
-  const ruleLines = (type, st) => {
+  // (`told`: what the lookup has rules for already. The first of them acts and compilers refuse a second one; of ligatures they try the longest first, so one that never comes to act behind a shorter one is left out)
+  const ruleLines = (type, st, told) => {
     let bad = false;
     const name = (gid) => { const n = feaGlyph(p.glyphs[gid]?.name || ''); if (!n) bad = true; return n; };
     const out = []; const fmt = u16(st); let size = 0;
-    const cls = (gids) => feaClass(gids.map(name));
+    const cls = (gids) => feaClass(gids.map(name)); const first1 = (g) => !told.has(`${g}`) && !!told.add(`${g}`);
     // a rule in context, with the lookups it calls (`count` of them from byte `q`, or as many as stand there); false when one of those can't be written
     const chain = (back, input, ahead, q, count) => {
       if (count === undefined) { count = u16(q); q += 2; } const recs = Array.from({ length: count }, (_, k) => ({ at: u16(q + k * 4), lookup: u16(q + 2 + k * 4) })); if (recs.some(r => !writable(r.lookup))) return false;
@@ -265,12 +266,12 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
       out.push(`${recs.length ? '' : 'ignore '}sub ${[...back.map(cls), ...inputs, ...ahead.map(cls)].join(' ')};`); recs.forEach(r => deps.get(cur).add(r.lookup)); return true;
     };
     if (type === 1) {
-      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); if (here(g) && here(to)) out.push(`sub ${name(g)} by ${name(to)};`); });
+      cov(st + u16(st + 2)).forEach((g, i) => { const to = fmt === 1 ? (g + v.getInt16(st + 4)) & 0xFFFF : u16(st + 6 + i * 2); if (here(g) && here(to) && first1(g)) out.push(`sub ${name(g)} by ${name(to)};`); });
     } else if (type === 2 || type === 3) {
       cov(st + u16(st + 2)).forEach((g, i) => {
         const seq = st + u16(st + 6 + i * 2); const n = u16(seq);
-        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { bad = true; return; }
-        const to = all.filter(here); if (!here(g) || !to.length || (type === 2 && to.length < n)) return; const list = to.map(name);
+        const all = Array.from({ length: n }, (_, k) => u16(seq + 2 + k * 2)); if (!n) { if (type === 3) bad = true; else if (here(g) && first1(g)) out.push(`sub ${name(g)} by NULL;`); return; }
+        const to = all.filter(here); if (!here(g) || !to.length || (type === 2 && to.length < n) || !first1(g)) return; const list = to.map(name);
         out.push(type === 2 ? `sub ${name(g)} by ${list.join(' ')};` : `sub ${name(g)} from [${list.join(' ')}];`);
       });
     } else if (type === 4) {
@@ -278,7 +279,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
         const set = st + u16(st + 6 + i * 2);
         for (let k = 0, n = u16(set); k < n; k++) {
           const lig = set + u16(set + 2 + k * 2); const cc = u16(lig + 2);
-          const from = [g, ...Array.from({ length: cc - 1 }, (_, j) => u16(lig + 4 + j * 2))]; if (![...from, u16(lig)].every(here)) continue; const parts = from.map(name);
+          const from = [g, ...Array.from({ length: cc - 1 }, (_, j) => u16(lig + 4 + j * 2))]; if (from.some((_, j) => told.has(from.slice(0, j + 1).join(' ')))) continue; if (![...from, u16(lig)].every(here)) continue; told.add(from.join(' ')); const parts = from.map(name);
           out.push(`sub ${parts.join(' ')} by ${name(u16(lig))};`);
         }
       });
@@ -316,7 +317,7 @@ export const gsubToFea = (p, { systems: more = [] } = {}) => {
     // (both a class and a set, or marks without a name for code: not to be written)
     if (look.flag & 0xFF10) { const seen = seenMarks(look); if (!seen.length || seen.some(g => !feaGlyph(p.glyphs[g].name)) || ((look.flag & 0x10) && look.flag >> 8)) lines = null; }
     const saved = cur; cur = li; deps.set(li, new Set());
-    for (const st of lines ? look.subtables : []) { const r = ruleLines(look.type, st); if (r === null) { lines = null; break; } lines.push(...r); }
+    const told = new Set(); for (const st of lines ? look.subtables : []) { const r = ruleLines(look.type, st, told); if (r === null) { lines = null; break; } lines.push(...r); }
     cur = saved;
     cache.set(li, lines);
     return lines;

@@ -7,6 +7,7 @@ import { setMeta } from '../fontlab/engine/source';
 import { validGlyphName } from '../fontlab/engine/kerning';
 import { inOneGo } from '../fontlab/engine/pieces';
 import { keptWhile } from '../fontlab/engine/keep';
+import { composed } from '../fontlab/engine/sequenceLetters';
 import { buildOwn } from '../fontlab/engine/families';
 import { SCRIPTS, SCRIPT_BY_ID, scriptOf as scriptOfCp, scriptOfName, scriptName, isConsonant, isIndependentVowel, scriptsOfText, charactersOfScript, sharedByScript, mainScriptOf } from '../fontlab/engine/scripts';
 import LANGUAGES_DATA from '../data/languages.json';
@@ -236,12 +237,34 @@ const FIXED_SETS = [
 /** The sets offered as quick picks (the dialogs search every language and script besides). */
 export const TARGET_SETS = FIXED_SETS;
 
+// Sets made of several languages. One script, one set: Bengali holds the two letters Assamese has of its own, Ethiopic those of Amharic and of Tigrinya.
+const JOINED = {
+  bengali: ['Bengali', 'bn as', 'bn'], ethiopic: ['Ethiopic', 'am ti', 'am'],
+  'reach:slavic': ['Cyrillic: Slavic', 'ru uk be bg sr mk bs-Cyrl rue'], 'reach:caucasus': ['Cyrillic: Caucasus', 'ab abq ady av ce dar inh kbd krc kum lbe lez nog os tab xdq az-Cyrl'],
+  'reach:volga': ['Cyrillic: Volga and Urals', 'ba cv koi kv mdf mhr mrj myv tt udm xal'], 'reach:central-asia': ['Cyrillic: Central Asia', 'kk ky tg uz-Cyrl kaa tk-Cyrl dng'], 'reach:siberia': ['Cyrillic: Siberia and Mongolia', 'mn bua sah tyv alt kjh eve evn'],
+  'reach:urdu': ['Arabic: Urdu and Punjabi', 'ur pa-Arab skr hno phr'], 'reach:kurdish': ['Arabic: Kurdish', 'ckb ku-Arab sdh'], 'reach:jawi': ['Arabic: Malay (Jawi)', 'ms-Arab tsg-Arab'],
+  'reach:ajami': ['Arabic: Africa (Ajami)', 'dje-Arab dyo-Arab ff-Arab fuf-Arab fuv-Arab ha-Arab kdh-Arab kr-Arab man-Arab rif-Arab sav-Arab snk-Arab srr-Arab sw-Arab tmh-Arab wo-Arab ary shu'],
+  'reach:balochi': ['Arabic: Balochi and Brahui', 'bal bgn brh'], 'reach:north-pakistan': ['Arabic: Northern Pakistan', 'bft gju gwc gwt khw mvy phl scl trw'], 'reach:arab-central-asia': ['Arabic: Central Asia', 'kk-Arab ky-Arab uz-Arab tk-Arab sgh-Arab az-Arab'],
+  'reach:africa': ['Latin: Africa', 'agq ak asa bas bem bez blo bm cgg dav dje dua dyo ebu ee ewo ff guz ha ig jgo jmc kab kam kde kea khq ki kkj kln ksb ksf lag lg ln lu luo luy mas mer mfe mg mgh mgo mua naq nd nmg nnh nso nus nyn om rn rof rw rwk saq sbp seh ses sg shi-Latn sn so st sw teo tn twq tzm vai-Latn vmw vun wo xh xog yav yo yo-BJ zu pcm af aa ada ann bba bci bin bss bwr cch dag din dyu fon gaa gux kaj kbp kcg ken kpe kr kri lgg men mfq mos nr nup ny rif sef shk sid snk srr ss ssy sus tem tiv tmh ts ve'],
+  'reach:americas': ['Latin: the Americas and the Pacific', 'arn cad cho cic dgr gn haw hop ht iu-Latn kek kgp kl ksd lkt meu mh mi mic moh mus nv oka pap pis qu quc rop tet to tpi trv wbp yap yrl'], 'reach:europe': ['Latin: smaller languages of Europe', 'cy csb liv ltg lzz prg sgs smn sms szl'],
+};
+/** The languages of the two European sets that write some letters their own way, beside those of Europe that go beyond them. */
+const FIXED_LANGS = { 'latin-core': 'ca nl', 'latin-plus': 'ca nl pl ro tr' };
+/** The languages a set is for, by code: one, those of a preset, or every language of a script. */
+export const languagesOf = (id) => { const own = /^lang\+?:(.+)$/.exec(id || '')?.[1]; const every = /^every:(\w+)$/.exec(id || '')?.[1]; return own ? [own] : every ? LANGUAGES.filter(l => l.script === every).map(l => l.code) : (JOINED[id]?.[1] || FIXED_LANGS[id] || '').split(' ').filter(Boolean); };
+/** `lang`: the language whose shapes it goes by, where it has one. */
+const joined = (codes, lang) => { const sets = codes.map(c => targetSet(`lang:${c}`)).filter(Boolean); return { script: sets[0]?.script, ...(lang && { lang }), cps: [...new Set(sets.flatMap(x => x.cps))] }; };
+
 const setCache = new Map();
-/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'script:Arab'. */
+/** A target set by id: 'latin-core', 'lang:bn', 'lang+:bn' (with less common letters), 'every:Latn' (all its languages), 'script:Arab' (all its characters). */
 export const targetSet = (id) => {
   if (setCache.has(id)) return setCache.get(id);
   let set = FIXED_SETS.find(t => t.id === id) || null;
   if (!set && id === 'bangla') set = { ...targetSet('lang:bn'), id };
+  if (!set && JOINED[id]) { const [label, codes, lang] = JOINED[id]; set = { id, label, ...joined(codes.split(' '), lang) }; }
+  const every = /^every:(\w+)$/.exec(id || '')?.[1]; if (!set && SCRIPT_BY_ID[every]) set = { // (Latin with the signs of its larger sets too)
+    id, label: `${scriptName(every)}: every language`, ...joined(LANGUAGES.filter(l => l.script === every).map(l => l.code), null), script: every };
+  if (every === 'Latn') set.cps = [...new Set([...set.cps, ...LATIN_PLUS])];
   const m = /^(lang\+?|script):(.+)$/.exec(id || '');
   if (!set && m && m[1] !== 'script') {
     const cps = langSet(m[2], m[1] === 'lang+');
@@ -352,7 +375,7 @@ export const parseGlyphList = (text, project) => {
     if (!validGlyphName(name)) { out.refused.push(name); return; }
     seenNames.add(name); out.push({ name, unicodes: [] }); };
   const isWord = (tok) => !!codeOf(tok) || GLYPH_NAME.test(tok) || /^\/./.test(tok);
-  const tokens = String(text).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
+  const tokens = composed(String(text)).replace(/(u\+?[0-9a-f]{4,6})\s*([-–])\s*(?=u\+?[0-9a-f]{4,6})/gi, '$1$2').split(/\s+/).filter(Boolean)
     .flatMap((tok) => { const parts = tok.split(',').filter(Boolean); return parts.some(isWord) ? parts : [tok]; });
   tokens.forEach((tok) => {
     const r = codeOf(tok);
@@ -392,10 +415,12 @@ export const readLanguages = function* (p, { nearLimit = 5 } = {}) {
   // that is made from it is made again (most changes to a font are to a drawing, and leave both sets as they were)
   if (lastCoverage && lastCoverage.nearLimit === nearLimit && sameSet(has, lastCoverage.has) && sameSet(drawn, lastCoverage.drawn)) return lastCoverage.result;
   const ok = (l, set) => set.has(l.cp) || (l.parts.length > 0 && l.parts.every(c => set.has(c)));
+  const known = new Map(); // (a letter that hundreds of languages share is asked for once: 0 not there, 1 waits for a drawing, 2 drawn)
+  const stateOf = (l) => { let s = known.get(l.cp); if (s === undefined) { s = ok(l, has) ? (ok(l, drawn) ? 2 : 1) : 0; known.set(l.cp, s); } return s; };
   const supported = []; const near = []; const toDraw = [];
   for (let i = 0; i < LANGUAGES.length; i++) {
     const letters = lettersOfLanguage(i); const missing = []; let undrawn = 0;
-    for (const l of letters) { if (!ok(l, has)) missing.push(l.cp); if (!ok(l, drawn)) undrawn++; }
+    for (const l of letters) { const s = stateOf(l); if (s === 0) missing.push(l.cp); if (s < 2) undrawn++; }
     const waits = undrawn > missing.length; const lang = LANGUAGES[i];
     if (!missing.length) (waits ? toDraw : supported).push(lang);
     else if (!waits && missing.length <= nearLimit && missing.length < letters.length / 3) near.push({ ...lang, missing });

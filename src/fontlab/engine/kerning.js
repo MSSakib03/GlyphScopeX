@@ -18,12 +18,12 @@ const groupOf = (p, name, side) => {
 };
 const leftGroup = (p, name) => groupOf(p, name, '@kern1.');
 const rightGroup = (p, name) => groupOf(p, name, '@kern2.');
-/** Forms that stand in for a letter by a rule (in turn, at a word's edge, fitted): they are kerned as the letter. */
+/** Forms that stand in for a letter by a rule (in turn, at a word's edge, fitted, in one language): they are kerned as the letter. */
 const standing = new WeakMap(); // rules → their stand-ins
 const standIns = (p) => {
   if (!p.rules) return new Map(); if (standing.has(p.rules)) return standing.get(p.rules);
   const of = new Map(); standing.set(p.rules, of); const put = (form, letter) => { if (form !== letter && !of.has(form)) of.set(form, letter); };
-  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, (c.of || c.from)[i]))); });
+  (p.rules || []).forEach((r) => { if (r.kind === 'cycle') r.sets.forEach(s => s.slice(1).forEach(f => put(f, s[0]))); else if (r.kind === 'edge') r.pairs.forEach(([a, b]) => put(b, a)); else if (r.kind === 'fit') r.cases.forEach(c => put(c.to, r.sign)); else if (r.kind === 'near') r.cases.forEach(c => c.to.forEach((n, i) => put(n, (c.of || c.from)[i]))); else if (r.kind === 'sub' && r.feature === 'locl' && r.input.length === 1 && typeof r.output === 'string' && r.output.startsWith(`${r.input[0]}.`)) put(r.output, r.input[0]); });
   return of;
 };
 /** A glyph and what it stands in for, step by step, the glyph itself first (two forms that stand in for each other end it). */

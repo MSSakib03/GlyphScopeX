@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { saveAs } from 'file-saver';
-import { ChevronLeft, Layers, Download, CheckCircle2, Loader2 } from 'lucide-react';
+import { Download, CheckCircle2, Loader2 } from 'lucide-react';
 import { Button, OpenFontsButton, Segmented } from '../components/UIComponents';
 import { cn, plural, sanitizeFileName } from '../utils/utils';
 import { familyName, styleName, isVariable } from './engine/project';
@@ -15,7 +15,7 @@ const FORMATS = [{ value: 'ttf', label: 'TTF' }, { value: 'woff2', label: 'WOFF2
 
 /** A change that can be turned on, with its fields shown while it is on. */
 const Step = ({ on, setOn, title, hint, children }) => (
-  <div className={cn('rounded-xl border px-3 py-2.5 space-y-2', on ? 'border-brand-300 dark:border-brand-800 bg-brand-50/40 dark:bg-brand-500/5' : 'border-gray-200 dark:border-gray-800')}>
+  <div className={cn('rounded-xl border px-3 py-2.5 space-y-2', on ? 'border-brand-300 dark:border-brand-800 bg-brand-50/40 /5' : 'border-gray-200 dark:border-gray-800')}>
     <label className={cn(checkRow, 'font-medium text-gray-800 dark:text-gray-100')}><input type="checkbox" className={checkCls} checked={on} onChange={(e) => setOn(e.target.checked)} /> {title}</label>
     {hint && <p className="text-[11px] text-gray-500 dark:text-gray-400 pl-6">{hint}</p>}
     {on && children && <div className="pl-6 space-y-2">{children}</div>}
@@ -26,7 +26,7 @@ const Step = ({ on, setOn, title, hint, children }) => (
  * Fix many fonts at once: the same changes to every chosen font (a family, usually), built as
  * files in one ZIP and, if wanted, opened with the other fonts.
  */
-const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) => {
+const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont }) => {
   const ids = fontList.map(f => String(f.id));
   const [chosen, setChosen] = useState(ids);
   const [known, setKnown] = useState(ids);
@@ -122,14 +122,11 @@ const BatchBuilder = ({ fontList, openSource, onOpenFonts, onAddFont, onBack }) 
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-2 sm:py-4 space-y-4 animate-fade-in">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={onBack} title="Back to the Studio" aria-label="Back to the Studio"><ChevronLeft size={18} /></Button>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2"><Layers size={16} className="text-brand-600 dark:text-brand-400" /> Fix many fonts at once</h2>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">The same changes to every font you pick, such as all the styles of a family, downloaded together.</p>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <header>
+        <h1 tabIndex={-1} className="text-title font-semibold text-ink focus:outline-none">Fix many fonts at once</h1>
+        <p className="mt-0.5 text-sm text-quiet">The same changes to every font you pick, such as all the styles of a family, downloaded together.</p>
+      </header>
 
       <div className={cn(panelCls, 'p-4 space-y-2')}>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">1. The fonts</h3>

@@ -73,10 +73,9 @@ export const movePlaces = (list, to) => {
 };
 /** The entries that place glyphs, and the others. */
 export const positionLookups = (p) => (p.design?.lookups || []).filter(l => tableOf(l) === 'GPOS');
-/** The entries without glyphs that are not in the font any more, for code that another app reads: what can't act without them is left out, as when the font is built. */
-export const lookupsHere = (p) => {
-  const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const set = (l) => l.filter(n => has.has(n)); const keep = (m) => Object.fromEntries(Object.entries(m).filter(([n]) => has.has(n)));
-  const all = (p.design?.lookups || []); if (all.every(l => !l.items || [...namesInLookup(l)].every(n => has.has(n)))) return all;
+/** What is left of an item of a lookup (in a list) without the glyphs that are not in the font: a class goes on without them, what can't act is gone. */
+export const itemHere = (has) => {
+  const set = (l) => l.filter(n => has.has(n));
   const one = (i) => {
     if (i.k === 'break') return [i];
     if (i.k === 'sub') return [...i.from, ...i.to].every(n => has.has(n)) ? [i] : [];
@@ -89,6 +88,13 @@ export const lookupsHere = (p) => {
     const inline = i.do?.[0]?.find(c => c.sub); const sub = inline?.sub.flatMap(one); if (inline && !sub.length) return i.input.every(s => set(s).length) ? [{ ...i, ...sides, input: i.input.map(set), ignore: true, do: undefined }] : [];
     const input = inline && i.input.length === 1 && sub[0].k === 'sub' ? [sub.map(s => s.from[0])] : i.input.map(set); return input.every(s => s.length) ? [{ ...i, ...sides, input, ...(inline && { do: [[{ sub }], ...i.do.slice(1)] }) }] : [];
   };
+  return one;
+};
+/** The entries without glyphs that are not in the font any more, for code that another app reads: what can't act without them is left out, as when the font is built. */
+export const lookupsHere = (p) => {
+  const has = new Set(p.glyphs.flatMap(g => (g.removed ? [] : [g.name]))); const set = (l) => l.filter(n => has.has(n)); const keep = (m) => Object.fromEntries(Object.entries(m).filter(([n]) => has.has(n)));
+  const all = (p.design?.lookups || []); if (all.every(l => !l.items || [...namesInLookup(l)].every(n => has.has(n)))) return all;
+  const one = itemHere(has);
   const left = all.flatMap((l) => { if (!l.items) return [l]; const items = l.items.flatMap(one); return items.some(i => i.k !== 'break') ? [{ ...l, items, ...(l.attach && { attach: set(l.attach) }), ...(l.filter && { filter: set(l.filter) }), ...(l.marks && { marks: Object.fromEntries(Object.entries(l.marks).map(([c, m]) => [c, keep(m)])) }) }] : []; });
   const names = new Set(left.map(l => l.name)); // a call of one that is gone
   return left.map(l => (l.items ? { ...l, items: l.items.map(i => (i.do?.flat().some(c => c.lookup && !names.has(c.lookup)) ? { ...i, do: i.do.map(d => d.filter(c => !c.lookup || names.has(c.lookup))) } : i)) } : l));

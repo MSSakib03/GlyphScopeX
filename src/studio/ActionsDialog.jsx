@@ -18,6 +18,10 @@ import { resolveContours } from '../fontlab/engine/project';
 import { targetGlyphs, useEscape } from './toolHelpers';
 import { letterOrder } from './glyphSets';
 import { runInMasters } from './masterTools';
+import { designsOn } from '../fontlab/engine/designs';
+import { reshapes } from '../fontlab/engine/reshape';
+import { masterAsProject } from '../fontlab/engine/masters';
+import { editShown } from './commands';
 import { staying } from './scriptTools';
 import GlyphThumb from './GlyphThumb';
 import { READY_SETS } from './readyScripts';
@@ -32,7 +36,7 @@ const NOT_KEPT = 'The browser did not let this be stored. Export the steps as a 
 let draft = { steps: [], name: '' };
 
 /** `whole`: the project itself, when `project` is the font as another of its masters draws it. */
-const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
+const ActionsDialog = ({ project, apply, gids, onClose, whole = project, master = null }) => {
   const t = useT();
   const picked = useMemo(() => (gids ? [...gids] : []).filter(i => project.glyphs[i] && !project.glyphs[i].removed), [gids, project]);
   const [scope, setScope] = useState(picked.length ? 'selected' : 'all');
@@ -72,10 +76,10 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
     const before = { contours: resolveContours(project, sample), advance: project.glyphs[sample].advance };
     if (!steps.length || waiting || failedToLoad) return { before, after: null };
     try {
-      const res = runActionSet(project, steps, [sample]);
+      const res = whole === project && designsOn(project).length ? runInMasters(project, steps, [sample]) : master && steps.some(reshapes) ? { project: masterAsProject(editShown(whole, master, q => runActionSet(q, steps, [sample]).project, true).project, master) } : runActionSet(project, steps, [sample]);
       return { before, after: { contours: resolveContours(res.project, sample), advance: res.project.glyphs[sample].advance } };
     } catch (err) { return { before, after: null, error: String(err?.message || err) }; }
-  }, [project, sample, steps, waiting, failedToLoad]);
+  }, [project, whole, master, sample, steps, waiting, failedToLoad]);
 
   const add = (id) => setSteps(s => [...s, makeStep(id)]);
   const change = (key, k, v) => setSteps(s => s.map(st => (st.key === key ? { ...st, settings: { ...st.settings, [k]: v } } : st)));
@@ -93,7 +97,7 @@ const ActionsDialog = ({ project, apply, gids, onClose, whole = project }) => {
     const failed = res.failed.length ? t('{n} could not be changed.', { n: plural(res.failed.length, 'glyph') }) : '';
     if (!res.changed.length) { toast(failed || t('Nothing changed.')); return; }
     const label = list.length === 1 ? actionById(list[0].id).label : 'Actions';
-    const done = apply((p) => (p === project ? res.project : runInMasters(p, list, ids, whole === project ? p : whole).project), label);
+    const done = apply((p) => (p === project ? res.project : runInMasters(p, list, ids, whole === project ? p : whole).project), label, { beneath: whole !== project && list.some(reshapes) });
     if (!done) { draft = { steps: [], name: '' }; onClose(); return; } // (every letter has a locked layer: said by itself)
     const msg = t('Changed {n}. Undo takes it back.', { n: plural(staying(project, res.project, res.changed).length, 'glyph') });
     const lost = res.lost.length ? t(res.lost.length === 1 ? '{n} no longer fits the other masters, so it will not vary: {list}. Info › Masters shows it.' : '{n} no longer fit the other masters, so they will not vary: {list}. Info › Masters shows them.', { n: plural(res.lost.length, 'glyph'), list: `${res.lost.slice(0, 8).map(i => project.glyphs[i].name).join(', ')}${res.lost.length > 8 ? '…' : ''}` }) : '';

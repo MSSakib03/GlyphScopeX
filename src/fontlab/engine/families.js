@@ -25,13 +25,14 @@ const r = Math.round;
 /** Arabic, Persian, Urdu, Pashto and Sindhi: the shapes that letters share, each a character of its own. */
 const SHAPES = {
   beh: 0x066E, noon: 0x06BA, yeh: 0x0649, hah: 0x062D, dal: 0x062F, reh: 0x0631, seen: 0x0633, sad: 0x0635, tah: 0x0637,
-  ain: 0x0639, feh: 0x06A1, qaf: 0x066F, kaf: 0x06A9, alef: 0x0627, waw: 0x0648, heh: 0x0647, goal: 0x06C1, barree: 0x06D2, gaf: 0x06AF,
+  ain: 0x0639, feh: 0x06A1, qaf: 0x066F, kaf: 0x06A9, alef: 0x0627, waw: 0x0648, heh: 0x0647, goal: 0x06C1, barree: 0x06D2, gaf: 0x06AF, lam: 0x0644, arabkaf: 0x0643, meem: 0x0645, knotted: 0x06BE,
 };
 /** The first and middle forms of these are written with another shape. */
 const NARROW = { noon: 'beh', yeh: 'beh', qaf: 'feh' };
 /**
- * letter → [shape, mark, how many, where] and, when its first and middle forms differ, [mark, how many, where];
- * then how the marks are grouped (true: one over the other, 'down': three with the point down) and a second mark [mark, how many, where]
+ * letter → [shape, mark, how many, where] and, when its first and middle forms differ, [mark, how many, where, a second mark];
+ * then how the marks are grouped (true: one over the other, 'down' and 'up': three with the point down or up, 'row': side by side, 'diamond': four)
+ * and a second mark [mark, how many, where, grouped]; on the side of the first one it stands outside that
  */
 const LETTERS = {
   0x0628: ['beh', 'dot', 1, 'below'], 0x062A: ['beh', 'dot', 2, 'above'], 0x062B: ['beh', 'dot', 3, 'above'], 0x067E: ['beh', 'dot', 3, 'below'], 0x0679: ['beh', 'tah', 1, 'above'],
@@ -50,15 +51,37 @@ const LETTERS = {
   0x0683: ['hah', 'dot', 2, 'in', ['dot', 2, 'below']], 0x0684: ['hah', 'dot', 2, 'in', ['dot', 2, 'below'], true], 0x0687: ['hah', 'dot', 4, 'in', ['dot', 4, 'below']],
   0x0689: ['dal', 'ring', 1, 'touch'], 0x068A: ['dal', 'dot', 1, 'below'], 0x068C: ['dal', 'dot', 2, 'above'], 0x068D: ['dal', 'dot', 2, 'below'], 0x068F: ['dal', 'dot', 3, 'above', null, 'down'],
   0x0693: ['reh', 'ring', 1, 'touch'], 0x0696: ['reh', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x0699: ['reh', 'dot', 4, 'above'], 0x069A: ['seen', 'dot', 1, 'above', null, false, ['dot', 1, 'below']],
-  0x06A6: ['feh', 'dot', 4, 'above'], 0x06AB: ['kaf', 'ring', 1, 'touch'], 0x06B1: ['gaf', 'dot', 2, 'above'], 0x06B3: ['gaf', 'dot', 2, 'below', null, true],
+  0x06A6: ['feh', 'dot', 4, 'above'], 0x06AB: ['kaf', 'ring', 1, 'arm'], 0x06B1: ['gaf', 'dot', 2, 'above'], 0x06B3: ['gaf', 'dot', 2, 'below', null, true],
   0x0624: ['waw', 'hamza', 1, 'above'], 0x0629: ['heh', 'dot', 2, 'above'], 0x06C0: ['heh', 'hamza', 1, 'above'], 0x06C2: ['goal', 'hamza', 1, 'above'], 0x06C3: ['goal', 'dot', 2, 'above'], 0x06D3: ['barree', 'hamza', 1, 'above'],
+  // the other letters that Unicode's ArabicShaping.txt describes as one of these shapes with dots, a v, a ring, a small tah and so on
+  0x063B: ['kaf', 'dot', 2, 'above'], 0x063C: ['kaf', 'dot', 3, 'below'], 0x0762: ['kaf', 'dot', 1, 'above'], 0x0763: ['kaf', 'dot', 3, 'above'], 0x0764: ['kaf', 'dot', 3, 'below', null, 'up'], 0x088D: ['kaf', 'dot', 2, 'below', null, true], 0x08C2: ['kaf', 'vee', 1, 'above'],
+  0x063D: ['yeh', 'caret', 1, 'above', ['caret', 1, 'above', ['dot', 2, 'below']]], 0x063E: ['yeh', 'dot', 2, 'above', ['dot', 2, 'above', ['dot', 2, 'below']]], 0x063F: ['yeh', 'dot', 3, 'above', ['dot', 3, 'above', ['dot', 2, 'below']]], 0x06CE: ['yeh', 'vee', 1, 'above', ['vee', 1, 'above', ['dot', 2, 'below']]], 0x06D1: ['yeh', 'dot', 3, 'below'], 0x08A8: ['yeh', 'dot', 2, 'below', null, false, ['hamza', 1, 'above']], 0x08A9: ['yeh', 'dot', 2, 'below', null, false, ['dot', 1, 'above']], 0x10EC7: ['yeh', 'dot', 4, 'below'],
+  0x0671: ['alef', 'wasla', 1, 'above'], 0x087A: ['alef', 'dot', 1, 'above'],
+  0x0682: ['hah', 'dot', 2, 'above', null, true], 0x06BF: ['hah', 'dot', 3, 'in', ['dot', 3, 'below'], false, ['dot', 1, 'above']], 0x0757: ['hah', 'dot', 2, 'above'], 0x0758: ['hah', 'dot', 3, 'in', ['dot', 3, 'below'], 'up'], 0x076E: ['hah', 'tah', 1, 'in', ['tah', 1, 'below']], 0x076F: ['hah', 'dot', 2, 'in', ['dot', 2, 'below'], false, ['tah', 1, 'below']], 0x0772: ['hah', 'tah', 1, 'above'], 0x088A: ['hah', 'caret', 1, 'in', ['caret', 1, 'below']], 0x08A2: ['hah', 'dot', 1, 'in', ['dot', 1, 'below'], false, ['dot', 2, 'above']], 0x08C1: ['hah', 'dot', 3, 'in', ['dot', 3, 'below'], false, ['vee', 1, 'above']], 0x08C5: ['hah', 'dot', 1, 'in', ['dot', 1, 'below'], false, ['dot', 3, 'above']], 0x08C6: ['hah', 'dot', 4, 'in', ['dot', 4, 'below'], 'diamond'],
+  0x068B: ['dal', 'dot', 1, 'below', null, false, ['tah', 1, 'above']], 0x068E: ['dal', 'dot', 3, 'above'], 0x0690: ['dal', 'dot', 4, 'above'], 0x06EE: ['dal', 'caret', 1, 'above'], 0x0759: ['dal', 'dot', 2, 'below', null, true, ['tah', 1, 'above']], 0x075A: ['dal', 'caret', 1, 'below'], 0x08AE: ['dal', 'dot', 3, 'below'], 0x10EC2: ['dal', 'dot', 2, 'below', null, true],
+  0x0692: ['reh', 'vee', 1, 'above'], 0x0694: ['reh', 'dot', 1, 'below'], 0x0695: ['reh', 'vee', 1, 'below'], 0x0697: ['reh', 'dot', 2, 'above'], 0x06EF: ['reh', 'caret', 1, 'above'], 0x075B: ['reh', 'cross', 1, 'on'], 0x076B: ['reh', 'dot', 2, 'above', null, true], 0x076C: ['reh', 'hamza', 1, 'above'], 0x0771: ['reh', 'dot', 2, 'above', null, false, ['tah', 1, 'above']], 0x08B2: ['reh', 'dot', 1, 'above', null, false, ['caret', 1, 'above']],
+  0x069B: ['seen', 'dot', 3, 'below'], 0x069C: ['seen', 'dot', 3, 'below', null, false, ['dot', 3, 'above']], 0x06FA: ['seen', 'dot', 1, 'below', null, false, ['dot', 3, 'above']], 0x075C: ['seen', 'dot', 4, 'above'], 0x076D: ['seen', 'dot', 2, 'above', null, true], 0x0770: ['seen', 'dot', 2, 'above', null, false, ['tah', 1, 'above']], 0x077E: ['seen', 'caret', 1, 'above'],
+  0x069D: ['sad', 'dot', 2, 'below'], 0x069E: ['sad', 'dot', 3, 'above'], 0x06FB: ['sad', 'dot', 1, 'below', null, false, ['dot', 1, 'above']], 0x08AF: ['sad', 'dot', 3, 'below'],
+  0x069F: ['tah', 'dot', 3, 'above'], 0x088B: ['tah', 'dot', 1, 'below'], 0x088C: ['tah', 'dot', 3, 'below'], 0x08A3: ['tah', 'dot', 2, 'above'], 0x10EC3: ['tah', 'dot', 2, 'below', null, true],
+  0x06A0: ['ain', 'dot', 3, 'above'], 0x06FC: ['ain', 'dot', 1, 'below', null, false, ['dot', 1, 'above']], 0x075D: ['ain', 'dot', 2, 'above'], 0x075E: ['ain', 'dot', 3, 'above', null, 'down'], 0x075F: ['ain', 'dot', 2, 'above', null, true], 0x08B3: ['ain', 'dot', 3, 'below'], 0x08C3: ['ain', 'dot', 4, 'above', null, 'diamond'],
+  0x06A2: ['feh', 'dot', 1, 'below'], 0x06A3: ['feh', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x06A5: ['feh', 'dot', 3, 'below'], 0x0760: ['feh', 'dot', 2, 'below'], 0x0761: ['feh', 'dot', 3, 'below', null, 'up'], 0x08A4: ['feh', 'dot', 1, 'below', null, false, ['dot', 3, 'above']], 0x08BB: ['feh', null, 0, 'below', ['dot', 1, 'below']],
+  0x06A7: ['qaf', 'dot', 1, 'above'], 0x06A8: ['qaf', 'dot', 3, 'above'], 0x08A5: ['qaf', 'dot', 2, 'above', null, false, ['dot', 1, 'below']], 0x08B5: ['qaf', 'dot', 1, 'below'], 0x08BC: ['qaf', null, 0, 'above', ['dot', 1, 'above']], 0x08C4: ['qaf', 'dot', 3, 'above', ['dot', 1, 'above', ['dot', 3, 'above']]],
+  0x06AC: ['arabkaf', 'dot', 1, 'above'], 0x06AE: ['arabkaf', 'dot', 3, 'below'], 0x077F: ['arabkaf', 'dot', 2, 'above'], 0x08B4: ['arabkaf', 'dot', 1, 'below'], 0x10EC4: ['arabkaf', 'dot', 2, 'below', null, true],
+  0x06B0: ['gaf', 'ring', 1, 'arm'], 0x06B2: ['gaf', 'dot', 2, 'below'], 0x06B4: ['gaf', 'dot', 3, 'above'],
+  0x06B5: ['lam', 'vee', 1, 'above'], 0x06B6: ['lam', 'dot', 1, 'above'], 0x06B7: ['lam', 'dot', 3, 'above'], 0x06B8: ['lam', 'dot', 3, 'below'], 0x076A: ['lam', 'cross', 1, 'on'], 0x08C7: ['lam', 'tah', 1, 'above'],
+  0x06B9: ['noon', 'dot', 1, 'above', null, false, ['dot', 1, 'below']], 0x06BD: ['noon', 'dot', 3, 'above', ['dot', 3, 'below']], 0x0767: ['noon', 'dot', 1, 'above', null, false, ['dot', 2, 'below']], 0x0768: ['noon', 'dot', 1, 'above', null, false, ['tah', 1, 'above']], 0x0769: ['noon', 'dot', 1, 'above', null, false, ['vee', 1, 'above']], 0x0889: ['noon', 'caret', 1, 'above'], 0x08BD: ['noon', null, 0, 'above', ['dot', 1, 'above']],
+  0x06C4: ['waw', 'ring', 1, 'touch'], 0x06C6: ['waw', 'vee', 1, 'above'], 0x06C7: ['waw', 'damma', 1, 'above'], 0x06C8: ['waw', 'alefabove', 1, 'above'], 0x06C9: ['waw', 'caret', 1, 'above'], 0x06CA: ['waw', 'dot', 2, 'above'], 0x06CB: ['waw', 'dot', 3, 'above'], 0x06CF: ['waw', 'dot', 1, 'above'], 0x08AB: ['waw', 'dot', 1, 'in'],
+  0x06FF: ['knotted', 'caret', 1, 'above'],
+  0x0750: ['beh', 'dot', 3, 'below', null, 'row'], 0x0751: ['beh', 'dot', 1, 'below', null, false, ['dot', 3, 'above']], 0x0752: ['beh', 'dot', 3, 'below', null, 'up'], 0x0753: ['beh', 'dot', 3, 'below', null, 'up', ['dot', 2, 'above']], 0x0754: ['beh', 'dot', 2, 'below', null, false, ['dot', 1, 'above']], 0x0755: ['beh', 'caret', 1, 'below'], 0x0756: ['beh', 'vee', 1, 'above'], 0x08A0: ['beh', 'vee', 1, 'below'], 0x08A1: ['beh', 'dot', 1, 'below', null, false, ['hamza', 1, 'above']], 0x08BE: ['beh', 'dot', 3, 'below', null, false, ['vee', 1, 'above']], 0x08BF: ['beh', 'dot', 2, 'above', null, false, ['vee', 1, 'above']], 0x08C0: ['beh', 'tah', 1, 'above', null, false, ['vee', 1, 'above']],
+  0x0765: ['meem', 'dot', 1, 'above'], 0x0766: ['meem', 'dot', 1, 'below'], 0x08A7: ['meem', 'dot', 3, 'above'],
 };
 /** The marks: each one glyph, drawn once. `from` is the letter a missing mark can start from, small. */
 export const MARKS = {
   dot: { name: 'dot.nuqta', label: 'Dot (nuqta)', char: '◆' }, tah: { name: 'smalltah.mark', label: 'Small tah', char: 'ط', from: 0x0637, size: 0.42 },
   hamza: { cp: 0x0654, label: 'Hamza', char: 'ء', from: 0x0621, size: 0.6 }, hamzabelow: { cp: 0x0655, label: 'Hamza below', char: 'ء', from: 0x0621, size: 0.6 },
   madda: { cp: 0x0653, label: 'Madda', char: '~' }, bar: { name: 'gafbar.mark', label: 'Stroke of گ', char: '⟋' },
-  ring: { name: 'ring.mark', label: 'Ring', char: '○' },
+  ring: { name: 'ring.mark', label: 'Ring', char: '○' }, vee: { name: 'vee.mark', label: 'Small v', char: '⌄' }, caret: { name: 'caret.mark', label: 'Small v turned over', char: '⌃' },
+  damma: { cp: 0x064F, label: 'Damma', char: '\u064F' }, alefabove: { cp: 0x0670, label: 'Small alef', char: '\u0670' }, wasla: { name: 'wasla.mark', label: 'Wasla', char: 'ٱ' }, cross: { name: 'cross.mark', label: 'Stroke through a letter', char: '⁄' },
 };
 /** Letters built by setting a sign beside another letter, and those Unicode does not take apart. */
 const BESIDE = {
@@ -73,10 +96,11 @@ const DOTLESS = { 0x69: 0x131, 0x6A: 0x237, 0x456: 0x131 };
 const index = (p) => { const name = new Map(); const cp = new Map(); p.glyphs.forEach((g, i) => { if (g.removed) return; if (!name.has(g.name)) name.set(g.name, i); g.unicodes.forEach(c => { if (!cp.has(c)) cp.set(c, i); }); }); return { name, cp }; };
 const inked = (p, gid) => gid !== undefined && hasInk(p, p.glyphs[gid]);
 
+const second = ([mark, n, at, stacked]) => ({ mark, n, at, ...(stacked && { stacked }) });
 /** How a character is put together: { base, mark, n, at } in characters, or null for one that is a shape of its own. */
 export const recipeOf = (cp) => {
   const a = LETTERS[cp];
-  if (a) return { shape: a[0], base: SHAPES[a[0]], mark: a[1], n: a[2], at: a[3], stacked: a[5] || false, narrow: a[4] ? { mark: a[4][0], n: a[4][1], at: a[4][2] } : null, also: a[6] ? { mark: a[6][0], n: a[6][1], at: a[6][2] } : null };
+  if (a) return { shape: a[0], base: SHAPES[a[0]], mark: a[1], n: a[2], at: a[3], stacked: a[5] || false, narrow: a[4] ? { mark: a[4][0], n: a[4][1], at: a[4][2], ...(a[4][3] && { also: second(a[4][3]) }) } : null, also: a[6] ? second(a[6]) : null };
   if (BESIDE[cp]) return { base: BESIDE[cp][0], markCp: BESIDE[cp][1], n: 1, at: BESIDE[cp][2] };
   const parts = [...String.fromCodePoint(cp).normalize('NFD')];
   if (parts.length < 2 || !/\p{L}/u.test(parts[0]) || (cp >= 0xAC00 && cp <= 0xD7A3)) return null;
@@ -148,6 +172,7 @@ export const ensureMark = (p, key) => {
   const drawn = (pen) => {
     if (key === 'dot') { const size = Math.max(p.upm * 0.07, pen * 1.35); return { contours: dotShape('diamond', size).map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))), components: [] }; }
     if (key === 'ring') { const size = Math.max(p.upm * 0.12, pen * 2.2); const at15 = (cs) => cs.map(c => c.map(pt => ({ ...pt, x: pt.x + r(p.upm * 0.15) }))); return { contours: [...at15(dotShape('round', size)), ...at15(dotShape('round', size * 0.5)).map(c => [c[0], ...c.slice(1).reverse()])], components: [] }; }
+    if (key === 'vee' || key === 'caret') { const t = Math.max(p.upm * 0.03, pen * 0.55); const w = Math.max(p.upm * 0.09, pen * 1.5); const h = w * 1.05; const c = p.upm * 0.15; const turn = key === 'vee' ? 1 : -1; const pts = [[-w, h], [-w + t * 1.2, h], [0, t * 1.1], [w - t * 1.2, h], [w, h], [t * 0.6, 0], [-t * 0.6, 0]].map(([x, y]) => ({ x: r(c + x), y: r(turn > 0 ? y : h - y), on: true })); return { contours: [turn > 0 ? pts : pts.reverse()], components: [] }; }
     return null;
   };
   let fresh = drawn(penOf(p));
@@ -158,7 +183,8 @@ export const ensureMark = (p, key) => {
   return { project: fresh.contours.length ? masterProjects(p).slice(1).reduce((acc, mp, i) => setMasterGlyph(acc, gid, mastersOf(p).masters[i].name, { contours: drawn(penOf(mp)).contours }), q) : q, gid };
 };
 /** Draw the dot again in another shape or size (without a shape the drawing it has is made larger or smaller); every letter follows. */
-export const setDot = (p, { shape, size }) => {
+export const setDot = (p, o) => toolUnderDesigns(p, d => ({ project: dotSet(d, o) })).project;
+const dotSet = (p, { shape, size }) => {
   const { project, gid } = ensureMark(p, 'dot'); const q = dotIn(project, gid, { shape, size }); const old = inkBounds(project, gid); if (!old) return q;
   // in a master with a dot of its own: the same one, as much larger or smaller as its dot was before
   return mastersOf(q).masters.reduce((acc, { name }) => {
@@ -184,7 +210,8 @@ const crossings = (contours, x) => lineHits(contours, { x: x + 0.17, y: -1e4 }, 
 
 /** Centres of n marks of size w × h, about (0, 0). Three make a triangle that points away from the letter (or down, with 'down'). */
 const cluster = (n, w, h, gap, at, stacked) => {
-  const s = (w + gap) / 2; const v = (h + gap) / 2; const away = at === 'above' && stacked !== 'down' ? 1 : -1;
+  const s = (w + gap) / 2; const v = (h + gap) / 2; const away = stacked === 'up' || (at === 'above' && stacked !== 'down') ? 1 : -1;
+  if (stacked === 'row') return Array.from({ length: n }, (_, i) => [(i - (n - 1) / 2) * s * 2, 0]); if (stacked === 'diamond' && n === 4) return [[0, v * 2], [-s, 0], [s, 0], [0, -v * 2]];
   if (n === 2) return stacked ? [[0, v], [0, -v]] : [[-s, 0], [s, 0]];
   if (n === 3) return [[-s, -v * away], [s, -v * away], [0, v * away]];
   if (n === 4) return [[-s, v], [s, v], [-s, -v], [s, -v]];
@@ -192,10 +219,15 @@ const cluster = (n, w, h, gap, at, stacked) => {
 };
 
 /** The places with a rule of their own in Arabic and in projects from before accentSpots.js. */
-const OLD_PLACES = new Set(['above', 'below', 'foot', 'touch', 'horn']);
+const OLD_PLACES = new Set(['above', 'below', 'foot', 'touch', 'horn', 'arm']);
 const MARK_NAMES = new Set(Object.values(MARKS).map(m => m.name).filter(Boolean));
 /** Arabic letters carry their dots in the bowl or over it, and an Indic nukta fits in beside the foot; every other letter takes a mark as accentSpots.js says. */
 const inBowl = (p, built, at) => p.glyphs[at.name.get(built.mark)]?.unicodes.some(cp => NUKTA.has(cp)) || [built.base, built.base.split('.')[0], built.mark].some(n => MARK_NAMES.has(n) || p.glyphs[at.name.get(n)]?.unicodes.some(cp => scriptOf(cp) === 'Arab'));
+/** How far two marks move, up or down, to stand one over the other in the opening of a bowl (the first under the second), or null where they don't fit. */
+const bowlWith = (p, base, a, z, gap) => {
+  const l = crossings(resolveContours(p, base), (a.xMin + a.xMax) / 2); const mid = (a.yMin + a.yMax) / 2; const i = l.findIndex((y, k) => k % 2 === 1 && y < mid && l[k + 1] > mid); if (i < 0) return null;
+  const [lo, hi] = [l[i], l[i + 1]]; const tall = a.yMax - a.yMin + z.yMax - z.yMin; const free = (hi - lo - tall) / 3; if (free < gap) return null; return [lo + free - a.yMin, lo + free * 2 + (a.yMax - a.yMin) - z.yMin];
+};
 /**
  * The components of a letter from its base and mark.
  * @param {{ base, mark, n, at, stacked, over, also, dx, dy, ref, ink }} built glyph names and places; `also` is a second mark { mark, n, at };
@@ -208,8 +240,15 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   const advance = p.glyphs[b].advance; const base = [part(b)];
   if (!built.n || !built.mark) return { components: base, advance };
   if (built.also) {
-    const one = layoutBuilt(p, { ...built, also: null }, at); const two = one && layoutBuilt(p, { ...built, ...built.also, also: null, stacked: false }, at);
-    return two && { ...one, components: [...one.components, ...two.components.slice(1)] };
+    const one = layoutBuilt(p, { ...built, also: null }, at); const two = one && layoutBuilt(p, { ...built, ...built.also, also: null, stacked: built.also.stacked || false }, at); if (!two) return null;
+    // on the side of the first mark it stands outside that (ݰ: two dots, and a small tah over them)
+    const marks = two.components.slice(1); const inkOf = (cs) => exactBounds(cs.flatMap(c => resolveContours(p, c.glyph).map(l => l.map(q => ({ ...q, x: q.x + c.dx, y: q.y + c.dy }))))); const [a, z] = [inkOf(one.components.slice(1)), inkOf(marks)]; const gap = p.upm * 0.1 * markStyle(p).gap * 0.6; let up = 0;
+    // (ݯ: a tah under two dots that stand in the bowl goes in with them where there is room)
+    const inside = a && z && built.at === 'in' && built.also.at === 'below' && bowlWith(p, b, a, z, gap * 0.25); if (inside) return { ...one, components: [one.components[0], ...one.components.slice(1).map(c => ({ ...c, dy: r(c.dy + inside[0]) })), ...marks.map(c => ({ ...c, dy: r(c.dy + inside[1]) }))] };
+    if (a && z && a.xMin < z.xMax && z.xMin < a.xMax && a.yMin < z.yMax + gap && z.yMin < a.yMax + gap) up = built.also.at === 'above' ? Math.max(0, a.yMax + gap - z.yMin) : built.also.at === 'below' ? Math.min(0, a.yMin - gap - z.yMax) : 0;
+    // (ݨ, ݩ: the dot stands in the bowl of noon, and what is over it clears the rim)
+    if (up && built.also.at === 'above' && built.at === 'above') { const rim = exactBounds(resolveContours(p, b)).yMax; if (z.yMin + up < rim + gap) up = rim + gap - z.yMin; } const tan = up ? leanOf(p) : 0;
+    return { ...one, components: [...one.components, ...(up ? marks.map(c => ({ ...c, dx: r(c.dx + tan * up), dy: r(c.dy + up) })) : marks)] };
   }
   const m = at.name.get(built.mark); if (m === undefined || !inked(p, m)) return null;
   const nx = built.dx || 0; const ny = built.dy || 0; const bowl = inBowl(p, built, at);
@@ -232,7 +271,10 @@ export const layoutBuilt = (p, built, at = index(p)) => {
     const xs = across(bb.yMin + (bb.yMax - bb.yMin) * 0.04); const right = xs.length ? Math.max(...xs) : bb.xMax; const low = crossings(cs, right - Math.min(w, right - bb.xMin) * 0.3)[0] ?? bb.yMin;
     return { components: [...base, at0(right - w / 2, low + lap - h / 2)], advance };
   }
-  if (built.at === 'touch') { const x = (bb.xMin + bb.xMax) / 2; return { components: [...base, at0(x, (crossings(cs, x)[0] ?? bb.yMin) + lap - h / 2)], advance }; }
+  if (built.at === 'arm') { // ګ ڰ: hangs from the under side of the arm of kaf, near its end (under the bar of gaf, not on it)
+    const top = cs.flat().reduce((m1, q) => (q.y > m1.y ? q : m1)); const x = top.x - w * 0.75; const low = crossings(cs, x).filter(y => y > bb.yMin + (bb.yMax - bb.yMin) * 0.5)[0]; if (low !== undefined) return { components: [...base, at0(x, low + lap - h / 2)], advance };
+  }
+  if (built.at === 'touch' || built.at === 'arm') { const x = (bb.xMin + bb.xMax) / 2; return { components: [...base, at0(x, (crossings(cs, x)[0] ?? bb.yMin) + lap - h / 2)], advance }; }
   const spots = cluster(built.n, w, h, w * style.between, built.at, built.stacked);
   const half = Math.max(...spots.map(s => Math.abs(s[0]))) + w / 2; const tall = Math.max(...spots.map(s => Math.abs(s[1]))) + h / 2;
   // over the head of the letter, or the middle of a bowl
@@ -242,7 +284,11 @@ export const layoutBuilt = (p, built, at = index(p)) => {
   if (built.over === 'loop') { const xs = across(bb.yMax - (bb.yMax - bb.yMin) * 0.25); const from = xs.length ? Math.max(...xs) : bb.xMin; if (bb.xMax - from > w) cx = Math.max((from + bb.xMax) / 2, from + clear * 0.6 + half); }
   const ys = !old ? [] : [-1, -0.5, 0, 0.5, 1].map(k => crossings(cs, cx + k * half * 0.98)).filter(l => l.length);
   let cy;
-  if (built.at === 'above') cy = (ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax) + clear + tall;
+  if (built.at === 'above') {
+    const floor = ys.length ? Math.max(...ys.map(l => l[l.length - 1])) : bb.yMax; cy = floor + clear + tall; const deep = bb.yMax - floor;
+    // (ڻ: a tah that the deep bowl of noon would swallow stands over the rim; a dot stays in it)
+    if (!built.over && built.n === 1 && built.mark !== MARKS.dot.name && tall * 2 > deep * 0.5 && tall * 2 < deep) cy = bb.yMax + clear * 0.6 + tall;
+  }
   else if (built.at === 'below') cy = (ys.length ? Math.min(...ys.map(l => l[0])) : bb.yMin) - clear - tall;
   else { // inside: the widest opening over the middle
     const l = crossings(cs, cx); let best = null; for (let i = 1; i + 1 < l.length; i += 2) if (!best || l[i + 1] - l[i] > best[1] - best[0]) best = [l[i], l[i + 1]];
@@ -288,7 +334,7 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
   const add = (cp) => { if (!index(q).cp.has(cp)) q = addNamed(q, { name: uniName(cp), unicodes: [cp], advance: r(p.upm * 0.6) }).project; };
   const shapes = new Set(); how.forEach((h, cp) => { add(cp); shapes.add(h.base); if (h.shape && NARROW[h.shape] && joiningType(cp) === 'D') shapes.add(SHAPES[NARROW[h.shape]]); });
   shapes.forEach(add);
-  const keys = new Set(); how.forEach((h) => { if (h.mark) keys.add(h.mark); if (h.narrow) keys.add(h.narrow.mark); if (h.also) keys.add(h.also.mark); }); keys.forEach((k) => { q = ensureMark(q, k).project; });
+  const keys = new Set(); how.forEach((h) => { if (h.mark) keys.add(h.mark); if (h.narrow) { keys.add(h.narrow.mark); if (h.narrow.also) keys.add(h.narrow.also.mark); } if (h.also) keys.add(h.also.mark); }); keys.forEach((k) => { q = ensureMark(q, k).project; });
   if (forms) { const join = [...how.keys(), ...shapes].filter(cp => joiningType(cp) !== 'U'); if (join.length) q = makeJoiningForms(q, join).project; }
   const at = index(q); const formed = q; let then = null; const sidesOf = (i) => { const { shift, wider } = roomOf(p, i, then ||= index(p)); return { shift, wider }; }; let built = 0; const grown = q !== p; q = { ...q, glyphs: q.glyphs.slice() }; const kept = []; const waits = new Set();
   how.forEach((h, cp) => {
@@ -300,10 +346,10 @@ export const buildLetters = (p, cps, { forms = true, redo = false } = {}) => {
       if (baseName === q.glyphs[gid].name) return; // the shape itself
       if (own(q, q.glyphs[gid]) && !(redo === true || (redo && redo.has(q.glyphs[gid].name)))) { kept.push(q.glyphs[gid].name); return; }
       const mark = use.n ? findMark(at, use) : undefined; const was = q.glyphs[gid].meta?.built;
-      const second = use.also && { ...use.also, mark: MARKS[use.also.mark].name };
+      const other = use.also ? findMark(at, use.also) : undefined; const second = use.also && { ...use.also, mark: other === undefined ? null : q.glyphs[other].name };
       const plan = { base: at.name.has(baseName) ? baseName : base, ...(use.n ? { mark: mark === undefined ? null : q.glyphs[mark].name, n: use.n } : {}), at: use.at, ...(use.stacked ? { stacked: use.stacked } : {}), ...(second ? { also: second } : {}), ...(h.shape && !['beh', 'noon', 'yeh'].includes(h.shape) ? { over: h.shape === 'tah' ? 'loop' : 'head' } : {}), ...(use.at === 'on' ? { ref: base } : {}), ...(was && was.at === use.at ? ownKept({ ...was, ...sidesOf(gid) }) : {}), ...(h.shape || (was && was.at === use.at && !was.ink && (was.dx || was.dy)) ? {} : { ink: true }) };
       if (!inked(q, at.name.get(plan.base))) { waits.add(String.fromCodePoint(shape)); return; }
-      if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; }
+      if (use.n && !inked(q, mark)) { waits.add(markLabel(use)); return; } if (use.also && !inked(q, other)) { waits.add(markLabel(use.also)); return; }
       // a shape that is drawn with this letter (a font often has ى as a copy of ی) takes the drawing over first, or the two would be made of each other
       [at.name.get(plan.base), mark].forEach((i) => { if (i !== undefined && madeFrom(q, i, gid)) q = decompose(q, i); });
       const g = putBuilt(q, gid, plan, at); if (g) { q.glyphs[gid] = withoutRecipe(g); built++; } // at once, for the letters made from this one

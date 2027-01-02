@@ -19,7 +19,8 @@ import { LANGUAGES, largerSet, targetSet } from '../src/studio/glyphSets.js';
 import { bankOf, wordsHolding } from '../src/studio/wordBank.js';
 import { sampleFor } from '../src/studio/proofTexts.js';
 import { STEPS, firstStep, nextStep, stepSet } from '../src/studio/stepSets.js';
-import { FIRST_SCRIPTS, LANGUAGE_CHOICES, MORE_SCRIPTS } from '../src/studio/typePictures.js';
+import { PRESETS, SHAPES } from '../src/studio/typePictures.js';
+import { usualSet } from '../src/studio/scriptList.js';
 import { getHarfBuzz, layoutLine } from '../src/utils/hb.js';
 import { seedsFor, startFont } from '../src/studio/startFont.js';
 
@@ -33,7 +34,7 @@ describe('every script of the list', () => {
     const many = []; for (const [s, l] of Object.entries(LANG)) { const p = await font(targetSet(`lang:${l}`).cps, { settings: { scripts: [s] }, targets: { sets: [`lang:${l}`] } }); const left = drawGroups(p, 400).filter(g => g.title === 'More letters' && g.script === s).flatMap(g => g.glyphs.map(x => x.ch)); if (left.length > 6) many.push(`${s} ${l} ${left.join('')}`); }
     expect(many).toEqual([]);
   }, 60000);
-  it('is on a card of the first page, and every language that can be chosen there exists', () => { const ids = [...FIRST_SCRIPTS, ...MORE_SCRIPTS].flatMap(x => x[0]); ids.forEach(id => expect(targetSet(id), id).toBeTruthy()); Object.entries(LANGUAGE_CHOICES).forEach(([s, l]) => l.forEach(([c]) => { const set = targetSet(/^latin-|:/.test(c) ? c : firstStep(c) || `lang:${c}`); expect(set, c).toBeTruthy(); expect(set.script, c).toBe(s); })); Object.keys(LANGUAGE_NOTES).forEach(c => expect(LANGUAGES.some(l => l.code === c) || STEPS[c], c).toBeTruthy()); });
+  it('has a set of its own, and every set that can be added to it is there', () => { OWNER.forEach(s => expect(targetSet(usualSet(s)), s).toBeTruthy()); Object.entries(PRESETS).forEach(([s, l]) => l.flatMap(x => x[0]).forEach((id) => { expect(targetSet(id), id).toBeTruthy(); expect(targetSet(id).script, id).toBe(s); })); SHAPES.Hani.forEach(([c]) => expect(targetSet(firstStep(c)).script, c).toBe('Hani')); Object.keys(LANGUAGE_NOTES).forEach(c => expect(LANGUAGES.some(l => l.code === c) || STEPS[c], c).toBeTruthy()); });
   it('Hebrew can be begun with its points', () => { const points = targetSet('lang+:he').cps; [0x5B8, 0x5BC, 0x5C1].forEach(cp => { expect(points.includes(cp)).toBe(true); expect(targetSet('lang:he').cps.includes(cp)).toBe(false); }); });
 });
 describe('words follow the language', () => {
@@ -63,5 +64,5 @@ describe('Georgian', () => {
   it('a font of Mtavruli or Khutsuri has those letters, drawn first', async () => { for (const [type, ch] of [['mtavruli', 'Ნ'], ['khutsuri', 'Ⴌ']]) { const { project: p } = await startFont({ family: 'G', metrics: METRIC_PRESETS.latin, picks: ['lang:ka'], types: { Geor: type } }); expect(p.glyphs.some(g => g.unicodes.includes(ch.codePointAt(0)))).toBe(true); expect(drawGroups(p)[0].glyphs.map(x => x.ch)).toContain(ch); expect(drawGroups(p, 400).filter(g => g.title === 'More letters').flatMap(g => g.glyphs.map(x => x.ch))).toEqual([]); } }, 30000);
 });
 describe('names', () => {
-  it('the script of Bangla and of Assamese text is the Bengali script; Assamese is a language written in it', () => { expect(targetSet('lang:as').script).toBe('Beng'); expect(MORE_SCRIPTS.find(x => x[0][0] === 'lang:as')[1]).toBe('Assamese (Bengali script)'); expect(profileOf('Beng').name).toBe('Bengali'); });
+  it('the script of Bangla and of Assamese text is the Bengali script; Assamese is a language written in it', () => { expect(targetSet('lang:as').script).toBe('Beng'); expect(targetSet('bengali').cps).toEqual(expect.arrayContaining(targetSet('lang:as').cps)); expect(profileOf('Beng').name).toBe('Bengali'); });
 });

@@ -268,8 +268,8 @@ const formsStarted = (p, cps, { height, thick, keep = 0.5 }) => {
   return { project: q, made };
 };
 
-/** How a character joins what stands beside it: a letter's type, 'C' (makes its neighbours join) or 'T' (a mark, looked through). */
-const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp)) ? 'T' : joiningType(cp));
+/** How a character joins what stands beside it: a letter's type, 'C' (makes its neighbours join) or 'T' (a mark, looked through, as is the nasal sign of Adlam, a letter by its class). */
+const joinsAs = (cp) => (CAUSING.has(cp) ? 'C' : cp === 0x1E94B || /[\p{Mn}\p{Me}]/u.test(String.fromCodePoint(cp)) ? 'T' : joiningType(cp));
 /**
  * A ligature of joined letters (لمح, الله). The shaper has picked each letter's joining form by the
  * time ligatures are looked for, so the rules name those forms: one glyph for the ligature at the

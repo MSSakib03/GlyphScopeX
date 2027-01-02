@@ -34,7 +34,7 @@ beforeEach(() => { vi.stubGlobal('window', Object.assign(new EventTarget(), { lo
 afterEach(() => { vi.unstubAllGlobals(); });
 const html = (el) => renderToString(el).replace(/<!-- -->/g, '');
 const exportOf = async () => html(<ExportDialog doc={{ id: 'p1', name: 'Kolmi', project: renameFamily(await open(), 'Kolmi', 'Regular') }} issues={[]} onClose={() => {}} />);
-const home = () => html(<StudioHome fontList={[]} projects={[{ id: 'a', name: 'Kolmi', updatedAt: 1 }]} />);
+const home = (page = 'backup') => html(<StudioHome page={page} fontList={[]} projects={[{ id: 'a', name: 'Kolmi', updatedAt: 1 }]} />);
 
 describe('in a browser', () => {
   it('nothing leads to a release that can’t do it yet', async () => {
@@ -105,9 +105,9 @@ it('the app’s writers stand from its start, in a browser its own stay', () => 
 
 describe('the fonts of this computer', () => {
   it('come from the app, or from a browser that can list them and may', async () => {
-    expect(canListFonts()).toBe(false); expect(home()).not.toContain('Fonts on this computer'); const ttf = new Uint8Array(makeTestFontBuffer());
+    expect(canListFonts()).toBe(false); expect(home('open')).not.toContain('Fonts on this computer'); const ttf = new Uint8Array(makeTestFontBuffer());
     window.queryLocalFonts = async () => [{ family: 'Zed', style: 'Bold', fullName: 'Zed Bold', postscriptName: 'Zed-Bold', blob: async () => new Blob([ttf]) }, { family: 'কলমি', style: 'Regular', fullName: 'কলমি', postscriptName: 'Kolmi', blob: async () => new Blob([ttf]) }, { family: 'Arial', style: 'Regular', fullName: 'Arial', postscriptName: 'ArialMT', blob: async () => new Blob([ttf]) }];
-    expect(home()).toContain('Fonts on this computer'); const list = await listFonts(); expect(list[0].family).toBe('Arial'); expect(matching(list, 'bold zed').map(f => f.family)).toEqual(['Zed']); expect(matching(list, 'কল')).toHaveLength(1); expect(matching(list, ' ')).toHaveLength(3);
+    expect(home('open')).toContain('Fonts on this computer'); const list = await listFonts(); expect(list[0].family).toBe('Arial'); expect(matching(list, 'bold zed').map(f => f.family)).toEqual(['Zed']); expect(matching(list, 'কল')).toHaveLength(1); expect(matching(list, ' ')).toHaveLength(3);
     const file = await fontFile(list.find(f => f.family === 'Zed')); expect(file.name).toBe('Zed Bold.otf'); expect(file.size).toBe(ttf.length);
     window.queryLocalFonts = async () => []; await expect(listFonts()).rejects.toThrow(/leave/); window.queryLocalFonts = async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }); }; await expect(listFonts()).rejects.toThrow(/leave/);
   });

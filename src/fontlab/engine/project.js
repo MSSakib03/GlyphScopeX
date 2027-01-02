@@ -21,7 +21,7 @@ import { maxContext, layoutReads, kernAsGpos, placedAlike, readGdef, rightToLeft
 import { joiningRules, hasUserLayout, ruleScriptsOf, RULES_TAG, decodeRules, decodeAnchors, decodeSourceData } from './rules';
 import { kernsByTable } from './kerning';
 import { readSaved } from './savedData';
-import { applySourceData, hasSourceData, encodeSaved, encodeGlyphState, applyGlyphState, sourceOf } from './source';
+import { applySourceData, hasSourceData, savingData, encodeGlyphState, applyGlyphState, sourceOf } from './source';
 import { forFont, shippedContours } from './layerOps';
 import { withNastaliq } from './nastaliq';
 import { withSetNames } from './setNames';
@@ -528,7 +528,7 @@ export const compiling = function* (p, { dropHinting = false, forStorage = false
   yield;
   if (forStorage) {
     const state = encodeGlyphState(p, written, qProject.glyphs); yield;
-    if (state || p.opened || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, encodeSaved(p, state));
+    if (state || p.opened || p.rules?.length || p.anchors?.length || hasSourceData(p)) tables.set(RULES_TAG, yield* savingData(p, state));
   } else if (hasUserLayout(p)) {
     // rules of one's own can't be joined to a damaged table: they take its place
     const own = (t) => (p.damagedTables?.includes(t) ? null : tables.get(t) || null);

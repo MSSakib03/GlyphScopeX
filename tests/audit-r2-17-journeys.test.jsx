@@ -83,8 +83,16 @@ describe('what a phone and small text need', () => {
     expect(at[0][0]).toBeLessThanOrEqual(390 - 195); expect(at[1][0]).toBeLessThanOrEqual(390 - 240); expect(at[1][1] - at[0][1]).toBeGreaterThanOrEqual(34);
   });
   it('the gray of small text can be read on the pale grounds', async () => {
-    const { default: config } = await import('../tailwind.config.js'); const { gray } = config.theme.extend.colors;
-    const light = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-    [gray[50], gray[100], '#ffffff', '#fef2f2'].forEach(on => expect((light(on) + 0.05) / (light(gray[500]) + 0.05), on).toBeGreaterThanOrEqual(4.5));
+    const css = (await import('node:fs')).readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+    const light = (rgb) => rgb.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    // every set of colours the style sheet has: the app's own, and those of the pages before the canvas, light and dark
+    const sets = [...css.matchAll(/\{([^{}]*--(?:gray-50|ink):[^{}]*)\}/g)].map(m => Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(\d+) (\d+) (\d+)/g)].map(x => [x[1], x.slice(2).map(Number)])));
+    expect(sets.length).toBeGreaterThanOrEqual(3); let seen = 0;
+    sets.forEach((c) => {
+      if (c['gray-50'] && c['gray-500'] && light(c['gray-500']) < 0.2) { seen++; [c['gray-50'], c['gray-100'], [255, 255, 255], [254, 242, 242]].forEach(on => expect(ratio(on, c['gray-500']), `gray on ${on}`).toBeGreaterThanOrEqual(4.5)); }
+      if (c.ink && c.paper) { seen++; ['ink', 'quiet'].forEach(t => ['paper', 'wash'].forEach(on => expect(ratio(c[on], c[t]), `${t} on ${on}`).toBeGreaterThanOrEqual(4.5))); expect(ratio(c.press, c.onpress)).toBeGreaterThanOrEqual(4.5); }
+    });
+    expect(seen).toBeGreaterThanOrEqual(3);
   });
 });

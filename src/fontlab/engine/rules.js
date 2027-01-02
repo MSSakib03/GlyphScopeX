@@ -98,7 +98,7 @@ export const RULE_LANGUAGES = [
   ['SRB', 'Serbian', 'sr'], ['MKD', 'Macedonian', 'mk'], ['BGR', 'Bulgarian', 'bg'],
   ['BEN', 'Bengali', 'bn'], ['ASM', 'Assamese', 'as'], ['HIN', 'Hindi', 'hi'], ['MAR', 'Marathi', 'mr'], ['NEP', 'Nepali', 'ne'],
   ['MAL', 'Malayalam, traditional', 'ml'], ['MLR', 'Malayalam, reformed', 'ml-x-hbotmlr'],
-  ['ARA', 'Arabic', 'ar'], ['FAR', 'Persian', 'fa'], ['URD', 'Urdu', 'ur'], ['SND', 'Sindhi', 'sd'], ['KUR', 'Kurdish', 'ku'],
+  ['ARA', 'Arabic', 'ar'], ['FAR', 'Persian', 'fa'], ['URD', 'Urdu', 'ur'], ['SND', 'Sindhi', 'sd'], ['KSH', 'Kashmiri', 'ks'], ['KUR', 'Kurdish', 'ku'], ['MLY', 'Malay', 'ms'], ['KIR', 'Kyrgyz', 'ky'],
   ['ZHS', 'Chinese, simplified', 'zh-Hans'], ['ZHT', 'Chinese, traditional', 'zh-Hant'], ['ZHH', 'Chinese, Hong Kong', 'zh-HK'], ['JAN', 'Japanese', 'ja'], ['KOR', 'Korean', 'ko'],
 ].map(([tag, label, code]) => ({ tag, label, code }));
 
@@ -300,6 +300,25 @@ const activeRules = (p, rules) => {
   });
 };
 
+/**
+ * A letter that one language writes its own way (locl) has that form before all other rules are looked for: what they say
+ * of the letter goes for its form too, in that language (ल + ् → the half form, in Marathi as well). Where a rule
+ * names the form itself, that one decides. Latin letters are left out of ligatures, and i altogether: the Turkish i is there so that fi and the small capitals do not catch it.
+ */
+const withLocal = (p, active) => {
+  const plain = ({ r }) => r.kind === 'sub' && !(r.outputs?.length > 1) && typeof r.output === 'string'; const langs = new Map();
+  active.forEach((x) => { const { r } = x; if (plain(x) && r.feature === 'locl' && r.lang && r.input.length === 1 && r.input[0] !== r.output) (langs.get(r.lang) || langs.set(r.lang, new Map()).get(r.lang)).set(r.input[0], r.output); }); if (!langs.size) return active;
+  const codes = new Map(); p.glyphs.forEach((g) => { if (!g.removed && g.unicodes.length && !codes.has(g.name)) codes.set(g.name, g.unicodes[0]); }); const latin = (n) => codes.has(n) && scriptOf(codes.get(n)) === 'Latn';
+  const key = (r, lang, input) => `${r.feature}|${lang}|${input.join(' ')}`; const there = new Set(active.filter(plain).map(({ r }) => key(r, r.lang || '', r.input)));
+  return active.flatMap((x) => {
+    const { r } = x; if (!plain(x) || r.feature === 'locl') return [x];
+    return [x, ...[...langs].flatMap(([lang, map]) => {
+      if ((r.lang && r.lang !== lang) || r.not === lang || !r.input.some(n => map.has(n))) return []; if (r.input.some(n => map.has(n) && (codes.get(n) === 0x69 || (r.input.length > 1 && latin(n))))) return [];
+      const input = r.input.map(n => map.get(n) ?? n); if (input.includes(r.output) || there.has(key(r, '', input)) || there.has(key(r, lang, input))) return []; const { not: _, ...rest } = r; there.add(key(r, lang, input)); return [{ r: { ...rest, input, lang }, index: x.index, quiet: true }];
+    })];
+  });
+};
+
 /** A rule in context for the letters of its classes that are in the font (`has`): one that was deleted does not stop it for the others. Null when it can't act any more. */
 export const contextHere = (r, has) => {
   const sets = (list) => (list || []).map(l => l.filter(has)); const [backtrack, lookahead] = [sets(r.backtrack), sets(r.lookahead)]; const to = [].concat(r.output); const stay = r.input[0].map((_, i) => i).filter(i => has(r.input[0][i]) && has(to.length === 1 ? to[0] : to[i]));
@@ -338,7 +357,7 @@ export const buildingRuleTables = function* (p, rules = p.rules || [], had = rea
   const pairs = flattenKerning(p, { zeros: true }); // left → [[right, value]]
   const own = ownKern(p);
   yield; // the letters stay until what takes their place is drawn
-  const active = activeRules(p, inOrthographies(p, rules));
+  const active = withLocal(p, activeRules(p, inOrthographies(p, rules)));
   active.forEach(({ r, index, quiet }) => {
     if (['cycle', 'edge', 'fit', 'near'].includes(r.kind)) { // several subtables tried in order, in one lookup
       const subs = r.kind === 'near' ? nearSubtables(r, byName) : r.kind === 'fit' ? fitSubtables(p, r, byName) : formSubtables(p, r, byName);

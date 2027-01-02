@@ -8,13 +8,14 @@ import { setPost } from '../fontlab/engine/edits';
 import { familyName, resolveContours } from '../fontlab/engine/project';
 import { forFont } from '../fontlab/engine/layerOps';
 import { matchContours, samePoints } from '../fontlab/engine/matchmaker';
-import { conjunctsAlone, matchConjunct } from '../fontlab/engine/conjunctBuilder';
+import { conjunctsAlone, matchConjunct, refreshConjuncts } from '../fontlab/engine/conjunctBuilder';
 import { settleBuilt } from '../fontlab/engine/families';
 import { layersAlone } from '../fontlab/engine/color';
 import { actionById, runActionSet } from '../fontlab/engine/effects';
 import { drawnOf, toolOnDrawings } from '../fontlab/engine/headStyle';
-import { drawnBefore, masterWithDesigns } from '../fontlab/engine/designs';
+import { designsOn, drawnBefore, followTidied, masterWithDesigns, toolUnderDesigns } from '../fontlab/engine/designs';
 import { penFor } from '../fontlab/engine/family';
+import { onDrawnConjuncts, reshapes } from '../fontlab/engine/reshape';
 import { penMaster } from '../fontlab/engine/penWeight';
 import { contoursToPath } from '../fontlab/engine/outline';
 
@@ -96,7 +97,11 @@ const alone = (p) => {
 };
 
 /** What a made master is made from: the main one's letters as drawn. The designs and headline styles that are on go on the new master as on the main one, once it is there. */
-export const plainFont = (p) => drawnBefore(drawnOf(alone(p)));
+export const plainFont = (p) => {
+  const d = drawnOf(alone(p)); const bare = drawnBefore(d); if (bare.glyphs === d.glyphs) return bare;
+  // (conjuncts that follow their letters have no drawing of their own to go back to: those the stems are measured on, the first of the font, are put together again)
+  const first = new Set(bare.glyphs.flatMap((g, i) => (!g.removed && g.contours?.length ? [i] : [])).slice(0, 121)); return refreshConjuncts(bare, { only: (_, i) => first.has(i) });
+};
 /** A new master (`o` as addMaster takes it) of weight `weight`, the main one's strokes written with a thicker or thinner pen. `from`: the weight of the main one. */
 export const addPenMaster = (p, o, weight, from) => {
   const pen = penFor(plainFont(p), weight, from); return masterWithDesigns(p, (q) => { const res = addMaster(q, o); return { ...res, project: penMaster(res.project, o.name.trim(), pen) }; });
@@ -148,7 +153,18 @@ export const masterForStyle = (list, s) => list.find(m => m.weight === s.weight 
  * @param {object} p  the font as it is shown  @param {object} [whole]  the project, when another master than the main one is shown
  * @returns {{ project, changed: number[], failed: number[], lost: number[], also?: string[], not?: string[] }} `also`, `not`: the masters the actions were done in and those left as they were
  */
-export const runInMasters = (p, steps, gids, whole = p) => toolOnDrawings(p, d => runDrawn(d, steps, gids, whole === p ? d : drawnOf(whole)));
+export const runInMasters = (p, steps, gids, whole = p) => {
+  if (whole !== p || !steps.some(reshapes) || !designsOn(p).length) return toolOnDrawings(p, d => runDrawn(d, steps, gids, whole === p ? d : drawnOf(whole)));
+  // with designs on, letters are made bolder, slanted or larger as they were drawn and get their designs again: done to what is shown, the
+  // designs would be in the drawing for good. Points are tidied and sides are set on what is shown.
+  const runs = []; steps.forEach((s) => { const deep = reshapes(s); if (runs.at(-1)?.deep === deep) runs.at(-1).list.push(s); else runs.push({ deep, list: [s] }); });
+  const all = { changed: new Set(), failed: new Set(), lost: new Set(), also: new Set(), not: new Set() }; let cut = 0; let q = p;
+  runs.forEach(({ deep, list }) => {
+    const r = deep ? toolUnderDesigns(q, d => onDrawnConjuncts(q, d, list, gids, (x, l, ids) => runDrawn(x, l, ids, x))) : toolOnDrawings(q, d => runDrawn(d, list, gids, d)); q = deep ? r.project : followTidied(q, r.project);
+    Object.keys(all).forEach(k => (r[k] || []).forEach(x => all[k].add(x))); cut += r.cut || 0;
+  });
+  return { project: q, ...Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].filter(x => k !== 'not' || !all.also.has(x))])), ...(cut && { cut }) };
+};
 const runDrawn = (p, steps, gids, whole) => {
   const res = runActionSet(p, steps, gids); const { masters } = mastersOf(p);
   if (!masters.length) return { ...res, lost: [] };

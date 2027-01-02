@@ -18,7 +18,6 @@ import { noPanelOn } from '../src/studio/viewStart.js';
 import { kindOfTypes } from '../src/studio/typeFacts.js';
 import { typesOf } from '../src/fontlab/engine/fontTypes.js';
 import AreaShell from '../src/studio/AreaShell.jsx';
-import QuickStart from '../src/studio/QuickStart.jsx';
 import FontTab from '../src/studio/FontTab.jsx';
 import FontMapPanel from '../src/studio/FontMapPanel.jsx';
 
@@ -118,9 +117,5 @@ describe('a new font', () => {
   it('Latin beside another script does not make both monospaced', () => {
     expect(typesOf('Latn').find(x => x.id === 'mono').kind).toBe('mono');
     expect(kindOfTypes({ Latn: 'mono' })).toBe('mono'); expect(kindOfTypes({ Latn: 'mono', Beng: typesOf('Beng')[0].id })).toBe('text'); expect(kindOfTypes({})).toBe('text');
-  });
-  it('the samples of the scripts are in a language a browser knows', () => {
-    const html = renderToString(<QuickStart family="" setFamily={() => {}} picks={['lang:en']} onPicks={() => {}} setTypes={() => {}} begin="empty" setBegin={() => {}} setStart={() => {}} fontList={[]} count={1} />);
-    expect(html).toContain('lang="zh-Hant"'); expect(html).toContain('lang="ja"'); expect(html).not.toMatch(/lang="(step:|mong-trad)/);
   });
 });

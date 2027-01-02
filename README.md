@@ -92,7 +92,7 @@ Back and Forward in the title bar (`Alt+←`, `Alt+→`, or the browser's own bu
   * *Bengali, Devanagari and other Indic and Southeast Asian scripts:* half forms, below forms, reph and phala, and everyday conjuncts.
   * *Korean:* syllables built from the 51 jamo. *Chinese and Japanese:* characters put together from parts (明 = ⿰日月) and vertical forms.
 
-* **Easy to begin.** Pick from 296 languages and 166 scripts; the Studio sets up the letters, proportions, joining forms and places for the marks, and names the letter to draw next.
+* **Easy to begin.** Pick from 493 languages and 166 scripts; the Studio sets up the letters, proportions, joining forms and places for the marks, and names the letter to draw next.
 * **Calligraphy.** More than forty brushes, from a reed pen to an ink brush, each with its own width, angle, edge, ends and answer to pen pressure. Change one and save it as your own.
 * **Drawing.** Pen, brush, pencil, shapes, knife, stem tool, tracing, layers, guides and parts, with keys that FontLab users know.
 * **A steady hand.** Hold still at the end of a stroke and it becomes a true line, arc or circle, or let every stroke tidy itself. Lay rulers of eight shapes and draw along them, mirror what you draw, and set outlines on a phone by tapping points.

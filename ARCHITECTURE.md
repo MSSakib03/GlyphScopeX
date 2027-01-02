@@ -28,8 +28,9 @@ The active view is the `viewMode` state in `src/App.jsx`.
 
 The main menu (`components/AppNav.jsx`) groups these into five places: Glyphs (`all`, `block`,
 `errors`), Overview (`overview`, `kerning`, `specimen`), Type Tester, Compare and Studio (`utils/nav.js`
-maps a view to its place). Before any font is open, the glyph views show
-`components/StartPage.jsx` instead.
+maps a view to its place). Before any font is open, the glyph views show the first page
+(`components/Home.jsx`) without the menu and the title bar, and a page that needs a font shows `components/StartPage.jsx`. The Studio has a
+window of its own, without them too (`labChrome` in `App.jsx`).
 
 Beside the views: a glyph inspector (`GlyphInspector`), a floating selection toolbar, a phone
 download sheet (`DownloadSheet`), and dialogs for subsets, sprites, CSS, confirmations and
@@ -87,7 +88,10 @@ and grid-only shortcuts.
 |---|---|
 | `components/AppNav.jsx` | Main menu: left rail on wider screens, bottom bar on phones |
 | `components/FontList.jsx` | The open fonts: pick, add, remove, font details (main menu pop-over, phone panel) |
-| `components/StartPage.jsx` | What shows before a font is open: drop zone and every part of the app |
+| `components/Home.jsx`, `HomeParts.jsx`, `homeLooks.js` | The first page: making fonts and seeing them side by side, a letter of any of twelve scripts on its lines, and along the foot six things one can do with any font. Each of those asks for a font first and then goes there (`taskRef` in `App.jsx`). The bar at the top, the work of the last days and the six tasks are in `HomeParts.jsx` |
+| `components/StartPage.jsx` | A page that needs a font (Compare, Overview) while none is open |
+| `components/Letter.jsx`, `scriptLetters.js`, `data/letters/` | A letter of each script as an outline, plain or on the lines of its script with its points and handles; made from the open model fonts by `tools/script-letters.mjs`, which writes beside each the font it comes from |
+| `ProjectFace.jsx`, `projectWords.js` | A project in a list: its own first letters (`fontlab/engine/projectFace.js`, a small path kept with the project's record when it is saved), how far it has come, when it was worked on |
 | `components/Sidebar.jsx` | Side panel with Font, Glyph and Export tabs, resize handle, tool buttons, and portal slots |
 | `components/GlyphCard.jsx` | One memoised glyph preview: selection, drag to move, clipping marks |
 | `components/BlockSection.jsx` | A (possibly partial) Unicode block of cards with block actions |
@@ -493,8 +497,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Save to a file** (`studio/ownFile.js`, `studio/useOwnFile.jsx`, `utils/fileWriter.js`): in browsers with the File System Access API the project is saved into one `.gsx` of the
   person's own, the same each time (Ctrl+S). `fileWriter.js` is the only place that touches the disk, with six calls that another writer can take over (`setFileWriter`). A write is all or nothing, a
   file that something else changed since is asked about, and the browser's store stays the main place. `studio/lastWritten.js` holds what this tab knows of the file (and of the UFO folder), so a tab that is behind asks too. A save pressed while one runs is done after it. `fontlab/placeStore.js` keeps the hold on the file, so it is found again after a reload.
-- **Window** (`studio/`): `Studio.jsx` holds the home page (`StudioHome`) and the new font page
-  (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
+- **Window** (`studio/`): `Studio.jsx` holds the window before the canvas (`StudioHome`: a bar at its side with every way to a font, and one page for the place chosen: your fonts,
+  open a file, learn, back up, or a builder) and the new font page (`NewFontWizard`, `engine/newFont.js`); `StudioEditor.jsx` is the editor window: menus and the
   palette from one command list (`commands.js`), the work areas, the inspector and the status bar. The problems
   (`fontlab/CheckMode.jsx`) open under whatever is in front, or over the panel at its right. Masters are drawn through `masterAsProject` and written
   back with `setMasterGlyph`. The builders `MergeBuilder` (`engine/merge.js`, `engine/layoutMerge.js`), `VariableBuilder`
@@ -516,7 +520,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   Back; `KeptScroll.jsx` and the font table remember how far they were scrolled.
 - **Forms page** (`FormsTab.jsx`): `scriptTools.js` says which tools a script gets
   (`pagesFor`). `engine/families.js` builds letters from a shared shape and marks as components and
-  keeps the recipe in `meta.built`; `followBuilt` lays them out again after every change. What a letter
+  keeps the recipe in `meta.built` (its table of Arabic bodies and dots follows the joining groups of Unicode's ArabicShaping.txt);
+  `followBuilt` lays them out again after every change. What a letter
   has of its own is kept in the recipe too (marks moved, side bearings set by hand, in a style made from the
   font the places the marks have there) and given back by `putBuilt`.
   A letter from a recipe (`engine/recipes.js`) is laid out once, in each master by the drawings there; one that takes the
@@ -528,8 +533,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
 - **Editor layout**: `StudioToolbar.jsx` (tools from `tools.js`, grouped), `FontMapPanel.jsx`,
   `PreviewPanel.jsx`, `ElementsPanel.jsx` (masters and shapes) and `CanvasWidgets.jsx` (what floats
   over the canvas in `TextTab.jsx`: glyph and side bearings, small preview, variations, sources of
-  a conjunct, the start card of an empty glyph, the right-click menu). `QuickStart.jsx` is the
-  first screen of the wizard.
+  a conjunct, the start card of an empty glyph, the right-click menu).
+- **New font** (`NewFontWizard.jsx`, its state in `useNewFont.js`): three columns, on a small screen three steps. `ScriptColumn.jsx` lists the scripts (`scriptList.js`: each one
+  entry with its usual set; `findScripts` finds them by name or by a language). `StyleColumn.jsx` shows the presets of a script many languages write (`PRESETS` in `typePictures.js`; ticks,
+  joined with one another, the basic set always in; `presetsOf`, `toggleAll`, `toggleSets`, `withBasics`), `MoreLetters.jsx` under them (the presets that do not fit in the row, languages, Unicode blocks, an alphabet of one's own, whose letters without a code become glyphs: `noCode.js`, `engine/sequenceLetters.js`), the sizes of a
+  large set (`stepSets.js`), and every style with a word in it (`typeWords.js`, `data/typeCards`). `SetUpColumn.jsx` has the name and what to begin from; what is settled already opens in its place (`NewFontPages.jsx`).
+  Sets made of several languages are `bengali`, `ethiopic`, `reach:…` and `every:<script>` in `targetSet` (`glyphSets.js`).
+- **The look before the canvas** (`frontUi.js`, `.one-ink` in `index.css`, the `sheet` of `tailwind.config.js`): white and one colour, the ink, and what is lighter of it; in the dark theme the two change places.
+  Orange (`mark`) is only for the points and handles of an outline. `.one-ink` gives the same colour to parts taken over from the rest of the app.
 - **Stems** (`engine/stems.js`): `stemAt` finds the stroke under a point (the shorter of the two
   crossings), `moveEdges` moves its edges with their handles, `commonStems` lists the widths the font
   uses (for the Stem tool and for rectangles that snap to them) and `thicknessMap` measures the
@@ -575,10 +586,14 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   the drawing, `design.settings.designs` says which designs are on; `withDesigns` makes every letter again from its drawing. Letters
   built from others follow (`partsPlaced`: how far their parts went is noted in `meta.designed.parts`; `followParts`: made plain
   outlines they keep the drawing under their designs), a copy of a letter takes the letter's note, what is done to the drawings themselves
-  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`) runs inside `underDesigns`, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
+  (a headline laid by the Studio; letters made larger or put on their lines, `studio/beneathDesigns.js`; the actions that reshape letters, `runInMasters`; Transform, `editShown` with `beneath`; `font.transform` and `font.action` of a script, `engine/reshape.js`; joins bent to meet or to step down) runs inside `underDesigns`, where a letter drawn on since stays as it is shown, and a letter drawn in layers shows one layer where they no longer fit, with its layers kept in the note
   (`engine/layersKept.js`, for headline styles too). A design that hollows a letter or puts something beside it (Hollow, Line inside,
   Shadow) goes on last: a headline style and a conjunct are made without it and get it at the end (`engine/lateDesigns.js`, which also
   keeps what designs made of an outline, so that the same is not made twice).
+  New font says which of the chosen languages have such letters and makes them where that is ticked (`ownWays` in `scriptList.js`); on the Designs page `waysHere.js` ticks those of the font's languages.
+  Letters that one language writes its own way are made by the designs with `how: 'make'` from `engine/localForms.js` (Turkish i, Polish accents,
+  the figures of Urdu and Sindhi…), only when asked for, each with its `locl` rule; `withLocal` in `rules.js` lets every other rule of the letter act on
+  that form too, and it is kerned as its letter.
   A design draws each master by itself, so its points are others there: `designedThere` takes the main master's outline to the
   other one, near enough to what the design made there to be the same to the eye (`engine/designThere.js`). A letter where that
   cannot be stops varying: `studio/stopsVarying.js` finds those in the worker, and the Designs page
@@ -674,7 +689,8 @@ The Studio (`src/studio/`, with the engine in `src/fontlab/engine/`) changes the
   spacing is measured against. `scriptOf(cp)` reads a character's script from the JS regex
   property `\p{Script=…}` (no data file), `scriptOfName` from a glyph name; `mainScriptOf(p)` is
   the first chosen script that isn't Latin. Languages come from `data/languages.json`, the CLDR
-  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), read by
+  exemplar characters of 296 languages with their names (`tools/build-languages.mjs`), and 197 more that its
+  package leaves out, each with its source in `tools/languages-more.json` (`tools/gather-languages.mjs`), read by
   `studio/glyphSets.js` as target sets (`lang:xx`, `lang+:xx` with auxiliary letters,
   `script:Xxxx`) and for the coverage report (`languageCoverage`).
 - **Joining scripts** (`engine/joining.js`): joining types (D, R, U) of Arabic, Syriac, N'Ko,

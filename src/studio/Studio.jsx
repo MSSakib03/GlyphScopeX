@@ -31,7 +31,7 @@ const BatchBuilder = lazyPart(() => import('../fontlab/BatchBuilder'));
 
 // (a new version when the font is redrawn: it opens fresh, and copies of the old one stay as they are)
 
-const SCREENS = { new: 'New font', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
+const SCREENS = { new: 'New font', open: 'Open a file', learn: 'Learn to draw', backup: 'Back up', merge: 'Join two fonts', variable: 'Variable font', batch: 'Many fonts at once' };
 
 const Ask = ({ title, onClose, children }) => (
   <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-950/50 backdrop-blur-sm overflow-y-auto" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } e.stopPropagation(); }}>
@@ -70,11 +70,11 @@ const LeaveDialog = ({ leaving: { doc, message, answer } }) => (
 /** The card of the Basics shown over a font, or put away (undefined). */
 const withBasics = (p, basics) => setSource(p, { settings: { ...(sourceOf(p).settings || {}), basics } });
 
-const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onChrome, darkMode, onToggleDark }) => {
+const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onTester, request, onRequestDone, onChrome, onLeave, darkMode, onToggleDark }) => {
   const api = useProjectDoc();
   const { doc, projects, busy, setBusy, openFont, openSaved, openBytes, close, remove, rename, duplicate, leaving } = api;
   const docKey = doc ? doc.key || doc.id : null;
-  const [screen, setScreen] = useState(null); // 'new' | 'merge' | 'variable' | 'batch'
+  const [screen, setScreen] = useState(null); // a name of SCREENS; null: your fonts
   const [ask, setAsk] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [startWith, setStartWith] = useState(null); // what a new font opens with: 'pictures' | 'sheet'
@@ -119,6 +119,7 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     onRequestDone?.();
     const there = () => startTransition(() => setArriving(false)); // (with the project, which comes the same way: else the start page shows, and is a step, before it)
     if (request.home || request.screen) { setScreen(!request.screen || request.screen === 'create' ? null : request.screen); close().finally(there); return; } // (the screen shows once the project is closed)
+    if (request.projectId) { setScreen(null); Promise.resolve(openSaved(request.projectId)).finally(there); return; }
     if (request.files) { setScreen(null); openOwn(request.files).finally(there); return; }
     const entry = fontList.find(f => f.id === request.fontId);
     if (!entry) { there(); return; }
@@ -270,29 +271,24 @@ const Studio = ({ fontList, activeFontId, onOpenFonts, onAddFont, onCompare, onT
     </>;
   }
   const back = () => { if (!trail.back()) setScreen(null); };
-  if (screen) {
-    return (
-      <div className="h-full overflow-y-auto custom-scrollbar">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-          <Suspense fallback={fallback}>
-            {screen === 'new' && <NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); if (start === 'draw') { setStartWith(null); await openDrawing(project, name, id); return; } setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} />}
-            {screen === 'merge' && <MergeBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
-            {screen === 'variable' && <VariableBuilder fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBuilt={(bytes, o) => openBytes(bytes, o)} onBack={back} />}
-            {screen === 'batch' && <BatchBuilder fontList={fontList} openSource={openSource} onOpenFonts={onOpenFonts} onAddFont={onAddFont} onBack={back} />}
-          </Suspense>
-        </div>
-      </div>
-    );
-  }
+  if (screen === 'new') return <Suspense fallback={fallback}><NewFontWizard fontList={fontList} onOpenFonts={onOpenFonts} openSource={openSource} onBack={back} onCreated={async (project, { name, start }) => { const id = project.id || newProjectId(); if (start === 'draw') { setStartWith(null); await openDrawing(project, name, id); return; } setStartWith(start ? { id, what: start } : null); await api.openProjectObject(project, { name, id }); setScreen(null); }} /></Suspense>;
+  const built = { fontList, onOpenFonts, openSource };
   return (
     <>
       <StudioHome
+        page={screen || 'fonts'} onPage={(id) => setScreen(id === 'fonts' ? null : id)} onLeave={onLeave} darkMode={darkMode} onToggleDark={onToggleDark}
         fontList={fontList} activeFontId={activeFontId} projects={projects} busy={busy} share={share} many={many} onBackUp={backUp}
         onNew={() => setScreen('new')} onJustDraw={justDraw} onBasics={openBasics} onEditFont={(f) => openFont(f)} onOpenFiles={openFiles} onOpenProject={(id) => openSaved(id)}
-        onRename={(pr) => setRenaming(pr)}
-        onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
-        onJoin={() => setScreen('merge')} onVariable={() => setScreen('variable')} onBatch={() => setScreen('batch')}
-      />
+        onRename={(pr) => setRenaming(pr)} onDuplicate={duplicate} onDownload={download} onDelete={(pr) => setAsk(pr)}
+      >
+        {['merge', 'variable', 'batch'].includes(screen) ? (
+          <Suspense fallback={fallback}>
+            {screen === 'merge' && <MergeBuilder {...built} onBuilt={(bytes, o) => openBytes(bytes, o)} />}
+            {screen === 'variable' && <VariableBuilder {...built} onBuilt={(bytes, o) => openBytes(bytes, o)} />}
+            {screen === 'batch' && <BatchBuilder {...built} onAddFont={onAddFont} />}
+          </Suspense>
+        ) : null}
+      </StudioHome>
       {renaming && <RenameDialog name={renaming.name} onClose={() => setRenaming(null)} onRename={(name) => { rename(renaming.id, name); setRenaming(null); }} />}
       <ConfirmationModal isOpen={!!ask} title="Delete this project?" message={`“${ask?.name}” is removed from this device. Fonts you downloaded are not affected.`} confirmText="Delete" isDangerous onConfirm={() => { remove(ask.id); setAsk(null); }} onCancel={() => setAsk(null)} />
     </>

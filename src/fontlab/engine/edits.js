@@ -136,17 +136,20 @@ const carryParts = (p, gid, dx, before, after, changes, still, depth = 0) => {
     if (!d && advance === g.advance) return;
     // a part made from the same letter has moved with it
     const moves = g.components.map((c, k) => (d && k && !c.match && !madeFrom(p, c.glyph, gid) ? d : 0));
-    const own = { ...(g.meta?.masters || {}) }; const stays = new Set();
+    const own = { ...(g.meta?.masters || {}) }; const stays = new Set(); const note = g.meta?.designed?.parts ? g.meta.designed : null; let known = null;
     mastersOf(p).masters.forEach(({ name }) => {
       const m = own[name]; const parts = m?.parts?.length === moves.length ? m.parts : null;
       if (m?.contours.length) stays.add(name);
-      else if (still.has(name)) { own[name] = { contours: [], advance: m?.advance ?? g.advance, parts: parts || g.components.map(c => ({ dx: c.dx, dy: c.dy })) }; stays.add(name); }
+      else if (still.has(name)) { own[name] = { contours: [], advance: m?.advance ?? g.advance, parts: parts || g.components.map(c => ({ dx: c.dx, dy: c.dy })) }; stays.add(name); if (!m && note && !note.masters?.[name]) known = { ...known, [name]: { parts: note.parts, wide: note.wide } }; /* (designs moved its parts there as far) */ }
       else if (parts) own[name] = { ...m, parts: parts.map((c, k) => ({ ...c, dx: c.dx + moves[k] })) };
     });
-    changes.set(i, { ...g, advance, edited: true, ...(d && { components: g.components.map((c, k) => (moves[k] ? { ...c, dx: c.dx + d } : c)), instructions: null }), ...(Object.keys(own).length && { meta: { ...g.meta, masters: own } }) });
+    changes.set(i, { ...g, advance, edited: true, ...(d && { components: g.components.map((c, k) => (moves[k] ? { ...c, dx: c.dx + d } : c)), instructions: null }), ...(Object.keys(own).length && { meta: { ...g.meta, masters: own, ...(known && { designed: { ...note, masters: { ...note.masters, ...known } } }) } }) });
     carryParts(p, i, d, g.advance, advance, changes, stays, depth + 1);
   });
 };
+
+/** The glyphs built on `gid` as they are once it was moved by `dx` and is `after` wide, not `before`: number → glyph. */
+export const builtOnMoved = (p, gid, dx, before, after) => { const changes = new Map([[gid, null]]); carryParts(p, gid, dx, before, after, changes, new Set()); changes.delete(gid); return changes; };
 
 /** The records of a glyph's layers with the photos and sketches among them moved to the side (the first of each is `meta.image` and `meta.background`: layers.js). */
 const underMoved = (layers, dx) => {

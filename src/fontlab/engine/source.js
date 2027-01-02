@@ -8,7 +8,7 @@
 // names in any script, which glyphs were deleted or changed) goes there too, by glyph number.
 
 import { storePictures } from './pictureStore';
-import { structureKey } from './outline';
+import { exactBounds, shapeKey, structureKey } from './outline';
 import { renameInLink, renameInRecipe } from './glyphRefs';
 import { renameInLookups } from './codeLookups';
 
@@ -56,15 +56,29 @@ export const encodeSourceData = (p) => {
   return { design: p.design ? { ...emptySource(), ...p.design, version: 3 } : undefined, meta: Object.keys(meta).length ? meta : undefined };
 };
 
+/**
+ * A conjunct that was there when a Bold was written with a thicker pen was marked as drawn by hand in it by older versions: no design reached it
+ * there, and it did not follow its letters. Where the drawing is still what the pen wrote, no hand did it: the mark comes off, and it keeps the sides
+ * it has. (With a design on, those sides are not its own ones: left as it is, until it is opened without one.)
+ */
+const unmarked = (meta) => {
+  const marks = meta.conjunct?.live !== false && meta.conjunct?.masters; if (!marks) return meta; let masters = null;
+  Object.keys(marks).forEach((n) => {
+    const there = meta.masters?.[n]; if (!marks[n]?.hand || !there?.contours?.length || meta.penMade?.[n] === undefined || meta.penMade[n] !== shapeKey(there.contours)) return;
+    const box = exactBounds(there.contours); (masters ||= { ...marks })[n] = { lsb: Math.round(box.xMin), rsb: Math.round(there.advance - box.xMax) };
+  });
+  return masters ? { ...meta, conjunct: { ...meta.conjunct, masters } } : meta;
+};
 /** Put stored source data back on a freshly opened project. */
 export const applySourceData = (p, data) => {
   if (!data || (!data.design && !data.meta)) return p;
   const meta = data.meta || {};
+  const mended = Object.keys(data.design?.settings?.designs || {}).length ? (m) => m : unmarked;
   return {
     ...p,
     design: data.design ? { ...emptySource(), ...data.design } : p.design,
     glyphs: p.glyphs.map((g) => {
-      const m = meta[g.name]; if (!m) return g;
+      const m = meta[g.name] && mended(meta[g.name]); if (!m) return g;
       if (m.layers === undefined) return { ...g, meta: { ...m } };
       const { layers: kept, ...rest } = m; const layers = mendLayers(kept, g.contours.length);
       const next = { ...rest, ...(layers && { layers }) };
@@ -156,7 +170,19 @@ export const applyGlyphState = (p, state) => {
 
 /** The bytes of the private table: rules, anchors, source data and glyph state together. */
 // (each picture once: pictureStore.js)
-export const encodeSaved = (p, state) => new TextEncoder().encode(JSON.stringify({ v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }));
+export const savingData = function* (p, state) {
+  const data = { v: 3, ...(p.opened && { opened: true }), rules: p.rules || [], anchors: p.anchors || [], ...(hasSourceData(p) ? storePictures(encodeSourceData(p)) : {}), ...(state ? { state } : {}) }; yield;
+  const coder = new TextEncoder(); const made = []; let text = '';
+  for (const bit of jsonBits(data, 3)) { text += bit; if (text.length > 1 << 17) { made.push(coder.encode(text)); text = ''; yield; } }
+  made.push(coder.encode(text)); const out = new Uint8Array(made.reduce((n, u) => n + u.length, 0)); let at = 0; made.forEach((u) => { out.set(u, at); at += u.length; }); return out;
+};
+export const encodeSaved = (p, state) => { const gen = savingData(p, state); let r = gen.next(); while (!r.done) r = gen.next(); return r.value; };
+/** The text JSON.stringify gives for plain data, a bit at a time: what lies in it is gone through `deep` levels down, and written as a whole below that. */
+const jsonBits = function* (v, deep) {
+  if (!deep || !v || typeof v !== 'object') { yield JSON.stringify(v) ?? 'null'; return; }
+  if (Array.isArray(v)) { yield '['; for (let i = 0; i < v.length; i++) { if (i) yield ','; yield* jsonBits(v[i], deep - 1); } yield ']'; return; }
+  let first = true; yield '{'; for (const k of Object.keys(v)) { if (v[k] === undefined || typeof v[k] === 'function') continue; yield `${first ? '' : ','}${JSON.stringify(k)}:`; first = false; yield* jsonBits(v[k], deep - 1); } yield '}';
+};
 
 // ---------------------------------------------------------------------------
 // Edits

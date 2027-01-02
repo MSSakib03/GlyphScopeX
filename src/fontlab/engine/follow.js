@@ -18,7 +18,7 @@ import { followColours } from './color';
 import { followLayers } from './layers';
 import { followBars } from './matraBar';
 import { followHeld } from './holdSides';
-import { followPen } from './penWeight';
+import { followPen, penReordered } from './penWeight';
 import { followParts, followTidied, withCopies } from './designs';
 
 /** `next` with everything that depends on what changed since `prev` brought up to date. */
@@ -54,5 +54,6 @@ const following = function* (prev, next, { hold = null, gently = false } = {}) {
   // (the marks' places are kept with the outlines: looked at one by one here, followMarks has them)
   if (gently) for (let i = 0; i < q.glyphs.length; i++) if (prev.glyphs[i]?.contours !== q.glyphs[i].contours) { yield; placesAhead(q, [i]); }
   // (the layers come last: the steps above redraw outlines too, and none of them looks at layers)
-  return followLayers(prev, followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {}));
+  const marked = followMarks(prev, q, masters.length ? { there: () => masterProjects(q).slice(1).map((p, i) => ({ name: masters[i].name, p })), setThere: setMasterGlyph } : {});
+  return penReordered(marked, followLayers(prev, marked));
 };
