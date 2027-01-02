@@ -14,7 +14,7 @@ import { putGlyph } from '../fontlab/engine/edits';
 import { contoursToPath, exactBounds } from '../fontlab/engine/outline';
 import { hasInk, resolveContours } from '../fontlab/engine/project';
 import { SCRIPT_BY_ID, scriptOf, scriptName, isConsonant } from '../fontlab/engine/scripts';
-import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, moreLetters, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
+import { MARKS, ONE_MARK, buildLetters, buildOwn, dotKind, ensureMark, familiesOf, markStyle, nudgeMarks, setDot, setMarkStyle, shapeFromLetter, splitLetter } from '../fontlab/engine/families';
 import { formsOf, joinedLigature, joiningSamples, joiningType, makeJoiningForms, makeLamAlef, startForms } from '../fontlab/engine/joining';
 import { joinFor } from '../fontlab/engine/joins';
 import { formOf, formsFrom } from '../fontlab/engine/ownForms';
@@ -38,6 +38,7 @@ import { beginningOf } from '../fontlab/engine/beginFrom';
 import { hasDrawing } from '../fontlab/engine/drawn';
 import { LIGATURES, clusterForms, clusterKind, pagesFor, conjunctsToMake, runTool, scriptsInFont } from './scriptTools';
 import { Card, Range, Sample } from './pageBits';
+import OtherLetters from './OtherLetters';
 import KeptScroll from './KeptScroll';
 import GlyphThumb from './GlyphThumb';
 import KashidaLink from './KashidaLink';
@@ -122,7 +123,7 @@ const Begin = ({ project, apply, script, onOpen }) => {
 const Shapes = ({ project, apply, script, family, onOpen }) => {
   const t = useT(); const at = useIndex(project); const rows = useMemo(() => familiesOf(project, script), [project, script]); const [pick, setPick] = useState(null); const [more, setMore] = useState(false); const [own, setOwn] = useState({ to: '', base: '', mark: '', n: 1, at: 'above' });
   const arab = script === 'Arab'; const style = markStyle(project); const dot = at.name.get(MARKS.dot.name); const dotDrawing = dot !== undefined ? resolveContours(project, dot) : []; const dotBox = exactBounds(dotDrawing); const shape = dotBox ? dotKind(dotDrawing) : 'diamond'; const dotSize = dotBox ? Math.round(dotBox.yMax - dotBox.yMin) : Math.round(project.upm * 0.1);
-  const picked = pick !== null && project.glyphs[pick] && !project.glyphs[pick].removed ? pick : null; const extra = useMemo(() => (arab && more ? moreLetters(project) : []), [arab, more, project]);
+  const picked = pick !== null && project.glyphs[pick] && !project.glyphs[pick].removed ? pick : null;
   const letterGid = picked === null ? undefined : letterOf(project, picked, at); const pickedRow = rows.find(f => f.letters.some(l => l.gid !== undefined && l.gid === letterGid))?.base; // beside its own shape
   const make = (cps, redo = false) => runTool(apply, p => buildLetters(p, cps, { redo }), 'Built letters from shared shapes', (r) => { if (r.waits.length) toast(`${r.built ? `${plural(r.built, 'glyph')} made. ` : ''}Draw first: ${r.waits.join(' ')}`, { id: 'forms', duration: 6000 }); else toast.success(`${plural(r.built, 'glyph')} made${r.kept.length ? `; ${r.kept.length} drawn by hand or put together otherwise left alone` : ''}`, { id: 'forms' }); });
   const openChar = (cp) => { const gid = at.cp.get(cp); if (gid !== undefined) onOpen(gid); else runTool(apply, addChar(cp, Math.round(project.upm * 0.8)), `Added ${ch(cp)}`, r => onOpen(r.gid)); };
@@ -136,8 +137,7 @@ const Shapes = ({ project, apply, script, family, onOpen }) => {
     <>
       <Card title={t('Draw a shape once, make many letters')} text={arab ? t('ب ت ث پ ٹ are one bowl with different dots. Draw the bowl (ٮ) and one dot; the letters are made from them, in every joining form. Redraw either and all of them follow.') : t('Letters with accents, dots or signs are made from the letter and the mark. Redraw either and all of them follow.')}>
         {rows.length > 0 && <div className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={() => make(allLetters)}>{t('Make all the letters')} ({allLetters.length})</Button>{arab && <Button size="sm" variant="ghost" aria-expanded={more} onClick={() => setMore(!more)}>{t('Letters of other languages')}</Button>}</div>}
-        {arab && more && !extra.length && <p role="status" className="text-xs text-gray-600 dark:text-gray-300">{t('Every letter of the other languages is in the font.')}</p>}
-        {extra.length > 0 && <div className="flex flex-wrap gap-1" dir="rtl">{extra.map(cp => <button key={cp} type="button" className={chip} title={t('Add this letter')} onClick={() => make([cp])}>{ch(cp)}</button>)}</div>}
+        {arab && more && <OtherLetters project={project} script={script} onMake={cps => make(cps)} />}
         {arab && (
           <div className="flex flex-wrap items-start gap-4 pt-3 border-t border-gray-100 dark:border-gray-800">
             <div><p className={labelCls}>{t('Marks, each drawn once')}</p><div className="flex flex-wrap gap-1.5 mt-1">{used.map(k => <Cell key={k} project={project} gid={MARKS[k].name ? at.name.get(MARKS[k].name) : at.cp.get(MARKS[k].cp)} char={MARKS[k].char} label={t(MARKS[k].label)} size="w-20" onClick={() => openMark(k)} />)}</div></div>

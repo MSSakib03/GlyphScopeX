@@ -26,6 +26,7 @@ import { mastersOf } from '../fontlab/engine/masters';
 import { shapes } from '../fontlab/engine/shapeWorker';
 import { sampleFor } from './proofTexts';
 import { lacksIn, wordsHolding } from './wordBank';
+import { waysHere } from './waysHere';
 
 const HOW = { guided: 'Guided setting', make: 'Makes glyphs', link: 'On its own page', pen: 'Letters drawn with the brush' };
 const NONE = {};
@@ -72,9 +73,18 @@ const Picture = ({ project, bare, design, script, settings, ready, on }) => {
   );
 };
 
+/** Several of a choice at once: the languages whose own shapes are made. One stays ticked; "As drawn" takes them all back. `gives`: what each would give in this font. */
+const Ticks = ({ c, value, onChange, gives }) => {
+  const t = useT(); const ids = c.options.map(o => o[0]).filter(x => x !== 'all'); const now = value === 'all' ? ids : value.split('+'); const all = now.length === ids.length; const put = (list) => { if (list.length) onChange(list.length === ids.length ? 'all' : ids.filter(x => list.includes(x)).join('+')); };
+  const row = cn('flex items-center gap-2 text-xs text-gray-800 dark:text-gray-200 cursor-pointer', tall); const box1 = 'h-4 w-4 shrink-0 accent-brand-600';
+  return <div role="group" aria-label={t(c.label)} data-which>{c.options.map(([id, label]) => { const what = gives?.[id]; return id === 'all' ? <label key={id} className={row}><input type="checkbox" className={box1} checked={all} ref={(e) => { if (e) e.indeterminate = !all && now.length > 0; }} onChange={() => put(all ? [ids.find(x => gives?.[x]) || ids[0]] : ids)} />{t(label)}</label>
+    : <label key={id} className={row}><input type="checkbox" className={box1} checked={now.includes(id)} onChange={() => put(now.includes(id) ? now.filter(x => x !== id) : [...now, id])} /><span className="flex-1 min-w-0">{t(label)}</span><bdi className={cn('shrink-0', what ? 'text-sm' : 'text-gray-500 dark:text-gray-400')}>{what || t('nothing to change here')}</bdi></label>; })}</div>;
+};
+
 /** `usual`: the value the control starts from; for the angle of a pen that is the script's own. */
-const Control = ({ c, value, usual, onChange }) => {
+const Control = ({ c, value, usual, onChange, gives = null }) => {
   const t = useT(); const id = useId();
+  if (c.many) return <Ticks c={c} value={value} onChange={onChange} gives={gives} />;
   if (c.kind === 'choice') return <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><span className="w-28 sm:w-32 shrink-0">{t(c.label)}</span><select value={value} onChange={e => onChange(e.target.value)} className={cn(fieldCls, tall, 'flex-1 min-w-0')}>{c.options.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></label>;
   const unit = c.unit === '°' ? '°' : c.unit?.startsWith('%') ? '%' : '';
   const far = !!c.safe && (value < c.safe[0] || value > c.safe[1]); const at = (v) => `${((v - c.min) / (c.max - c.min)) * 100}%`;
@@ -87,7 +97,7 @@ const Control = ({ c, value, usual, onChange }) => {
   );
 };
 
-const DesignCard = ({ design, script, project, bare, ready, usual, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName, stops = null, mainName = '', onNear = null }) => {
+const DesignCard = ({ design, script, project, bare, ready, usual, settings, setSettings, now, busy, onUse, onDrop, onPage, pageName, stops = null, mainName = '', onNear = null, gives = null }) => {
   const t = useT(); const on = !!now; const same = on && JSON.stringify(cleanSettings(design, now)) === JSON.stringify(settings); const presets = design.presets?.[script] || (script ? null : design.presets?.[mainScriptOf(project)]) || [];
   const set = (patch) => setSettings(design.id, { ...settings, ...patch }); const controls = (design.controls || []).filter(c => !c.when || c.when(settings)); const mine = busy?.id === design.id;
   return (
@@ -98,11 +108,11 @@ const DesignCard = ({ design, script, project, bare, ready, usual, settings, set
         {HOW[design.how] && <p className="mt-1 text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t(HOW[design.how])}</p>}
       </div>
       <Picture project={project} bare={bare} design={design} script={script} settings={settings} ready={ready} on={on} />
-      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} usual={usual[c.key]} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}
+      {controls.length > 0 && <div className="space-y-1.5">{controls.map(c => <Control key={c.key} c={c} value={settings[c.key]} usual={usual[c.key]} gives={gives} onChange={v => set({ [c.key]: v })} />)}{controls.some(c => c.safe && (settings[c.key] < c.safe[0] || settings[c.key] > c.safe[1])) && <p role="status" className="text-[11px] text-red-700 dark:text-red-400">{t('Past the usual range: strokes can break or fill up. Look at the words above, and at the whole font, before you keep it.')}</p>}</div>}
       {presets.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Ready settings')}>{presets.map(([name, s]) => <button key={name} type="button" onClick={() => set(s)} className={cn('rounded-full border border-gray-200 dark:border-gray-700 px-2.5 text-[11px] text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800', tall)}>{t(name)}</button>)}</div>}
       <div className="mt-auto pt-1 flex flex-wrap items-center gap-2">
         {design.how === 'link' ? <Button size="sm" variant="secondary" className={tall} onClick={() => onPage(design.page)}>{t('Open')} {t(pageName)} <ArrowRight size={13} /></Button> : <>
-          <Button size="sm" className={tall} disabled={!!busy || same || (!ready && design.how !== 'guided')} onClick={() => onUse(design, settings)}>{design.how === 'guided' ? (on ? t('Change the setting') : t('Use this setting')) : design.how === 'make' ? t('Make the forms') : on ? t('Change it in the whole font') : t('Use it in the whole font')}</Button>
+          <Button size="sm" className={tall} disabled={!!busy || (same && design.how !== 'make') || (!ready && design.how !== 'guided')} onClick={() => onUse(design, settings)}>{design.how === 'guided' ? (on ? t('Change the setting') : t('Use this setting')) : design.how === 'make' ? t(same ? 'Make the forms again' : 'Make the forms') : on ? t('Change it in the whole font') : t('Use it in the whole font')}</Button>
           <Button size="sm" variant="secondary" className={tall} disabled={!!busy || !on} onClick={() => onDrop(design)}><Undo2 size={13} /> {t('As drawn')}</Button>
         </>}
         {mine && <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400" role="status">{Math.round(busy.part * 100)}%</span>}
@@ -123,7 +133,9 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
   const t = useT(); const [find, setFind] = useState(''); const [chosen, setChosen] = useState({}); const [busy, setBusy] = useState(null); const live = useRef(true); const gone = useRef(null); useEffect(() => { live.current = true; gone.current = new AbortController(); return () => { gone.current.abort(); live.current = false; }; }, []);
   const bare = useMemo(() => drawnBefore(drawnOf(project)), [project]); const groups = useMemo(() => designGroupsByType(project), [project]); const main = mainScriptOf(project); const pen = useMemo(() => profileOf(main, kindOf(project, main)).pen, [project, main]);
   const on = project.design?.settings?.designs || NONE; const count = useMemo(() => designedCount(project), [project]); const active = designsCount(project);
-  const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : defaultsOf(d, pen))])), [chosen, on, pen]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
+  // forms of single languages: what each would give here, and ticked from the beginning those of the languages the font is for
+  const { gives, asked } = useMemo(() => waysHere(project), [project]);
+  const all = useMemo(() => Object.fromEntries(Object.values(DESIGN_BY_ID).map(d => [d.id, chosen[d.id] || (on[d.id] ? cleanSettings(d, on[d.id], pen) : { ...defaultsOf(d, pen), ...(asked[d.id] && { which: asked[d.id] }) })])), [chosen, on, pen, asked]); const settingsOf = (d) => all[d.id]; const setSettings = (id, s) => { setChosen(c => ({ ...c, [id]: cleanSettings(DESIGN_BY_ID[id], s, pen) })); if (['outline', 'pen'].includes(DESIGN_BY_ID[id].how)) setTrial({ ids: [id] }); };
   // the words at the top show the design that was touched last, over those that are on; "Surprise me" lays two or three at once
   const [trial, setTrial] = useState(null); const [turn, setTurn] = useState(1); const [typed, setTyped] = useState(null); const tried = trial ? trial.ids.filter(id => JSON.stringify(on[id] && cleanSettings(DESIGN_BY_ID[id], on[id], pen)) !== JSON.stringify(all[id])).map(id => ({ id, settings: all[id] })) : [];
   // in a font with masters: the letters that would no longer vary are counted for the card the hand is at, else for what is tried at the top
@@ -196,7 +208,7 @@ const DesignsPage = ({ project, apply, ready, pages, onPage, buffer = null }) =>
       {shown.map(g => (
         <section key={g.id} aria-label={t(g.name)} data-group={g.id}>
           <div className="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t(g.name)}</h2>{g.script && <ScriptLine project={project} id={g.script} apply={apply} />}</div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} usual={defaultsOf(d, pen)} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} stops={near === d.id ? stopsOf(nearList) : null} mainName={mainName} onNear={() => setNear(d.id)} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">{g.designs.map(d => <DesignCard key={d.id} design={d} script={g.script} project={project} bare={bare} ready={ready} usual={defaultsOf(d, pen)} gives={d.how === 'make' ? gives : null} settings={settingsOf(d)} setSettings={setSettings} now={on[d.id]} busy={busy} stops={near === d.id ? stopsOf(nearList) : null} mainName={mainName} onNear={() => setNear(d.id)} onUse={onUse} onDrop={onDrop} onPage={onPage} pageName={pageOf(d.page)?.label || ''} />)}</div>
         </section>
       ))}
       {!shown.length && <p className="text-sm text-gray-600 dark:text-gray-400">{t('No design matches that. Try another word, or a script’s name.')}</p>}

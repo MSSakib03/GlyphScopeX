@@ -173,13 +173,13 @@ export const DESIGNS = [
     controls: [range('height', 'Height', 8, 40, 20, { unit: '% of the letter' }), range('thick', 'Thickness', 15, 70, 30, { unit: '% of a stroke' })],
     run: (cs, s, c) => { const { stems } = c.weigh(); return roomFor(cs, ops.crown(cs, { height: (c.m.xHeight * s.height) / 100, thick: Math.min(c.m.xHeight * s.height * 0.0024, Math.max(6 * c.k, (Math.min(stems.x, stems.y) * s.thick) / 100)), stem: stems.y })); } },
   { id: 'latn-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Latn'] }, name: 'Forms for single languages', about: 'Turkish keeps the dot of i beside f and in small capitals. Romanian has a comma under ş and ţ. Polish has a steeper accent on ć ń ó ś ź: draw it once. Catalan sets the point of l·l close. Dutch has an accent on both letters of íj. Only text in that language shows them.',
-    controls: [choice('which', 'Language', choicesOf('Latn'), 'turkish')] },
+    controls: [choice('which', 'Language', choicesOf('Latn'), 'turkish', { many: true })] },
   { id: 'cyrl-forms', group: 'alphabetic', how: 'make', for: { scripts: ['Cyrl'] }, name: 'Bulgarian and Serbian forms', about: 'Makes a second glyph of each letter that Bulgarian or Serbian writes its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
-    controls: [choice('which', 'Forms', choicesOf('Cyrl'), 'bulgarian')] },
+    controls: [choice('which', 'Forms', choicesOf('Cyrl'), 'bulgarian', { many: true })] },
   { id: 'deva-forms', group: 'headline', how: 'make', for: { scripts: ['Deva'] }, name: 'Marathi and Nepali forms', about: 'Makes a second glyph of each letter that Marathi (ल श) or Nepali (अ झ ५ ८ ९) usually draws its own way. They start as copies: redraw them. Text in that language shows them by itself, any other through the stylistic set.',
-    controls: [choice('which', 'Forms', choicesOf('Deva'), 'marathi')] },
+    controls: [choice('which', 'Forms', choicesOf('Deva'), 'marathi', { many: true })] },
   { id: 'arab-forms', group: 'joined', how: 'make', for: { scripts: ['Arab'] }, name: 'Forms of Urdu, Sindhi, Kurdish, Malay and Kyrgyz', about: 'These languages share codes with Arabic and Persian, but draw some of them their own way: the figures ۴ ۶ ۷ in Urdu, Kashmiri, Sindhi and Kurdish, the last م in Sindhi, ھ in Kurdish, the high hamza in Malay, ئ in Kyrgyz. This makes a second glyph of each, to be redrawn. Text in that language shows them by itself, any other through the stylistic set.',
-    controls: [choice('which', 'Forms', choicesOf('Arab'), 'urdu')] },
+    controls: [choice('which', 'Forms', choicesOf('Arab'), 'urdu', { many: true })] },
   { id: 'tonos', group: 'alphabetic', how: 'outline', for: { scripts: ['Grek'] }, only: g => g.unicodes.some(cp => TONOS.has(cp)), name: 'Greek tonos: upright or leaning', about: 'The accent of ά έ ή ί ό ύ ώ stands upright or leans to the right. Only the accent turns.',
     controls: [range('angle', 'Lean', 0, 40, 0, { unit: '°' })], run: (cs, s, c) => turnMark(cs, s.angle, !!c?.accent) },
 
@@ -232,7 +232,7 @@ export const GROUP_NAMES = { all: 'For every script', headline: 'Letters under a
 /** A design's settings as they are when nothing was chosen; `pen`: the script's pen angle, for controls that start from it. */
 export const defaultsOf = (d, pen = null) => Object.fromEntries((d.controls || []).map(c => [c.key, c.fromPen && pen?.angle !== null && pen?.angle !== undefined ? pen.angle : c.value]));
 /** Settings with every control present and in range. */
-export const cleanSettings = (d, s, pen = null) => { const base = defaultsOf(d, pen); (d.controls || []).forEach((c) => { const v = s?.[c.key]; if (c.kind === 'choice') { if (c.options.some(o => o[0] === v)) base[c.key] = v; } else if (typeof v === 'number' && Number.isFinite(v)) base[c.key] = Math.max(c.min, Math.min(c.max, v)); }); return base; };
+export const cleanSettings = (d, s, pen = null) => { const base = defaultsOf(d, pen); (d.controls || []).forEach((c) => { const v = s?.[c.key]; if (c.kind === 'choice') { if (c.options.some(o => o[0] === v) || (c.many && typeof v === 'string' && v && v.split('+').every(x => c.options.some(o => o[0] === x)))) base[c.key] = v; } else if (typeof v === 'number' && Number.isFinite(v)) base[c.key] = Math.max(c.min, Math.min(c.max, v)); }); return base; };
 
 /** A design for every script may leave some out (`not`: scripts or families), where it was seen not to look right. */
 const notFor = (d, id) => !!d.not && (!!d.not.scripts?.includes(id) || !!d.not.families?.includes(profileOf(id).family));
@@ -712,8 +712,8 @@ const makeForms = (p, s, script) => {
     q = addGlyph(q, { name, advance: advance ?? g.advance, contours: own.map(c => c.map(pt => ({ ...pt }))), components }); const id = q.glyphs.length - 1; if (draw) q = inMasters(q, id, from, draw); made++;
     q = setMeta(q, [id], { madeAs: components.length ? partsKey(components) : shapeKey(own), ...(masters && { masters }), ...(designed && { designed }) }); return id;
   };
-  /** A copy of a glyph as an outline, to be redrawn. */
-  const copy = (name, gid) => { const g = p.glyphs[gid]; return put(name, { from: gid, contours: resolveContours(p, gid), draw: m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance }), designed: g?.components?.length ? noteOfParts(p, gid) : null }); };
+  /** A copy of a glyph as an outline, to be redrawn. One that is not drawn yet is the glyph itself until then: text in the language shows that, and no gap. */
+  const copy = (name, gid) => { const g = p.glyphs[gid]; if (!resolveContours(p, gid).length) return put(name, { from: gid, components: [{ glyph: gid, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); return put(name, { from: gid, contours: resolveContours(p, gid), draw: m => ({ contours: resolveContours(m, gid), advance: m.glyphs[gid].advance }), designed: g?.components?.length ? noteOfParts(p, gid) : null }); };
   const upright = Math.abs(p.post?.italicAngle || 0) < 1;
   setsOf(s.which, script).forEach((set) => {
     const style = (from, to) => { if (set.feature) rules.push({ kind: 'sub', feature: set.feature, input: [from], output: to }); }; const bySet = (from, to, more = {}) => set.langs.forEach(lang => rules.push({ kind: 'sub', feature: 'locl', lang, input: [from], output: to, ...more }));
@@ -729,6 +729,7 @@ const makeForms = (p, s, script) => {
     // letters that have a code of their own for the right shape (ș beside ş)
     Object.entries(set.instead || {}).forEach(([from, to]) => { const a = withCode(from); if (a < 0) return; const b = withCode(to); if (b >= 0) bySet(p.glyphs[a].name, p.glyphs[b].name, { local: set.suffix }); else { const name = `${p.glyphs[a].name}.${set.suffix}`; copy(name, a); bySet(p.glyphs[a].name, name); } });
     localParts(p, set).forEach((x) => {
+      if (x.draw && !x.draw(p).contours.length) return; // (its letters are not drawn yet: no form, and no rule to an empty one)
       if (x.link !== undefined) put(x.name, { from: x.from, components: [{ glyph: x.link, a: 1, b: 0, c: 0, d: 1, dx: 0, dy: 0 }] }); else put(x.name, { from: x.from, ...x.draw(p), draw: x.draw }); rules.push(...x.rules);
     });
   });

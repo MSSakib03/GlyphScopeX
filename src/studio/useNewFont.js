@@ -12,7 +12,7 @@ import { getPref, setPref } from '../fontlab/labPrefs';
 import { largerSet, targetSet } from './glyphSets';
 import { startFont, charsFor, scriptsOf, seedsFor } from './startFont';
 import { kindOfTypes } from './typeFacts';
-import { entryOf, withBasics } from './scriptList';
+import { entryOf, ownWays, withBasics } from './scriptList';
 
 const readSvgs = (files) => Promise.all(files.filter(f => /\.svg$/i.test(f.name)).map(async f => ({ name: f.name, text: await f.text() })));
 
@@ -93,6 +93,8 @@ const useNewFont = ({ fontList = [], openSource, onCreated }) => {
   };
 
   const typesKey = JSON.stringify(types); const cps = useMemo(() => charsFor({ picks, extra, kind, iconCount, types: JSON.parse(typesKey) }), [picks, extra, kind, iconCount, typesKey]);
+  // the letters that a chosen language writes its own way: made only where that is ticked, for the script it is ticked at
+  const [waysOn, setWaysOn] = useState({}); const waysOf = (s) => (kind === 'icons' ? [] : ownWays(picks, s, cps, begin === 'copy'));
   const viramaScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.virama);
   const joiningScripts = scripts.filter(id => SCRIPT_BY_ID[id]?.model === 'arabic' || SCRIPT_BY_ID[id]?.model === 'mongolian');
   // what must still be chosen before the font can be made
@@ -106,7 +108,7 @@ const useNewFont = ({ fontList = [], openSource, onCreated }) => {
       const sty = style.trim() || 'Regular';
       const src = begin === 'copy' ? await openSource(baseId) : null;
       if (begin === 'copy' && !src) throw new Error('the font to start from could not be read');
-      const { project: p, notes, left } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types });
+      const { project: p, notes, left } = await startFont({ family: fam, style: sty, upm, metrics, picks, extra, kind, iconCount, clusters, joining, designer, src, svgs: begin === 'svg' ? svgs : [], touched, types: kind === 'icons' ? {} : types, localForms: scripts.filter(s => waysOn[s]).flatMap(s => waysOf(s).filter(x => !x.later).map(x => x.id)) });
       if (picks.length) setPref(LAST_PICKS, picks);
       await onCreated(p, { name: `${fam} ${sty}`.replace(/ Regular$/, ''), start: start || (begin === 'empty' ? 'draw' : null) });
       toast.success(window.innerWidth < 640 ? `${fam} is ready.` : `${fam} is ready: ${plural(p.glyphs.length, 'glyph')}${notes.length ? `, ${notes.join(', ')}` : ''}.`); // (on a phone it lies over the tools: a word is enough)
@@ -121,7 +123,7 @@ const useNewFont = ({ fontList = [], openSource, onCreated }) => {
   return {
     fontList, start, setStart, kind, setKind: (k) => { setKind(k); setOwnKind(true); }, picks, setPicks: pickQuick, removePick, moreOf, blockPicks, toggleBlock, pickLabel, entries, chooseIcons, family, setFamily, style, setStyle, designer, setDesigner, upm, setUpm,
     metrics, touched, editMetric, resetMetrics: () => { setTouched(false); setMetrics(metricsForScripts(scripts, heightsOf(types))); }, copyFrom, extra, setExtra, clusters, setClusters: (s) => { setTypedClusters(true); setClusters(s); }, joining, setJoining,
-    begin, setBegin, baseId, setBaseId, svgs, chooseSvgs, iconCount, setIconCount, busy, scripts, types, chooseType, cps, viramaScripts, joiningScripts, lacks, create,
+    begin, setBegin, baseId, setBaseId, svgs, chooseSvgs, iconCount, setIconCount, busy, scripts, types, chooseType, cps, waysOf, waysOn, toggleWays: (s) => setWaysOn(o => ({ ...o, [s]: !o[s] })), viramaScripts, joiningScripts, lacks, create,
   };
 };
 

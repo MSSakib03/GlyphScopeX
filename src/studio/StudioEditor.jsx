@@ -62,6 +62,7 @@ import Inspector from './Inspector';
 import ProgressTab from './ProgressTab';
 import KerningTab from './KerningTab';
 import AddGlyphsDialog from './AddGlyphsDialog';
+import { withTyped } from './noCode';
 import ExportDialog from './ExportDialog';
 import { shareOut } from '../components/shareOut';
 import { useOwnFile } from './useOwnFile';
@@ -575,7 +576,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     } catch (err) { console.error(err); toast.error(`The file could not be made: ${err?.message || err}`, { id: 'copy' }); }
   };
   // a deleted letter comes back in its own place, with the kerning and rules it had
-  const addListed = (list) => apply((p) => linkNukta(list.reduce((acc, it) => putGlyph(acc, { name: it.name, unicodes: it.unicodes }).project, p)), list.length === 1 ? `Added ${list[0].name}` : `Added ${plural(list.length, 'glyph')}`);
+  const addListed = (list, noCode = []) => apply((p) => linkNukta(withTyped(p, list, noCode)), !list.length ? `Added ${noCode.map(x => x.text).join(' ')}` : list.length === 1 && !noCode.length ? `Added ${list[0].name}` : `Added ${plural(list.length + noCode.length, 'glyph')}`);
   const addChars = (cps) => { const list = glyphListForCps(cps, project); if (list.length) addListed(list); };
   // Pictures of letters (dropped, pasted or picked): the dialog traces them into their glyphs.
   // With `gid` the picture is of that glyph; without, each file goes to the letter it is named after
