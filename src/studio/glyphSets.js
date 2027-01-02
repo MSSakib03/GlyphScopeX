@@ -405,10 +405,12 @@ export const readLanguages = function* (p, { nearLimit = 5 } = {}) {
   // that is made from it is made again (most changes to a font are to a drawing, and leave both sets as they were)
   if (lastCoverage && lastCoverage.nearLimit === nearLimit && sameSet(has, lastCoverage.has) && sameSet(drawn, lastCoverage.drawn)) return lastCoverage.result;
   const ok = (l, set) => set.has(l.cp) || (l.parts.length > 0 && l.parts.every(c => set.has(c)));
+  const known = new Map(); // (a letter that hundreds of languages share is asked for once: 0 not there, 1 waits for a drawing, 2 drawn)
+  const stateOf = (l) => { let s = known.get(l.cp); if (s === undefined) { s = ok(l, has) ? (ok(l, drawn) ? 2 : 1) : 0; known.set(l.cp, s); } return s; };
   const supported = []; const near = []; const toDraw = [];
   for (let i = 0; i < LANGUAGES.length; i++) {
     const letters = lettersOfLanguage(i); const missing = []; let undrawn = 0;
-    for (const l of letters) { if (!ok(l, has)) missing.push(l.cp); if (!ok(l, drawn)) undrawn++; }
+    for (const l of letters) { const s = stateOf(l); if (s === 0) missing.push(l.cp); if (s < 2) undrawn++; }
     const waits = undrawn > missing.length; const lang = LANGUAGES[i];
     if (!missing.length) (waits ? toDraw : supported).push(lang);
     else if (!waits && missing.length <= nearLimit && missing.length < letters.length / 3) near.push({ ...lang, missing });
