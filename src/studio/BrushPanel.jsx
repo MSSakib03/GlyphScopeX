@@ -79,7 +79,7 @@ const PenTrial = () => {
         {feel && <button type="button" onClick={() => { setPenFeel(null); setFeel(null); setSays(''); }} className="hover:underline">{t('Reset')}</button>}</div>
       {open && <><p>{t('Write here with your stylus: some strokes lightly, some as usual, some hard.')}</p>
         <svg onPointerDown={down} onPointerMove={move} className="w-full h-24 rounded-md border border-dashed border-gray-300 dark:border-gray-600 touch-none text-gray-800 dark:text-gray-100">{marks.map((m, i) => m.slice(1).map((q, k) => <line key={`${i}:${k}`} x1={m[k].x} y1={m[k].y} x2={q.x} y2={q.y} stroke="currentColor" strokeWidth={0.5 + q.p * 8} strokeLinecap="round" />))}</svg>
-        <button type="button" onClick={done} disabled={!marks.length} className="w-full py-1 rounded-md font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{t('Done')}</button></>}
+        <button type="button" onClick={done} disabled={!marks.length} className="w-full py-1 rounded-md font-semibold bg-brand-600 text-onpress hover:bg-press/85 disabled:opacity-40">{t('Done')}</button></>}
       {says && <p role="status" className="text-brand-700 dark:text-brand-300">{says}</p>}
     </div>
   );
@@ -191,7 +191,7 @@ const KeepBrush = ({ brush, onChange }) => {
     <div className="space-y-3">
         <form onSubmit={save} className="flex gap-1.5">
           <input value={name} onChange={(e) => { setName(e.target.value); setAsked(null); setFailed(false); }} maxLength={40} placeholder={t('Save as a brush of your own')} aria-label={t('Name for this brush')} className="flex-1 min-w-0 px-2 py-1 max-md:h-10 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-xs" />
-          <button type="submit" disabled={!name.trim()} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{asked ? t('Replace') : t('Save')}</button>
+          <button type="submit" disabled={!name.trim()} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-onpress hover:bg-press/85 disabled:opacity-40">{asked ? t('Replace') : t('Save')}</button>
         </form>
         {asked && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{t('You already have a brush called “{name}”. Replace it, or choose another name.', { name: asked.name })}</p>}
         {failed && <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">{t('The brush could not be kept: this browser’s storage is full or switched off.')}</p>}
@@ -242,6 +242,6 @@ const Settings = ({ brush, onChange, onClose, shapeOf, size, onSize, upm, sheet,
  * What opens under the brush's buttons. `size`, `onSize`: the width painted with, set beside the nib;
  * `sheet`: on a phone, from the bottom.
  */
-export const BrushPanel = ({ script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, ...more }) => (open === 'kinds'
-  ? <BrushPicker script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
+export const BrushPanel = ({ kit = null, script = undefined, open, brush, onChange, onClose, glyphNames, shapeOf, size, onSize, upm, sheet = false, ...more }) => (open === 'kinds'
+  ? <BrushPicker kit={kit} script={script} brush={brush} glyphNames={glyphNames} shapeOf={shapeOf} sheet={sheet} onClose={onClose} onPick={(b) => { onChange(b); onClose(); }} />
   : open === 'settings' ? <Settings brush={brush} shapeOf={shapeOf} onChange={onChange} onClose={onClose} size={size} onSize={onSize} upm={upm} sheet={sheet} {...more} /> : null);

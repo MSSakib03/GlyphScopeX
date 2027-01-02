@@ -457,7 +457,7 @@ export const placeLike = (p, gid, from, move = null) => {
 export const duplicateGlyphs = (p, gids, named = (g) => `${g.name}.copy`) => gids.reduce((acc, _, k) => withOwnLayers(acc, p.glyphs.length + k), gids.reduce((acc, gid) => {
   const g = acc.glyphs[gid];
   const q = addGlyph(acc, { name: named(g), advance: g.advance, contours: g.contours, components: g.components });
-  const { conjunct, madeAs, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
+  const { conjunct, madeAs, madeWide, ...meta } = g.meta || {}; // eslint-disable-line no-unused-vars
   return placeLike(setGlyphProps(q, q.glyphs.length - 1, { vars: g.vars, instructions: g.instructions, overlap: g.overlap, ...(g.meta && { meta }) }), q.glyphs.length - 1, gid);
 }, p));
 

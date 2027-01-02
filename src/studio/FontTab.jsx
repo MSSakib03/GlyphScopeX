@@ -65,7 +65,7 @@ const SidebarRow = ({ label, count, total, title, active, onClick, swatch, inden
     className={cn('w-full flex items-center gap-2 pr-2 py-1 rounded-md text-left text-sm', indent ? 'pl-5' : 'pl-2', active ? 'bg-brand-100 text-brand-900 dark:bg-brand-800 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}>
     {swatch && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: swatch }} />}
     <span className="flex-1 truncate">{label}</span>
-    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
+    {count !== undefined && <span className={cn('text-[11px] tabular-nums whitespace-nowrap', active ? 'text-brand-900 dark:text-white' : total !== undefined && count >= total ? 'text-ink font-semibold' : 'text-gray-500 dark:text-gray-400')}>{count.toLocaleString()}{total !== undefined ? `/${total.toLocaleString()}` : ''}</span>}
   </button>
 );
 
@@ -328,7 +328,7 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
   return (
     <div className="h-full flex min-h-0">
       {sidebar && (
-        <aside className="hidden md:block w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-2 bg-gray-50/60 dark:bg-gray-950/40" aria-label="Glyph groups">
+        <aside className="hidden md:block w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 overflow-y-auto custom-scrollbar p-2 bg-paper" aria-label="Glyph groups">
           <PageWhat page="font" className="mb-1" />
           {sideGroup('', groups.main)}
           {sideGroup('Scripts', groups.scripts)}
@@ -341,15 +341,15 @@ const FontTab = ({ project, tab, setTab, sel, setSel, current, onOpen, onAddGlyp
       <div className="flex-1 min-w-0 flex flex-col" onKeyDown={onKey}>
         <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-200 dark:border-gray-800">
           <IconBtn icon={PanelLeft} label={sidebar ? 'Hide the groups' : 'Show the groups'} active={sidebar} onClick={() => set({ sidebar: !sidebar })} className="hidden md:inline-flex" />
-          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-28' : 'w-36')}>
+          <select aria-label="Group" value={group} onChange={(e) => set({ group: e.target.value })} className={cn(fieldCls, 'md:hidden', tight ? 'w-32' : 'w-36')}>
             {[...groups.main, ...groups.scripts, ...groups.sections].map(r => <option key={r.id} value={r.id}>{r.label}{r.count === undefined ? '' : ` (${r.count})`}</option>)}
             {[['Tags', groups.tags], ['Flags', groups.flags]].map(([name, rows]) => rows.length > 0 && <optgroup key={name} label={tr(name)}>{rows.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count})</option>)}</optgroup>)}
             {groups.blocks.length > 0 && <optgroup label={tr('Unicode blocks')}>{groups.blocks.map(r => <option key={r.id} value={r.id}>{r.label} ({r.count}/{r.total})</option>)}</optgroup>}
           </select>
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={`Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
-              className={cn(fieldCls, 'pl-7 pr-7')} />
+            <input value={typed} onChange={(e) => set({ query: e.target.value })} placeholder={tight ? tr('Search') : `Search: ${searchEg}, ${hex(searchEg.codePointAt(0))}, a name, *.ss01, is:empty…`} aria-label="Search glyphs" list="studio-search-words"
+              className={cn(fieldCls, 'pl-7 text-ellipsis', typed ? 'pr-7' : 'pr-1')} />
             <datalist id="studio-search-words">{SEARCH_WORDS.map(([w, d]) => <option key={w} value={w}>{d}</option>)}</datalist>
             {typed && <button type="button" aria-label="Clear the search" onClick={() => set({ query: '' })} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 dark:text-gray-400 hover:text-gray-700"><X size={13} /></button>}
           </div>
@@ -435,7 +435,7 @@ const optionOf = (it, selected) => (it.ghost ? { role: 'option', 'aria-selected'
 // small marks in a cell's corner: built from parts, outline problem, changed
 const infoMark = (i, g, problem, madeHere) => (
   <span className="absolute top-0.5 right-0.5 flex gap-0.5">
-    {i?.composite && <Puzzle size={10} className="text-sky-500" aria-label="Built from parts" />}
+    {i?.composite && <Puzzle size={10} className="text-quiet" aria-label="Built from parts" />}
     {problem && <span className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600" title="The outline could be tidier: see “Outlines to tidy”" />}
     {g.edited && !madeHere && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" title="Changed" />}
     {g.meta?.noExport && <span className="text-[11px] leading-none text-gray-500 dark:text-gray-400" title="Left out of downloads">⊘</span>}

@@ -86,13 +86,22 @@ describe('what a phone and small text need', () => {
     const css = (await import('node:fs')).readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
     const light = (rgb) => rgb.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
-    // every set of colours the style sheet has: the app's own, and those of the pages before the canvas, light and dark
+    // the two sets of colours the style sheet has, light and dark: one for every page (a second sheet for the first pages is gone)
     const sets = [...css.matchAll(/\{([^{}]*--(?:gray-50|ink):[^{}]*)\}/g)].map(m => Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(\d+) (\d+) (\d+)/g)].map(x => [x[1], x.slice(2).map(Number)])));
-    expect(sets.length).toBeGreaterThanOrEqual(3); let seen = 0;
+    expect(sets).toHaveLength(2); expect(css).not.toContain('one-ink'); let seen = 0;
     sets.forEach((c) => {
       if (c['gray-50'] && c['gray-500'] && light(c['gray-500']) < 0.2) { seen++; [c['gray-50'], c['gray-100'], [255, 255, 255], [254, 242, 242]].forEach(on => expect(ratio(on, c['gray-500']), `gray on ${on}`).toBeGreaterThanOrEqual(4.5)); }
       if (c.ink && c.paper) { seen++; ['ink', 'quiet'].forEach(t => ['paper', 'wash'].forEach(on => expect(ratio(c[on], c[t]), `${t} on ${on}`).toBeGreaterThanOrEqual(4.5))); expect(ratio(c.press, c.onpress)).toBeGreaterThanOrEqual(4.5); }
     });
-    expect(seen).toBeGreaterThanOrEqual(3);
+    expect(seen).toBe(3);
+    const [day, night] = sets; const mix = (top, under, part) => top.map((v, i) => v * part + under[i] * (1 - part));
+    // the quiet grays and the words of what is chosen, on the grounds they stand on
+    ['gray-300', 'gray-400', 'gray-500', 'brand-300', 'brand-400'].forEach(t => ['gray-900', 'gray-800'].forEach(on => expect(ratio(night[on], night[t]), `dark: ${t} on ${on}`).toBeGreaterThanOrEqual(4.5)));
+    ['brand-300', 'gray-300', 'gray-400'].forEach(t => expect(ratio(mix(night['brand-900'], night.paper, 0.5), night[t]), `dark: ${t} on a chosen row`).toBeGreaterThanOrEqual(4.5));
+    ['brand-700', 'gray-500'].forEach(t => ['brand-50', 'paper'].forEach(on => expect(ratio(day[on], day[t]), `${t} on ${on}`).toBeGreaterThanOrEqual(4.5)));
+    sets.forEach(c => expect(ratio(c['brand-600'], c.onpress)).toBeGreaterThanOrEqual(4.5));
+    // the light theme has no gray and no accent of another hue than the ink's; in the dark one the grounds are a warm black and the accent is green
+    Object.entries(day).filter(([k]) => k !== 'mark').forEach(([k, [red, green, blue]]) => expect(red <= green && green <= blue, k).toBe(true));
+    Object.entries(night).forEach(([k, [red, green, blue]]) => expect(/^brand|^press/.test(k) ? green > blue && green > red : red >= green && green >= blue, `dark: ${k}`).toBe(true));
   });
 });

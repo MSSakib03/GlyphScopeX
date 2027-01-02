@@ -36,7 +36,7 @@ const HelpPanel = ({ page, tool, mode, onClose, project = null, current = null, 
     <aside data-help={beside ? 'beside' : phone ? 'sheet' : 'side'} className={cn('flex flex-col bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800', beside ? 'flex-1 min-h-0' : phone ? 'z-30 shrink-0 h-[44%] border-t rounded-t-2xl shadow-[0_-6px_24px_rgba(0,0,0,0.18)]' : 'w-60 shrink-0 border-l')} aria-label="Help">
       <div className="flex items-center h-8 pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"><span className="flex-1">Help</span><IconBtn icon={X} label="Close the help" of="help" keys="F1" onClick={onClose} className="w-7 h-7" size={14} /></div>
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-4 space-y-4">
-        <div className="flex items-center gap-2.5"><span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center"><Icon size={18} /></span>
+        <div className="flex items-center gap-2.5"><span className="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-onpress flex items-center justify-center"><Icon size={18} /></span>
           <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-white">{it.name}</span>{it.keys && !finger && <Kbd>{showKeys(it.keys)}</Kbd>}</div>
         <p className="text-sm leading-snug text-gray-700 dark:text-gray-200">{keyText(it.about)}</p>
         {how.length > 0 && <Rows rows={how} />}

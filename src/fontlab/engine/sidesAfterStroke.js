@@ -19,6 +19,7 @@
 // Nothing is proposed for a combining mark, for a letter whose sides were set by hand
 // (`meta.sidesBy === 'hand'`: `sidesByHand` sets it) or by a link ("=H": meta.metrics), or without ink.
 
+import { widthGrid } from './newFont';
 import { inkBounds, resolveContours } from './project';
 import { setSpacing } from './edits';
 import { metaOf, setMeta, sourceOf } from './source';
@@ -189,6 +190,8 @@ export const proposeSides = (p, gid) => {
   if (joined?.left && joined.right) { const lsb = joinReach(p, gid, 'left'); const rsb = joinReach(p, gid, 'right'); return { lsb, rsb, advance: r(lsb + (b.xMax - b.xMin) + rsb), why: { left: 'joins', right: 'joins' }, ref: -1, settled: true }; }
   // by the shape, where there is a letter to measure against (marks and the like are not spaced: nothing is proposed for them)
   const { ref } = spacingRef(p, gid); let shape = null;
+  // (a font whose letters all have one width: the first letter keeps it too, as it was drawn over the pale one, with nothing yet to measure against)
+  if (!(ref >= 0 && ref !== gid)) { const grid = widthGrid(p); if (grid && g.advance > 0 && g.advance === grid.fit(g.advance)) return null; }
   if (ref >= 0 && ref !== gid) {
     const res = autoSides(p, [gid]);
     if (!res.changed.includes(gid)) return null;

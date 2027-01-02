@@ -9,6 +9,7 @@ import { cn } from '../utils/utils';
 import { useT } from '../fontlab/i18n';
 import { PATTERNS, listOwnBrushes, removeOwnBrush, saveOwnBrush } from '../fontlab/engine/brushes';
 import { PANEL_OPEN } from './folded';
+import { KitSteps } from './StyleKit';
 import { OWN_BRUSHES, answersPressure, askSample, brushGroups, brushKey, brushesOf, noteRecent, paintSample, recentKeys, sameBrush, sampleKept, searchBrushes, starredKeys, toggleStar } from './brushList';
 
 const ofGlyph = (b) => typeof b?.motif === 'string' && b.motif.startsWith('glyph:');
@@ -50,7 +51,7 @@ const nextTile = (root, from, key) => {
  * @param sheet      on a phone: a sheet from the bottom with rows a finger can hit
  * @param glyphNames the font's drawn glyphs, any of which a pattern may repeat
  */
-const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, panel = false }) => {
+const BrushPicker = ({ kit = null, script = undefined, brush, onPick, onClose, glyphNames = [], shapeOf = null, sheet = false, panel = false }) => {
   const t = useT(); const box = useRef(null); const field = useRef(null);
   const [query, setQuery] = useState(''); const [own, setOwn] = useState(() => listOwnBrushes()); const [stars, setStars] = useState(() => starredKeys());
   // (one kept or replaced under “Your own brush”, which stands beside this in the Tool tab, is here at once)
@@ -127,6 +128,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
         {!panel && <button type="button" onClick={onClose} aria-label={t('Close')} title={`${t('Close')} (Esc)`} className={cn('shrink-0 flex items-center justify-center rounded text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100', sheet ? 'w-10 h-10' : 'w-7 h-7')}><X size={sheet ? 18 : 14} /></button>}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-2 space-y-2.5">
+        {kit && !query.trim() && <section aria-label={kit.title}><h3 className={cn(head, 'mb-1')}>{kit.title}</h3><KitSteps kit={kit} sheet onDone={onClose} /></section>}
         {rows.map(([id, title, list]) => (
           <section key={id} aria-label={t(title)}>
             <h3 className={cn(head, 'mb-1')}>{t(title)}</h3>
@@ -141,7 +143,7 @@ const BrushPicker = ({ script = undefined, brush, onPick, onClose, glyphNames = 
               <form onSubmit={(e) => { e.preventDefault(); const n = own1.trim(); if (known) pick({ ...PATTERNS[0], id: `pat-glyph-${n}`, name: n, motif: `glyph:${n}` }); }} className="mt-2 space-y-1">
                 <label className="block text-[11px] text-gray-500 dark:text-gray-400" htmlFor="own-motif">{t('Or repeat a shape you drew: the name of its glyph')}</label>
                 <div className="flex gap-1.5"><input id="own-motif" value={own1} onChange={(e) => setOwn1(e.target.value)} list="own-motif-names" placeholder="A" className={cn('flex-1 min-w-0 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-transparent text-xs', sheet ? 'h-10' : 'h-7')} /><datalist id="own-motif-names">{glyphNames.slice(0, 400).map(n => <option key={n} value={n} />)}</datalist>
-                  <button type="submit" disabled={!known} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40">{t('Use it')}</button></div>
+                  <button type="submit" disabled={!known} className="px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-onpress hover:bg-press/85 disabled:opacity-40">{t('Use it')}</button></div>
               </form>
             )}
           </section>

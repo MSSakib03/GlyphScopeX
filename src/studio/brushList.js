@@ -4,6 +4,7 @@
 
 import { BRUSH_GROUPS, BRUSH_SET, BRUSHES, PATTERNS, brushById, brushPreview, cleanBrush, isNewBrush, listOwnBrushes } from '../fontlab/engine/brushes';
 import { edgeAngle } from '../fontlab/engine/nib';
+import { kitBrush } from '../fontlab/engine/styleKits';
 import { SCRIPT_BY_ID } from '../fontlab/engine/scripts';
 import { profileOf } from '../fontlab/engine/scriptProfiles';
 
@@ -15,7 +16,7 @@ export const brushKey = (b) => (b ? `${isNewBrush(b) ? 2 : 1}:${b.id}` : '');
 export const brushByKey = (key, own = []) => {
   const [form, ...rest] = String(key || '').split(':'); const id = rest.join(':');
   const mine = own.find(b => brushKey(b) === key); if (mine) return mine;
-  return form === '2' ? brushById(id) : form === '1' ? BRUSHES.find(b => b.id === id) || PATTERNS.find(b => b.id === id) || null : null;
+  return form === '2' ? brushById(id) || kitBrush(id) : form === '1' ? BRUSHES.find(b => b.id === id) || PATTERNS.find(b => b.id === id) || null : null;
 };
 /** Whether two brushes paint the same: the same brush with the same settings. */
 export const sameBrush = (a, b) => a === b || (!!a && !!b && brushKey(a) === brushKey(b) && JSON.stringify(cleanBrush(a)) === JSON.stringify(cleanBrush(b)));

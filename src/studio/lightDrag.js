@@ -28,9 +28,8 @@ export const contourMarks = () => {
 
 // the looks of the marks, as TextTab.jsx draws them (stroke, width, and the fill of one that is chosen)
 const LOOKS = {
-  hand: ['stroke-gray-400 dark:stroke-gray-500', 1], line: ['stroke-pink-500', 2], first: ['stroke-sky-500', 1.6, 'fill-sky-500'], way: ['', 0, 'fill-sky-500'], off: ['stroke-amber-500', 1.3, 'fill-amber-400'],
-  turn: ['stroke-purple-600 dark:stroke-purple-400', 1.5, 'fill-purple-600 dark:fill-purple-400'], level: ['stroke-green-700 dark:stroke-green-500', 1.6, 'fill-green-700 dark:fill-green-500'], bar: ['stroke-green-800 dark:stroke-green-300', 1.4],
-  round: ['stroke-lime-500', 1.6, 'fill-lime-500'], corner: ['stroke-red-600 dark:stroke-red-500', 1.6, 'fill-red-600 dark:fill-red-500'],
+  hand: ['stroke-mark/60', 1], line: ['stroke-mark', 2], first: ['stroke-mark', 1.6, 'fill-mark'], way: ['', 0, 'fill-mark'], off: ['stroke-mark', 1.3, 'fill-mark'],
+  turn: ['stroke-mark', 1.5, 'fill-mark'], level: ['stroke-mark', 1.6, 'fill-mark'], bar: ['stroke-mark', 1.4], round: ['stroke-mark', 1.6, 'fill-mark'], corner: ['stroke-mark', 1.6, 'fill-mark'],
 };
 const ring = (x, y, r) => `M${x - r},${y}a${r},${r} 0 1 0 ${2 * r},0a${r},${r} 0 1 0 ${-2 * r},0Z`; const square = (x, y, z) => `M${x - z},${y - z}h${2 * z}v${2 * z}h${-2 * z}Z`;
 /** The marks of contours as a few paths: a Map from a look (`corner`, or `corner+` for the chosen ones) to its path. `list`: [[number, contour], …]; `chosen(ci, pi)`; X, Y: units → px; `s`: px in one unit; `onLine(y)`: whether a line of the font runs there; `shows(ci, pi, n)`: whether this handle is drawn. */

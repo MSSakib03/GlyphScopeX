@@ -573,8 +573,24 @@ const withoutBrokenLayout = (buffer) => {
   return out;
 };
 
+/** Whether the long character maps (formats 12 and 13) name characters that can be: opentype.js writes down every one a damaged map says, up to four thousand million. */
+const cmapFits = (buffer) => {
+  const v = new DataView(buffer);
+  for (let i = 0, n = v.getUint16(4); i < n; i++) {
+    if (tagAt(v, 12 + i * 16) !== 'cmap') continue;
+    const at = v.getUint32(12 + i * 16 + 8);
+    for (let k = 0, subs = v.getUint16(at + 2); k < subs; k++) {
+      const sub = at + v.getUint32(at + 4 + k * 8 + 4); if (sub + 16 > buffer.byteLength || ![12, 13].includes(v.getUint16(sub))) continue;
+      let left = 0x110000; const groups = v.getUint32(sub + 12); if (sub + 16 + groups * 12 > buffer.byteLength) return false;
+      for (let g = 0; g < groups; g++) { const from = v.getUint32(sub + 16 + g * 12); const to = v.getUint32(sub + 20 + g * 12); left -= Math.max(0, to - from + 1); if (to > 0x10FFFF || left < 0) return false; }
+    }
+  }
+  return true;
+};
+
 /** opentype.js looks for variations and private values that a static CFF2 font can do without (as fillCff2 in fontlab/engine/project.js). */
 const parseSfnt = (buffer) => {
+  if (!cmapFits(buffer)) throw new RangeError('the character map is damaged');
   const font = opentype.parse(withoutBrokenLayout(buffer)); const top = font.tables?.cff2?.topDict;
   if (top) {
     top._vstore ||= {};
@@ -583,10 +599,10 @@ const parseSfnt = (buffer) => {
   return font;
 };
 
-/** The font with its character map written the usual way, or null when it can't be read: opentype.js knows formats 0 (Macintosh), 4, 12 and 14 only. */
+/** The font with its character map written the usual way, or null when it can't be read: opentype.js knows formats 0 (Macintosh), 4, 12 and 14 only. What it says of glyphs the font does not have is left out. */
 const withUsualCmap = (buffer) => {
   try {
-    const { tables, flavor } = readSfnt(buffer); const { map, symbol, uvs } = readCmap(tables.get('cmap')); if (!map.size) return null;
+    const { tables, flavor } = readSfnt(buffer); const { map, symbol, uvs } = readCmap(tables.get('cmap')); const maxp = tables.get('maxp'); const glyphs = (maxp[4] << 8) | maxp[5]; map.forEach((g, c) => { if (g >= glyphs) map.delete(c); }); if (!map.size) return null;
     tables.set('cmap', writeCmap(map, { symbol, uvs })); return writeSfnt(tables, flavor);
   } catch { return null; }
 };

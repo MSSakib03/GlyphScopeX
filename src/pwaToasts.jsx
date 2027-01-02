@@ -8,6 +8,6 @@ export const offlineReady = () => whenQuiet(() => toast.success('GlyphScopeX now
 export const offerUpdate = (apply) => whenQuiet(() => toast((t) => (
   <span className="flex items-center gap-3">
     <span>A new version of GlyphScopeX is ready.</span>
-    <button type="button" onClick={() => { toast.dismiss(t.id); apply(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Reload</button>
+    <button type="button" onClick={() => { toast.dismiss(t.id); apply(); }} className="shrink-0 px-2.5 py-1 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Reload</button>
   </span>
 ), { id: 'new-version', duration: Infinity }));

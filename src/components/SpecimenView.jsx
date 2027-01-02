@@ -116,7 +116,7 @@ const SpecimenView = ({ fontEntry, coords = null, styleLabel = '' }) => {
         </label>
         {/* The two buttons wrap as one row, not one under the other */}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
+          <button type="button" onClick={print} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-press/85 text-onpress text-sm font-semibold"><Printer size={15} /> Print / Save as PDF</button>
           <button type="button" onClick={() => saveAs(new Blob([customText === previewText ? html : buildHtml(customText)], { type: 'text/html;charset=utf-8' }), `${sanitizeFileName([fontEntry.name || 'font', styleLabel].filter(Boolean).join(' '))} specimen.html`)} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"><Download size={15} /> HTML</button>
         </div>
       </div>

@@ -25,13 +25,13 @@ const PhoneWords = ({ advice = false, project, gid, family }) => {
   const inked = !!(g?.contours?.length || g?.components?.length);
   const k = at.gid === gid ? at.k % Math.max(1, lines.length) : 0; const line = lines[k] || ''; const stands = useStands(line);
   // the row of tabs is measured when the line opens and when the window turns: the line lies exactly over it
-  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); window.addEventListener('resize', see); return () => window.removeEventListener('resize', see); }, [open]);
+  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); const row = document.querySelector('[aria-label="Open views"]')?.parentElement; const grows = row && globalThis.ResizeObserver ? new ResizeObserver(see) : null; grows?.observe(row); /* (the row gets its height for a finger a little after the window has turned) */ window.addEventListener('resize', see); return () => { grows?.disconnect(); window.removeEventListener('resize', see); }; }, [open]);
   const flip = (on) => { setOpen(on); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* private mode */ } };
   useEffect(() => () => holdSolid(false), []);
   const [slot, setSlot] = useState(null); useLayoutEffect(() => { setSlot(document.getElementById(WORDS_SLOT)); }, []); // eslint-disable-line react-hooks/set-state-in-effect -- (the place is there once the toolbar is drawn)
   return (
     <>
-      {slot && lines.length > 0 && createPortal(<button type="button" aria-pressed={open} aria-label={t('The letter in words')} onClick={() => flip(!open)} data-phone-words-button className={cn('shrink-0 w-10 h-10 flex items-center justify-center rounded-full', open ? 'bg-brand-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><WholeWord size={18} /></button>, slot)}
+      {slot && lines.length > 0 && createPortal(<button type="button" aria-pressed={open} aria-label={t('The letter in words')} onClick={() => flip(!open)} data-phone-words-button className={cn('shrink-0 w-10 h-10 flex items-center justify-center rounded-lg', open ? 'bg-brand-600 text-onpress' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800')}><WholeWord size={18} /></button>, slot)}
       {open && place && line && (
         <div data-phone-words className="fixed inset-x-0 z-30 flex items-stretch border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950" style={place} role="group" aria-label={t('The letter in words')}>
           {!inked ? <span className="flex-1 min-w-0 self-center px-3 text-xs text-gray-500 dark:text-gray-400">{t('Draw the letter: it shows here in words.')}</span> : says ? <span role="status" data-quiet-says className="flex-1 min-w-0 self-center px-3 text-xs leading-tight text-gray-800 dark:text-gray-100">{says}</span> :

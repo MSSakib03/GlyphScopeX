@@ -7,12 +7,12 @@ export const Button = ({ children, onClick, variant = 'primary', className, disa
   const base = "font-medium transition-all flex items-center justify-center gap-1.5 rounded-lg active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap";
   const sizes = { xs: "px-2 py-1 text-[11px]", sm: "min-h-8 px-2.5 py-1.5 text-xs", md: "px-4 py-2 text-sm", icon: "p-2" };
   const variants = {
-    primary: "bg-brand-600 text-white hover:bg-brand-700",
+    primary: "bg-brand-600 text-onpress hover:bg-press/85",
     secondary: "bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700",
     danger: "bg-red-50 text-red-700 hover:bg-red-100 border border-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 dark:hover:bg-red-900/50",
     ghost: "hover:bg-gray-100 text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
     outline: "border border-gray-200 text-gray-700 dark:text-gray-200 dark:border-gray-700 hover:bg-gray-50 hover:border-gray-300 dark:hover:bg-gray-800",
-    active: "bg-brand-600 text-white border-brand-600"
+    active: "bg-brand-600 text-onpress border-brand-600"
   };
   return (
     <button type="button" {...rest} onClick={onClick} disabled={disabled} title={title} autoFocus={autoFocus} className={cn(base, sizes[size], variants[variant], className)}>
@@ -145,8 +145,8 @@ export const DraftNumberInput = ({ value, onChange, onCommit, ...rest }) => {
  * The app's logo and name. With `onHome` it is a button that goes to the first page; on the
  * glyphs themselves it is left plain, so clicking it there does nothing.
  */
-export const AppLogo = ({ compact = false, ink = false, onHome }) => {
-  const cell = ink ? 'fill-onpress' : 'fill-[#fafaf9] dark:fill-[#141312]'; // (`ink`: in the one colour of the pages before the canvas)
+export const AppLogo = ({ compact = false, onHome }) => {
+  const cell = 'fill-onpress dark:fill-gray-950';
   const Tag = onHome ? 'button' : 'div';
   return (
   <Tag
@@ -154,7 +154,7 @@ export const AppLogo = ({ compact = false, ink = false, onHome }) => {
     className={cn("flex items-center gap-3 shrink-0 text-left", onHome && "rounded-xl -m-1 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
   >
     <svg viewBox="0 0 64 64" className={cn("shrink-0", compact ? "w-8 h-8" : "w-10 h-10")} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="0" y="0" width="64" height="64" rx="14.08" className={ink ? 'fill-press' : 'fill-[#1e3a5f] dark:fill-[#6fc3a3]'} />
+      <rect x="0" y="0" width="64" height="64" rx="14.08" className="fill-press dark:fill-brand-300" />
       <rect x="9.6" y="9.6" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
       <rect x="18.8" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="28.1" y="9.6" width="7.8" height="7.8" rx="1.7" className={cell} />
@@ -168,7 +168,7 @@ export const AppLogo = ({ compact = false, ink = false, onHome }) => {
       <rect x="9.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="18.8" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
       <rect x="28.1" y="28.1" width="7.8" height="7.8" rx="1.7" opacity="0.2" className={cell} />
-      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className={ink ? 'stroke-onpress' : 'stroke-[#fafaf9] dark:stroke-[#141312]'} />
+      <rect x="26.8" y="26.8" width="10.3" height="10.3" rx="3.0" fill="none" strokeWidth="1.6" className="stroke-onpress dark:stroke-gray-950" />
       <rect x="37.3" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="46.6" y="28.1" width="7.8" height="7.8" rx="1.7" className={cell} />
       <rect x="9.6" y="37.3" width="7.8" height="7.8" rx="1.7" className={cell} />
@@ -214,7 +214,7 @@ export const Section = ({ id, title, icon: Icon, badge, action, defaultOpen = tr
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
         <button type="button" onClick={toggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left group">
           {Icon && (
-            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 group-hover:text-brand-600")}>
+            <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", accent ? "bg-brand-600 text-onpress" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 group-hover:text-brand-600")}>
               <Icon size={13} />
             </span>
           )}

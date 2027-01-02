@@ -1,7 +1,7 @@
 // Export: pick what the font is for (web, desktop, another font app), check the report, download.
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { X, Globe, Monitor, MonitorCheck, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks, Share2, FolderSync } from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { X, Globe, Monitor, MonitorCheck, FileArchive, Download, AlertTriangle, CheckCircle2, FileType, FileText, Bold, Save, ListChecks, Share2, FolderSync, Grid3x3 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { shareOut } from '../components/shareOut';
 import { canShareFile } from '../utils/shareFile';
@@ -29,7 +29,10 @@ import TrialFonts from '../desktop/TrialFonts';
 import { SinceExport } from './SinceExport';
 import { buildDesignspaceZip, buildFontFile, buildWebKit, buildUfoZip, defaultFileStem } from '../fontlab/labExport';
 import { undrawnForms, useEscape } from './toolHelpers';
+import { lazyPart } from '../components/lazyPart';
 import { dialogBody, dialogFit, fieldCls, labelCls } from './styles';
+
+const AnsiExport = lazyPart(() => import('./AnsiExport'));
 
 const PRESETS = [
   { id: 'web', label: 'For websites', icon: Globe, text: 'WOFF2 and WOFF with a CSS file and a demo page, in a ZIP.' },
@@ -39,6 +42,7 @@ const PRESETS = [
   { id: 'specimen', label: 'A specimen page', icon: FileText, text: 'One HTML file with the font inside: sizes, text, every character. To open, send or print.' },
   { id: 'try', label: 'To try in apps', icon: ListChecks, text: 'The font (TTF), a sample text in its scripts, also as a Word document, and a checklist for Windows, Mac, Android and Word, in a ZIP.' },
   { id: 'here', label: 'Try on this computer', icon: MonitorCheck, text: 'Word and the other programs of this computer get the font at once, and you take it away again with one press.' },
+  { id: 'ansi', label: 'For old programs (ANSI)', icon: Grid3x3, text: 'A TTF with 256 places, for programs that know no Unicode. You bring the table that says which letter stands at which code.' },
   { id: 'ufo', label: 'For other font apps', icon: FileArchive, text: 'UFO source (Glyphs, FontForge, FontLab, RoboFont, fontmake), in a ZIP.' },
 ];
 
@@ -55,7 +59,7 @@ const lastChoices = (key) => {
 
 const NOTED = new Set(['web', 'ttf', 'otf', 'woff2', 'ufo']); // a specimen or a pack to try is no release: what changed is told since one of these
 // what each choice gives, to ask the browser whether it can be shared
-const KIND = { web: ['font.zip', 'application/zip'], ttf: ['font.ttf', 'font/ttf'], otf: ['font.otf', 'font/otf'], woff2: ['font.woff2', 'font/woff2'], specimen: ['font.html', 'text/html'], try: ['font.zip', 'application/zip'], ufo: ['font.zip', 'application/zip'] };
+const KIND = { web: ['font.zip', 'application/zip'], ttf: ['font.ttf', 'font/ttf'], otf: ['font.otf', 'font/otf'], woff2: ['font.woff2', 'font/woff2'], specimen: ['font.html', 'text/html'], try: ['font.zip', 'application/zip'], ansi: ['font.ttf', 'font/ttf'], ufo: ['font.zip', 'application/zip'] };
 const ALL = '*'; // every master, as one variable font
 
 /** `onInfo(page)` opens a page of Font info; `onDraw(gid)` opens a glyph to draw it (without it, the list of problems leads there); `first` is the glyph to begin with when nothing is drawn; `apply` changes the project (the font log); `onExported(project, file name)`: a file was made of it; `ufoFolder`: as useUfoFolder.jsx gives it. */
@@ -70,7 +74,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const [last] = useState(() => lastChoices(`gsx-export-${doc.id}`));
   const [preset, setPreset] = useState(last.preset);
   const [typed, setTyped] = useState(last.stem || null);
-  const usual = joined ? defaultFileStem(main, true) : defaultFileStem(project);
+  const usual = preset === 'ansi' ? `${defaultFileStem(project, false)}-ANSI` : joined ? defaultFileStem(main, true) : defaultFileStem(project);
   const stem = typed ?? usual;
   const [wanted, setHinting] = useState(last.hinting);
   const hinting = hintingChoices(project, { joined }).includes(wanted) ? wanted : defaultHinting(project, { joined }); // another master may not have the choice
@@ -98,6 +102,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
   const canTell = pathOpsReady();
   const [found] = useWorked(() => (canTell ? findOverlaps(project) : null), [project, canTell]); const overlapping = found ? found.length : null;
   const sharable = preset !== 'here' && canShareFile(...KIND[preset]);
+  const ansi = preset === 'ansi'; const [makeAnsi, setMakeAnsi] = useState(null); const ansiReady = useCallback((make) => setMakeAnsi(() => make), []); const waits = ansi && !makeAnsi;
   const otfVariable = preset === 'otf' && variable;
   const here = preset === 'here'; const list = presets(); const onlyHint = here && !desktop();
 
@@ -113,6 +118,13 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     e.currentTarget.querySelectorAll('[role="radio"]')[at].focus();
   };
 
+  /** The font that goes in the file, and what had to be left out of it. */
+  const fontNow = async () => {
+    await readyForFont(main); // (layers that are cut out or kept need the shape tools)
+    const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project;
+    return { out: preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font), left: leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName) };
+  };
+
   /** Build the file, then download it or open the share sheet with it. */
   const go = async (share = false) => {
     setBusy(share ? 'share' : 'download');
@@ -120,15 +132,14 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
     const name = sanitizeFileName(stem) || 'font';
     await new Promise((ok) => { setTimeout(ok, 30); }); // the button says "Building…" first
     try {
-      await readyForFont(main); // (layers that are cut out or kept need the shape tools)
-      const built = joined && preset !== 'ufo' ? buildFromMasters(main) : null; const font = built?.project || project; const left = leftOutSay(built?.report.layout.skipped, mastersOf(main).mainName);
-      const out = preset === 'ufo' ? font : leaveOut ? withoutUndrawn(font) : withoutEmptySlots(font); const hints = hinting;
+      const { out, left } = ansi ? { out: null, left: '' } : await fontNow(); const hints = hinting; // (the table's font is built already)
       if (here) {
         const { putOnTrial } = await import('../desktop/trialFont'); const put = await putOnTrial(out, { hinting: hints, removeOverlaps: overlaps && !joined && !variable }); if (!put) return; const { family, told, again } = put;
         toast.success(told ? `“${family}” is in the other programs of this computer now: choose it in Word.${again ? ' If a program still shows the earlier one, close and open it.' : ''}` : `“${family}” is put in. The other programs have it once you sign in to Windows again.`, { id: 'trial-font', duration: 9000 }); if (left) toast(left, { duration: 12000 }); return;
       }
       let made;
       if (preset === 'ufo') { const { notes, ...ufo } = await (joined ? buildDesignspaceZip(main, masterFont) : buildUfoZip(project)); made = ufo; if (notes.length) toast(notes.join(' '), { duration: 8000 }); }
+      else if (ansi) made = await makeAnsi(name, { hinting: hints, removeOverlaps: overlaps });
       else if (preset === 'specimen') { const { buildSpecimenPage } = await import('../fontlab/specimenPage'); made = await buildSpecimenPage(out, { stem: name, hinting: hints }); }
       else if (preset === 'try') { const { buildTryPack } = await import('../fontlab/tryPack'); made = await buildTryPack(out, { stem: name, hinting: hints, removeOverlaps: overlaps && !joined && !variable, parseCff }); }
       else if (preset === 'web') made = await buildWebKit(out, { stem: name, hinting: hints, compact: true });
@@ -192,11 +203,12 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
             {preset !== 'ufo' && !onlyHint && (
               <div className="grid sm:grid-cols-2 gap-3">
                 {!here && <label className="block"><span className={labelCls}>File name</span><input value={stem} onChange={(e) => setTyped(e.target.value)} className={cn(fieldCls, 'mt-0.5')} /></label>}
-                <HintingField project={project} joined={joined} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' || here ? 'ttf' : preset} />
-                {preset !== 'web' && preset !== 'specimen' && !variable && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
+                <HintingField project={project} joined={joined} value={hinting} onChange={setHinting} format={preset === 'specimen' ? 'woff2' : preset === 'try' || here || ansi ? 'ttf' : preset} />
+                {preset !== 'web' && preset !== 'specimen' && (!variable || ansi) && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={overlaps} onChange={(e) => setOverlaps(e.target.checked)} className="rounded text-brand-600" /> Merge overlapping shapes in the file (the project keeps them apart)</label>}
                 {empty > 0 && !blank && <label className="sm:col-span-2 flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300"><input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} className="rounded text-brand-600" /> Leave out the {plural(empty, 'character')} not drawn yet, so that apps show {empty === 1 ? 'it' : 'them'} in another font</label>}
               </div>
             )}
+            {ansi && !blank && <Suspense fallback={<p role="status" className="text-xs text-gray-600 dark:text-gray-400">Loading…</p>}><AnsiExport id={doc.id} project={project} variable={variable} fontNow={fontNow} input={`${which} ${leaveOut}`} onReady={ansiReady} /></Suspense>}
             {here && !onlyHint && <p className="text-xs text-gray-600 dark:text-gray-400">It gets a name of its own, “{familyName(project)} Trial”, so it never takes the place of a font you have. Only you see it, on this computer, and no administrator is needed.</p>}
             {here && !onlyHint && <TrialFonts />}
             {onlyHint && <DesktopHint text="Word and the other programs of the computer have the font at once, under a name of its own, and you take it away again with one press." />}
@@ -213,7 +225,7 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               <div className="font-semibold text-gray-800 dark:text-gray-100 mb-1">{here ? 'Before you try it' : 'Before you download'}</div>
               {!issues ? <div className="flex gap-2 text-gray-600 dark:text-gray-400"><CheckCircle2 size={14} className="shrink-0 opacity-40" /> Checking the letters…</div> : errors.length ? (
                 <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{plural(errors.length, 'problem')} that will show in apps: {errors.map(e => e.title).join('; ')}. <button type="button" className="underline" onClick={onShowProblems}>Show the problems</button></span></div>
-              ) : !gaps.length && <div className="flex gap-2 text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
+              ) : !gaps.length && <div className="flex gap-2 text-ink"><CheckCircle2 size={14} className="shrink-0" /> No serious problems found.</div>}
               {gaps.map(g => (
                 <div key={g.id} data-gap={g.id} className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /><span>{g.text}{' '}
                   {g.draw.length > 0 && <button type="button" className="underline font-medium" onClick={() => (onDraw ? onDraw(g.draw[0]) : onShowProblems())}>{g.sign ? `Draw ${g.sign}` : 'Show them'}</button>}
@@ -231,16 +243,16 @@ const ExportDialog = ({ doc, issues, onClose, onShowProblems, onStyles, onInfo, 
               {begun.length > 0 && <div className="flex gap-2 text-amber-700 dark:text-amber-400" data-begun><AlertTriangle size={14} className="shrink-0" /><span>{plural(begun.length, 'form')} {begun.length === 1 ? 'is' : 'are'} still as made for you, not yet shaped by hand: {begun.slice(0, 6).map(f => f.name).join(', ')}{begun.length > 6 ? '…' : ''}. {begun.length === 1 ? 'It goes' : 'They go'} into the font as {begun.length === 1 ? 'it is' : 'they are'}.</span></div>}
               {drafts.length > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(drafts.length, 'conjunct')} {drafts.length === 1 ? 'is a draft' : 'are drafts'}, better drawn by hand: {drafts.slice(0, 12).map(d => d.text).join(' ')}{drafts.length > 12 ? '…' : ''}. {drafts.length === 1 ? 'It has a shape of its own' : 'They have shapes of their own'}, which letters put together do not give.</div>}
               {hidden > 0 && <div className="text-gray-600 dark:text-gray-400">{plural(hidden, 'glyph')} marked “leave out of downloads” {hidden === 1 ? 'is' : 'are'} {preset === 'ufo' ? 'kept in the UFO, as it is a source to go on working from.' : 'left out.'}</div>}
-              {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable ? ': they are kept in a variable font.' : overlaps && preset !== 'web' && preset !== 'specimen' ? ': they are merged in the file.' : '.'}</div>}
+              {overlapping > 0 && preset !== 'ufo' && <div className="text-gray-600 dark:text-gray-400">{plural(overlapping, 'glyph')} {overlapping === 1 ? 'has' : 'have'} overlapping shapes{variable && !ansi ? ': they are kept in a variable font.' : overlaps && preset !== 'web' && preset !== 'specimen' ? ': they are merged in the file.' : '.'}</div>}
               {otfVariable && <div className="flex gap-2 text-red-700 dark:text-red-400"><AlertTriangle size={14} className="shrink-0" /> Variable fonts can be exported as TTF, WOFF2 or for websites only.</div>}
-              {doc.original && project.source === 'cff' && (preset === 'ttf' || preset === 'try' || here) && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
+              {doc.original && project.source === 'cff' && (preset === 'ttf' || preset === 'try' || ansi || here) && <div className="text-gray-600 dark:text-gray-400">The outlines are turned into TrueType curves.</div>}
             </div>}
           </div>
         </div>
         <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800">
           <Button variant="secondary" onClick={onClose} disabled={!!busy} className={sharable ? 'max-sm:hidden' : ''}>{here ? 'Close' : 'Cancel'}</Button>
-          {sharable && <Button variant="secondary" onClick={() => go(true)} disabled={!!busy || (blank && preset !== 'ufo') || otfVariable}><Share2 size={15} /> {busy === 'share' ? 'Building…' : 'Share'}</Button>}
-          {!onlyHint && <Button onClick={() => go()} disabled={!!busy || (blank && preset !== 'ufo') || otfVariable}>{here ? <MonitorCheck size={15} /> : <Download size={15} />} {busy === 'download' ? 'Building…' : here ? 'Put it on this computer' : errors.length ? 'Download anyway' : 'Download'}</Button>}
+          {sharable && <Button variant="secondary" onClick={() => go(true)} disabled={!!busy || waits || (blank && preset !== 'ufo') || otfVariable}><Share2 size={15} /> {busy === 'share' ? 'Building…' : 'Share'}</Button>}
+          {!onlyHint && <Button onClick={() => go()} disabled={!!busy || waits || (blank && preset !== 'ufo') || otfVariable}>{here ? <MonitorCheck size={15} /> : <Download size={15} />} {busy === 'download' ? 'Building…' : here ? 'Put it on this computer' : errors.length ? 'Download anyway' : 'Download'}</Button>}
         </div>
       </DialogPanel>
     </div>

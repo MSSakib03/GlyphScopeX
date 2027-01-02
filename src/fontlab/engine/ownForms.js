@@ -4,9 +4,10 @@
 import { readLayout } from './layoutMerge';
 import { readCoverage } from './layout';
 import { perFont } from './perFont';
+import { SCRIPT_BY_ID } from './scripts';
 
 const FORMS = ['init', 'medi', 'fina'];
-const NOTHING = { forms: new Map(), from: new Map(), ligatures: new Set() };
+const NOTHING = { forms: new Map(), from: new Map(), ligatures: new Set(), local: new Map() };
 /** The swaps of one lookup: glyph → glyph, and for a letter taken apart (ب into its bowl and its dot) the first of its pieces. */
 const swapsOf = (bytes, v, look) => {
   const u16 = (q) => v.getUint16(q); const out = new Map(); if (look?.type !== 1 && look?.type !== 2) return out;
@@ -28,9 +29,11 @@ const read = (bytes) => {
       starts.forEach((g) => { const key = `${form}|${g}`; const to = run(run(g, first), list); if (forms.has(key) || to === g) return; forms.set(key, to); if (!from.has(to)) from.set(to, []); from.get(to).push({ form, letter: g }); });
     });
   });
+  // what a language changes by itself: script|language → the letters
+  const local = new Map(); L.scripts.forEach(s => s.langs.forEach((sys, lang) => { const use = sys.features.map(i => L.features[i]).filter(f => f?.tag === 'locl'); local.set(`${s.tag.trim()}|${lang.trim()}`, new Set(use.flatMap(f => f.lookups).flatMap(i => [...swaps(i)].filter(([g, to]) => to !== g).map(([g]) => g)))); }));
   const ligatures = new Set(); const u16 = (q) => v.getUint16(q);
   L.lookups.forEach((look) => { if (look.type === 4) look.subtables.forEach(st => readCoverage(bytes, st + u16(st + 2)).forEach((g, i) => { const set = st + u16(st + 6 + i * 2); for (let k = 0; k < u16(set); k++) { const lig = set + u16(set + 2 + k * 2); ligatures.add([g, ...Array.from({ length: u16(lig + 2) - 1 }, (_, j) => u16(lig + 4 + j * 2))].join(' ')); } })); });
-  return { forms, from, ligatures };
+  return { forms, from, ligatures, local, scripts: new Set(L.scripts.map(s => s.tag.trim())) };
 };
 const tables = new WeakMap();
 /** What the font's own GSUB says, read once: `forms` "init|glyph" → glyph, `from` form → the letters it stands for, `ligatures` "glyph glyph". */
@@ -55,5 +58,7 @@ export const formOf = (p, gid, form) => {
 };
 /** The letters a glyph is a joining form of by the font's own rules: [{ form, letter }]. */
 export const formsFrom = (p, gid) => (p.glyphs[gid]?.removed ? [] : (ownOf(p).from.get(gid) || []).filter(x => p.glyphs[x.letter] && !p.glyphs[x.letter].removed));
+/** Whether the font's own rules already put a shape of these languages (OpenType tags) for a letter of this script: they come first, and a rule of the project for it would never be met. */
+export const ownLocal = (p, gid, script, langs) => { const own = ownOf(p); if (!own.local.size) return false; const tag = SCRIPT_BY_ID[script]?.ot?.find(x => own.scripts.has(x)); return !!tag && langs.every(l => own.local.get(`${tag}|${l}`)?.has(gid)); };
 /** Whether the font's own rules make one glyph of these. */
 export const ownLigature = (p, gids) => ownOf(p).ligatures.has(gids.join(' '));

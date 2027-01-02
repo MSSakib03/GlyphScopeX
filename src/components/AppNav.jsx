@@ -40,7 +40,7 @@ const RailButton = ({ icon, label, title, onClick, active, pressed, badge, ...re
         active ? 'text-brand-700 dark:text-brand-200' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100')}>
       <span className={cn('relative w-10 h-8 flex items-center justify-center rounded-xl', active ? 'bg-brand-100 dark:bg-brand-900/60' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800')}>
         <Icon size={19} />
-        {badge ? <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-brand-600 text-white text-[9px] font-semibold flex items-center justify-center">{badge}</span> : null}
+        {badge ? <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-brand-600 text-onpress text-[9px] font-semibold flex items-center justify-center">{badge}</span> : null}
       </span>
       {label}
     </button>

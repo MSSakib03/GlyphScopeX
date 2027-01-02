@@ -28,6 +28,7 @@ import { openTurns } from './openTurns';
 import { modelled } from './modelLine';
 import { REST } from './inkPool';
 import { runsAfter } from './layerRuns';
+import { serifAmong } from './serifEnds';
 
 const r = Math.round;
 let seq = 0;
@@ -167,6 +168,9 @@ export const joinedNibs = (item, around = null) => {
   const own = !others.length ? item.nibs || null : joinNibs([item, ...others].map(o => ({ line: o.line, size: o.size, nibs: o.nibs })), 0, amount);
   return Number(item.brush?.openTurns) > 0 || Number(item.brush?.thinTops) > 0 ? openTurns(item, own) : own; // (a brush that keeps its tight turns open, or its round tops lighter: thinner in them)
 };
+/** Whether a brush paints a stroke by the letter's others: it thins its joins, or sets serifs where no other stroke is. */
+export const minds = (brush) => Number(brush?.thinJoins) > 0 || !!brush?.serif;
+const strokesOnly = (around) => (around || []).filter(o => o && o.kind === 'stroke');
 /** The live strokes of a glyph as they stand now, for `drawPiece`'s `around`. */
 export const strokesAround = (g) => strokesOf(g).map(x => x.item);
 /** Every live stroke of a glyph as it stands now, those of joined ones as well: [{ item, idx: the contours that show it, join: the id of what it is joined in, or null }]. */
@@ -174,8 +178,8 @@ export const strokesOf = (g) => livePieces(g).flatMap((x) => { const now = piece
 
 /** The contours of a piece. Strokes need PathKit. `around`: the glyph's other pieces, for a brush that thins its joins. */
 export const drawPiece = (p, item, around = null) => {
-  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, item.brush, { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: joinedNibs(item, around) /* brush engine 2: the nib set by hand along the line */ });
-  if (item.kind === 'join') { const all = [...(item.base || []), ...item.items.flatMap(x => drawPiece(p, x, around ? [...around, ...item.items] : x.brush?.thinJoins ? item.items : null))]; return all.length ? removeOverlaps(all) : []; }
+  if (item.kind === 'stroke') return paintStroke(openLine(item.line), item.size, serifAmong(item, strokesOnly(around)), { raw: openLine(item.raw || item.line), steadyBy: item.steady || 0, tolerance: item.tol || 1.5, shapeOf: shapesOf(p), nibs: joinedNibs(item, around) /* brush engine 2: the nib set by hand along the line */ });
+  if (item.kind === 'join') { const all = [...(item.base || []), ...item.items.flatMap(x => drawPiece(p, x, around ? [...around, ...item.items] : minds(x.brush) ? item.items : null))]; return all.length ? removeOverlaps(all) : []; }
   if (item.kind === 'ends') return [putEnds(item.base, item.ends, shapesOf(p))];
   const src = slidPart(shapesOf(p), item.part, item.slides); if (!src.length) return []; const own = item.slides?.length ? exactBounds(shapesOf(p)(item.part)) : null; const now = own && exactBounds(src);
   // (a slider that makes the part longer makes it longer here too: the stretch is beside that)
@@ -189,7 +193,7 @@ const placed = placedPiece;
 
 /** Add a piece to a glyph (`contours`: its outline when it is drawn already). */
 export const addPiece = (p, gid, item, contours = null) => {
-  const g = p.glyphs[gid]; const made = contours || drawPiece(p, item, item.brush?.thinJoins ? strokesAround(g) : null);
+  const g = p.glyphs[gid]; const made = contours || drawPiece(p, item, minds(item.brush) ? strokesAround(g) : null);
   if (!made.length) return p;
   const kept = livePieces(g).map(x => x.item);
   const q = contours ? p : setOutline(p, gid, { contours: [...g.contours, ...made] });
@@ -207,7 +211,7 @@ export const changePieces = (p, gids, fn) => {
     if (!pieces.length) return;
     const items = []; let contours = g.contours; let any = false; const gone = new Set(); const put = new Map();
     // (for a brush that thins its joins: the letter's strokes as they stand, the changed ones as they will be)
-    const nows = pieces.map(pieceNow); const around = nows.some(it => (it.items || [it]).some(q => q.kind === 'stroke' && q.brush?.thinJoins)) ? nows.slice() : null;
+    const nows = pieces.map(pieceNow); const around = nows.some(it => (it.items || [it]).some(q => q.kind === 'stroke' && minds(q.brush))) ? nows.slice() : null;
     /** Strokes joined into one shape: each is changed by itself, and the shape made again of them. */
     const joined = (now) => {
       let new0 = false; const next = now.items.flatMap((q) => { const x = fn(q, gid); if (x === q || x === undefined) return [q]; new0 = true; return x === null ? [] : Array.isArray(x) ? x : [x]; });
@@ -240,7 +244,7 @@ export const changePieces = (p, gids, fn) => {
  * with the letter's other strokes in view. For after a stroke was added, moved or taken away, since
  * the strokes it touches were painted before it was there. Strokes need PathKit.
  */
-export const rejoin = (p, gids) => changePieces(p, gids, it => (it.kind === 'stroke' && it.brush?.thinJoins ? { ...it } : it));
+export const rejoin = (p, gids) => changePieces(p, gids, it => (it.kind === 'stroke' && minds(it.brush) ? { ...it } : it));
 
 /** Take a piece and its outline out of a glyph. */
 export const removePiece = (p, gid, id) => {
@@ -274,7 +278,7 @@ export const joinStrokes = (p, gid, has = () => true) => {
 export const partStrokes = (p, gid, has = () => true) => {
   const g = p.glyphs[gid]; const pieces = livePieces(g); const those = pieces.filter(x => x.item.kind === 'join' && x.idx.every(has)); if (!those.length) return p;
   let contours = g.contours; const live = pieces.filter(x => !those.includes(x)).map(x => x.item); const put = new Map(); const gone = new Set();
-  those.forEach((x) => { const now = pieceNow(x); const parts = now.items.map(it => ({ it, made: drawPiece(p, it, it.brush?.thinJoins ? now.items : null) })).filter(y => y.made.length); live.push(...parts.map(y => placed(y.it, y.made))); put.set(x.idx[0], [...(now.base || []), ...parts.flatMap(y => y.made)]); x.idx.slice(1).forEach(i => gone.add(i)); });
+  those.forEach((x) => { const now = pieceNow(x); const parts = now.items.map(it => ({ it, made: drawPiece(p, it, minds(it.brush) ? now.items : null) })).filter(y => y.made.length); live.push(...parts.map(y => placed(y.it, y.made))); put.set(x.idx[0], [...(now.base || []), ...parts.flatMap(y => y.made)]); x.idx.slice(1).forEach(i => gone.add(i)); });
   contours = contours.flatMap((c, i) => put.get(i) || (gone.has(i) ? [] : [c]));
   return setMeta(setOutline(p, gid, { contours }), [gid], { live });
 };

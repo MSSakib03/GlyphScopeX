@@ -19,6 +19,7 @@ import { Card } from './pageBits';
 import ModelPanel from './ModelPanel';
 import TypeCards from './TypeCards';
 import { typeFacts } from './typeFacts';
+import { kitLeads } from './kitHand';
 import { guidesFollow } from '../fontlab/engine/designs';
 
 const scriptsIn = (p) => { const own = sourceOf(p).settings?.scripts || []; const l = own.length ? own : [...new Set(p.glyphs.filter(g => !g.removed && g.unicodes.length).map(g => scriptOf(g.unicodes[0])))]; const sets = sourceOf(p).targets?.sets || []; const chosen = Object.keys(sourceOf(p).settings?.types || {}); const cjk = sets.some(id => /^(lang\+?|step):(ja|ko)\b/.test(id)) && !sets.some(id => /^(lang\+?|step):zh/.test(id)); return [...new Set([...chosen, ...sets.map(id => typeScriptOf(targetSet(id))), ...[mainScriptOf(p), ...l].map(typeScript)])].filter(s => s && typesOf(s).length && !(cjk && s === 'Hani')); };
@@ -29,7 +30,7 @@ const withHeights = (p, type) => {
 };
 const TypePage = ({ project, apply }) => {
   const t = useT(); useModels(); const scripts = scriptsIn(project); const sets = sourceOf(project).targets?.sets || []; const region = regionOf(sets); const drawn = project.glyphs.some(g => !g.removed && g.unicodes.length && hasInk(project, g));
-  const pick = (script, id) => { apply((p) => { const q = guidesFollow(setType(p, script, id)); return hasScriptGuides(q, script) ? withScriptGuides(q, script) : q; }, 'Another type of design'); if (drawn) toast(t('What you drew stays as it is. The pale letter, the pen that is offered and the guides follow the new type.'), { id: 'type', duration: 6000 }); };
+  const pick = (script, id) => { kitLeads(); apply((p) => { const q = guidesFollow(setType(p, script, id)); return hasScriptGuides(q, script) ? withScriptGuides(q, script) : q; }, 'Another type of design'); if (drawn) toast(t('What you drew stays as it is. The pale letter, the pen that is offered and the guides follow the new type.'), { id: 'type', duration: 6000 }); };
   if (!scripts.length) return <Card title={t('Type of design')} text={t('There are no types for the scripts of this font yet.')} />;
   return (
     <div className="space-y-4">

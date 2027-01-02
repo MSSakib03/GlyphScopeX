@@ -1,5 +1,5 @@
 // The browser tab icon follows the app's own light / dark theme rather than the system's:
-// favicon.svg is the ink-blue (light) icon, favicon-dark.svg the green (dark) one.
+// favicon.svg is the ink with white (light) icon, favicon-dark.svg the white one with ink (dark).
 // public/theme-init.js picks the right one before the page is drawn.
 
 const LIGHT = 'favicon.svg';

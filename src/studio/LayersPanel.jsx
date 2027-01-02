@@ -262,7 +262,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                     <span className={cn('truncate min-w-[2.75rem]', mine && 'font-semibold')}>{t(l.name)}</span>
                     {l.kind === 'ink' && l.mode === 'cut' && <span title={t('Cut out of the layers below')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200">{t('Cut')}</span>}
                     {l.kind === 'ink' && l.mode === 'keep' && <span title={t('Only where it lies over the layers below')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{t('Overlap')}</span>}
-                    {l.kind === 'ink' && !l.out && <span title={t('Left out of the font')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">{t('Not in font')}</span>}
+                    {l.kind === 'ink' && !l.out && <span title={t('Left out of the font')} className="shrink-0 px-1 rounded text-[10px] leading-4 bg-brand-100 text-brand-700 dark:bg-brand-900/50 dark:text-brand-300">{t('Not in font')}</span>}
                     {l.kind === 'sketch' && l.name !== 'Sketch' && <span title={t('To look at and draw over: not in the font')} className="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{t('sketch')}</span>}
                     {count > 0 && l.kind !== 'picture' && !(l.kind === 'ink' && (l.mode !== 'add' || !l.out)) && <span title={plural(count, 'shape')} className="ml-auto shrink-0 pr-0.5 text-[10px] tabular-nums text-gray-600 dark:text-gray-300">{count}</span>}
                   </button>
@@ -285,7 +285,7 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                   <div className="flex items-center gap-2">
                     <label className="flex-1 flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400"><input type="checkbox" checked={sending.move} onChange={e => setSending(s => ({ ...s, move: e.target.checked }))} className="accent-brand-600" />{t('Take it out of this letter')}</label>
                     <button type="button" onClick={() => setSending(null)} className="h-7 px-2 rounded-md text-[11px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800">{t('Cancel')}</button>
-                    <button type="submit" className="h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700">{sending.move ? t('Move') : t('Copy')}</button>
+                    <button type="submit" className="h-7 px-2.5 rounded-md text-[11px] font-semibold bg-brand-600 text-onpress hover:bg-press/85">{sending.move ? t('Move') : t('Copy')}</button>
                   </div>
                 </form>
               )}
@@ -307,14 +307,14 @@ const LayersPanel = ({ project, shown, apply, applyShown, master = null, mainNam
                       <NumberField key={k} label={label} value={l[k]} disabled={l.lock /* (as on the canvas: a locked picture stays where it is) */} min={k === 'w' || k === 'h' ? 10 : -100000} onChange={(v) => { const ratio = l.w / Math.max(1, l.h); set(l, k === 'w' ? { w: v, h: Math.max(1, Math.round(v / ratio)) } : k === 'h' ? { h: v, w: Math.max(1, Math.round(v * ratio)) } : { [k]: v }, k === 'w' || k === 'h' ? t('Resized the picture') : t('Moved the picture')); }} />
                     ))}
                   </div>
-                  <button type="button" onClick={() => { onPick(current, { pic: l.id }); onTrace(); }} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-white hover:bg-brand-700"><ScanLine size={13} /> {t('Trace the picture')}</button>
+                  <button type="button" onClick={() => { onPick(current, { pic: l.id }); onTrace(); }} className="w-full flex items-center justify-center gap-1.5 h-7 rounded-md text-[11px] font-semibold bg-brand-600 text-onpress hover:bg-press/85"><ScanLine size={13} /> {t('Trace the picture')}</button>
                 </div>
               )}
               {parts.length > 0 && open && (
                 <ul>
                   {parts.map((c, i) => (
                     <li key={i} className="ml-5"><button type="button" onClick={() => onOpenGlyph(c.glyph)} title={t('Draw this part')} className={cn('w-full flex items-center gap-2 px-2 rounded-md text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800', ROW)}>
-                      <Shape contours={resolveContours(shown, c.glyph)} className="w-6 h-6 shrink-0" /><span className="flex-1 truncate">{shown.glyphs[c.glyph]?.name}</span><Link2 size={12} className="text-sky-500" /><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{c.dx}, {c.dy}</span>
+                      <Shape contours={resolveContours(shown, c.glyph)} className="w-6 h-6 shrink-0" /><span className="flex-1 truncate">{shown.glyphs[c.glyph]?.name}</span><Link2 size={12} className="text-quiet" /><span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">{c.dx}, {c.dy}</span>
                     </button></li>
                   ))}
                 </ul>

@@ -28,7 +28,7 @@ export default class PartBoundary extends React.Component {
 
   componentDidCatch(error) {
     console.error(error);
-    if (this.props.kind === 'tool') toast.error((x) => <span className="flex items-center gap-3"><span>The tool could not load. Check the connection.</span><button type="button" onClick={() => { toast.dismiss(x.id); this.props.onAgain(); }} className="shrink-0 px-2.5 py-1 min-h-8 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700">Try again</button></span>, { id: 'part-failed', duration: 10000 });
+    if (this.props.kind === 'tool') toast.error((x) => <span className="flex items-center gap-3"><span>The tool could not load. Check the connection.</span><button type="button" onClick={() => { toast.dismiss(x.id); this.props.onAgain(); }} className="shrink-0 px-2.5 py-1 min-h-8 rounded-md bg-brand-600 text-onpress text-xs font-semibold hover:bg-press/85">Try again</button></span>, { id: 'part-failed', duration: 10000 });
   }
 
   componentWillUnmount() { if (this.state.error) this.props.onLeave?.(); }

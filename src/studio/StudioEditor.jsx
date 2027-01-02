@@ -119,6 +119,8 @@ import HelpPanel from './HelpPanel';
 import { EndsPanel, StretchPanel, WritingGuidesPanel } from './LivePanel';
 import { drawGroups, nextToDraw } from './drawingOrder';
 import { startBrush } from '../fontlab/engine/brushes';
+import { beginWith, noteBrush, openKit } from './kitHand';
+import { BEGIN_DRAWING } from './basicsStart';
 import { brushForScripts } from './brushList';
 import { trail, useTrail, useBackCloses } from './trail';
 import { askExplain } from './helpList';
@@ -246,7 +248,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   });
   uiRef.current = ui;
   // every script with a profile has a pen of its own (and a hand of it may have another). A new font starts with that pen; in any other it only stands in where no brush was ever chosen (the brush a user chose last is left as it is)
-  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); return own; });
+  useState(() => { const own = brushForScripts(project.design?.settings?.scripts, handsOf(project)); startBrush(ui.brushFirst ? own : null, own); openKit(docKey, ui.brushFirst); return own; });
   const madeHere = !doc.original; // a font begun in the Studio, not opened from a file
   const patchUi = useCallback((patch) => setUi(u => settleAreas(u, { ...u, ...(typeof patch === 'function' ? patch(u) : patch) })), []);
   const setAids = useCallback((patch) => patchUi(u => ({ aids: { ...(u.aids || AIDS), ...patch }, ...(patch.gridSnap ? { display: { ...u.display, grid: true } } : {}) })), [patchUi]); // (what the drawing keeps to is shown)
@@ -259,9 +261,11 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   const desk = useDesk(); const [statusSlot, setStatusSlot] = useState(null); // on a desk the glyph's name, sides and steps are in the status line: the drawing tab puts them into this place (glyphStatus.js)
   const [sideTall, setSideTall] = useState(false); // on a phone: the panels over the whole view
   const phone = useNarrow(768); const tiny = useNarrow(640); const docked = !tiny && !low; // tiny: the status line has nothing to say on pages without a glyph
-  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow]); // (a narrow window shows one side panel at a time: that is no choice)
+  const viewNow = useMemo(() => JSON.stringify({ toolNames: ui.toolNames, snap: ui.snap, aids: ui.aids, hands: ui.hands, preview: ui.preview, display: ui.display, ...(phone ? { sheet: ui.inspector } : narrow ? {} : { map: ui.map, inspector: ui.inspector }) }), [ui.toolNames, ui.snap, ui.aids, ui.hands, ui.preview, ui.display, ui.map, ui.inspector, narrow, phone]); // (a narrow window shows one side panel at a time: that is no choice)
   const viewWas = useRef(null);
-  useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, viewNow }; if (was && was.narrow === narrow && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, viewNow]);
+  useEffect(() => { const was = viewWas.current; viewWas.current = { narrow, phone, viewNow }; if (was && was.narrow === narrow && was.phone === phone && was.viewNow !== viewNow) setPref(VIEW_PREF, { ...keptView(), ...JSON.parse(viewNow) }); }, [narrow, phone, viewNow]);
+  // the panels beside the letter on a desk are no wish for the sheet over it on a phone: each keeps its own state when the window goes from one to the other
+  const sideWas = useRef({ phone, desk: false }); useEffect(() => { const w = sideWas.current; if (w.phone === phone) return; w.phone = phone; patchUi((u) => { if (!phone) return { inspector: w.desk }; w.desk = u.inspector; return { inspector: !!keptView().sheet }; }); }, [phone, patchUi]);
   // the open tabs are written down for this project, on this device, a moment after they change and when the page is left (glyphTabs.js)
   const keepTabs = useRef(null); const chosen = ui.current;
   useEffect(() => {
@@ -485,6 +489,9 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
     patchUi(u => ({ tool: id, ...(u.tool !== id ? { toolBefore: u.tool } : {}), lastTools: { ...(u.lastTools || {}), [group]: id } }));
     if (tab.type !== 'text') openGlyph(startGid()); else pickMode('draw');
   };
+  // a font that was just made begins with what its style is drawn with: the tool of its kit where that is not a brush (Pixel: the squares)
+  const begins = useRef(null); begins.current = () => { const k = beginWith(project, project.glyphs[current ?? startGid()]); if (!k?.tool) return; pickTool(k.tool); if (tab.type === 'text') setTab(tab.id, k.set); };
+  useEffect(() => { const on = () => begins.current(); window.addEventListener(BEGIN_DRAWING, on); return () => window.removeEventListener(BEGIN_DRAWING, on); }, []);
   /** The text tab to go to from another page: the one used last. */
   const lineTab = () => { const all = ui.tabs.filter(t => t.type === 'text' && !t.glyphWindow); return all.find(t => t.id === ui.lastText) || all[all.length - 1]; };
   /** Draw, side bearings or kerning. A glyph alone gets neighbours to space it against. */
@@ -1085,7 +1092,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   } else if (tab.type === 'text') {
     body = (
       <TextTab key={tab.id} stemsOf={ui.tool === 'stem' || ui.tool === 'rect' ? shown : null} project={shown} apply={drawn(applyShown)} buffer={shownCompiled.buffer} current={current} setCurrent={(gid) => { setCurrent(gid); setGridSelState(new Set([gid])); }}
-        tab={tab} setTab={(patch) => setTab(tab.id, patch)} tool={ui.tool}
+        tab={tab} setTab={(patch) => { noteBrush(tab, patch, project, project.glyphs[current]); setTab(tab.id, patch); }} tool={ui.tool}
         pointSel={pointSel} setPointSel={setPointSel} display={ui.display} snap={ui.snap} aids={ui.aids || AIDS} onAids={setAids} hands={hands} onHands={openHands} history={history} onStatus={coords.set} fits={fits} active={!dialog && !pictures && palette === null && !docApi.leaving}
         onDisplay={(k, v) => patchUi(u => ({ display: { ...u.display, [k]: v } }))} onPlaceImage={() => openPictures([], current)} onImageFile={(f) => openPictures([f], current)} onTrace={tracePictureNow} tracing={tracing}
         onTool={pickTool} onMode={pickMode} onSheet={() => setDialog('trace-sheet')} onConjunct={openConjunct} onOpenGlyph={openGlyph} onStep={(d) => commands.find(c => c.id === (d > 0 ? 'next-glyph' : 'prev-glyph'))?.run(ctx)} onOut={() => showTab('font')} onZoom={setZoom} zoomTo={zoomTo} focusText={focusText} onTextFocused={() => setFocusText(0)} base={project} upNext={upNext} endDrawing={docApi.endDrawing} canvasDo={canvasDo} onCommand={(id, ask = false) => { const c = commands.find(x => x.id === id); if (!c) return false; const ok = c.when ? c.when() : true; if (ask) return ok === true; if (ok === true) run(c); else if (typeof ok === 'string') toast(ok, { id: 'cmd-why' }); return ok === true; }} onSay={setSaid} onMarks={(mark) => openTab('features', { page: 'marks', mark })}
@@ -1165,7 +1172,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
   }), [layerPanels, editPanels, master, g, onFontTab, project, ui.display.writing, steady, tab.type, current, apply, docked]);
   return (
     <Upright value={ui.display.upright !== false}><GridHold value={gridHold}>
-    <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-gray-50 dark:bg-gray-950">
+    <div className="h-full flex flex-col min-h-0 min-w-0 overflow-hidden bg-paper">
       <div className="sr-only" role="status">{said}</div>
       <TouchTips />
       <OneMessage on={tiny && tab.type === 'text' && (tab.mode || 'draw') === 'draw'} />
@@ -1188,7 +1195,7 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
           {problemCount ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}{problemCount > 0 && <span className="min-[1700px]:hidden">{problemCount}</span>}<span className="hidden min-[1700px]:inline whitespace-nowrap">{problemText}</span>
         </button>
         <button type="button" onClick={() => commands.find(c => c.id === 'tester')?.run(ctx)} title="Try the font in the Type Tester" className="hidden min-[1100px]:flex items-center gap-1 h-8 px-2 rounded-md text-xs font-medium whitespace-nowrap text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"><Play size={14} /> <span className="max-[1560px]:hidden">{tr('Type Tester')}</span></button>
-        <button type="button" onClick={() => startTransition(() => setDialog('export'))} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
+        <button type="button" onClick={() => startTransition(() => setDialog('export'))} title={tr('Export')} aria-label={tr('Export')} className="flex items-center gap-1.5 max-sm:gap-0.5 max-sm:flex-col max-sm:justify-center shrink-0 h-8 px-3 max-sm:px-1 rounded-md text-xs font-semibold bg-brand-600 text-onpress hover:bg-press/85"><Download size={14} className="sm:max-[860px]:hidden" /> <span className="max-sm:text-[9px] max-sm:leading-none">{tr('Export')}</span></button>
         <Popover align="right" button={({ toggle, aria }) => <IconBtn icon={MoreMenuIcon} name="Menu" label="Menu" {...aria} onClick={toggle} className="min-[1360px]:hidden" />} className="w-72 max-h-[70vh] overflow-y-auto">
           {({ close }) => <FoldedMenus menuItems={menuItems} ctx={ctx} onRun={run} onDone={close} />}
         </Popover>
@@ -1202,13 +1209,13 @@ const StudioEditor = ({ docApi, place = null, openAt = null, startWith = null, o
         full={tab.type === 'text' ? full : null} onFull={steady.full} panels={panelsOn} why={noPanel} onPanel={steady.panel} />}
 
       {/* tabs */}
-      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-900/60 overflow-x-auto no-scrollbar" ref={strip} onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
+      {!full && area === 'draw' && <div className="touch-40 flex items-end gap-0.5 px-1.5 pt-1 border-b border-gray-200 dark:border-gray-800 bg-side overflow-x-auto no-scrollbar" ref={strip} onWheel={(e) => { if (!e.deltaX && e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }} onKeyDown={(e) => { if (keysForCanvas(e.target)) return; tabKeys(e); if (e.defaultPrevented) e.stopPropagation(); }}>
         <span role="tablist" aria-label="Open views" aria-owns={ui.tabs.filter(t => !isPage(t)).map(t => `view-tab-${t.id}`).join(' ')} />{/* (the row holds other buttons too: the list has only the tabs) */}
         {ui.tabs.filter(t => !isPage(t)).map(t => {
           const Icon = tabIcon(t);
           const on = t.id === tab.id; const fixedTab = FIXED_TABS.some(f => f.id === t.id); const look = isGlyphTab(t) && !t.pinned; // (a look: the next letter opened takes this tab)
           return (
-            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 text-gray-900 dark:text-white' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
+            <div key={t.id} data-tab={t.id} data-look={look ? '' : undefined} className={cn('group shrink-0 flex items-center rounded-t-md border border-b-0 text-xs', on ? 'bg-paper border-gray-200 dark:border-gray-700 shadow-[inset_0_2px_0_rgb(var(--ink))] text-ink' : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200', dragOver === t.id && 'ring-2 ring-inset ring-brand-400')}
               draggable={!fixedTab} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', tabLabel(t)); } catch { /* (some browsers allow no data here) */ } }}
               onDragOver={(e) => { if (dragged.current && !fixedTab && dragged.current !== t.id) { e.preventDefault(); if (dragOver !== t.id) setDragOver(t.id); } }} onDragLeave={() => { if (dragOver === t.id) setDragOver(null); }}
               onDrop={(e) => { const from = dragged.current; dragged.current = null; setDragOver(null); if (!from) return; e.preventDefault(); patchUi(u => ({ tabs: moveTab(u.tabs, from, t.id, FIXED_TABS.length) })); }} onDragEnd={() => { dragged.current = null; setDragOver(null); }}

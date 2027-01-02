@@ -42,7 +42,7 @@ const VariableMode = ({ project, family, buffer, onOpenBuilt, onAddFonts }) => {
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Named styles">
           {info.instances.map((inst, i) => (
             <button key={i} type="button" onClick={() => setLoc({ ...defaults, ...inst.location })} aria-pressed={sameLoc(inst.location, loc)}
-              className={cn('px-2.5 py-1 rounded-full text-xs border transition-colors', sameLoc(inst.location, loc) ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>
+              className={cn('px-2.5 py-1 rounded-full text-xs border transition-colors', sameLoc(inst.location, loc) ? 'bg-brand-600 border-brand-600 text-onpress' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-400')}>
               {inst.name}
             </button>
           ))}

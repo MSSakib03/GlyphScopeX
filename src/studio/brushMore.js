@@ -11,6 +11,12 @@ export const endOf = (b, which) => b?.ends?.[which]?.kind || 'nib';
 export const endName = (kind) => END_NAMES.find(e => e[0] === kind)?.[1] || kind;
 /** A brush (or a stroke's brush) with another shape at its start ('entry') or its end ('exit'). */
 export const withEnd = (b, which, kind) => (isNewBrush(b) && END_KINDS.includes(kind) ? { ...b, ends: { entry: { kind: 'nib' }, exit: { kind: 'nib' }, ...b.ends, [which]: { kind, ...EXTRA[kind], ...(kind === 'cut' ? { angle: ((b.nib?.angle || 0) + 60) % 180 } : {}) } } } : b);
+/** The serifs a brush can set by itself: [style, name]; '' for none. */
+export const SERIF_NAMES = [['', 'None'], ['plain', 'None, but ends cut level'], ['bracket', 'Curved into the stem'], ['hair', 'Thin and flat'], ['slab', 'Square blocks'], ['wedge', 'Wedges'], ['tuscan', 'Parted in two']];
+/** …with another kind, or other measures ({ reach, thick } in stem widths). A new serif fits itself to small letters and capitals. */
+export const withSerif = (b, patch) => cleanBrush({ ...b, serif: patch.style === '' ? undefined : { ...(b.serif && !(patch.style && patch.style !== b.serif.style) ? b.serif : { letter: true }), ...patch } });
+/** The edge as an uneven print leaves it: `amount` in shares of the stroke's width, 0 for a clean one. */
+export const withWorn = (b, amount) => cleanBrush({ ...b, worn: amount > 0 ? { grain: 0.55, fill: 0.4, soft: 0.25, ...b.worn, amount } : undefined });
 /** The shape after this one, for a press that goes through them. */
 export const nextEnd = (kind) => END_NAMES[(END_NAMES.findIndex(e => e[0] === kind) + 1) % END_NAMES.length][0];
 

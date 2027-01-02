@@ -31,7 +31,7 @@ export const typedCodes = (text, inFont) => {
  * @param {string} input
  * @param {{ unicode: boolean, character: boolean, name: boolean }} by  what to search by
  * @param {boolean} [asText]  show the letters of a word even where names hold it
- * @param {boolean} [symbol]  the font has only a symbol map (Wingdings, old Bijoy fonts): A finds its U+F041
+ * @param {boolean} [symbol]  the font has only a symbol map (Wingdings, old 8-bit fonts): A finds its U+F041
  * @returns {{ glyphs: object[], named: boolean }} `named`: names were found for a word whose letters could be meant as well
  */
 export const searchGlyphs = (glyphs, input, by, asText = false, symbol = false) => {

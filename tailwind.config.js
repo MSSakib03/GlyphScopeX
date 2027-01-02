@@ -1,13 +1,13 @@
 /** @type {import('tailwindcss').Config} */
-// The brand (accent) shades are CSS variables (src/index.css): ink blue in light mode, deep green in dark mode
+// All colours are CSS variables (src/index.css): the one ink blue and what is lighter of it; in the dark theme ground and ink change places
 const shades = (name) => Object.fromEntries(
   [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(n => [n, `rgb(var(--${name}-${n}) / <alpha-value>)`])
 );
 const brand = shades('brand');
 
-// The pages before the canvas (the first page, the Studio's window, a new font): white and one colour, the ink, and what is lighter of
+// The same colours by what they are for: white and one colour, the ink, and what is lighter of
 // it (in the dark theme the two change places); orange (mark) only for the points and handles of an outline (src/index.css)
-const sheet = Object.fromEntries(['ink', 'quiet', 'paper', 'wash', 'line', 'edge', 'press', 'onpress', 'mark'].map(n => [n, `rgb(var(--${n}) / <alpha-value>)`]));
+const sheet = Object.fromEntries(['ink', 'quiet', 'paper', 'side', 'wash', 'line', 'edge', 'press', 'onpress', 'mark'].map(n => [n, `rgb(var(--${n}) / <alpha-value>)`]));
 
 module.exports = {
   darkMode: 'class',
@@ -20,7 +20,7 @@ module.exports = {
       colors: {
         brand,
         ...sheet,
-        // Warm neutrals everywhere the app says "gray"; 500 a little darker than stone's, so that small text can be read on the pale
+        // The neutrals, made of the ink as well; 500 is dark enough that small text can be read on the pale
         // grounds as well (4.5 to 1 on gray-100)
         gray: shades('gray'),
       },

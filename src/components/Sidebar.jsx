@@ -138,7 +138,7 @@ const TabBar = ({ tabs = SIDEBAR_TABS, label = 'Sidebar', idPrefix = 'sb-tab-', 
             {/* The count sits on the icon so it never squeezes the tab's name */}
             <span className="relative shrink-0 flex">
               <Icon size={14} />
-              {badges[id] ? <span className="absolute -top-2 -left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-white text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
+              {badges[id] ? <span className="absolute -top-2 -left-2.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-brand-600 text-onpress text-[9px] leading-[14px] text-center tabular-nums ring-2 ring-gray-100 dark:ring-gray-800">{badges[id]}</span> : null}
             </span>
             <span className="truncate">{label}</span>
           </button>
@@ -386,7 +386,7 @@ const Sidebar = ({
                           onClick={() => onVariationChange(inst.coordinates)}
                           title={Object.entries(inst.coordinates).map(([k, v]) => `${k} ${v}`).join(' · ')}
                           className={cn("px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all",
-                            active ? "bg-brand-600 border-brand-600 text-white" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
+                            active ? "bg-brand-600 border-brand-600 text-onpress" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300")}
                         >
                           {inst.name}
                         </button>
@@ -496,7 +496,7 @@ const Sidebar = ({
             <button type="button" role="switch" aria-checked={!!showGuidelines} onClick={() => setShowGuidelines(!showGuidelines)} className={cn("w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-all", showGuidelines ? "bg-brand-50 border-brand-200 text-brand-700 dark:bg-brand-950/40 dark:border-brand-800 dark:text-brand-300" : "bg-white border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300")}>
               <span className="flex items-center gap-2"><Ruler size={14} /> Show font metrics</span>
               <span className={cn("w-8 h-4 rounded-full relative transition-colors", showGuidelines ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600")}>
-                <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow", showGuidelines && "translate-x-4")}></span>
+                <span className={cn("absolute top-0.5 left-0.5 w-3 h-3 rounded-full transition-transform shadow", showGuidelines ? "bg-onpress translate-x-4" : "bg-white")}></span>
               </span>
             </button>
             <Segmented
