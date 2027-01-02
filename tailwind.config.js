@@ -40,6 +40,8 @@ module.exports = {
         '3xl': '1rem',
       },
       fontFamily: {
+        // the headline of the first page only (EB Garamond, one of the open model fonts: src/index.css)
+        display: ['"EB Garamond Display"', 'Georgia', 'serif'],
         // Bundled with the app (no network needed), then system fonts (Nirmala UI is what Windows takes for Indian letters anyway:
         // named here, it is not searched for letter by letter)
         sans: ['"IBM Plex Sans"', '"Segoe UI"', 'system-ui', '-apple-system', 'Roboto', '"Noto Sans"', '"Noto Sans Bengali"', '"Nirmala UI"', 'sans-serif'],

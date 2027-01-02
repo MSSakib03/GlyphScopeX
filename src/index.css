@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* the headline of the first page; licence in public/models/licences */
+@font-face { font-family: 'EB Garamond Display'; src: url('/models/eb-garamond-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: block; }
+
 @layer base {
   /* Accent colour: ink blue in light mode, deep green in dark mode (space-separated RGB) */
   :root {

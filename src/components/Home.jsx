@@ -10,7 +10,8 @@ import { FONTS, plain, quietLink, ring, ringIn } from './homeLooks';
 import { Letter, LetterStudy } from './Letter';
 import { FIRST_LETTERS, SHOWN, fontOf } from './scriptLetters';
 
-const half = 'text-[17px] 2xl:text-xl leading-6 font-semibold'; const words = 'mt-1.5 mb-4 text-sm lg:text-[14.5px] 2xl:text-[17px] leading-[1.5] text-ink/75';
+const HEADLINE = ['Make fonts.', 'See inside fonts.']; // (two short lines: one that is longer breaks at 1280)
+const words = 'mb-5 max-w-[15rem] 2xl:max-w-[19rem] text-[15px] lg:text-base 2xl:text-[19px] leading-[1.56] text-ink/75';
 
 const Scripts = ({ at, onPick }) => {
   const row = useRef(null);
@@ -31,18 +32,18 @@ const Home = ({ onOpenFonts, onLab, ...top }) => {
   return (
     <div data-home className="one-ink h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-paper text-ink flex flex-col">
       <HomeTop {...top} />
-      <main className="md:flex-1 grid md:max-lg:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,58fr)_minmax(0,60fr)] gap-x-8 lg:gap-x-9 px-4 sm:px-6 lg:px-10 lg:min-h-[360px]">
+      <main className="md:flex-1 grid md:max-lg:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,56fr)_minmax(0,60fr)] gap-x-8 lg:gap-x-9 px-4 sm:px-6 lg:px-10 lg:min-h-[360px]">
         <div className="self-center py-7 md:max-lg:pt-12 lg:py-5">
-          <h1 className="text-[38px] leading-[1.07] md:text-[52px] lg:text-[clamp(40px,4.3vw,76px)] font-semibold tracking-[-0.03em]">Make fonts. <br />See inside fonts.</h1>
-          <div className="mt-7 grid sm:grid-cols-2 max-sm:gap-y-7">
+          <h1 className="font-display -ml-[3px] text-[clamp(44px,13vw,60px)] md:text-[72px] lg:text-[clamp(56px,5.95vw,112px)] leading-[0.95] tracking-[-0.022em]">{HEADLINE[0]} <br />{HEADLINE[1]}</h1>
+          <div className="mt-8 lg:mt-9 grid sm:grid-cols-2 max-sm:gap-y-7">
             <section aria-labelledby="make" className="flex flex-col items-start sm:pr-6 lg:pr-7">
-              <h2 id="make" className={half}>Make</h2>
-              <p className={words}>Draw letters in any script, shape how they join, space them and export.</p>
+              <h2 id="make" className="sr-only">Make a font</h2>
+              <p className={words}>Draw your own letters, in any script, and export a font.</p>
               <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1"><button type="button" onClick={() => onLab('new')} className={cn('h-11 px-5 rounded-lg bg-press text-onpress text-row font-semibold hover:opacity-90 transition-opacity', ring)}>New font</button><button type="button" onClick={() => onLab('open')} className={quietLink}>Edit one you have</button></div>
             </section>
             <section aria-labelledby="see" className="flex flex-col items-start sm:pl-6 lg:pl-7 sm:border-l border-line">
-              <h2 id="see" className={half}>See</h2>
-              <p className={words}>Open any font to look at its glyphs, test it, compare it and save its letters.</p>
+              <h2 id="see" className="sr-only">See a font</h2>
+              <p className={words}>Open any font and look at every letter of it.</p>
               <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1"><label title="TTF, OTF, WOFF, WOFF2 or TTC. Or drop one anywhere on this page." className={cn(plain, ringIn, 'h-11 px-5 text-row')}>Open a font<input type="file" className="sr-only" accept={FONTS} multiple onChange={(e) => onOpenFonts(e)} /></label><FontsHere onFiles={(f) => onOpenFonts(f)} label="Installed fonts" className={cn(quietLink, 'px-0 rounded bg-transparent dark:bg-transparent hover:bg-transparent dark:hover:bg-transparent text-ink/80 dark:text-ink/80 [&>svg]:hidden')} /></div>
             </section>
           </div>
