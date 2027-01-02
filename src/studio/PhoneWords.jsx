@@ -25,7 +25,7 @@ const PhoneWords = ({ advice = false, project, gid, family }) => {
   const inked = !!(g?.contours?.length || g?.components?.length);
   const k = at.gid === gid ? at.k % Math.max(1, lines.length) : 0; const line = lines[k] || ''; const stands = useStands(line);
   // the row of tabs is measured when the line opens and when the window turns: the line lies exactly over it
-  useEffect(() => { if (!open) return undefined; const see = () => { setPlace(rowOfTabs()); }; see(); window.addEventListener('resize', see); return () => window.removeEventListener('resize', see); }, [open]);
+  useEffect(() => { if (!open) return undefined; let soon = 0; const see = () => { setPlace(rowOfTabs()); }; const turned = () => { cancelAnimationFrame(soon); soon = requestAnimationFrame(see); } /* (once the rows are drawn for the new window) */; see(); window.addEventListener('resize', turned); return () => { cancelAnimationFrame(soon); window.removeEventListener('resize', turned); }; }, [open]);
   const flip = (on) => { setOpen(on); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* private mode */ } };
   useEffect(() => () => holdSolid(false), []);
   const [slot, setSlot] = useState(null); useLayoutEffect(() => { setSlot(document.getElementById(WORDS_SLOT)); }, []); // eslint-disable-line react-hooks/set-state-in-effect -- (the place is there once the toolbar is drawn)
