@@ -952,6 +952,8 @@ const MANY = 6; // so many outlines to build take longer than a glance
  */
 export const followingConjuncts = function* (prev, next, hold = null) {
   if (!prev || (prev.glyphs === next.glyphs && prev.anchors === next.anchors) || !next.glyphs.some(g => g.meta?.conjunct && !g.removed)) return next;
+  // (what a shadow or a line beside it adds is no ink its sides are measured from: they are those of the conjunct before such a design)
+  const inkOf = (gid, name, was, now, whole) => { const e = was && lateDesigns(prev)?.letter(gid); const x = name ? e?.masters[name] : e; const by = x?.contours.length && movedBy(was, now); const b = by && exactBounds(x.contours); return b ? { xMin: b.xMin + by.dx, xMax: b.xMax + by.dx } : whole(); };
   let q = next; const names = mastersOf(next).masters.map(m => m.name); const old = new Set(mastersOf(prev).masters.map(m => m.name));
   const pins = placedAgain(prev, next); const changed = changedIn(prev, next, names);
   if (![...changed.values()].some(set => set.size) && !pins.size && names.every(n => old.has(n))) return next;
@@ -962,10 +964,10 @@ export const followingConjuncts = function* (prev, next, hold = null) {
     if (was.contours === g.contours && was.advance === g.advance) return;
     const by = was.contours.length ? movedBy(was.contours, g.contours) : g.contours.length ? null : { dx: 0, dy: 0 };
     if (!by) { q = setMeta(q, [gid], { conjunct: { ...conj, live: false } }); return; }
-    const b = inkBounds(q, gid);
+    const b = inkOf(gid, null, was.contours, g.contours, () => inkBounds(q, gid));
     if (!b) return;
     // the other masters keep the sides they have, as those of any letter: where they stand is noted, or they would take these at their next change
-    const now = q.glyphs[gid].meta; const sides = Object.fromEntries(Object.entries(now.masters || {}).flatMap(([n, m]) => { const box = names.includes(n) && exactBounds(m.contours); const own = now.conjunct.masters?.[n]; return box && !own?.hand ? [[n, { lsb: r(box.xMin), rsb: r(m.advance - box.xMax), ...own }]] : []; }));
+    const now = q.glyphs[gid].meta; const sides = Object.fromEntries(Object.entries(now.masters || {}).flatMap(([n, m]) => { const box = names.includes(n) && m.contours.length && inkOf(gid, n, was.meta.masters?.[n]?.contours, m.contours, () => exactBounds(m.contours)); const own = now.conjunct.masters?.[n]; return box && !own?.hand ? [[n, { lsb: r(box.xMin), rsb: r(m.advance - box.xMax), ...own }]] : []; }));
     q = setMeta(q, [gid], { conjunct: { ...now.conjunct, lsb: r(b.xMin), rsb: r(g.advance - b.xMax), ...(Object.keys(sides).length && { masters: { ...now.conjunct.masters, ...sides } }), ...(by.dy ? { auto: false, parts: resolved(q, withCuts(prev, conj)).items.map(it => ({ ...it.part, y: it.part.y + by.dy })) } : {}) } });
     if (by.dy) q = buildThere(q, gid, names);
   });
@@ -974,7 +976,7 @@ export const followingConjuncts = function* (prev, next, hold = null) {
     names.forEach((n) => {
       const a = was.meta.masters?.[n]; const b = g.meta.masters?.[n]; if (a === b || !b?.contours.length || (a && !a.contours.length)) return;
       let set = null; const by = a && movedBy(a.contours, b.contours);
-      if (by && !by.dy) { if (!by.dx && a.advance === b.advance) return; const box = exactBounds(b.contours); set = { lsb: r(box.xMin), rsb: r(b.advance - box.xMax) }; } else if (a) set = { hand: true };
+      if (by && !by.dy) { if (!by.dx && a.advance === b.advance) return; const box = inkOf(gid, n, a.contours, b.contours, () => exactBounds(b.contours)); set = { lsb: r(box.xMin), rsb: r(b.advance - box.xMax) }; } else if (a) set = { hand: true };
       else {
         if (equal(b.contours, g.contours)) return;
         const made = carriedTo(next, gid, g.meta.conjunct, n) || compose(next, g.meta.conjunct, { master: n });

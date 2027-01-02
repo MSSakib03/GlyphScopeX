@@ -15,7 +15,7 @@ const step = (p, fn) => followAll(p, fn(p)); const put = (p, id, s = {}) => step
 const font = (bold) => { const own = FONTS.Beng(); const p = { names: [], raw: {}, ...own, glyphs: [...own.glyphs, { name: 'uni09CD', unicodes: [0x9CD], advance: 0, contours: [], components: [] }] }; const q = bold ? step(p, x => addMaster(x, { name: 'Bold', location: { wght: 700 }, axis: { tag: 'wght', name: 'Weight', default: 400 } }).project) : p; return step(q, x => makeConjuncts(x, ['ন্ব']).project); };
 const wider = (p) => { const i = p.glyphs.length - 1; return step(p, x => setSpacing(x, i, { advance: x.glyphs[i].advance + 14 })); }; const last = (p) => p.glyphs.at(-1);
 const alike = (a, b) => { expect(last(a).advance).toBe(last(b).advance); expect(inkOff(last(a).contours, last(b).contours)).toBeLessThan(0.002); };
-for (const bold of [false, true]) for (const id of ['slant', 'width', 'weight']) it(`${id}${bold ? ', with a Bold' : ''}: a conjunct made wider under the design, or before it, stands where it should`, () => {
+for (const bold of [false, true]) for (const id of ['slant', 'width', 'weight', 'shadow', 'inline', 'hollow']) it(`${id}${bold ? ', with a Bold' : ''}: a conjunct made wider under the design, or before it, stands where it should`, () => {
   const p = font(bold); const plain = wider(p); const on = put(p, id);
   const under = drop(wider(on), id); alike(under, plain); alike(drop(put(plain, id), id), plain); alike(put(plain, id), wider(on));
   const i = p.glyphs.length - 1; expect(Math.round(inkBounds(put(plain, id), i).xMin)).toBe(Math.round(inkBounds(on, i).xMin));

@@ -14,7 +14,7 @@ import { canDrawOn, layersOf, onGlyph, removeLayer, setContoursOfLayer } from '.
 import { sameRuns } from '../fontlab/engine/layerRuns';
 import { buildConjunct, linkIn } from '../fontlab/engine/conjunctBuilder';
 import { followLive } from '../fontlab/engine/live';
-import { designsOn, toolUnderDesigns } from '../fontlab/engine/designs';
+import { designedBase, designsOn, toolUnderDesigns } from '../fontlab/engine/designs';
 import { swapKeys } from './keySet';
 
 export const MENUS = [
@@ -307,7 +307,7 @@ export const emptyGlyph = (p, gid) => {
   const g = p.glyphs[gid]; if (!g) return { project: p, kept: 0 };
   const ink = layersOf(g).filter(l => l.kind === 'ink'); const closed = ink.filter(l => !canDrawOn(l) && l.end > l.start);
   let q = p;
-  if (!closed.length) q = setOutline(q, gid, { contours: [], components: [] });
+  if (!closed.length) { const drawn = designedBase(g); q = onGlyph(setOutline(q, gid, { contours: [], components: [] }), gid, x => (drawn ? { ...x, advance: drawn.advance } : x)); } // (as wide as it was drawn: what a design added would stay for good)
   else { ink.filter(canDrawOn).forEach((l) => { q = onGlyph(q, gid, x => setContoursOfLayer(x, l.id, [])); }); const now = q.glyphs[gid]; if (now.components?.length) q = setOutline(q, gid, { contours: now.contours, components: [] }); }
   return { project: q === p ? p : setMeta(q, [gid], { live: undefined, built: undefined, shapes: undefined, ...(!closed.length && { masters: undefined }) }), kept: closed.length };
 };

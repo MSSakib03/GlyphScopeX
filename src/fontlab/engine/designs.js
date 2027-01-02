@@ -312,9 +312,11 @@ export const followParts = (prev, next) => {
   if (prev.glyphs === next.glyphs) return next; let glyphs = null; let any = null;
   next.glyphs.forEach((g, i) => {
     const was = prev.glyphs[i]; if (g === was || g.removed || !was?.components?.length || g.components?.length || !g.contours?.length || g.meta?.designed?.base) return; any ??= prev.glyphs.some(x => x.meta?.designed?.base); if (!any) return;
+    // (a master that fits loses the same points as the main one, though it may look a little less like itself: as in followTidied)
+    let tidied = false; const asMain = (a, b) => tidied && sameShape(resolveContours(prev, i), a) && sameShape(g.contours, b);
     /** The note for what stands there now: that outline, or the same with its points tidied. */
-    const fitting = (m, cs, shown) => (!cs?.length ? null : hasKey(m.key, cs) ? m : sameLook(shown(), cs, next.upm) ? { ...m, key: keyOf(cs), at: [firstOf(cs).x, firstOf(cs).y] } : null);
-    const all = noteOfParts(prev, i); const { masters, ...own } = all || {}; const note = all && fitting(own, g.contours, () => resolveContours(prev, i)); if (!note) return;
+    const fitting = (m, cs, shown) => (!cs?.length ? null : hasKey(m.key, cs) ? m : asMain(shown(), cs) || sameLook(shown(), cs, next.upm) ? { ...m, key: keyOf(cs), at: [firstOf(cs).x, firstOf(cs).y] } : null);
+    const all = noteOfParts(prev, i); const { masters, ...own } = all || {}; const note = all && fitting(own, g.contours, () => resolveContours(prev, i)); if (!note) return; tidied = note.key !== own.key;
     const there = Object.entries(masters || {}).flatMap(([n, o]) => { const m = fitting(o, g.meta?.masters?.[n]?.contours, () => masterDrawnOut(prev, i, n).contours); return m ? [[n, m]] : []; }); (glyphs ||= next.glyphs.slice())[i] = { ...g, meta: { ...g.meta, designed: { ...note, ...(there.length && { masters: Object.fromEntries(there) }) } } };
   });
   return glyphs ? { ...next, glyphs } : next;
